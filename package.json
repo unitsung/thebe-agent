@@ -33,6 +33,7 @@
     "format:check": "oxfmt --check",
     "cli": "npm run build && node dist/cli.js",
     "smoke": "node scripts/smoke.mjs",
+    "changelog:draft": "node scripts/changelog-draft.mjs",
     "check:release": "bash scripts/check-release.sh",
     "prepare": "husky",
     "prepack": "npm run build"
