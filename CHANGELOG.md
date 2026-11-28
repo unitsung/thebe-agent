@@ -46,6 +46,8 @@ All notable changes to Thebe Core are documented here. The format is based on
 - `POST /v1/tickets` accepts `threads` (`["resource:container:emby"]` or
   `[{kind: "container", id: "emby"}]`) and records them as the Ticket's
   subscriptions, so a direct Ticket can follow the resources it names.
+- Trigger fan-out now delivers matching events to every live subscribed Ticket
+  with frozen recipient sets and fan-out retention aligned to Trigger retention.
 
 ### Changed
 
@@ -87,6 +89,7 @@ All notable changes to Thebe Core are documented here. The format is based on
 
 ### Fixed
 
+- OpenAI OAuth login now handles login method selection cleanly during interactive authentication.
 - A multi-Thread Trigger no longer queues one Eval per Thread or lets Map
   insertion order decide which Decision owns it. A recovery scan repairs a
   missing Correlation file from the immutable Trigger.
