@@ -121,10 +121,10 @@ export function createPushNotifier(options: {
   fetch?: typeof fetch;
   now?: () => Date;
   timeoutMs?: number;
-  /** Rechecks domain validity before each delivery and returns a reason to drop stale notices. */
-  dropReason?: (
+  /** Resolve original approval time or an eligibility failure before each delivery. */
+  prepare?: (
     notice: Pick<PushNotice, "id" | "category">
-  ) => Promise<string | undefined>;
+  ) => Promise<{ dropReason?: string; createdAt?: number } | undefined>;
 }): DurablePushNotifier {
   const send = options.fetch ?? fetch;
   const now = options.now ?? (() => new Date());
@@ -353,13 +353,16 @@ export function createPushNotifier(options: {
   }
 
   async function attempt(entry: OutboxEntry): Promise<Outcome> {
-    if (options.dropReason) {
+    let createdAt: number | undefined;
+    if (options.prepare) {
       try {
-        const reason = await options.dropReason({
+        const prepared = await options.prepare({
           id: entry.id,
           category: entry.category,
         });
-        if (reason) return { kind: "obsolete", reason };
+        if (prepared?.dropReason)
+          return { kind: "obsolete", reason: prepared.dropReason };
+        createdAt = prepared?.createdAt;
       } catch {
         return {
           kind: "unavailable",
@@ -378,6 +381,7 @@ export function createPushNotifier(options: {
       deepLink: entry.deepLink,
       ticket: entry.ticket,
       seq: entry.seq,
+      ...(createdAt === undefined ? {} : { createdAt }),
     };
     let response: Response;
     try {

@@ -68,6 +68,94 @@ describe("push identity", () => {
 });
 
 describe("push notifier", () => {
+  it("signs official approval events with the original Activity time even after a retry", async () => {
+    vi.useFakeTimers();
+    const createdAt = 1796030400;
+    vi.setSystemTime(createdAt * 1000);
+    const calls: Array<Record<string, unknown>> = [];
+    const containers = switchableContainers(["media"]);
+    containers.set("media", "exited");
+    const app = createThebeApp({
+      runtime: createFakeRuntime().runtime,
+      provider: containers.provider,
+      pushRelayUrl: "https://relay.example",
+      pushPairingRequired: true,
+      pushFetch: async (_url, init) => {
+        calls.push(JSON.parse(String(init?.body)));
+        if (calls.length === 1) throw new Error("socket hang up");
+        return new Response("{}");
+      },
+    });
+    apps.push(app);
+    const request = (path: string, body?: object) =>
+      app.handler.handle(
+        new Request(
+          `http://127.0.0.1:8787${path}`,
+          body
+            ? {
+                method: "POST",
+                body: JSON.stringify(body),
+              }
+            : {}
+        )
+      );
+    const { publicKey } = (await (
+      await request("/v1/push/identity")
+    ).json()) as { publicKey: string };
+    expect(
+      (
+        await request("/v1/devices", {
+          token: "fixture-token",
+          platform: "ios",
+          relayDeviceId: "relay-1",
+          categories: ["thebe.activity", "thebe.permission"],
+        })
+      ).status
+    ).toBe(200);
+    const { approvalId } = (await (
+      await request("/v1/diagnosis", {
+        resource: { id: "id-media", name: "media", provider: "docker" },
+      })
+    ).json()) as { approvalId: string };
+    expect(approvalId).toBeTruthy();
+    await vi.waitFor(async () => {
+      const { push } = (await (await request("/v1/health")).json()) as {
+        push: { consecutiveFailures: number };
+      };
+      expect(push.consecutiveFailures).toBe(1);
+    });
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(calls).toHaveLength(2);
+    const id = `approval-${approvalId}`;
+    const deepLink = `thebe://approval/${approvalId}`;
+    for (const event of calls) {
+      expect(event).toMatchObject({ id, deepLink, createdAt });
+      expect(
+        verify(
+          null,
+          Buffer.from(
+            JSON.stringify([
+              "thebe-push-v3",
+              "relay-1",
+              id,
+              event.ts,
+              "thebe.permission",
+              "Thebe",
+              "An action is waiting for your approval.",
+              deepLink,
+              id,
+              1,
+              createdAt,
+            ])
+          ),
+          publicKeyOf(publicKey),
+          Buffer.from(String(event.signature), "base64url")
+        )
+      ).toBe(true);
+    }
+    expect(calls[1]?.ts).not.toBe(calls[0]?.ts);
+  });
+
   it("sends one signed, minimal event per device that registered with the relay for the category", async () => {
     const dir = await tempDir();
     const devices = createDeviceRegistry({ dir });
@@ -169,6 +257,78 @@ describe("push notifier", () => {
 });
 
 describe("push identity route", () => {
+  it("advertises required pairing and only signs canonical challenges for full-access Core callers", async () => {
+    const settings = {
+      runtime: createFakeRuntime().runtime,
+      provider: emptyContainers(),
+      pushRelayUrl: "https://relay.example",
+      pushPairingRequired: true,
+    };
+    const app = createThebeApp({
+      ...settings,
+      token: {
+        verify(value) {
+          if (value === "owner") return { name: "owner" };
+          if (value === "scoped")
+            return { name: "client", scopes: ["mcp:read"] };
+        },
+      },
+    });
+    apps.push(app);
+    const url = "http://127.0.0.1:8787/v1/push";
+    const challenge = Buffer.alloc(32, 255).toString("base64url");
+    const proof = (service = app, token?: string, value = challenge) =>
+      service.handler.handle(
+        new Request(`${url}/pairing-proof`, {
+          method: "POST",
+          headers: token ? { "x-thebe-token": token } : {},
+          body: JSON.stringify({ challenge: value }),
+        })
+      );
+    const identity = await app.handler.handle(
+      new Request(`${url}/identity`, {
+        headers: { "x-thebe-token": "owner" },
+      })
+    );
+    const { publicKey, pairingRequired } = (await identity.json()) as {
+      publicKey: string;
+      pairingRequired?: boolean;
+    };
+    expect(pairingRequired).toBe(true);
+    expect((await proof()).status).toBe(401);
+    expect((await proof(app, "wrong")).status).toBe(401);
+    expect((await proof(app, "scoped")).status).toBe(403);
+    const noToken = createThebeApp(settings);
+    apps.push(noToken);
+    expect((await proof(noToken)).status).toBe(401);
+    for (const nonCanonical of [
+      challenge + "=",
+      challenge.slice(0, -1) + "9",
+      challenge.slice(1),
+      " " + challenge,
+    ]) {
+      expect((await proof(app, "owner", nonCanonical)).status).toBe(400);
+    }
+    const response = await proof(app, "owner");
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    const { signature, publicKey: signedWith } = (await response.json()) as {
+      signature: string;
+      publicKey: string;
+    };
+    expect(signedWith).toBe(publicKey);
+    expect(
+      verify(
+        null,
+        Buffer.from(
+          JSON.stringify(["thebe-push-pairing-v1", publicKey, challenge])
+        ),
+        publicKeyOf(publicKey),
+        Buffer.from(signature, "base64url")
+      )
+    ).toBe(true);
+  });
+
   it("reports where to register, and that push is off when no relay is set", async () => {
     const off = createThebeHttpHandler({ version: "0.1.0" });
     const offBody = (await (
@@ -194,6 +354,15 @@ describe("push identity route", () => {
       publicKey: "abc",
       relayUrl: "https://relay.example",
     });
+    const unavailable = await on.handle(
+      new Request("http://127.0.0.1:8787/v1/push/pairing-proof", {
+        method: "POST",
+        body: JSON.stringify({
+          challenge: Buffer.alloc(32).toString("base64url"),
+        }),
+      })
+    );
+    expect(unavailable.status).toBe(404);
   });
 
   it("reports outbox state on health only when push is on", async () => {
@@ -296,70 +465,91 @@ describe("push app composition", () => {
     });
   });
 
-  it("turns a Goal attention into an ordered ticket notification", async () => {
-    const dir = await tempDir();
-    const calls: Array<Record<string, unknown>> = [];
-    const fake = createFakeRuntime();
-    fake.queueTurns([
-      {
-        kind: "tools",
-        calls: [
-          {
-            name: "goal_report",
-            args: { state: "ask", question: "Which library?" },
-          },
-        ],
-      },
-    ]);
-    const app = createThebeApp({
-      runtime: fake.runtime,
-      provider: emptyContainers(),
-      agentStoreDir: dir,
-      pushRelayUrl: "https://relay.example",
-      pushFetch: (async (_url: string, init: RequestInit) => {
-        calls.push(JSON.parse(init.body as string) as Record<string, unknown>);
-        return new Response("{}", { status: 200 });
-      }) as unknown as typeof fetch,
-    });
-    apps.push(app);
-    await app.handler.handle(
-      new Request("http://127.0.0.1:8787/v1/devices", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          token: "t1",
-          platform: "ios",
-          relayDeviceId: "relay-1",
-          categories: ["thebe.activity"],
-        }),
-      })
-    );
-    const created = (await (
+  it.each([false, true])(
+    "filters Goal attention for official relay mode %s",
+    async (pushPairingRequired) => {
+      const dir = await tempDir();
+      const calls: Array<Record<string, unknown>> = [];
+      const fake = createFakeRuntime();
+      fake.queueTurns([
+        {
+          kind: "tools",
+          calls: [
+            {
+              name: "goal_report",
+              args: { state: "ask", question: "Which library?" },
+            },
+          ],
+        },
+      ]);
+      const app = createThebeApp({
+        runtime: fake.runtime,
+        provider: emptyContainers(),
+        agentStoreDir: dir,
+        pushRelayUrl: "https://relay.example",
+        pushPairingRequired,
+        pushFetch: (async (_url: string, init: RequestInit) => {
+          calls.push(
+            JSON.parse(init.body as string) as Record<string, unknown>
+          );
+          return new Response("{}", { status: 200 });
+        }) as unknown as typeof fetch,
+      });
+      apps.push(app);
       await app.handler.handle(
-        new Request("http://127.0.0.1:8787/v1/tickets", {
+        new Request("http://127.0.0.1:8787/v1/devices", {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
-            task: "Move the library",
-            idempotencyKey: "push-library",
-            allowAsk: true,
+            token: "t1",
+            platform: "ios",
+            relayDeviceId: "relay-1",
+            categories: ["thebe.activity"],
           }),
         })
-      )
-    ).json()) as Record<string, any>;
-    await app.agent.waitGoal(created.goal.id);
-    await vi.waitFor(() => {
-      expect(calls).toHaveLength(1);
-    });
-    expect(calls[0]).toMatchObject({
-      relayDeviceId: "relay-1",
-      category: "thebe.activity",
-      body: "A task has a question for you.",
-      deepLink: expect.stringContaining("thebe://goal/"),
-      ticket: created.ticket.id,
-      seq: 1,
-    });
-  });
+      );
+      const created = (await (
+        await app.handler.handle(
+          new Request("http://127.0.0.1:8787/v1/tickets", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              task: "Move the library",
+              idempotencyKey: "push-library",
+              allowAsk: true,
+            }),
+          })
+        )
+      ).json()) as Record<string, any>;
+      await vi.waitFor(async () => {
+        const log = await app.handler.handle(
+          new Request(
+            `http://127.0.0.1:8787/v1/tickets/${created.ticket.id}/log`
+          )
+        );
+        const { events } = (await log.json()) as { events: unknown[] };
+        expect(events).toContainEqual(
+          expect.objectContaining({ type: "ticket_completed" })
+        );
+      });
+      if (pushPairingRequired) {
+        expect(calls).toEqual([]);
+        return;
+      }
+      await vi.waitFor(() => {
+        expect(calls).toHaveLength(1);
+      });
+      expect(calls[0]).toMatchObject({
+        relayDeviceId: "relay-1",
+        category: "thebe.activity",
+        body: "A task has a question for you.",
+        deepLink: expect.stringContaining("thebe://goal/"),
+        ticket: created.ticket.id,
+        seq: 1,
+      });
+      expect(calls[0]).not.toHaveProperty("createdAt");
+    }
+  );
 
   it("pushes one notice while model assessments stay unavailable", async () => {
     vi.useFakeTimers();
