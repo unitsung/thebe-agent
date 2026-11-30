@@ -70,9 +70,10 @@ export function pushEventMessage(event: {
   deepLink: string;
   ticket?: string;
   seq?: number;
+  createdAt?: number;
 }): string {
   return JSON.stringify([
-    "thebe-push-v2",
+    event.createdAt === undefined ? "thebe-push-v2" : "thebe-push-v3",
     event.relayDeviceId,
     event.id,
     event.ts,
@@ -82,5 +83,6 @@ export function pushEventMessage(event: {
     event.deepLink,
     event.ticket ?? null,
     event.seq ?? null,
+    ...(event.createdAt === undefined ? [] : [event.createdAt]),
   ]);
 }

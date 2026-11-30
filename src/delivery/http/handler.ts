@@ -27,7 +27,7 @@ export type ThebeHttpHandlerOptions = {
   deviceStoreDir?: string;
   /** Use this registry instead of opening one on `deviceStoreDir`, so the push notifier shares it. */
   deviceRegistry?: DeviceRegistry;
-  pushIdentity?: { publicKey: string; relayUrl: string };
+  pushIdentity?: ThebeHttpContext["pushIdentity"];
   /** Push delivery state for `/v1/health`; absent when push is off. */
   pushOutbox?: ThebeHttpContext["pushOutbox"];
   quietHours?: import("../../agent/notifications/quiet-hours.ts").QuietHoursStore;
