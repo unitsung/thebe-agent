@@ -308,6 +308,16 @@ notices in `push.dropped` and reports the most recent reason in `push.lastDrop`.
 The age limit applies to the push notice. The Activity endpoints continue to
 show pending approvals and completed receipts according to their own lifecycle.
 
+With `THEBE_PUSH_RELAY_URL` set, `GET /v1/push/identity` returns the relay URL
+and Core's raw Ed25519 public key as unpadded base64url. It includes
+`pairingRequired: true` when `THEBE_PUSH_RELAY_PAIRING=required`.
+In that mode, `POST /v1/push/pairing-proof` requires an authenticated
+full-access Core token and accepts `{challenge}` with exactly 32 bytes encoded
+as canonical unpadded base64url. It returns `{publicKey, signature}`, signing
+the UTF-8 JSON array `["thebe-push-pairing-v1", publicKey, challenge]` with the
+Core push key. The response uses `Cache-Control: no-store`. The relay issues,
+expires, and consumes the challenge.
+
 ## Explicit non-ships (leftover)
 
 These are **not** deferred accidentally. They are out of this slice:

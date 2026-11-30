@@ -43,7 +43,48 @@ export async function handleHealthEventsCompatibility(
       available: pushIdentity !== undefined,
       publicKey: pushIdentity?.publicKey ?? null,
       relayUrl: pushIdentity?.relayUrl ?? null,
+      ...(pushIdentity?.signPairingChallenge ? { pairingRequired: true } : {}),
     });
+  }
+  if (request.method === "POST" && path === "/v1/push/pairing-proof") {
+    const { pushIdentity, caller } = context;
+    if (!pushIdentity?.signPairingChallenge) return undefined;
+    if (!caller || caller.scopes) {
+      return json(
+        {
+          ok: false,
+          error: "Full-access Core token required",
+          code: "unauthorized",
+        },
+        caller ? 403 : 401
+      );
+    }
+    const blocked = quiescedWrite(context);
+    if (blocked) return blocked;
+    const { challenge } = await readJson(request);
+    if (
+      typeof challenge !== "string" ||
+      !/^[A-Za-z0-9_-]{43}$/.test(challenge) ||
+      Buffer.from(challenge, "base64url").toString("base64url") !== challenge
+    ) {
+      return json(
+        {
+          ok: false,
+          error:
+            "Challenge must be a canonical base64url-encoded 32-byte value",
+          code: "invalid_challenge",
+        },
+        400
+      );
+    }
+    return json(
+      {
+        publicKey: pushIdentity.publicKey,
+        signature: pushIdentity.signPairingChallenge(challenge),
+      },
+      200,
+      { "cache-control": "no-store" }
+    );
   }
   if (path === "/v1/push/quiet-hours") {
     const { quietHours } = context;

@@ -7,6 +7,9 @@ All notable changes to Thebe Core are documented here. The format is based on
 
 ### Added
 
+- `THEBE_PUSH_RELAY_PAIRING=required` enables official relay pairing with a
+  full-access Core token and sends signed approval notices with their original
+  creation time.
 - DeepSeek Harness (`@deepseek-ai/dsh`) is the default `AgentRuntime`, driven
   through the official SDK profile over stdio JSON-RPC. Each Core Session gets
   an isolated DSH home, Core approvals are forwarded to the SDK, and a

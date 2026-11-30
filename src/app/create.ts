@@ -20,7 +20,7 @@ import {
   createQuietHoursNotifier,
   type QuietHoursNotifier,
 } from "./push/quiet-notifier.ts";
-import { createPushNotifier } from "./push/notifier.ts";
+import { createPushNotifier, type PushNotice } from "./push/notifier.ts";
 import { createThebeAgent, type ThebeAgent } from "../agent/index.ts";
 import { createMcpClientRegistry } from "../adapters/mcp/index.ts";
 import type { McpRegistry } from "../agent/extensions/mcp.ts";
@@ -55,6 +55,16 @@ import { isPendingApproval } from "../agent/activity/types.ts";
 const APPROVAL_PUSH_CATEGORY = "thebe.permission";
 const APPROVAL_PUSH_ID_PREFIX = "approval-";
 const APPROVAL_PUSH_MAX_AGE_MS = 30 * 60 * 1000;
+
+function isApprovalPush({
+  category,
+  id,
+}: Pick<PushNotice, "id" | "category">): boolean {
+  return (
+    category === APPROVAL_PUSH_CATEGORY &&
+    id.startsWith(APPROVAL_PUSH_ID_PREFIX)
+  );
+}
 
 export type ThebeAppPrompt = (
   text: string
@@ -102,6 +112,8 @@ export function createThebeApp(options: {
   };
   /** The Push Relay events are sent to. Unset: Core registers devices but sends no push. */
   pushRelayUrl?: string;
+  /** Advertise proof-based device pairing for the configured relay. */
+  pushPairingRequired?: boolean;
   /** Replaces `fetch` for calls to the Push Relay; tests use it to stand in for the relay. */
   pushFetch?: typeof fetch;
   /** Multi-channel notification transports (webhook, Telegram, WeCom, DingTalk, email). */
@@ -180,6 +192,11 @@ export function createThebeApp(options: {
   // Quiet hours only delay the push; the approval itself is already waiting.
   const quietHours = createQuietHoursStore({ dir: deviceDir });
   let notifier: QuietHoursNotifier | undefined;
+  const notifyPush = (notice: PushNotice) => {
+    if (!options.pushPairingRequired || isApprovalPush(notice)) {
+      return notifier?.notify(notice);
+    }
+  };
   // A Ticket's recorded channel is a default notification target; wrapping the same ChannelAdapter
   // keeps its write-back and idempotency behaviour instead of adding a second delivery stack.
   const ticketNotificationAdapters = (options.channelAdapters ?? []).map(
@@ -258,7 +275,7 @@ export function createThebeApp(options: {
     },
     onPendingApproval: (record) => {
       const id = `${APPROVAL_PUSH_ID_PREFIX}${record.id}`;
-      void notifier?.notify({
+      void notifyPush({
         category: APPROVAL_PUSH_CATEGORY,
         title: "Thebe",
         body: "An action is waiting for your approval.",
@@ -276,7 +293,7 @@ export function createThebeApp(options: {
       });
     },
     onGoalNeedsPerson: async (notice) => {
-      await notifier?.notify({
+      await notifyPush({
         category: "thebe.activity",
         title: "Thebe",
         body: notice.message,
@@ -301,7 +318,7 @@ export function createThebeApp(options: {
       );
     },
     onGoalCompleted: async (notice) => {
-      await notifier?.notify({
+      await notifyPush({
         category: "thebe.activity",
         title: "Thebe",
         body: notice.message,
@@ -325,7 +342,7 @@ export function createThebeApp(options: {
       );
     },
     onEvalUnavailable: async (notice) => {
-      await notifier?.notify({
+      await notifyPush({
         category: "thebe.activity",
         title: "Thebe",
         body: notice.message,
@@ -343,7 +360,7 @@ export function createThebeApp(options: {
       });
     },
     onBackgroundBudgetPaused: async (notice) => {
-      await notifier?.notify({
+      await notifyPush({
         category: "thebe.activity",
         title: "Background work paused",
         body: notice.message,
@@ -361,7 +378,7 @@ export function createThebeApp(options: {
       });
     },
     onBackgroundBudgetThreshold: async (notice) => {
-      await notifier?.notify({
+      await notifyPush({
         category: "thebe.activity",
         title:
           notice.title ??
@@ -383,7 +400,7 @@ export function createThebeApp(options: {
       });
     },
     onProactiveMessage: async (notice) => {
-      await notifier?.notify({
+      await notifyPush({
         category: "thebe.activity",
         title: "Thebe",
         body: notice.summary ?? notice.body,
@@ -462,26 +479,32 @@ export function createThebeApp(options: {
           dir: deviceDir,
           fetch: options.pushFetch,
           now: clock,
-          async dropReason({ category, id }) {
-            if (
-              category !== APPROVAL_PUSH_CATEGORY ||
-              !id.startsWith(APPROVAL_PUSH_ID_PREFIX)
-            )
-              return undefined;
+          async prepare(notice) {
+            if (!isApprovalPush(notice)) {
+              return options.pushPairingRequired
+                ? { dropReason: "official relay only accepts approval notices" }
+                : undefined;
+            }
             const record = await agent.getActivity(
-              id.slice(APPROVAL_PUSH_ID_PREFIX.length)
+              notice.id.slice(APPROVAL_PUSH_ID_PREFIX.length)
             );
             if (
               !record ||
               record.group !== "needs_approval" ||
               !isPendingApproval(record)
             ) {
-              return "approval no longer pending";
+              return { dropReason: "approval no longer pending" };
             }
-            const age = clock().getTime() - Date.parse(record.createdAt);
-            if (!Number.isFinite(age) || age >= APPROVAL_PUSH_MAX_AGE_MS) {
-              return "approval notice expired";
+            const createdAt = Date.parse(record.createdAt);
+            if (
+              !Number.isFinite(createdAt) ||
+              clock().getTime() - createdAt >= APPROVAL_PUSH_MAX_AGE_MS
+            ) {
+              return { dropReason: "approval notice expired" };
             }
+            return options.pushPairingRequired
+              ? { createdAt: Math.floor(createdAt / 1000) }
+              : undefined;
           },
         })
       : undefined;
@@ -554,7 +577,22 @@ export function createThebeApp(options: {
     deviceRegistry,
     pushIdentity:
       pushIdentity && relayUrl
-        ? { publicKey: pushIdentity.publicKey, relayUrl }
+        ? {
+            publicKey: pushIdentity.publicKey,
+            relayUrl,
+            ...(options.pushPairingRequired
+              ? {
+                  signPairingChallenge: (challenge: string) =>
+                    pushIdentity.sign(
+                      JSON.stringify([
+                        "thebe-push-pairing-v1",
+                        pushIdentity.publicKey,
+                        challenge,
+                      ])
+                    ),
+                }
+              : {}),
+          }
         : undefined,
     quietHours,
     pushOutbox: pushNotifier,

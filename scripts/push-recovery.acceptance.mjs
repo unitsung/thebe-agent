@@ -60,6 +60,7 @@ async function coreProcess(dir, time, relayUrl, transport) {
     agentStoreDir: dir,
     workspacePath: dir,
     pushRelayUrl: relayUrl,
+    pushPairingRequired: true,
     now: () => new Date(Number(time)),
     ...(transport === "ipc"
       ? {
@@ -318,6 +319,10 @@ if (process.argv[2] === "core") {
         [`approval-${pending.approvalId}`]
       );
       assert.equal(core.relay.accepted.size, 1);
+      assert.equal(
+        [...core.relay.accepted.values()][0].createdAt,
+        start / 1_000 + 600
+      );
       assert.equal(push.dropped, 3);
       assert.equal(
         (await core.request(`/v1/activity/${denied.approvalId}`)).status,
@@ -362,10 +367,14 @@ if (process.argv[2] === "core") {
         assert.equal(push.dropped, 0);
       });
       assert.deepEqual(
-        core.relay.attempts.map(({ id, seq }) => [id, seq]),
+        core.relay.attempts.map(({ id, seq, createdAt }) => [
+          id,
+          seq,
+          createdAt,
+        ]),
         [
-          [eventId, 1],
-          [eventId, 1],
+          [eventId, 1, start / 1_000],
+          [eventId, 1, start / 1_000],
         ]
       );
       assert.equal(core.relay.accepted.size, 1);

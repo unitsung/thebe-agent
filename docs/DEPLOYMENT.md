@@ -184,20 +184,28 @@ each approval that starts waiting. A device registers its APNs token with the re
 using that public key, and the relay delivers only events signed by it. Unset, Core
 sends nothing and behaves as before. A relay that is down never fails a request.
 
+For the official approval relay, also set `THEBE_PUSH_RELAY_PAIRING=required`.
+The app reads the pairing requirement from Core, requests a relay challenge,
+and obtains Core's proof using a full-access Core token. In this mode Core
+sends only Activity approval pushes. The `thebe-push-v3` signature covers the
+original approval creation time as epoch seconds; retries sign with a fresh
+`ts` and preserve `createdAt` and the event id. Leave this setting unset for
+legacy registration and signing with `thebe-push-v2`.
+
 Notices go through a durable outbox kept next to the device state
-(`push-outbox.json`), so none is lost when the relay is down or Core restarts.
+(`push-outbox.json`), so eligible notices survive relay outages and Core restarts.
 The notices for one Ticket to one device are sent in order, one at a time, each
 with a signed sequence number (`seq`) and the Ticket id the client can sort by.
 If the relay cannot be reached, the head notice is retried with back-off from 5
-to 300 seconds and the ones behind it wait; nothing is given up on while the
-relay is unreachable. If the relay answers with a transient error (usually APNs
+to 300 seconds and the ones behind it wait. Before each attempt, Core checks that
+an approval is still pending and less than 30 minutes old. If the relay answers with a transient error (usually APNs
 refused the notice), the head is recorded as dropped after three attempts and
 the queue moves on. A permanent refusal (bad signature, unknown device,
 malformed event) drops it at once. The reason for each drop is recorded and
 `GET /v1/health` shows `push.pending`, `push.consecutiveFailures`,
 `push.dropped`, and the latest failure or drop.
 
-A retry keeps the notice's id. The relay remembers successfully delivered ids
+A retry keeps the notice's id. The legacy relay remembers successfully delivered ids
 for 24 hours across its own restarts and passes the id to APNs as the collapse
 id, so a device shows the notice once. Upgrade the relay before Core: event
 signatures are now `thebe-push-v2` and sign `ticket` and `seq` as well as the

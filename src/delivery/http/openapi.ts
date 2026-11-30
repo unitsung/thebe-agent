@@ -168,6 +168,30 @@ const operations: Operation[] = [
   },
   {
     method: "get",
+    path: "/v1/push/identity",
+    summary:
+      "Read the push relay URL, Core public key, and pairing requirement",
+    tag: "compatibility",
+    responseSchema: "PushIdentity",
+  },
+  {
+    method: "post",
+    path: "/v1/push/pairing-proof",
+    summary:
+      "Sign a relay pairing challenge with an authenticated full-access Core token",
+    tag: "compatibility",
+    requestBody: { required: true },
+    requestSchema: "PushPairingChallenge",
+    responseSchema: "PushPairingProof",
+    extraStatuses: [
+      {
+        status: 403,
+        description: "A scoped token cannot sign a pairing proof",
+      },
+    ],
+  },
+  {
+    method: "get",
     path: "/v1/push/quiet-hours",
     summary: "Read the daily window in which Core holds its pushes",
     tag: "compatibility",
@@ -1952,6 +1976,37 @@ export function createOpenApiDocument(version: string): OpenApiDocument {
             lastSuccessAt: { type: "string", format: "date-time" },
             lastFailureAt: { type: "string", format: "date-time" },
             lastError: { type: "string" },
+          },
+        },
+        PushIdentity: {
+          type: "object",
+          required: ["ok", "available", "publicKey", "relayUrl"],
+          properties: {
+            ok: { type: "boolean" },
+            available: { type: "boolean" },
+            publicKey: { type: "string", nullable: true },
+            relayUrl: { type: "string", nullable: true },
+            pairingRequired: { type: "boolean", enum: [true] },
+          },
+        },
+        PushPairingChallenge: {
+          type: "object",
+          required: ["challenge"],
+          properties: {
+            challenge: {
+              type: "string",
+              pattern: "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$",
+              description:
+                "32 challenge bytes encoded as canonical unpadded base64url",
+            },
+          },
+        },
+        PushPairingProof: {
+          type: "object",
+          required: ["publicKey", "signature"],
+          properties: {
+            publicKey: { type: "string" },
+            signature: { type: "string" },
           },
         },
         PushOutboxStatus: {

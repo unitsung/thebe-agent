@@ -21,7 +21,11 @@ export type ThebeHttpContext = {
   /** Durable device registration state used by the device push endpoint. */
   deviceRegistry?: DeviceRegistry;
   /** Where devices register for push and the key Core signs events with; absent when push is off. */
-  pushIdentity?: { publicKey: string; relayUrl: string };
+  pushIdentity?: {
+    publicKey: string;
+    relayUrl: string;
+    signPairingChallenge?: (challenge: string) => string;
+  };
   /** Push delivery state for the health response; absent when push is off. */
   pushOutbox?: { status(): PushOutboxStatus };
   /** The daily window in which Core holds its pushes. */
@@ -55,7 +59,7 @@ export function createThebeHttpContext(
     caller?: TokenCaller;
     path?: string;
     deviceRegistry?: DeviceRegistry;
-    pushIdentity?: { publicKey: string; relayUrl: string };
+    pushIdentity?: ThebeHttpContext["pushIdentity"];
     pushOutbox?: ThebeHttpContext["pushOutbox"];
     quietHours?: QuietHoursStore;
     notifications?: ThebeHttpContext["notifications"];

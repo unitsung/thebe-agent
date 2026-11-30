@@ -301,6 +301,8 @@ export async function bootstrapThebe(
       parseDailyBackgroundTokenBudgetThresholds(process.env),
     watchdog: userConfig.watchdog,
     pushRelayUrl: process.env.THEBE_PUSH_RELAY_URL?.trim() || undefined,
+    pushPairingRequired:
+      process.env.THEBE_PUSH_RELAY_PAIRING?.trim() === "required",
     notificationAdapters: createNotificationAdapters(
       process.env,
       notificationConfig
