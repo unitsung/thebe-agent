@@ -94,9 +94,10 @@ const RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
 type Outcome =
   | { kind: "delivered" }
+  | { kind: "obsolete"; reason: string }
   | { kind: "permanent"; reason: string }
   | { kind: "transient"; reason: string }
-  /** The relay could not be reached or a gateway in front of it answered: wait, never give up. */
+  /** The attempt could not proceed, so wait and retry later. */
   | { kind: "unavailable"; reason: string };
 
 /**
@@ -106,7 +107,7 @@ type Outcome =
  * Notices go through a durable outbox. Each ticket's notices for one device form a queue that is
  * delivered in order, one at a time, each with a sequence number. The head is retried with
  * back-off (5 s doubling to 300 s) and later notices wait behind it. When the relay is
- * unreachable nothing is given up on, so an outage of any length loses no notice. When the relay
+ * unreachable, eligible notices keep retrying. When the relay
  * answers with a transient error the head is dropped after three of them; a permanent refusal
  * drops it at once. Every drop is recorded with its reason. A notice is retried under the same
  * `id`, which the relay uses to show it once.
@@ -120,6 +121,10 @@ export function createPushNotifier(options: {
   fetch?: typeof fetch;
   now?: () => Date;
   timeoutMs?: number;
+  /** Rechecks domain validity before each delivery and returns a reason to drop stale notices. */
+  dropReason?: (
+    notice: Pick<PushNotice, "id" | "category">
+  ) => Promise<string | undefined>;
 }): DurablePushNotifier {
   const send = options.fetch ?? fetch;
   const now = options.now ?? (() => new Date());
@@ -318,7 +323,9 @@ export function createPushNotifier(options: {
 
   async function deliver(entry: OutboxEntry): Promise<void> {
     const outcome = await attempt(entry);
-    if (outcome.kind === "delivered" || outcome.kind === "permanent") {
+    if (outcome.kind === "obsolete") {
+      finish(entry, "dropped", outcome.reason);
+    } else if (outcome.kind === "delivered" || outcome.kind === "permanent") {
       state.consecutiveFailures = 0;
       if (outcome.kind === "delivered") finish(entry, "delivered");
       else finish(entry, "dropped", outcome.reason);
@@ -346,6 +353,20 @@ export function createPushNotifier(options: {
   }
 
   async function attempt(entry: OutboxEntry): Promise<Outcome> {
+    if (options.dropReason) {
+      try {
+        const reason = await options.dropReason({
+          id: entry.id,
+          category: entry.category,
+        });
+        if (reason) return { kind: "obsolete", reason };
+      } catch {
+        return {
+          kind: "unavailable",
+          reason: "push notice validity check failed",
+        };
+      }
+    }
     // Signed afresh each time: the relay refuses events older than five minutes, while `id` stays.
     const event = {
       relayDeviceId: entry.device,

@@ -4,7 +4,7 @@ export type PushOutboxStatus = {
   pending: number;
   /** Failed attempts in a row since the relay last answered. */
   consecutiveFailures: number;
-  /** Notices given up on (permanent refusal, or three transient failures), among those remembered. */
+  /** Notices skipped or given up on, among those remembered. */
   dropped: number;
   lastError?: string;
   lastFailureAt?: string;

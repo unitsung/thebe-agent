@@ -89,6 +89,8 @@ All notable changes to Thebe Core are documented here. The format is based on
 
 ### Fixed
 
+- Approval pushes retry only while the Activity approval is pending and less
+  than 30 minutes old. Core records skipped notices in push health.
 - OpenAI OAuth login now handles login method selection cleanly during interactive authentication.
 - A multi-Thread Trigger no longer queues one Eval per Thread or lets Map
   insertion order decide which Decision owns it. A recovery scan repairs a
