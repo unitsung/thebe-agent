@@ -16,7 +16,10 @@ import { createThebeHttpHandler } from "../delivery/http/handler.ts";
 import { createDeviceRegistry } from "../delivery/http/devices.ts";
 import { createPushIdentity } from "./push/identity.ts";
 import { createQuietHoursStore } from "../agent/notifications/quiet-hours.ts";
-import { createQuietHoursNotifier } from "./push/quiet-notifier.ts";
+import {
+  createQuietHoursNotifier,
+  type QuietHoursNotifier,
+} from "./push/quiet-notifier.ts";
 import { createPushNotifier } from "./push/notifier.ts";
 import { createThebeAgent, type ThebeAgent } from "../agent/index.ts";
 import { createMcpClientRegistry } from "../adapters/mcp/index.ts";
@@ -47,6 +50,11 @@ import { createImNotificationAdapter } from "../adapters/notifications/im.ts";
 import { createImIntegration } from "./im.ts";
 import type { ImGateway } from "../agent/im/gateway.ts";
 import type { ImAdapterFactory } from "../agent/im/types.ts";
+import { isPendingApproval } from "../agent/activity/types.ts";
+
+const APPROVAL_PUSH_CATEGORY = "thebe.permission";
+const APPROVAL_PUSH_ID_PREFIX = "approval-";
+const APPROVAL_PUSH_MAX_AGE_MS = 30 * 60 * 1000;
 
 export type ThebeAppPrompt = (
   text: string
@@ -169,19 +177,9 @@ export function createThebeApp(options: {
   const pushIdentity = relayUrl
     ? createPushIdentity({ dir: deviceDir })
     : undefined;
-  const pushNotifier =
-    relayUrl && pushIdentity
-      ? createPushNotifier({
-          relayUrl,
-          identity: pushIdentity,
-          devices: deviceRegistry,
-          dir: deviceDir,
-          fetch: options.pushFetch,
-          now: options.now,
-        })
-      : undefined;
   // Quiet hours only delay the push; the approval itself is already waiting.
   const quietHours = createQuietHoursStore({ dir: deviceDir });
+  let notifier: QuietHoursNotifier | undefined;
   // A Ticket's recorded channel is a default notification target; wrapping the same ChannelAdapter
   // keeps its write-back and idempotency behaviour instead of adding a second delivery stack.
   const ticketNotificationAdapters = (options.channelAdapters ?? []).map(
@@ -225,14 +223,6 @@ export function createThebeApp(options: {
       })
     : undefined;
   void notificationConfig?.start();
-  const notifier = pushNotifier
-    ? createQuietHoursNotifier({
-        inner: pushNotifier,
-        quiet: quietHours,
-        dir: deviceDir,
-      })
-    : undefined;
-  void notifier?.resume();
   const ticketTargets = (
     channels: readonly ChannelRef[] | undefined
   ): NotificationTarget[] =>
@@ -267,15 +257,16 @@ export function createThebeApp(options: {
       );
     },
     onPendingApproval: (record) => {
+      const id = `${APPROVAL_PUSH_ID_PREFIX}${record.id}`;
       void notifier?.notify({
-        category: "thebe.permission",
+        category: APPROVAL_PUSH_CATEGORY,
         title: "Thebe",
         body: "An action is waiting for your approval.",
         deepLink: `thebe://approval/${encodeURIComponent(record.id)}`,
-        id: `approval-${record.id}`,
+        id,
       });
       void notifications.notify({
-        id: `approval-${record.id}`,
+        id,
         category: "attention",
         priority: "critical",
         title: "Thebe",
@@ -462,6 +453,46 @@ export function createThebeApp(options: {
     backgroundTaskProviders: options.backgroundTaskProviders,
     serviceAPIProviders: options.serviceAPIProviders,
   });
+  const pushNotifier =
+    relayUrl && pushIdentity
+      ? createPushNotifier({
+          relayUrl,
+          identity: pushIdentity,
+          devices: deviceRegistry,
+          dir: deviceDir,
+          fetch: options.pushFetch,
+          now: clock,
+          async dropReason({ category, id }) {
+            if (
+              category !== APPROVAL_PUSH_CATEGORY ||
+              !id.startsWith(APPROVAL_PUSH_ID_PREFIX)
+            )
+              return undefined;
+            const record = await agent.getActivity(
+              id.slice(APPROVAL_PUSH_ID_PREFIX.length)
+            );
+            if (
+              !record ||
+              record.group !== "needs_approval" ||
+              !isPendingApproval(record)
+            ) {
+              return "approval no longer pending";
+            }
+            const age = clock().getTime() - Date.parse(record.createdAt);
+            if (!Number.isFinite(age) || age >= APPROVAL_PUSH_MAX_AGE_MS) {
+              return "approval notice expired";
+            }
+          },
+        })
+      : undefined;
+  if (pushNotifier) {
+    notifier = createQuietHoursNotifier({
+      inner: pushNotifier,
+      quiet: quietHours,
+      dir: deviceDir,
+    });
+    void notifier.resume();
+  }
   const imAgent = {
     askMainSession: (
       input: string | PromptInput,

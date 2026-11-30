@@ -51,11 +51,13 @@ export function createActivityStore(options: {
   const maxItems = options.maxItems ?? DEFAULT_ACTIVITY_RETENTION;
   const memory = new Map<string, ActivityRecord>();
   const byIdempotency = new Map<string, string>();
-  let loaded = !options.dir;
+  let loading: Promise<void> | undefined;
 
-  async function ensureLoaded(): Promise<void> {
-    if (loaded) return;
-    loaded = true;
+  function ensureLoaded(): Promise<void> {
+    return (loading ??= load());
+  }
+
+  async function load(): Promise<void> {
     if (!options.dir) return;
     let names: string[] = [];
     try {

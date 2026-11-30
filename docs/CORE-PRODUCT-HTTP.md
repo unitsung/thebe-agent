@@ -301,6 +301,13 @@ A worker or reviewer run that fails (provider, auth, runtime) ends the Ticket's 
 
 OpenAPI named schemas (not generic objects) for the new product types: `HomelabCapability`, `CapabilityInvokeResult`, `CapabilityRun`, `CapabilityRunList`, `DiagnosisResult`, `ActivityItem`, `ActivityDiagnosisItem`, `ActivityRunItem`, `ActivityWorkerItem`, `ActivityBackgroundTaskItem`, `ActivityList`, `ProductGoal`, `ProductGoalRun`, `GoalWatchdog`, `Ticket`, `TicketTask`, `TicketDelegation`, `TicketDelegateRequest`, `TicketReplyRequest`, `TicketNoteRequest`, `ProductWorker`, `ProductBackgroundTask`, `ProductBackgroundTaskResource`, `PendingPermission`, `PermissionResolution`, `Skill`, `McpServer`, `McpTool`, `EnabledResource`, `AgentArtifact`, `ArtifactList`, `ArtifactContent`, `PermissionModeSettings`, `AgentSettings`, `AgentSettingsPatch`, `StorageBackend`, `StorageSettings`, `StorageSettingsWrite`, `StorageTestRequest`, `StorageTestResult`, `AuditRecord`, `AuditList`, `BackgroundUsageTokens`, `BackgroundBudgetSummary`, `BackgroundBudgetUpdate`, `BackgroundBudgetSuggestionDecision`, `Health`, `SourceHealth`, `PushOutboxStatus`, `NotificationCategory`, `NotificationPriority`, `NotificationTarget`, `NotificationSettings`, `NotificationSettingsInput`, `NotificationStatus`, `NotificationTestRequest`, `NotificationTestResult`, `NotificationSendRequest`, `NotificationSendResult`, `ImChat`, `ImCapabilities`, `ImPlatformInfo`, `ImPlatformList`, `ImChannel`, `ImChannels`, `ImChannelResult`, `ImAddChannelRequest`, `ImBinding`, `ImBindingResult`, `ImBindRequest`, `ImLoginStartRequest`, `ImLoginCodeRequest`, `ImLogin`, `ImLoginResult`, `ImStatus`, `ImConversationList`, `ImSendRequest`, `ImSendResult`, `ImRecallRequest`, `ImRecallResult`, `OAuthPairingCode`, `OAuthConnection`, `OAuthConnectionList`, `DeviceRegistration`, `DeviceRegistrationList`, `DeviceRegistrationRequest`.
 
+Before sending an Activity approval push, Core checks that the approval is still
+pending and less than 30 minutes old. This check also runs for retries after
+restart and notices released by quiet hours. `GET /v1/health` includes skipped
+notices in `push.dropped` and reports the most recent reason in `push.lastDrop`.
+The age limit applies to the push notice. The Activity endpoints continue to
+show pending approvals and completed receipts according to their own lifecycle.
+
 ## Explicit non-ships (leftover)
 
 These are **not** deferred accidentally. They are out of this slice:
