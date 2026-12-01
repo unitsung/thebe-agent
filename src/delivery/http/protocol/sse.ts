@@ -7,6 +7,195 @@ import {
 import { json } from "../json.ts";
 import type { TicketExecutionLog } from "../../../agent/tickets/log.ts";
 
+export const APPROVAL_EVENT_POLL_MS = 1_000;
+export const APPROVAL_EVENT_HEARTBEAT_MS = 15_000;
+export const MAX_APPROVAL_EVENT_STREAMS = 32;
+const MAX_QUEUED_APPROVAL_EVENTS = 128;
+
+let maxApprovalEventStreams = MAX_APPROVAL_EVENT_STREAMS;
+let activeApprovalEventStreams = 0;
+
+export function resetApprovalEventStreamsForTests(options?: {
+  max?: number;
+}): void {
+  activeApprovalEventStreams = 0;
+  maxApprovalEventStreams = options?.max ?? MAX_APPROVAL_EVENT_STREAMS;
+}
+
+/** Sends only pending approval IDs; callers fetch each item through Activity. */
+export async function approvalEventStream(
+  agent: ThebeAgent,
+  request: Request
+): Promise<Response> {
+  if (activeApprovalEventStreams >= maxApprovalEventStreams) {
+    return json({ ok: false, error: "too many approval event streams" }, 429);
+  }
+  activeApprovalEventStreams += 1;
+
+  let initial: Awaited<ReturnType<ThebeAgent["listActivity"]>>;
+  try {
+    initial = await agent.listActivity("needs_approval");
+  } catch {
+    activeApprovalEventStreams = Math.max(0, activeApprovalEventStreams - 1);
+    return json({ ok: false, error: "approval events unavailable" }, 503);
+  }
+
+  const encoder = new TextEncoder();
+  const initialIds = initial.map((item) => item.id);
+  let initialIndex = 0;
+  let pendingIds = new Set(initialIds);
+  let liveQueue: string[] = [];
+  let controller: ReadableStreamDefaultController<Uint8Array> | undefined;
+  let closed = false;
+  let polling = false;
+  let connectedPending = true;
+  let heartbeatPending = false;
+  let unreadSince: number | undefined;
+  let waiting: (() => void) | undefined;
+  let waitingForQueueSpace: (() => void) | undefined;
+  let pollTimer: ReturnType<typeof setInterval> | undefined;
+  let heartbeatTimer: ReturnType<typeof setInterval> | undefined;
+
+  const wake = (): void => {
+    const resolve = waiting;
+    waiting = undefined;
+    resolve?.();
+  };
+
+  const waitForQueueSpace = (): Promise<void> =>
+    new Promise((resolve) => {
+      waitingForQueueSpace = resolve;
+    });
+
+  const notifyQueueSpace = (): void => {
+    const resolve = waitingForQueueSpace;
+    waitingForQueueSpace = undefined;
+    resolve?.();
+  };
+
+  const close = (): void => {
+    if (closed) return;
+    closed = true;
+    if (pollTimer) clearInterval(pollTimer);
+    if (heartbeatTimer) clearInterval(heartbeatTimer);
+    request.signal.removeEventListener("abort", close);
+    activeApprovalEventStreams = Math.max(0, activeApprovalEventStreams - 1);
+    wake();
+    notifyQueueSpace();
+    try {
+      controller?.close();
+    } catch {
+      // The reader already cancelled the stream.
+    }
+  };
+
+  const nextChunk = (): string | undefined => {
+    if (connectedPending) {
+      connectedPending = false;
+      return ": connected\n\n";
+    }
+    const initialId = initialIds[initialIndex];
+    if (initialId !== undefined) {
+      initialIndex += 1;
+      return `event: approval\ndata: ${JSON.stringify({ id: initialId })}\n\n`;
+    }
+    const liveId = liveQueue.shift();
+    if (liveId !== undefined) {
+      notifyQueueSpace();
+      return `event: approval\ndata: ${JSON.stringify({ id: liveId })}\n\n`;
+    }
+    if (heartbeatPending) {
+      heartbeatPending = false;
+      return ": heartbeat\n\n";
+    }
+    return undefined;
+  };
+
+  const poll = async (): Promise<void> => {
+    if (closed || polling) return;
+    polling = true;
+    try {
+      const records = await agent.listActivity("needs_approval");
+      if (closed) return;
+      const currentIds = new Set(records.map((item) => item.id));
+      for (const id of currentIds) {
+        if (pendingIds.has(id)) continue;
+        while (!closed && liveQueue.length >= MAX_QUEUED_APPROVAL_EVENTS) {
+          await waitForQueueSpace();
+        }
+        if (closed) return;
+        liveQueue.push(id);
+        wake();
+      }
+      pendingIds = currentIds;
+    } catch {
+      // A transient store read failure leaves this connection alive for the next poll.
+    } finally {
+      polling = false;
+    }
+  };
+
+  const stream = new ReadableStream<Uint8Array>(
+    {
+      start(streamController) {
+        controller = streamController;
+        if (request.signal.aborted) {
+          close();
+          return;
+        }
+        request.signal.addEventListener("abort", close, { once: true });
+        pollTimer = setInterval(() => void poll(), APPROVAL_EVENT_POLL_MS);
+        heartbeatTimer = setInterval(() => {
+          if (closed) return;
+          if (
+            unreadSince !== undefined &&
+            Date.now() - unreadSince >= APPROVAL_EVENT_HEARTBEAT_MS
+          ) {
+            // Output has remained unread for a full heartbeat interval.
+            close();
+            return;
+          }
+          heartbeatPending = true;
+          wake();
+        }, APPROVAL_EVENT_HEARTBEAT_MS);
+      },
+      async pull(streamController) {
+        if (closed) return;
+        if ((streamController.desiredSize ?? 0) > 0) {
+          unreadSince = undefined;
+        }
+        let chunk = nextChunk();
+        if (chunk === undefined) {
+          await new Promise<void>((resolve) => {
+            waiting = resolve;
+          });
+          if (closed) return;
+          chunk = nextChunk();
+        }
+        if (chunk !== undefined) {
+          streamController.enqueue(encoder.encode(chunk));
+          if ((streamController.desiredSize ?? 1) <= 0) {
+            unreadSince ??= Date.now();
+          }
+        }
+      },
+      cancel() {
+        close();
+      },
+    },
+    { highWaterMark: 1 }
+  );
+
+  return new Response(stream, {
+    headers: {
+      "content-type": "text/event-stream",
+      "cache-control": "no-cache",
+      connection: "keep-alive",
+      "x-accel-buffering": "no",
+    },
+  });
+}
+
 export const SESSION_LOG_IDLE_MS = 5 * 60 * 1000;
 export const MAX_SESSION_LOG_STREAMS = 32;
 

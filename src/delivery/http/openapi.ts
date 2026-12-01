@@ -973,6 +973,13 @@ const operations: Operation[] = [
   },
   {
     method: "get",
+    path: "/v1/approval-events",
+    summary: "Stream pending Activity approval IDs over SSE",
+    tag: "activity",
+    responseContentType: "text/event-stream",
+  },
+  {
+    method: "get",
     path: "/v1/activity/{id}",
     summary: "Read one Activity workspace item",
     tag: "activity",

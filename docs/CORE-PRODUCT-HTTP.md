@@ -427,6 +427,18 @@ arguments. Core permission modes are `plan`, `manual`, `acceptEdits`, and `bypas
 | Activity Approval / Receipt | `GET /v1/activity`, `POST /v1/action`, `POST /v1/activity/{id}/deny` | Diagnose-restart; one id mutates Approval → Receipt                            |
 | Runtime pending permission  | `GET /v1/permissions`, session permission resolve                    | In-prompt tool confirmation (`bash` / `write` / `edit`, …); redacted args; TTL |
 
+`GET /v1/approval-events` uses Core's existing HTTP token gate and opens a
+bounded SSE connection for Activity approvals. It emits one `approval` event
+per pending item, with only `{"id":"<activity-id>"}` as data. The connection
+sends every current pending ID when it opens, then newly pending IDs. Initial
+IDs are pull-drained without the live queue limit. Core allows 32 concurrent
+streams and holds at most 128 queued live IDs while waiting for the client to
+read; Core closes the stream if output remains unread for at least one
+15-second heartbeat interval. Core checks for new IDs once per second.
+Reconnecting sends a fresh pending snapshot.
+Fetch details through the existing
+`GET /v1/activity/{id}` route. Runtime pending permissions are not included.
+
 ## Main Session
 
 `GET /v1/main-session` reads the one durable person-facing Session without
