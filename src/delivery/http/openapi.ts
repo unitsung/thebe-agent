@@ -2025,6 +2025,7 @@ export function createOpenApiDocument(version: string): OpenApiDocument {
             dropped: { type: "integer", minimum: 0 },
             lastError: { type: "string" },
             lastFailureAt: { type: "string", format: "date-time" },
+            lastDeliveredAt: { type: "string", format: "date-time" },
             lastDrop: {
               type: "object",
               required: ["id", "reason", "at"],

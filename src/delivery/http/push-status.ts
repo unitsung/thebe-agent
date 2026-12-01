@@ -10,5 +10,7 @@ export type PushOutboxStatus = {
   quotaResetsAt?: string;
   lastError?: string;
   lastFailureAt?: string;
+  /** UTC timestamp when the relay most recently accepted a notice. */
+  lastDeliveredAt?: string;
   lastDrop?: { id: string; reason: string; at: string };
 };
