@@ -6,6 +6,8 @@ export type PushOutboxStatus = {
   consecutiveFailures: number;
   /** Notices skipped or given up on, among those remembered. */
   dropped: number;
+  /** UTC timestamp for the relay's active daily quota reset. */
+  quotaResetsAt?: string;
   lastError?: string;
   lastFailureAt?: string;
   lastDrop?: { id: string; reason: string; at: string };

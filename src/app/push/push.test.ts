@@ -68,7 +68,7 @@ describe("push identity", () => {
 });
 
 describe("push notifier", () => {
-  it("signs official approval events with the original Activity time even after a retry", async () => {
+  it("retries ordinary relay rate limits and signs again with the original Activity time", async () => {
     vi.useFakeTimers();
     const createdAt = 1796030400;
     vi.setSystemTime(createdAt * 1000);
@@ -82,7 +82,12 @@ describe("push notifier", () => {
       pushPairingRequired: true,
       pushFetch: async (_url, init) => {
         calls.push(JSON.parse(String(init?.body)));
-        if (calls.length === 1) throw new Error("socket hang up");
+        if (calls.length === 1) {
+          return Response.json(
+            { error: "rate limited" },
+            { status: 429, headers: { "Retry-After": "60" } }
+          );
+        }
         return new Response("{}");
       },
     });
@@ -123,6 +128,7 @@ describe("push notifier", () => {
         push: { consecutiveFailures: number };
       };
       expect(push.consecutiveFailures).toBe(1);
+      expect(push).not.toHaveProperty("quotaResetsAt");
     });
     await vi.advanceTimersByTimeAsync(5000);
     expect(calls).toHaveLength(2);
@@ -445,6 +451,90 @@ describe("push identity route", () => {
 });
 
 describe("push app composition", () => {
+  it("keeps an approval pending when the relay drops its push at the daily quota", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-01T23:59:00Z"));
+    const dir = await tempDir();
+    const containers = switchableContainers(["media"]);
+    containers.set("media", "exited");
+    const relay = vi.fn(async () =>
+      Response.json(
+        { code: "push_quota_exceeded", error: "daily push quota exceeded" },
+        { status: 429, headers: { "Retry-After": "60" } }
+      )
+    );
+    const start = () => {
+      const app = createThebeApp({
+        runtime: createFakeRuntime().runtime,
+        provider: containers.provider,
+        agentStoreDir: dir,
+        pushRelayUrl: "https://relay.example",
+        pushPairingRequired: true,
+        pushFetch: relay,
+      });
+      apps.push(app);
+      return {
+        app,
+        request: (path: string, body?: object) =>
+          app.handler.handle(
+            new Request(`http://127.0.0.1:8787${path}`, {
+              method: body ? "POST" : "GET",
+              body: body ? JSON.stringify(body) : undefined,
+            })
+          ),
+      };
+    };
+    const first = start();
+    expect(
+      (
+        await first.request("/v1/devices", {
+          token: "device-token",
+          platform: "ios",
+          relayDeviceId: "relay-1",
+          categories: ["thebe.permission"],
+        })
+      ).status
+    ).toBe(200);
+    const { approvalId } = (await (
+      await first.request("/v1/diagnosis", {
+        resource: { id: "id-media", name: "media", provider: "docker" },
+      })
+    ).json()) as { approvalId: string };
+    expect(approvalId).toBeTruthy();
+    const quotaResetsAt = "2026-12-02T00:00:00.000Z";
+    await vi.waitFor(async () => {
+      expect(await (await first.request("/v1/health")).json()).toMatchObject({
+        push: {
+          pending: 0,
+          dropped: 1,
+          lastDrop: {
+            id: `approval-${approvalId}`,
+            reason: "push_quota_exceeded",
+          },
+          quotaResetsAt,
+        },
+      });
+    });
+    await vi.advanceTimersByTimeAsync(5000);
+    await first.app.agent.quiesce();
+    const restarted = start();
+    expect(await (await restarted.request("/v1/health")).json()).toMatchObject({
+      push: { pending: 0, dropped: 1, quotaResetsAt },
+    });
+    expect(
+      await (
+        await restarted.request("/v1/activity?group=needs_approval")
+      ).json()
+    ).toMatchObject({
+      items: [expect.objectContaining({ id: approvalId })],
+    });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(
+      await (await restarted.request("/v1/health")).json()
+    ).not.toHaveProperty("push.quotaResetsAt");
+    expect(relay).toHaveBeenCalledTimes(1);
+  });
+
   it("exposes the outbox on health when a relay is configured", async () => {
     const app = createThebeApp({
       runtime: createFakeRuntime().runtime,

@@ -92,6 +92,8 @@ All notable changes to Thebe Core are documented here. The format is based on
 
 ### Fixed
 
+- Core drops approval pushes refused by the relay's daily quota, keeps the
+  approvals pending, and reports the active reset time in health across restarts.
 - Approval pushes retry only while the Activity approval is pending and less
   than 30 minutes old. Core records skipped notices in push health.
 - OpenAI OAuth login now handles login method selection cleanly during interactive authentication.

@@ -308,6 +308,12 @@ notices in `push.dropped` and reports the most recent reason in `push.lastDrop`.
 The age limit applies to the push notice. The Activity endpoints continue to
 show pending approvals and completed receipts according to their own lifecycle.
 
+When the relay returns `429` with `code: "push_quota_exceeded"`, Core drops the
+notice immediately and the approval remains pending in Activity. `GET /v1/health`
+includes `push.quotaResetsAt` as an ISO 8601 UTC timestamp derived from the relay's
+`Retry-After` in seconds. The reset time survives a Core restart and is shown
+until it passes. Other `429` responses follow the normal retry schedule.
+
 With `THEBE_PUSH_RELAY_URL` set, `GET /v1/push/identity` returns the relay URL
 and Core's raw Ed25519 public key as unpadded base64url. It includes
 `pairingRequired: true` when `THEBE_PUSH_RELAY_PAIRING=required`.

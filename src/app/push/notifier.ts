@@ -82,6 +82,7 @@ type OutboxState = {
   consecutiveFailures: number;
   lastError?: string;
   lastFailureAt?: number;
+  quotaResetsAt?: number;
 };
 
 const OUTBOX_FILE = "push-outbox.json";
@@ -96,6 +97,7 @@ type Outcome =
   | { kind: "delivered" }
   | { kind: "obsolete"; reason: string }
   | { kind: "permanent"; reason: string }
+  | { kind: "quota"; resetsAt?: number }
   | { kind: "transient"; reason: string }
   /** The attempt could not proceed, so wait and retry later. */
   | { kind: "unavailable"; reason: string };
@@ -205,6 +207,7 @@ export function createPushNotifier(options: {
           Number.isFinite(stored.lastFailureAt)
             ? stored.lastFailureAt
             : undefined,
+        quotaResetsAt: validTimestamp(stored.quotaResetsAt),
       };
     } catch {
       return emptyState();
@@ -325,6 +328,15 @@ export function createPushNotifier(options: {
     const outcome = await attempt(entry);
     if (outcome.kind === "obsolete") {
       finish(entry, "dropped", outcome.reason);
+    } else if (outcome.kind === "quota") {
+      state.consecutiveFailures = 0;
+      if (outcome.resetsAt !== undefined) {
+        state.quotaResetsAt = Math.max(
+          state.quotaResetsAt ?? 0,
+          outcome.resetsAt
+        );
+      }
+      finish(entry, "dropped", "push_quota_exceeded");
     } else if (outcome.kind === "delivered" || outcome.kind === "permanent") {
       state.consecutiveFailures = 0;
       if (outcome.kind === "delivered") finish(entry, "delivered");
@@ -402,14 +414,29 @@ export function createPushNotifier(options: {
     }
     if (response.ok) return { kind: "delivered" };
     let relayError: string | undefined;
+    let relayCode: unknown;
     try {
-      const body = (await response.json()) as { error?: unknown };
-      if (typeof body.error === "string") relayError = body.error;
+      const body: unknown = await response.json();
+      if (isRecord(body)) {
+        if (typeof body.error === "string") relayError = body.error;
+        relayCode = body.code;
+      }
     } catch {
       // Not the relay's JSON: probably a proxy in front of it.
     }
     const status = response.status;
     const detail = relayError ? `: ${relayError}` : "";
+    if (status === 429 && relayCode === "push_quota_exceeded") {
+      const retryAfter = response.headers.get("Retry-After");
+      // The relay computes the delay from whole Unix seconds to its UTC reset.
+      const resetsAt =
+        retryAfter && /^\d+$/.test(retryAfter)
+          ? validTimestamp(
+              (Math.floor(now().getTime() / 1000) + Number(retryAfter)) * 1000
+            )
+          : undefined;
+      return { kind: "quota", resetsAt };
+    }
     if (status === 408 || status === 429) {
       return { kind: "unavailable", reason: `relay busy (${status})${detail}` };
     }
@@ -458,10 +485,14 @@ export function createPushNotifier(options: {
         (entry) => entry.outcome === "dropped"
       );
       const last = dropped.at(-1);
+      const quotaResetsAt = state.quotaResetsAt;
       return {
         pending: state.entries.length,
         consecutiveFailures: state.consecutiveFailures,
         dropped: dropped.length,
+        ...(quotaResetsAt !== undefined && quotaResetsAt > now().getTime()
+          ? { quotaResetsAt: new Date(quotaResetsAt).toISOString() }
+          : {}),
         ...(state.lastError ? { lastError: state.lastError } : {}),
         ...(state.lastFailureAt
           ? { lastFailureAt: new Date(state.lastFailureAt).toISOString() }
@@ -483,6 +514,12 @@ export function createPushNotifier(options: {
       timer = undefined;
     },
   };
+}
+
+function validTimestamp(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(new Date(value).getTime())
+    ? value
+    : undefined;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
