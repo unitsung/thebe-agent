@@ -22,17 +22,24 @@ import { toProductWorker } from "../../../agent/subagents/product.ts";
 import { agentUnavailable, type ThebeHttpContext } from "../context.ts";
 import { json } from "../json.ts";
 import { invalidBody } from "../parsing/errors.ts";
+import { approvalEventStream } from "../protocol/sse.ts";
 
 export async function handleActivityRoutes(
   context: ThebeHttpContext
 ): Promise<Response | undefined> {
-  if (!context.path.startsWith("/v1/activity")) {
+  if (
+    context.path !== "/v1/approval-events" &&
+    !context.path.startsWith("/v1/activity")
+  ) {
     return undefined;
   }
   if (!context.agent) {
     return agentUnavailable();
   }
   const { request, parts, agent } = context;
+  if (request.method === "GET" && context.path === "/v1/approval-events") {
+    return approvalEventStream(agent, request);
+  }
   if (request.method === "GET" && context.path === "/v1/activity") {
     const group = context.url.searchParams.get("group");
     const allowed =
