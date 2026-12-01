@@ -192,6 +192,13 @@ original approval creation time as epoch seconds; retries sign with a fresh
 `ts` and preserve `createdAt` and the event id. Leave this setting unset for
 legacy registration and signing with `thebe-push-v2`.
 
+When migrating to the official relay, preserve Core's device state and signing
+key. Update Core and the iOS app before switching the relay URL and enabling
+required pairing. Each iOS device must enroll again from its push settings.
+Legacy relay registrations lack the App Attest identity required by official
+pairing. To roll back, restore the previous relay URL, unset required pairing,
+and let devices register with the legacy relay again.
+
 Notices go through a durable outbox kept next to the device state
 (`push-outbox.json`), so eligible notices survive relay outages and Core restarts.
 The notices for one Ticket to one device are sent in order, one at a time, each
