@@ -7,6 +7,8 @@ All notable changes to Thebe Core are documented here. The format is based on
 
 ### Added
 
+- `GET /v1/approval-events` streams minimal pending Activity approval IDs over
+  bounded SSE connections, including a current pending snapshot on connect.
 - `THEBE_PUSH_RELAY_PAIRING=required` enables official relay pairing with a
   full-access Core token and sends signed approval notices with their original
   creation time.
