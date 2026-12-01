@@ -485,6 +485,7 @@ export function createPushNotifier(options: {
         (entry) => entry.outcome === "dropped"
       );
       const last = dropped.at(-1);
+      const lastDelivered = state.finished.findLast((entry) => entry.outcome === "delivered");
       const quotaResetsAt = state.quotaResetsAt;
       return {
         pending: state.entries.length,
@@ -496,6 +497,9 @@ export function createPushNotifier(options: {
         ...(state.lastError ? { lastError: state.lastError } : {}),
         ...(state.lastFailureAt
           ? { lastFailureAt: new Date(state.lastFailureAt).toISOString() }
+          : {}),
+        ...(lastDelivered
+          ? { lastDeliveredAt: new Date(lastDelivered.at).toISOString() }
           : {}),
         ...(last
           ? {
