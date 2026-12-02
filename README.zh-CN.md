@@ -1,8 +1,8 @@
-# Thebe Core
+# Thebe Agent
 
-[English](README.md)
+[English](README.md) · [官网](https://www.thebe.cc) · [产品概览](https://core.thebe.cc) · [文档站](https://docs.thebe.cc)
 
-Thebe Core 是一个带审批和审计日志的 homelab agent 服务端。它连接你已经在跑的服务（影视库、照片、音乐、文件、下载、容器），让 agent 能安全地操作它们：读操作直接执行，有风险的操作等你批准，每次调用都有记录。
+**Thebe Agent**（`thebe-agent`，原名 **Thebe Core**；npm 包仍为 `thebe-core`）是一个开源、可自托管的 homelab AI agent 服务端，内置审批门控、只追加审计日志、MCP 服务器、终端 TUI 和 HTTP API。它连接你已经在跑的服务（NAS、容器、影视库、照片、音乐、文件、下载），让 agent 能安全地操作它们：读操作直接执行，有风险的操作等你批准，每次调用都有记录。
 
 可以跑在 NAS、迷你主机、树莓派或云服务器上。有三种用法：
 
@@ -34,7 +34,7 @@ Thebe Core 是一个带审批和审计日志的 homelab agent 服务端。它连
 
 ## 快速开始
 
-容器是受支持的运行方式，见[部署文档](docs/DEPLOYMENT.md)。支持 x86_64 和 arm64。推送 `v*` 标签时，工作流会构建多架构镜像并推送到 GitHub Container Registry（`ghcr.io/unitsung/thebe-core`）。`v0.1.0` 标签会发布第一个镜像；你也可以随时从本仓库自行构建镜像。
+容器是受支持的运行方式，见[部署文档](docs/DEPLOYMENT.md)。支持 x86_64 和 arm64。推送 `v*` 标签时，工作流会构建多架构镜像并推送到 GitHub Container Registry（`ghcr.io/unitsung/thebe-agent`）。`v0.1.0` 标签会发布第一个镜像；你也可以随时从本仓库自行构建镜像。
 
 ```bash
 cd deploy
