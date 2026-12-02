@@ -97,6 +97,7 @@ All notable changes to Thebe Core are documented here. The format is based on
 
 ### Fixed
 
+- Override transitive `minimatch` to `^11.0.8` (`11.0.10`) to resolve Dependabot security alerts (#36, #37 / CVE-2026-140008).
 - Core drops approval pushes refused by the relay's daily quota, keeps the
   approvals pending, and reports the active reset time in health across restarts.
 - Approval pushes retry only while the Activity approval is pending and less
