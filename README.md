@@ -1,40 +1,39 @@
 # Thebe Agent
 
-[简体中文](README.zh-CN.md) · [Website](https://www.thebe.cc) · [Thebe Agent Overview](https://core.thebe.cc/en/) · [Documentation](https://docs.thebe.cc/en/)
+[简体中文](README.zh-CN.md) · [Website](https://www.thebe.cc) · [Product Overview](https://core.thebe.cc/en/) · [Documentation](https://docs.thebe.cc/en/)
 
-**Thebe Agent** (`thebe-agent`, formerly **Thebe Core**; npm package `thebe-core`) is an open-source, self-hosted homelab AI agent server with approvals, an audit log, an MCP server, a terminal TUI, and an HTTP API. It connects to the services you already run (NAS, Proxmox, Docker/Arcane, media library, photos, music, files, downloads) and lets an agent operate them safely: reads run freely, risky actions wait for your approval, and every call is recorded.
+**Thebe Agent** (`thebe-agent`, formerly **Thebe Core**; npm package `thebe-core`) is an open-source, self-hosted homelab AI agent server with approval gates, an append-only audit log, an MCP server, a terminal TUI, and an HTTP API. It connects to the services you already run (NAS, Docker/Arcane, media library, photos, music, files, downloads, notifications) and lets an agent operate them safely: reads run freely, risky actions wait for your approval, and every call is recorded.
 
-Run it on a NAS, a mini PC, a Raspberry Pi or a cloud server. Use it three ways:
+Run it on a NAS, a mini PC, a Raspberry Pi, or a cloud server. Use it three ways:
 
-- **As an MCP server** for the agent you already use. Clients can call the HTTP endpoint with a token or spawn the `thebe-mcp` stdio bin.
-- **As a terminal agent.** Core runs [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) through the `AgentRuntime` seam by default, so `thebe` gives you a TUI and a one-shot CLI that can read files, edit files and run commands in a workspace you choose. Set `THEBE_RUNTIME=pi` to keep the compatible embedded [pi-coding-agent](https://www.npmjs.com/package/@earendil-works/pi-coding-agent) backend.
-- **Through its HTTP API.** Sessions, goals, schedules, an activity feed, approvals and the audit log, documented in OpenAPI at `/docs`.
+- **As an MCP server** for the agent you already use. Clients can call the HTTP `/mcp` endpoint with a scoped token or spawn the dedicated `thebe-mcp` stdio binary.
+- **As a terminal agent.** Thebe Agent runs [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) through the `AgentRuntime` seam by default, so `thebe` gives you a TUI and a one-shot CLI that can read files, edit files, and run commands in a workspace you choose. Set `THEBE_RUNTIME=pi` to use the compatible embedded [pi-coding-agent](https://www.npmjs.com/package/@earendil-works/pi-coding-agent) backend.
+- **Through its HTTP API.** Sessions, Tickets (durable execution & background work), schedules, an activity feed, SSE approval events (`/v1/approval-events`), approvals, and the audit log, documented in OpenAPI at `/docs`.
 
 The name comes from Thebe, a moon of Jupiter (Jupiter XIV), pronounced /ˈθiːbi/.
 
-> **Status: first release (0.1.0).** The test suite and the container smoke test pass, and the operator has run Core on a real server. Claude Code, Codex and OpenCode have listed and called `/mcp` tools in real sessions, and the official MCP TypeScript SDK passes initialize, list and call. DeepSeek Harness is a developer preview upstream and Core currently exposes only the SDK-compatible subset of its session lifecycle. Read [SECURITY.md](SECURITY.md) before exposing Core beyond your own machine.
+> **Status: v0.1.0 Preview.** The test suite and container smoke test pass, and Thebe Agent has been run on real servers. Claude Code, Codex, and OpenCode have listed and called `/mcp` tools in real sessions, and the official MCP TypeScript SDK passes `initialize`, `tools/list`, and `tools/call`. DeepSeek Harness is a developer preview upstream and Thebe Agent currently exposes the SDK-compatible subset of its session lifecycle. Read [SECURITY.md](SECURITY.md) before exposing Thebe Agent beyond your own machine.
 
 ## What it can do
 
-With a model and a workspace configured, the agent can read files, edit files and run commands, several steps in one task. Edits and commands ask for confirmation by default. Longer work can run as a goal, a background worker or a schedule.
+With a model and a workspace configured, the agent can read files, edit files, and run commands across multiple steps in one task. Edits and commands ask for confirmation by default. Longer work runs as a Ticket, a background worker, or a schedule.
 
-With a service configured, it can also:
+With services configured, it can also:
 
-- Search Emby and Jellyfin by title, person or year, and read the overview and cast
-- Search Immich photos by what is in the picture
-- Browse Navidrome albums, artists, playlists and lyrics, and manage the play queue. Optional NetEase and SQMusic lookups, and approval-gated SQMusic downloads
-- Browse and organize files and start offline downloads in OpenList, and list or control downloads in qBittorrent and aria2
-- Run a download through copy, library scan and verification when OpenList, a download engine and Emby or Jellyfin are configured. With Prowlarr it can search for a release first
-- Read container status and logs through Arcane, or through the Docker Engine API behind a restricted `docker-socket-proxy`. Start and restart ask for confirmation
-- Call any HTTP service from an OpenAPI 3 or Swagger 2 document you provide. Which read operations are open is set in config; writes ask for confirmation
-- Load skills, and connect other MCP servers from `.thebe/mcp.json`
-- Search the web through a SearXNG instance you point it at (off until `THEBE_WEB_SEARCH_URL` is set); results include source links
+- **Media library**: Search Emby and Jellyfin by title, person, or year, read overviews and cast, and trigger library scans
+- **Photos**: Search Immich photos by visual content
+- **Music**: Browse Navidrome albums, artists, playlists, and lyrics, and manage the play queue; optional NetEase and SQMusic lookups plus approval-gated SQMusic downloads
+- **Files, storage & downloads**: Browse and organize files across OpenList, WebDAV, and local roots, run STRM repair and cloud transfers, start offline downloads, and list or control downloads in qBittorrent and aria2; chain Prowlarr search, download, copy, library scan, and verification
+- **Containers**: Read container status and logs through Arcane or the Docker Engine API behind a restricted `docker-socket-proxy`; start and restart ask for confirmation
+- **Generic OpenAPI services**: Call any HTTP service from an OpenAPI 3 or Swagger 2 document you provide; allow-listed reads open automatically while writes ask for confirmation
+- **Notifications & IM**: Deliver alerts through 25+ built-in owner notification channels (`webhook`, `ntfy`, `Bark`, `Telegram`, `QQ`, `iMessage`, `Slack`, `Discord`, `SMTP`, `Apprise`, etc.) with quiet hours and retryable outbox delivery, plus two-way IM chat (Telegram, QQ, local `imsg`)
+- **Skills, MCP & web search**: Load skills, connect external MCP servers from `.thebe/mcp.json`, and search the web through your own SearXNG instance (off until `THEBE_WEB_SEARCH_URL` is set)
 
-Models, service URLs and credentials are in the [configuration guide](docs/configuration.en.md).
+Models, service URLs, and credentials are documented in the [configuration guide](docs/configuration.en.md).
 
 ## Quick start
 
-The container is the supported way to run Thebe Agent (Core); see the [deployment guide](docs/DEPLOYMENT.md). It is built for x86_64 and arm64. A workflow publishes a multi-arch image to GitHub Container Registry (`ghcr.io/unitsung/thebe-agent`) when a `v*` tag is pushed. The `v0.1.0` tag publishes the first image; you can always build the image from this repository instead.
+The container is the supported way to run Thebe Agent; see the [deployment guide](docs/DEPLOYMENT.md). Multi-arch images (`amd64` and `arm64`) are published to GitHub Container Registry (`ghcr.io/unitsung/thebe-agent`) when a `v*` tag is pushed (`v0.1.0` publishes the first image), or you can build locally from this repository:
 
 ```bash
 cd deploy
@@ -52,18 +51,18 @@ cp .env.example .env
 THEBE_WORKSPACE_DIR=/srv/thebe-workspace npm run start:build
 ```
 
-Core does not ship a model. The default DSH runtime uses `DEEPSEEK_API_KEY` and `deepseek-official` models; the Pi compatibility runtime can sign in to its wider provider catalog from the terminal UI (`/settings`) or through `GET /v1/provider`. Connect services with the [configuration guide](docs/configuration.en.md).
+Thebe Agent does not ship a model. The default DeepSeek Harness runtime uses `DEEPSEEK_API_KEY` and `deepseek-official` models; the Pi compatibility runtime (`THEBE_RUNTIME=pi`) can sign in to its wider provider catalog from the terminal UI (`/settings`) or through `GET /v1/provider`. Connect services with the [configuration guide](docs/configuration.en.md).
 
-## Using Core
+## Using Thebe Agent
 
-**With your own agent (MCP).** `POST /mcp` is a stateless JSON-RPC endpoint (tools only) that exposes Core's capabilities. Send the token in an `X-Thebe-Token` header:
+**With your own agent (MCP).** `POST /mcp` is a stateless JSON-RPC endpoint (tools only) that exposes Thebe Agent's capabilities. Send the token in an `X-Thebe-Token` header:
 
 ```bash
 curl -s -X POST -H "X-Thebe-Token: $TOKEN" -H "Content-Type: application/json" \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' http://127.0.0.1:8787/mcp
 ```
 
-Point your agent's MCP configuration at that URL with the same header. For a host that spawns stdio servers, use the package's dedicated `thebe-mcp` bin instead of starting the container or HTTP listener:
+Point your agent's MCP configuration at that URL with the same header. For a host that spawns stdio servers, use the package's dedicated `thebe-mcp` binary instead of starting the container or HTTP listener:
 
 ```json
 {
@@ -72,9 +71,9 @@ Point your agent's MCP configuration at that URL with the same header. For a hos
 }
 ```
 
-`thebe-mcp` reads newline-delimited JSON-RPC on stdin and writes protocol-only messages on stdout. It shares the same tool, write, irreversible, audit and quiesce paths as `/mcp`; logs go to stderr.
+`thebe-mcp` reads newline-delimited JSON-RPC on stdin and writes protocol-only messages on stdout. It shares the same tool, write, irreversible, audit, and quiesce paths as `/mcp`; logs go to stderr.
 
-An agent connected either way can use the write tools (restart a container, edit a playlist, a provider's write tools). Core does not ask anyone first on that path. Each tool carries `readOnlyHint` and `destructiveHint`, and asking the user is up to the calling agent and its client. Every write is recorded in the audit log. Set `THEBE_MCP_WRITES=off` to make `/mcp` read-only. To give an agent less than full access, make it its own token with `thebe token create <name> --scope mcp:read` (or `mcp:write`, or `mcp:irreversible` to also allow deletes that cannot be undone): that token works only on `/mcp`, and can be sent as `Authorization: Bearer <token>`. Repeat `--scope` to combine grants such as:
+An agent connected either way can use write tools (restart a container, edit a playlist, or a provider's write tools). Thebe Agent does not prompt interactively on the MCP path: each tool carries `readOnlyHint` and `destructiveHint`, and asking the user is up to the calling agent and its client. Every write is recorded in the audit log. Set `THEBE_MCP_WRITES=off` to make `/mcp` read-only. To grant least-privilege access, issue a scoped token with `thebe token create <name> --scope mcp:read` (or `mcp:write`, or `mcp:irreversible` for destructive actions): that token works only on `/mcp`, and can be sent as `Authorization: Bearer <token>`. Repeat `--scope` to combine grants:
 
 ```bash
 thebe token create "Media reader" --scope mcp:read \
@@ -82,7 +81,7 @@ thebe token create "Media reader" --scope mcp:read \
   --scope mcp:service:navidrome:write
 ```
 
-`tools/list` and each invocation apply the same tool/service target and read/write/irreversible level check.
+`tools/list` and each invocation apply the same tool/service target and `read`/`write`/`irreversible` level check.
 
 **In the terminal.** `npm run tui` builds and starts the interactive UI. After a build, `node dist/cli.js` (or `thebe`, the package's `bin`) does the same, and `thebe -p "list my containers"` runs one prompt and exits. `thebe --help` lists the session and MCP subcommands, and `thebe doctor` reports the isolation posture.
 
@@ -92,15 +91,21 @@ thebe token create "Media reader" --scope mcp:read \
 curl -s -H "X-Thebe-Token: $TOKEN" http://127.0.0.1:8787/v1/capabilities
 ```
 
+## Ecosystem & companion services
+
+- **Thebe App** ([app.thebe.cc](https://app.thebe.cc/en/), private repo `unitsung/thebe`): Native iOS / iPadOS workspace client for homelab operations, media playback, approvals, and Agent chat.
+- **Official Push Relay** (private repo `unitsung/thebe-relay`): Closed-source APNs relay operated for official App Store builds (`THEBE_PUSH_RELAY_PAIRING=required`). Self-hosted Thebe Agent instances do **not** require `thebe-relay` or Apple credentials — use the 25+ built-in owner notification channels directly on your server.
+- **Portal & Documentation** ([thebe.cc](https://www.thebe.cc/en/), [docs.thebe.cc](https://docs.thebe.cc/en/), repo `unitsung/thebe-site`): Bilingual product site, documentation hub, and `llms.txt` index.
+
 ## Safety in short
 
-A token grants full access unless it was made with `--scope` (see above), which limits it to `/mcp`. The container listens on loopback by default; put anything wider behind TLS (Tailscale or a reverse proxy) and list the host names in `THEBE_ALLOWED_HOSTS`. The default permission mode asks before editing files or running commands, shell commands are risk-graded and run in an OS sandbox on a host, tool output and MCP data are treated as untrusted, secrets are redacted, and every call is written to an append-only audit log (`audit.jsonl` in the agent store). [SECURITY.md](SECURITY.md) has the full model and how to report a vulnerability.
+A token grants full access unless created with `--scope` (see above), which limits it to `/mcp`. The container listens on loopback by default; put anything wider behind TLS (Tailscale or a reverse proxy) and list the host names in `THEBE_ALLOWED_HOSTS`. The default permission mode asks before editing files or running commands, shell commands are risk-graded and run in an OS sandbox on a host, tool output and MCP data are treated as untrusted, secrets are redacted, and every call is written to an append-only audit log (`audit.jsonl` in the agent store). [SECURITY.md](SECURITY.md) has the full model and how to report a vulnerability.
 
 ## Responsible use
 
-Core drives services you run and accounts you hold; it does not provide, host, index or recommend any content. Some optional integrations connect to downloaders, indexers (Prowlarr), cloud drives and third-party music services (SQMusic, and an unofficial NetEase API service you run yourself). Those integrations are conveniences for tools you already use.
+Thebe Agent drives services you run and accounts you hold; it does not provide, host, index, or recommend any content. Some optional integrations connect to downloaders, indexers (Prowlarr), cloud drives, and third-party music services (SQMusic, and an unofficial NetEase API service you run yourself). Those integrations are conveniences for tools you already use.
 
-You are responsible for what you ask Core to do with them: make sure you have the right to download, copy or store the material, and follow the laws where you live and the terms of the services you connect. The maintainers do not endorse or take responsibility for infringing use, and the software is provided as is, without warranty, under the [Apache-2.0 license](LICENSE). Downloads and other writes need your approval by default, and every call is recorded in the audit log, so you can see what ran.
+You are responsible for what you ask Thebe Agent to do with them: make sure you have the right to download, copy, or store the material, and follow the laws where you live and the terms of the services you connect. The maintainers do not endorse or take responsibility for infringing use, and the software is provided as is, without warranty, under the [Apache-2.0 license](LICENSE). Downloads and other writes need your approval by default, and every call is recorded in the audit log, so you can see what ran.
 
 ## Documentation
 
@@ -108,7 +113,7 @@ You are responsible for what you ask Core to do with them: make sure you have th
 | ----------------------------------------- | -------------------------------------------------------------- |
 | Models, services, MCP, sandboxing         | [Configuration](docs/configuration.en.md)                      |
 | Container, upgrade, backup, release check | [Deployment](docs/DEPLOYMENT.md)                               |
-| HTTP routes                               | [Core product HTTP](docs/CORE-PRODUCT-HTTP.md)                 |
+| HTTP routes                               | [Thebe Agent HTTP API](docs/CORE-PRODUCT-HTTP.md)              |
 | Using a service's own MCP server          | [Provider MCP](docs/PROVIDER-MCP.md)                           |
 | Changes                                   | [CHANGELOG.md](CHANGELOG.md)                                   |
 | Roadmap                                   | [ROADMAP.md](ROADMAP.md)                                       |
