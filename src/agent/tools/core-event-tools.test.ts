@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createCoreEventTools } from "./core-event-tools.ts";
+import { createCoreEventTools } from "./misc-tools.ts";
 import type { NormalizedEvent } from "../runtime/interface.ts";
 
 describe("Core event tools", () => {

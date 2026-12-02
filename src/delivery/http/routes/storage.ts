@@ -5,9 +5,9 @@ import {
   saveStorageConfig,
   storageConfigView,
 } from "../../../app/storage-config.ts";
-import { json, readJson } from "../json.ts";
-import { invalidBody, notFound } from "../parsing/errors.ts";
-import { PRODUCT_HTTP_PATH } from "../product-paths.ts";
+import { json, readJson } from "../http-helpers.ts";
+import { invalidBody, notFound } from "../parsing/parsing.ts";
+import { PRODUCT_HTTP_PATH } from "../http-helpers.ts";
 import type { ThebeHttpContext } from "../context.ts";
 
 /**

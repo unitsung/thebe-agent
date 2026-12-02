@@ -5,7 +5,7 @@ import type {
   SourceAdmission,
   Trigger,
 } from "../../agent/sources/types.ts";
-import { key } from "../../agent/tickets/ids.ts";
+import { key } from "../../agent/tickets/helpers.ts";
 
 export const GITHUB_SOURCE_ID = "github";
 

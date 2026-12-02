@@ -2,7 +2,7 @@ import { mkdtemp, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { key } from "./ids.ts";
+import { key } from "./helpers.ts";
 import { createTriggerFanoutDispositionStore } from "./fanout-disposition-store.ts";
 
 const triggerId = key("trigger", "fanout-disposition");

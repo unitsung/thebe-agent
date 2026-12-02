@@ -1,6 +1,6 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { key } from "../tickets/ids.ts";
+import { key } from "../tickets/helpers.ts";
 import type { AcceptMode, Policy, PolicyRule } from "./types.ts";
 
 export const MAX_RULES = 20;

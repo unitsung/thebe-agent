@@ -3,7 +3,7 @@ import type {
   ContainerInfoProvider,
   ContainerState,
 } from "../capabilities/containers.ts";
-import { key } from "../tickets/ids.ts";
+import { key } from "../tickets/helpers.ts";
 import type { Source, Trigger } from "./types.ts";
 
 /** Running containers that stop being up. */

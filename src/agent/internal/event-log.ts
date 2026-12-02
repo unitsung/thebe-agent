@@ -32,7 +32,7 @@ export function createEventLog(maxEvents = 5_000) {
   }
 
   function recentEvents(
-    limit = 200,
+    limit = 200
   ): Array<NormalizedEvent & { thebeSessionId: string }> {
     const out: Array<NormalizedEvent & { thebeSessionId: string }> = [];
     for (const [thebeSessionId, log] of logs) {

@@ -10,7 +10,11 @@ function response(data: unknown): Response {
 
 describe("OpenListBackgroundTaskProvider", () => {
   it("lists and normalizes OpenList task snapshots", async () => {
-    const requests: Array<{ url: string; method: string; authorization: string }> = [];
+    const requests: Array<{
+      url: string;
+      method: string;
+      authorization: string;
+    }> = [];
     const provider = new OpenListBackgroundTaskProvider({
       baseUrl: "https://openlist.test/",
       token: "openlist-token",
@@ -19,7 +23,9 @@ describe("OpenListBackgroundTaskProvider", () => {
         requests.push({
           url,
           method: init?.method ?? "GET",
-          authorization: String(new Headers(init?.headers).get("authorization")),
+          authorization: String(
+            new Headers(init?.headers).get("authorization")
+          ),
         });
         if (url.endsWith("/api/task/copy/undone")) {
           return response([
@@ -68,11 +74,13 @@ describe("OpenListBackgroundTaskProvider", () => {
           finishedAt: "2026-09-22T02:00:00Z",
           updatedAt: "2026-09-22T02:00:00Z",
         }),
-      ]),
+      ])
     );
     expect(requests.length).toBe(14);
     expect(requests.every((request) => request.method === "GET")).toBe(true);
-    expect(requests.every((request) => request.authorization === "openlist-token")).toBe(true);
+    expect(
+      requests.every((request) => request.authorization === "openlist-token")
+    ).toBe(true);
   });
 
   it("cancels a provider task by its stable product id", async () => {
@@ -88,6 +96,8 @@ describe("OpenListBackgroundTaskProvider", () => {
 
     await provider.stop("copy:copy-1");
 
-    expect(requests).toEqual(["POST https://openlist.test/api/task/copy/cancel?tid=copy-1"]);
+    expect(requests).toEqual([
+      "POST https://openlist.test/api/task/copy/cancel?tid=copy-1",
+    ]);
   });
 });

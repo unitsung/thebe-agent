@@ -8,7 +8,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import type { DeviceRegistry } from "../../delivery/http/devices.ts";
-import type { PushOutboxStatus } from "../../delivery/http/push-status.ts";
+import type { PushOutboxStatus } from "../../delivery/http/http-helpers.ts";
 import { pushEventMessage, type PushIdentity } from "./identity.ts";
 
 export type PushNotice = {
@@ -485,7 +485,9 @@ export function createPushNotifier(options: {
         (entry) => entry.outcome === "dropped"
       );
       const last = dropped.at(-1);
-      const lastDelivered = state.finished.findLast((entry) => entry.outcome === "delivered");
+      const lastDelivered = state.finished.findLast(
+        (entry) => entry.outcome === "delivered"
+      );
       const quotaResetsAt = state.quotaResetsAt;
       return {
         pending: state.entries.length,

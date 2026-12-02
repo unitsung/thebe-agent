@@ -1,4 +1,4 @@
-import { json, readJson } from "../json.ts";
+import { json, readJson } from "../http-helpers.ts";
 import { quiescedWrite, type ThebeHttpContext } from "../context.ts";
 import { parseDeviceCategories } from "../devices.ts";
 import { QuietHoursError } from "../../../agent/notifications/quiet-hours.ts";

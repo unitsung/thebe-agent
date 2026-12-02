@@ -2,6 +2,32 @@ import type { TuiMode } from "./rendering/adapter.ts";
 import type { ThebeAgent } from "../../agent/index.ts";
 import type { ThemeName } from "./theme.ts";
 
+// --- app.ts ---
+
+/**
+ * TUI delivery Interface. Implementation lives under src/delivery/tui/.
+ */
+export type { SlashCategory, ThebeSlashCommand } from "./commands/registry.ts";
+export {
+  SLASH_COMMANDS,
+  resolveSlashName,
+  THINKING_DESCRIPTIONS,
+} from "./commands/registry.ts";
+export {
+  formatTokens,
+  formatCwd,
+  formatCwdForFooter,
+  formatSessionTree,
+  renderStartScreen,
+} from "./display/display.ts";
+export { copyToClipboard, openBrowser } from "./display/display.ts";
+export { attachPromptInput, attachSelectList } from "./overlays/index.ts";
+export { parseModelRef, resolveListedProvider } from "./overlays/primitives.ts";
+export { attachThebeChat, type ChatHandle } from "./chat/controller.ts";
+export { startThebeTui } from "./chat/shell.ts";
+
+// --- types.ts ---
+
 export type ThebeTuiSend = (text: string) => Promise<string>;
 
 export type ThebeOAuthPairingCode = {

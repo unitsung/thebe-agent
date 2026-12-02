@@ -5,7 +5,7 @@ import { bootstrapThebe } from "../../app/bootstrap.ts";
 import { parseCliArgs } from "./args.ts";
 import { runCliCommand } from "./commands/dispatch.ts";
 import { isStorageCliCommand, runStorageCommand } from "./commands/storage.ts";
-import { startThebeTui } from "../tui/app.ts";
+import { startThebeTui } from "../tui/types.ts";
 import { loadThebeConfig } from "../tui/settings/config.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));

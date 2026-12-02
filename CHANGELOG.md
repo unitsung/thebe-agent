@@ -58,6 +58,7 @@ All notable changes to Thebe Core are documented here. The format is based on
 
 ### Changed
 
+- Consolidate over-fragmented helper modules across `adapters/`, `agent/security/`, `agent/tools/`, `agent/capabilities/`, `agent/tickets/`, `delivery/http/`, and `delivery/tui/` into cohesive module files while preserving `agent/runtime/interface.ts` zero-dependency isolation and notification adapter separation.
 - OpenList credentials now come from the `storage` section when it exists and
   also power STRM repair, cloud transfer, and background tasks, so the file
   tools and acquisition providers share one address. The

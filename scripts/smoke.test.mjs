@@ -38,7 +38,7 @@ describe("smoke helpers", () => {
         "--write",
         "--timeout-ms",
         "5000",
-      ]),
+      ])
     ).toMatchObject({
       baseUrl: "https://thebe.example.ts.net",
       token: "secret",
@@ -55,7 +55,9 @@ describe("smoke helpers", () => {
 
   it("finds the listen URL in serve output", () => {
     expect(
-      parseListenLine("THEBE_LISTEN http://127.0.0.1:8799 (0.1.0) bind=127.0.0.1:8799\n"),
+      parseListenLine(
+        "THEBE_LISTEN http://127.0.0.1:8799 (0.1.0) bind=127.0.0.1:8799\n"
+      )
     ).toBe("http://127.0.0.1:8799");
     expect(parseListenLine("boot noise only")).toBeUndefined();
   });
@@ -65,13 +67,16 @@ describe("smoke helpers", () => {
   });
 
   it("builds an authorized request with a Host override and JSON body", () => {
-    const { options, payload, protocol } = requestOptions("http://127.0.0.1:8787", {
-      method: "PATCH",
-      path: "/v1/settings/agent?x=1",
-      token: "secret",
-      hostHeader: "rebind.evil.example",
-      body: { autoCompact: false },
-    });
+    const { options, payload, protocol } = requestOptions(
+      "http://127.0.0.1:8787",
+      {
+        method: "PATCH",
+        path: "/v1/settings/agent?x=1",
+        token: "secret",
+        hostHeader: "rebind.evil.example",
+        body: { autoCompact: false },
+      }
+    );
 
     expect(protocol).toBe("http:");
     expect(options.method).toBe("PATCH");
@@ -86,9 +91,12 @@ describe("smoke helpers", () => {
   });
 
   it("selects https for a TLS deployment and omits the token when absent", () => {
-    const { protocol, transport, options } = requestOptions("https://thebe.example.ts.net", {
-      path: "/v1/health",
-    });
+    const { protocol, transport, options } = requestOptions(
+      "https://thebe.example.ts.net",
+      {
+        path: "/v1/health",
+      }
+    );
     expect(protocol).toBe("https:");
     expect(typeof transport.request).toBe("function");
     expect(options.port).toBeUndefined();
@@ -111,7 +119,12 @@ describe("smoke helpers", () => {
   it("builds a production environment for the spawned Core", () => {
     const dirs = makeTempDirs("thebe-smoke-test-");
     try {
-      const env = coreEnv({ dirs, token: "secret", port: 8899, allowedHosts: "thebe.local" });
+      const env = coreEnv({
+        dirs,
+        token: "secret",
+        port: 8899,
+        allowedHosts: "thebe.local",
+      });
       expect(env).toMatchObject({
         NODE_ENV: "production",
         THEBE_HOST: "127.0.0.1",

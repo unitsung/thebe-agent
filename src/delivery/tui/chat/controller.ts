@@ -23,10 +23,10 @@ import {
 } from "../theme.ts";
 import { loadThebeConfig, saveThebeConfig } from "../settings/config.ts";
 import { slashCommandsForAutocomplete } from "../commands/registry.ts";
-import { getGitBranch, renderStartScreen } from "../display/format.ts";
-import { FooterDock } from "../display/footer.ts";
+import { getGitBranch, renderStartScreen } from "../display/display.ts";
+import { FooterDock } from "../display/display.ts";
 import { formatFooterLines } from "./footer.ts";
-import { readMarkdownSource } from "../display/markdown-source.ts";
+import { readMarkdownSource } from "../display/display.ts";
 import { makeReplyMarkdown } from "./transcript.ts";
 import { dispatchSlash, type SlashHost } from "../commands/index.ts";
 import { runCustomProviderWizard as runCustomProviderWizardFlow } from "../auth/wizard.ts";
@@ -46,10 +46,17 @@ export type ChatHandle = {
   toggleThinking: () => void;
   toggleTools: () => void;
   dispose: () => void;
-  getSessionState: () => { sessionId: string | undefined; title: string | undefined; model: string };
+  getSessionState: () => {
+    sessionId: string | undefined;
+    title: string | undefined;
+    model: string;
+  };
 };
 
-export function attachThebeChat(tui: TUI, options: ThebeTuiOptions): ChatHandle {
+export function attachThebeChat(
+  tui: TUI,
+  options: ThebeTuiOptions
+): ChatHandle {
   const agent = options.agent;
   const state = new ChatState(options);
   const workspacePath = options.cwd ?? agent?.workspacePath ?? process.cwd();
@@ -60,18 +67,25 @@ export function attachThebeChat(tui: TUI, options: ThebeTuiOptions): ChatHandle 
   }
 
   const cachedBranch = getGitBranch(workspacePath);
-  const startScreen = new Text(renderStartScreen({
-    version: options.version ?? "0.1.0",
-    model: state.currentModel,
-    cwd: workspacePath,
-    branch: cachedBranch,
-    width: tui.terminal?.columns ?? process.stdout.columns ?? 80,
-    sessionTitle: state.sessionTitle,
-  }));
+  const startScreen = new Text(
+    renderStartScreen({
+      version: options.version ?? "0.1.0",
+      model: state.currentModel,
+      cwd: workspacePath,
+      branch: cachedBranch,
+      width: tui.terminal?.columns ?? process.stdout.columns ?? 80,
+      sessionTitle: state.sessionTitle,
+    })
+  );
   tui.addChild(startScreen);
 
   const editor = new Editor(tui, getTuiTheme(state.currentTheme).editor);
-  editor.setAutocompleteProvider(new CombinedAutocompleteProvider(slashCommandsForAutocomplete(), workspacePath));
+  editor.setAutocompleteProvider(
+    new CombinedAutocompleteProvider(
+      slashCommandsForAutocomplete(),
+      workspacePath
+    )
+  );
   tui.addChild(editor);
   tui.setFocus(editor);
   const footerText = new FooterDock();
@@ -93,24 +107,26 @@ export function attachThebeChat(tui: TUI, options: ThebeTuiOptions): ChatHandle 
     const width = tui.terminal?.columns ?? process.stdout.columns ?? 80;
     const home = process.env.HOME || process.env.USERPROFILE;
     const isMenuOpen = editor.isShowingAutocomplete?.() ?? false;
-    footerText.setText(formatFooterLines({
-      width,
-      cwd: workspacePath,
-      home,
-      branch: cachedBranch,
-      sessionTitle: state.sessionTitle,
-      inputTokens: state.cumulativeInputTokens,
-      outputTokens: state.cumulativeOutputTokens,
-      contextUsed: state.contextTokensUsed,
-      contextWindow: state.contextWindowTotal,
-      model: state.currentModel,
-      thinking: state.currentThinking,
-      isResponding: state.isResponding,
-      activeToolName: state.activeToolName,
-      isBashMode: state.isBashMode,
-      isExecutingBash: state.isExecutingBash,
-      isMenuOpen,
-    }).join("\n"));
+    footerText.setText(
+      formatFooterLines({
+        width,
+        cwd: workspacePath,
+        home,
+        branch: cachedBranch,
+        sessionTitle: state.sessionTitle,
+        inputTokens: state.cumulativeInputTokens,
+        outputTokens: state.cumulativeOutputTokens,
+        contextUsed: state.contextTokensUsed,
+        contextWindow: state.contextWindowTotal,
+        model: state.currentModel,
+        thinking: state.currentThinking,
+        isResponding: state.isResponding,
+        activeToolName: state.activeToolName,
+        isBashMode: state.isBashMode,
+        isExecutingBash: state.isExecutingBash,
+        isMenuOpen,
+      }).join("\n")
+    );
     tui.requestRender();
   };
 
@@ -119,11 +135,15 @@ export function attachThebeChat(tui: TUI, options: ThebeTuiOptions): ChatHandle 
   const notice = (text: string): void => {
     if (state.disposed) return;
     const width = tui.terminal?.columns ?? process.stdout.columns ?? 80;
-    const fitted = text.split("\n").map((line) => truncateToWidth(line, width, "")).join("\n");
+    const fitted = text
+      .split("\n")
+      .map((line) => truncateToWidth(line, width, ""))
+      .join("\n");
     events.insertBeforeFooter(new Text(chalk.dim(fitted)));
   };
 
-  const getActiveSelectListTheme = (): SelectListTheme => getTuiTheme(state.currentTheme).selectList;
+  const getActiveSelectListTheme = (): SelectListTheme =>
+    getTuiTheme(state.currentTheme).selectList;
   let sessions!: SessionDriver;
   const tasks = new TaskPresenter({
     tui,
@@ -189,29 +209,58 @@ export function attachThebeChat(tui: TUI, options: ThebeTuiOptions): ChatHandle 
     tui,
     editor,
     options,
-    get agent() { return agent; },
-    get sessionId() { return state.sessionId; },
-    set sessionId(value) { sessions.switchSession(value); },
-    get sessionTitle() { return state.sessionTitle; },
-    set sessionTitle(value) { state.sessionTitle = value; },
-    get currentModel() { return state.currentModel; },
-    set currentModel(value) { state.currentModel = value; },
-    get currentThinking() { return state.currentThinking; },
+    get agent() {
+      return agent;
+    },
+    get sessionId() {
+      return state.sessionId;
+    },
+    set sessionId(value) {
+      sessions.switchSession(value);
+    },
+    get sessionTitle() {
+      return state.sessionTitle;
+    },
+    set sessionTitle(value) {
+      state.sessionTitle = value;
+    },
+    get currentModel() {
+      return state.currentModel;
+    },
+    set currentModel(value) {
+      state.currentModel = value;
+    },
+    get currentThinking() {
+      return state.currentThinking;
+    },
     set currentThinking(value) {
       state.currentThinking = value;
       state.thinkingInfo = { ...state.thinkingInfo, level: value };
     },
-    get currentTheme() { return state.currentTheme; },
-    set currentTheme(value) { state.currentTheme = value; },
-    get contextTokensUsed() { return state.contextTokensUsed; },
-    get contextWindowTotal() { return state.contextWindowTotal; },
-    get pendingPermissionId() { return state.pendingPermissionId; },
-    set pendingPermissionId(value) { state.pendingPermissionId = value; },
+    get currentTheme() {
+      return state.currentTheme;
+    },
+    set currentTheme(value) {
+      state.currentTheme = value;
+    },
+    get contextTokensUsed() {
+      return state.contextTokensUsed;
+    },
+    get contextWindowTotal() {
+      return state.contextWindowTotal;
+    },
+    get pendingPermissionId() {
+      return state.pendingPermissionId;
+    },
+    set pendingPermissionId(value) {
+      state.pendingPermissionId = value;
+    },
     children: tui.children,
     footerText,
     notice,
     ensureSession: () => sessions.ensureSession(),
-    loadAndDisplaySessionHistory: (id) => sessions.loadAndDisplaySessionHistory(id),
+    loadAndDisplaySessionHistory: (id) =>
+      sessions.loadAndDisplaySessionHistory(id),
     clearMessagesView: () => events.clearMessagesView(),
     refreshContextUsage: () => sessions.refreshContextUsage(),
     updateFooter,
@@ -222,7 +271,8 @@ export function attachThebeChat(tui: TUI, options: ThebeTuiOptions): ChatHandle 
     setThinkingLevel: (level) => sessions.setThinkingLevel(level),
     applyTheme: (name, persist = true) => applyTheme(name, persist),
     applyModel: (id, selected) => applyModel(id, selected),
-    insertBeforeFooter: (component) => events.insertBeforeFooter(component as never),
+    insertBeforeFooter: (component) =>
+      events.insertBeforeFooter(component as never),
     makeMarkdown,
     getActiveSelectListTheme,
     runCustomProviderWizard: (initial) => runCustomProviderWizard(initial),
@@ -238,7 +288,9 @@ export function attachThebeChat(tui: TUI, options: ThebeTuiOptions): ChatHandle 
   async function applyTheme(name: ThemeName, persist = true): Promise<void> {
     if (state.disposed) return;
     state.currentTheme = name;
-    try { initTheme(name, false); } catch {}
+    try {
+      initTheme(name, false);
+    } catch {}
     (editor as unknown as { theme: unknown }).theme = getTuiTheme(name).editor;
     updateEditorBorderColor();
     for (const child of tui.children) child.invalidate?.();
@@ -253,31 +305,55 @@ export function attachThebeChat(tui: TUI, options: ThebeTuiOptions): ChatHandle 
     tui.requestRender();
   }
 
-  async function applyModel(id: string, selected: { providerId: string; modelId: string; displayName?: string }): Promise<void> {
+  async function applyModel(
+    id: string,
+    selected: { providerId: string; modelId: string; displayName?: string }
+  ): Promise<void> {
     if (!agent) return;
-    await agent.setModel(id, { providerId: selected.providerId, modelId: selected.modelId });
+    await agent.setModel(id, {
+      providerId: selected.providerId,
+      modelId: selected.modelId,
+    });
     await sessions.syncThinkingLevel(id);
     state.currentModel = `${selected.providerId}/${selected.modelId}`;
     void sessions.refreshContextUsage();
     updateFooter();
-    notice(`switched model to ${state.currentModel} (${selected.displayName ?? selected.modelId})`);
+    notice(
+      `switched model to ${state.currentModel} (${selected.displayName ?? selected.modelId})`
+    );
   }
 
-  async function runCustomProviderWizard(initialProviderId?: string): Promise<{ providerId: string; modelId: string } | null> {
+  async function runCustomProviderWizard(
+    initialProviderId?: string
+  ): Promise<{ providerId: string; modelId: string } | null> {
     if (!agent) return null;
-    return runCustomProviderWizardFlow({ tui, editor, agent, notice, getActiveSelectListTheme }, initialProviderId);
+    return runCustomProviderWizardFlow(
+      { tui, editor, agent, notice, getActiveSelectListTheme },
+      initialProviderId
+    );
   }
 
-  async function afterProviderLoggedIn(providerId: string, actionLabel: string, preferredModelId?: string): Promise<void> {
+  async function afterProviderLoggedIn(
+    providerId: string,
+    actionLabel: string,
+    preferredModelId?: string
+  ): Promise<void> {
     if (!agent || !state.sessionId) return notice(actionLabel);
     const models = await agent.listAvailableModels({ providerId });
-    if (models.length === 0) return notice(`${actionLabel}. no models available for ${providerId}; use /model after models appear`);
-    const target = (preferredModelId ? models.find((model) => model.modelId === preferredModelId) : undefined) ?? models[0]!;
+    if (models.length === 0)
+      return notice(
+        `${actionLabel}. no models available for ${providerId}; use /model after models appear`
+      );
+    const target =
+      (preferredModelId
+        ? models.find((model) => model.modelId === preferredModelId)
+        : undefined) ?? models[0]!;
     await applyModel(state.sessionId, target);
     notice(`${actionLabel}. selected ${target.providerId}/${target.modelId}`);
   }
 
-  const handleSlash = (raw: string): Promise<boolean> => dispatchSlash(host, raw);
+  const handleSlash = (raw: string): Promise<boolean> =>
+    dispatchSlash(host, raw);
   const input = new InputController({
     tui,
     editor,
@@ -301,7 +377,8 @@ export function attachThebeChat(tui: TUI, options: ThebeTuiOptions): ChatHandle 
   sessions.switchSession(state.sessionId);
   void sessions.refreshContextUsage();
   updateFooter();
-  if (state.sessionId && agent) void sessions.loadAndDisplaySessionHistory(state.sessionId);
+  if (state.sessionId && agent)
+    void sessions.loadAndDisplaySessionHistory(state.sessionId);
 
   return {
     editor,
@@ -321,6 +398,10 @@ export function attachThebeChat(tui: TUI, options: ThebeTuiOptions): ChatHandle 
       tasks.dispose();
       events.clearMessagesView();
     },
-    getSessionState: () => ({ sessionId: state.sessionId, title: state.sessionTitle, model: state.currentModel }),
+    getSessionState: () => ({
+      sessionId: state.sessionId,
+      title: state.sessionTitle,
+      model: state.currentModel,
+    }),
   };
 }

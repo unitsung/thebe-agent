@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { createTicketChannelNotifier } from "./delivery.ts";
 import type { ChannelAdapter, ChannelSendInput } from "./types.ts";
 import { createTicketStore } from "../tickets/store.ts";
-import { key } from "../tickets/ids.ts";
+import { key } from "../tickets/helpers.ts";
 import type { Trigger } from "../sources/types.ts";
 
 const channel = {

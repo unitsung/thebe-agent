@@ -5,7 +5,7 @@ import {
   CARD_EXAMPLES,
   CARDS_CONTRACT_PATH,
   cardCatalogPrompt,
-} from "./cards.ts";
+} from "./misc.ts";
 
 const contractFile = new URL(
   `../../../${CARDS_CONTRACT_PATH}`,

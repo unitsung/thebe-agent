@@ -1,7 +1,7 @@
 import { truncateToWidth, visibleWidth } from "../rendering/adapter.ts";
 import { chalk } from "../theme.ts";
-import { formatTokens, formatCwdForFooter } from "../display/format.ts";
-import { parseModelRef } from "../overlays/model-ref.ts";
+import { formatTokens, formatCwdForFooter } from "../display/display.ts";
+import { parseModelRef } from "../overlays/primitives.ts";
 
 export type ChatFooterState = {
   width: number;
@@ -91,7 +91,7 @@ export function formatFooterLines(state: ChatFooterState): string[] {
 
   if (totalNeeded <= width) {
     const padding = " ".repeat(
-      Math.max(0, width - statsLeftWidth - rightSideWidth),
+      Math.max(0, width - statsLeftWidth - rightSideWidth)
     );
     statsLine = chalk.dim(statsLeft) + padding + chalk.dim(rightSide);
   } else {
@@ -104,13 +104,17 @@ export function formatFooterLines(state: ChatFooterState): string[] {
         const truncatedModel = truncateToWidth(modelId, availableForModel, "…");
         const fittedRight = `${truncatedModel}${thinkingSuffix}`;
         const padding = " ".repeat(
-          Math.max(0, width - statsLeftWidth - visibleWidth(fittedRight)),
+          Math.max(0, width - statsLeftWidth - visibleWidth(fittedRight))
         );
         statsLine = chalk.dim(statsLeft) + padding + chalk.dim(fittedRight);
       } else {
-        const truncatedRight = truncateToWidth(rightSide, availableForRight, "");
+        const truncatedRight = truncateToWidth(
+          rightSide,
+          availableForRight,
+          ""
+        );
         const padding = " ".repeat(
-          Math.max(0, width - statsLeftWidth - visibleWidth(truncatedRight)),
+          Math.max(0, width - statsLeftWidth - visibleWidth(truncatedRight))
         );
         statsLine = chalk.dim(statsLeft) + padding + chalk.dim(truncatedRight);
       }

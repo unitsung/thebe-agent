@@ -1,13 +1,20 @@
-import { CAPABILITY_INVOKE_TYPE_RUN, parseCapabilityInvokeMode } from "../../../agent/capabilities/invoke.ts";
+import {
+  CAPABILITY_INVOKE_TYPE_RUN,
+  parseCapabilityInvokeMode,
+} from "../../../agent/capabilities/misc.ts";
 import { toProductCapability } from "../../../agent/extensions/product.ts";
-import { agentUnavailable, quiescedWrite, type ThebeHttpContext } from "../context.ts";
-import { json, readJson } from "../json.ts";
-import { agentError, notFound } from "../parsing/errors.ts";
-import { PRODUCT_HTTP_PATH, PRODUCT_HTTP_SEGMENT } from "../product-paths.ts";
+import {
+  agentUnavailable,
+  quiescedWrite,
+  type ThebeHttpContext,
+} from "../context.ts";
+import { json, readJson } from "../http-helpers.ts";
+import { agentError, notFound } from "../parsing/parsing.ts";
+import { PRODUCT_HTTP_PATH, PRODUCT_HTTP_SEGMENT } from "../http-helpers.ts";
 import { capabilityRunEventStream } from "../protocol/sse.ts";
 
 export async function handleCapabilityRoutes(
-  context: ThebeHttpContext,
+  context: ThebeHttpContext
 ): Promise<Response | undefined> {
   if (!context.path.startsWith(PRODUCT_HTTP_PATH.capabilities)) {
     return undefined;
@@ -16,7 +23,9 @@ export async function handleCapabilityRoutes(
   const { request, parts, agent } = context;
   try {
     if (request.method === "GET" && parts.length === 2) {
-      const capabilities = (await agent.listCapabilities()).map(toProductCapability);
+      const capabilities = (await agent.listCapabilities()).map(
+        toProductCapability
+      );
       return json({ capabilities });
     }
     if (
@@ -59,11 +68,16 @@ export async function handleCapabilityRoutes(
         arguments: body.arguments ?? body.args ?? {},
         mode: parseCapabilityInvokeMode(body.mode),
         resource:
-          body.resource && typeof body.resource === "object" && !Array.isArray(body.resource)
+          body.resource &&
+          typeof body.resource === "object" &&
+          !Array.isArray(body.resource)
             ? (body.resource as Record<string, unknown>)
             : undefined,
       });
-      return json(result, result.type === CAPABILITY_INVOKE_TYPE_RUN ? 202 : 200);
+      return json(
+        result,
+        result.type === CAPABILITY_INVOKE_TYPE_RUN ? 202 : 200
+      );
     }
     return undefined;
   } catch (error) {

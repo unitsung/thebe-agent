@@ -17,7 +17,7 @@ export function appendActivity(
   run: ActivityRun,
   activity: Omit<SubagentActivity, "id" | "at">,
   now: () => Date,
-  merge = false,
+  merge = false
 ): void {
   const entries = run.activity ?? (run.activity = []);
   const previous = entries.at(-1);
@@ -29,7 +29,7 @@ export function appendActivity(
     if (activity.detail !== undefined) {
       previous.detail = boundedText(
         `${previous.detail ?? ""}${activity.detail}`,
-        MAX_ACTIVITY_DETAIL_CHARS,
+        MAX_ACTIVITY_DETAIL_CHARS
       );
     }
     previous.at = now().toISOString();
@@ -56,13 +56,13 @@ export function appendActivity(
 export function recordEvent(
   run: ActivityRun,
   event: NormalizedEvent,
-  now: () => Date,
+  now: () => Date
 ): void {
   switch (event.type) {
     case "text_delta":
       run.responseText = boundedText(
         `${run.responseText ?? ""}${event.text}`,
-        MAX_RESPONSE_CHARS,
+        MAX_RESPONSE_CHARS
       );
       appendActivity(run, { kind: "response", title: "responding" }, now, true);
       break;
@@ -71,7 +71,7 @@ export function recordEvent(
         run,
         { kind: "thinking", title: "thinking", detail: event.text },
         now,
-        true,
+        true
       );
       break;
     case "tool_start":
@@ -84,7 +84,7 @@ export function recordEvent(
           detailKind: "input",
           detail: event.args === undefined ? undefined : safeJson(event.args),
         },
-        now,
+        now
       );
       break;
     case "tool_update":
@@ -99,7 +99,7 @@ export function recordEvent(
             event.text ||
             (event.args === undefined ? undefined : safeJson(event.args)),
         },
-        now,
+        now
       );
       break;
     case "tool_end":
@@ -113,7 +113,7 @@ export function recordEvent(
           detailKind: "output",
           detail: event.text,
         },
-        now,
+        now
       );
       break;
     case "tool_watchdog_timeout":
@@ -127,7 +127,7 @@ export function recordEvent(
           detailKind: "output",
           detail: `tool watchdog timeout after ${event.elapsedMs}ms`,
         },
-        now,
+        now
       );
       break;
     case "permission_requested":
@@ -138,14 +138,14 @@ export function recordEvent(
           title: `${event.toolName} awaiting approval`,
           detail: event.argsSummary,
         },
-        now,
+        now
       );
       break;
     case "turn_end":
       appendActivity(
         run,
         { kind: "status", title: `turn ${run.turns}/${run.maxTurns} complete` },
-        now,
+        now
       );
       break;
     case "compaction_start":
@@ -161,14 +161,14 @@ export function recordEvent(
             : "compaction complete",
           detail: event.errorMessage,
         },
-        now,
+        now
       );
       break;
     case "error":
       appendActivity(
         run,
         { kind: "error", title: "runtime error", detail: event.message },
-        now,
+        now
       );
       break;
     case "interrupted":
@@ -189,7 +189,7 @@ function upsertToolActivity(
     detailKind: NonNullable<SubagentActivity["detailKind"]>;
     detail?: string;
   },
-  now: () => Date,
+  now: () => Date
 ): void {
   const entries = run.activity ?? (run.activity = []);
   const existing = [...entries]
@@ -207,7 +207,7 @@ function upsertToolActivity(
         detailKind: update.detailKind,
         detail: update.detail,
       },
-      now,
+      now
     );
     return;
   }
@@ -241,13 +241,14 @@ export function migrateLegacyToolDetail(entry: SubagentActivity): void {
       : entry.detailKind === "progress"
         ? entry.progress
         : entry.output;
-  if (current === undefined) setToolDetail(entry, entry.detailKind, entry.detail);
+  if (current === undefined)
+    setToolDetail(entry, entry.detailKind, entry.detail);
 }
 
 function setToolDetail(
   entry: SubagentActivity,
   kind: SubagentActivityDetailKind | undefined,
-  value: string,
+  value: string
 ): void {
   if (kind === "input") entry.input = value;
   else if (kind === "progress") entry.progress = value;

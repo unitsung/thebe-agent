@@ -3,10 +3,10 @@ import {
   PERMISSION_RESPONSES,
 } from "../../../agent/runtime/interface.ts";
 import { quiescedWrite, type ThebeHttpContext } from "../context.ts";
-import { asObject, asStringMap, json, readJson } from "../json.ts";
-import { promptBodyError, agentError } from "../parsing/errors.ts";
-import { asMember, parseThinkingLevel } from "../parsing/query.ts";
-import { readPromptBody } from "../parsing/prompt.ts";
+import { asObject, asStringMap, json, readJson } from "../http-helpers.ts";
+import { promptBodyError, agentError } from "../parsing/parsing.ts";
+import { asMember, parseThinkingLevel } from "../parsing/parsing.ts";
+import { readPromptBody } from "../parsing/parsing.ts";
 import {
   PERMISSION_MODES,
   parsePermissionMode,

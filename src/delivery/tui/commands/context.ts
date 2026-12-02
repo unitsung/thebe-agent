@@ -7,7 +7,7 @@ import type {
 } from "../../../agent/index.ts";
 import type { ThemeName } from "../theme.ts";
 import type { ThebeTuiOptions } from "../types.ts";
-import type { FooterDock } from "../display/footer.ts";
+import type { FooterDock } from "../display/display.ts";
 import type { GoalEvent, GoalRun } from "../../../agent/index.ts";
 
 export type SlashHost = {
@@ -37,18 +37,18 @@ export type SlashHost = {
   applyTheme: (name: ThemeName, persist?: boolean) => Promise<void>;
   applyModel: (
     id: string,
-    selected: { providerId: string; modelId: string; displayName?: string },
+    selected: { providerId: string; modelId: string; displayName?: string }
   ) => Promise<void>;
   insertBeforeFooter: (child: unknown) => void;
   makeMarkdown: (text: string) => Markdown;
   getActiveSelectListTheme: () => import("../rendering/adapter.ts").SelectListTheme;
   runCustomProviderWizard: (
-    initialProviderId?: string,
+    initialProviderId?: string
   ) => Promise<{ providerId: string; modelId: string } | null>;
   afterProviderLoggedIn: (
     providerId: string,
     actionLabel: string,
-    preferredModelId?: string,
+    preferredModelId?: string
   ) => Promise<void>;
   updateGoalStatus: (run: GoalRun, event?: GoalEvent) => void;
   watchGoal: (thebeSessionId: string) => void;

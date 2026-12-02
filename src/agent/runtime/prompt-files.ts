@@ -1,12 +1,11 @@
 import { readFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
-import type { PromptFile } from "./interface.ts";
-import { isInlineTextFile } from "./interface.ts";
+import { isInlineTextFile, type PromptFile } from "./interface.ts";
 
 /** Decode base64 or read a path and return the selected line range. */
 export function renderLinesSnippet(
   file: PromptFile,
-  cwd = process.cwd(),
+  cwd = process.cwd()
 ): string {
   const name = file.path ?? file.filename ?? "attachment";
   const start = Math.max(1, file.lineRange?.start ?? 1);
@@ -42,10 +41,7 @@ export function isInlineTextAttachment(file: PromptFile): boolean {
   );
 }
 
-function decodeFileText(
-  file: PromptFile,
-  cwd: string,
-): string | undefined {
+function decodeFileText(file: PromptFile, cwd: string): string | undefined {
   if (file.data) {
     try {
       return Buffer.from(file.data, "base64").toString("utf8");

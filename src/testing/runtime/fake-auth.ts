@@ -1,4 +1,7 @@
-import type { RuntimeAuth, RuntimeProvider } from "../../agent/runtime/interface.ts";
+import type {
+  RuntimeAuth,
+  RuntimeProvider,
+} from "../../agent/runtime/interface.ts";
 import { FAKE_RUNTIME_PROVIDERS } from "./fixtures.ts";
 import { httpError } from "../../agent/types.ts";
 
@@ -20,7 +23,8 @@ export function createFakeRuntimeAuth(state: FakeAuthState): RuntimeAuth {
     async authorizeOAuth(providerId, options) {
       if (
         !options?.force &&
-        (state.apiKeys.has(providerId) || state.oauthLogins.includes(providerId))
+        (state.apiKeys.has(providerId) ||
+          state.oauthLogins.includes(providerId))
       ) {
         return { providerId, connected: true as const };
       }
@@ -60,7 +64,8 @@ export function createFakeRuntimeAuth(state: FakeAuthState): RuntimeAuth {
     async check(providerId: string) {
       return {
         ok:
-          state.apiKeys.has(providerId) || state.oauthLogins.includes(providerId),
+          state.apiKeys.has(providerId) ||
+          state.oauthLogins.includes(providerId),
       };
     },
     async listProviders(): Promise<RuntimeProvider[]> {
@@ -68,13 +73,14 @@ export function createFakeRuntimeAuth(state: FakeAuthState): RuntimeAuth {
         ...provider,
         oauthPending: state.oauthPending.has(provider.id),
         authStatus:
-          state.apiKeys.has(provider.id) || state.oauthLogins.includes(provider.id)
+          state.apiKeys.has(provider.id) ||
+          state.oauthLogins.includes(provider.id)
             ? ("connected" as const)
             : ("missing" as const),
       }));
     },
     async testProvider(
-      providerId: string,
+      providerId: string
     ): Promise<{ ok: boolean; message?: string }> {
       const ok =
         state.apiKeys.has(providerId) || state.oauthLogins.includes(providerId);

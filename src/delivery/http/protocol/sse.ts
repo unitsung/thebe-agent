@@ -4,8 +4,8 @@ import {
   type NormalizedEvent,
   type ThebeAgent,
 } from "../../../agent/index.ts";
-import { json } from "../json.ts";
-import type { TicketExecutionLog } from "../../../agent/tickets/log.ts";
+import { json } from "../http-helpers.ts";
+import type { TicketExecutionLog } from "../../../agent/tickets/helpers.ts";
 
 export const APPROVAL_EVENT_POLL_MS = 1_000;
 export const APPROVAL_EVENT_HEARTBEAT_MS = 15_000;

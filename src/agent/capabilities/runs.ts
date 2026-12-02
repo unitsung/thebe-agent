@@ -1,5 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  readdir,
+  readFile,
+  rename,
+  unlink,
+  writeFile,
+} from "node:fs/promises";
 import { join } from "node:path";
 import {
   CAPABILITY_RUN_STATUS_INTERRUPTED,
@@ -8,7 +15,7 @@ import {
   CAPABILITY_RUN_RECOVERY_STATES,
   type CapabilityRun,
   type CapabilityRunStatus,
-} from "./invoke.ts";
+} from "./misc.ts";
 
 export const DEFAULT_CAPABILITY_RUN_RETENTION = 100;
 export const CAPABILITY_RUN_INTERRUPTED_ERROR =
@@ -53,7 +60,7 @@ export function createCapabilityRunStore(options: {
     let names: string[] = [];
     try {
       names = (await readdir(options.dir)).filter(
-        (name) => name.endsWith(".json") && !name.endsWith(".tmp.json"),
+        (name) => name.endsWith(".json") && !name.endsWith(".tmp.json")
       );
     } catch {
       return;
@@ -104,7 +111,7 @@ export function createCapabilityRunStore(options: {
     const target = join(options.dir, `${run.runId}.json`);
     const temp = join(
       options.dir,
-      `${run.runId}.${process.pid}.${randomUUID()}.tmp.json`,
+      `${run.runId}.${process.pid}.${randomUUID()}.tmp.json`
     );
     const stored: StoredCapabilityRun = { ownerId, run };
     await writeFile(temp, `${JSON.stringify(stored)}\n`, "utf8");
@@ -149,7 +156,12 @@ export function createCapabilityRunStore(options: {
     async list(): Promise<CapabilityRun[]> {
       await ensureLoaded();
       return [...memory.values()]
-        .sort((a, b) => compareTimestamp(b.updatedAt ?? b.createdAt, a.updatedAt ?? a.createdAt))
+        .sort((a, b) =>
+          compareTimestamp(
+            b.updatedAt ?? b.createdAt,
+            a.updatedAt ?? a.createdAt
+          )
+        )
         .map((run) => ({ ...run }));
     },
   };
@@ -197,13 +209,17 @@ function assertValidRun(run: CapabilityRun): void {
   }
   if (
     run.resource !== undefined &&
-    (typeof run.resource !== "object" || run.resource === null || Array.isArray(run.resource))
+    (typeof run.resource !== "object" ||
+      run.resource === null ||
+      Array.isArray(run.resource))
   ) {
     throw new Error("capability run resource must be an object");
   }
 }
 
-async function readStoredRun(path: string): Promise<StoredCapabilityRun | undefined> {
+async function readStoredRun(
+  path: string
+): Promise<StoredCapabilityRun | undefined> {
   let text: string;
   try {
     text = await readFile(path, "utf8");
@@ -212,12 +228,13 @@ async function readStoredRun(path: string): Promise<StoredCapabilityRun | undefi
   }
   try {
     const parsed = JSON.parse(text) as unknown;
-    const stored = isRecord(parsed) && isRecord(parsed.run)
-      ? {
-          ownerId: typeof parsed.ownerId === "string" ? parsed.ownerId : "",
-          run: parsed.run,
-        }
-      : { ownerId: "", run: parsed };
+    const stored =
+      isRecord(parsed) && isRecord(parsed.run)
+        ? {
+            ownerId: typeof parsed.ownerId === "string" ? parsed.ownerId : "",
+            run: parsed.run,
+          }
+        : { ownerId: "", run: parsed };
     if (!isRecord(stored.run)) return undefined;
     const run = stored.run as Partial<CapabilityRun>;
     if (

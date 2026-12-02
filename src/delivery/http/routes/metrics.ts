@@ -1,8 +1,8 @@
 import { summarizeMetrics } from "../../../agent/metrics/summary.ts";
 import type { AuditRecord } from "../../../agent/security/audit/audit-log.ts";
 import { agentUnavailable, type ThebeHttpContext } from "../context.ts";
-import { json } from "../json.ts";
-import { invalidBody } from "../parsing/errors.ts";
+import { json } from "../http-helpers.ts";
+import { invalidBody } from "../parsing/parsing.ts";
 
 const DEFAULT_DAYS = 30;
 const MAX_DAYS = 365;

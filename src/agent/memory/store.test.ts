@@ -6,7 +6,10 @@ import { emptyMemory } from "./memory.ts";
 import { createJsonMemoryStore } from "./store.ts";
 
 function memoryPath(): string {
-  return join(mkdtempSync(join(tmpdir(), "thebe-memory-store-")), "memory.json");
+  return join(
+    mkdtempSync(join(tmpdir(), "thebe-memory-store-")),
+    "memory.json"
+  );
 }
 
 describe("memory store", () => {

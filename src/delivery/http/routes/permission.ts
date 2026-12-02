@@ -4,13 +4,13 @@ import {
   type PermissionRememberScope,
 } from "../../../agent/runtime/interface.ts";
 import { agentUnavailable, type ThebeHttpContext } from "../context.ts";
-import { json, readJson } from "../json.ts";
-import { agentError, notFound } from "../parsing/errors.ts";
-import { asMember } from "../parsing/query.ts";
-import { PRODUCT_HTTP_PATH, PRODUCT_HTTP_SEGMENT } from "../product-paths.ts";
+import { json, readJson } from "../http-helpers.ts";
+import { agentError, notFound } from "../parsing/parsing.ts";
+import { asMember } from "../parsing/parsing.ts";
+import { PRODUCT_HTTP_PATH, PRODUCT_HTTP_SEGMENT } from "../http-helpers.ts";
 
 export async function handlePermissionRoutes(
-  context: ThebeHttpContext,
+  context: ThebeHttpContext
 ): Promise<Response | undefined> {
   if (!context.path.startsWith(PRODUCT_HTTP_PATH.permissions)) {
     return undefined;
@@ -36,12 +36,16 @@ export async function handlePermissionRoutes(
       const body = await readJson(request);
       const response = asMember(body.response, PERMISSION_RESPONSES);
       if (!response) {
-        return json({ ok: false, error: "response must be 'allow' or 'deny'" }, 400);
+        return json(
+          { ok: false, error: "response must be 'allow' or 'deny'" },
+          400
+        );
       }
       await agent.resolvePendingPermission(id, {
         response,
         remember: Boolean(body.remember),
-        rememberScope: asMember(body.rememberScope, PERMISSION_REMEMBER_SCOPES) ??
+        rememberScope:
+          asMember(body.rememberScope, PERMISSION_REMEMBER_SCOPES) ??
           defaultRememberScope(),
       });
       return json({ ok: true });

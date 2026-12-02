@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { createWebSearchTools } from "./web-search-tools.ts";
+import { createWebSearchTools } from "./misc-tools.ts";
 import { createPolicyEngine } from "../security/policy/policy-engine.ts";
 
 it("searches with the trimmed query", async () => {
@@ -42,7 +42,7 @@ it("rejects malformed queries and enforces tool policy", async () => {
 
 it("stops fetching after the answer's search budget and never repeats a query", async () => {
   const { createResearchBudget, RESEARCH_LIMITS } =
-    await import("./research-budget.ts");
+    await import("./tool-support.ts");
   const search = vi.fn().mockResolvedValue({ results: [] });
   const policy = createPolicyEngine({
     now: () => new Date(),

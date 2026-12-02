@@ -30,15 +30,20 @@ describe("pending-permission product HTTP", () => {
     fake.queueTurns([
       {
         kind: "tools",
-        calls: [{ name: "bash", args: { command: "ls", token: "sk-live-secret-value" } }],
+        calls: [
+          {
+            name: "bash",
+            args: { command: "ls", token: "sk-live-secret-value" },
+          },
+        ],
       },
       { kind: "text", text: "after" },
     ]);
     const app = createThebeApp({ runtime: fake.runtime, provider: provider() });
     const created = await json(
       await app.handler.handle(
-        new Request("http://127.0.0.1:8787/v1/session", { method: "POST" }),
-      ),
+        new Request("http://127.0.0.1:8787/v1/session", { method: "POST" })
+      )
     );
     const sessionId = String(created.thebeSessionId);
     const pending = app.agent.prompt("run", { thebeSessionId: sessionId });
@@ -48,7 +53,9 @@ describe("pending-permission product HTTP", () => {
     });
 
     const listed = await json(
-      await app.handler.handle(new Request("http://127.0.0.1:8787/v1/permissions")),
+      await app.handler.handle(
+        new Request("http://127.0.0.1:8787/v1/permissions")
+      )
     );
     const items = listed.permissions as Array<Record<string, unknown>>;
     expect(items).toHaveLength(1);
@@ -58,7 +65,7 @@ describe("pending-permission product HTTP", () => {
         sessionId,
         toolName: "bash",
         rememberScopes: ["request", "tool", "conversation"],
-      }),
+      })
     );
     expect(JSON.stringify(items)).not.toContain("sk-live-secret-value");
     expect(items[0]?.input ?? items[0]?.argsSummary).toBeDefined();
@@ -66,36 +73,48 @@ describe("pending-permission product HTTP", () => {
     const permissionId = String(items[0]?.id);
     const got = await json(
       await app.handler.handle(
-        new Request(`http://127.0.0.1:8787/v1/permissions/${permissionId}`),
-      ),
+        new Request(`http://127.0.0.1:8787/v1/permissions/${permissionId}`)
+      )
     );
     expect(got.id).toBe(permissionId);
     expect(JSON.stringify(got)).not.toContain("sk-live-secret-value");
 
     const activity = await json(
-      await app.handler.handle(new Request("http://127.0.0.1:8787/v1/activity")),
+      await app.handler.handle(new Request("http://127.0.0.1:8787/v1/activity"))
     );
     const feed = (activity.items as Array<Record<string, unknown>>) ?? [];
-    expect(feed.every((item) => item.type === "approval" || item.type === "receipt" || item.type === "goal")).toBe(true);
+    expect(
+      feed.every(
+        (item) =>
+          item.type === "approval" ||
+          item.type === "receipt" ||
+          item.type === "goal"
+      )
+    ).toBe(true);
     expect(feed.some((item) => item.id === permissionId)).toBe(false);
 
     const resolved = await app.handler.handle(
-      new Request(`http://127.0.0.1:8787/v1/permissions/${permissionId}/resolve`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          response: "deny",
-          remember: true,
-          rememberScope: "request",
-        }),
-      }),
+      new Request(
+        `http://127.0.0.1:8787/v1/permissions/${permissionId}/resolve`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            response: "deny",
+            remember: true,
+            rememberScope: "request",
+          }),
+        }
+      )
     );
     expect(resolved.status).toBe(200);
     await pending;
     expect(app.agent.pendingPermissionIds()).toHaveLength(0);
 
     const empty = await json(
-      await app.handler.handle(new Request("http://127.0.0.1:8787/v1/permissions")),
+      await app.handler.handle(
+        new Request("http://127.0.0.1:8787/v1/permissions")
+      )
     );
     expect(empty.permissions).toEqual([]);
   });
@@ -109,8 +128,8 @@ describe("pending-permission product HTTP", () => {
     const app = createThebeApp({ runtime: fake.runtime, provider: provider() });
     const created = await json(
       await app.handler.handle(
-        new Request("http://127.0.0.1:8787/v1/session", { method: "POST" }),
-      ),
+        new Request("http://127.0.0.1:8787/v1/session", { method: "POST" })
+      )
     );
     const sessionId = String(created.thebeSessionId);
     const pending = app.agent.prompt("run", { thebeSessionId: sessionId });
@@ -126,8 +145,8 @@ describe("pending-permission product HTTP", () => {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ response: "deny" }),
-        },
-      ),
+        }
+      )
     );
     expect(res.status).toBe(200);
     await pending;

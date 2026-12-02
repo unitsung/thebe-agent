@@ -12,21 +12,35 @@ function emptyProvider(): ContainerInfoProvider {
   const unused = async () => {
     throw new Error("unused");
   };
-  return { listContainers: async () => [], inspectContainer: unused, getContainerLogs: unused, getStatusSummary: unused };
+  return {
+    listContainers: async () => [],
+    inspectContainer: unused,
+    getContainerLogs: unused,
+    getStatusSummary: unused,
+  };
 }
 
 const workspace = await mkdtemp(join(tmpdir(), "thebe-memory-"));
 
-async function setup(options: { withStore?: boolean; initial?: { user: string[]; notes: string[] }; auditPath?: string } = {}) {
+async function setup(
+  options: {
+    withStore?: boolean;
+    initial?: { user: string[]; notes: string[] };
+    auditPath?: string;
+  } = {}
+) {
   const dir = await mkdtemp(join(tmpdir(), "thebe-memory-store-"));
   const path = join(dir, "memory.json");
-  const store = options.withStore === false ? undefined : createJsonMemoryStore(path);
+  const store =
+    options.withStore === false ? undefined : createJsonMemoryStore(path);
   if (store && options.initial) store.save(options.initial);
   const fake = createFakeRuntime();
   const creates: Array<Parameters<typeof fake.runtime.createSession>[0]> = [];
   const runtime = {
     ...fake.runtime,
-    async createSession(create: Parameters<typeof fake.runtime.createSession>[0]) {
+    async createSession(
+      create: Parameters<typeof fake.runtime.createSession>[0]
+    ) {
       creates.push(create);
       return fake.runtime.createSession(create);
     },
@@ -38,16 +52,24 @@ async function setup(options: { withStore?: boolean; initial?: { user: string[];
     ...(store ? { memoryStore: store } : {}),
     ...(options.auditPath ? { auditPath: options.auditPath } : {}),
   });
-  const tool = (index = creates.length - 1) => creates[index]!.customTools.find((t) => t.name === "memory");
-  const toolNames = (index = creates.length - 1) => creates[index]!.customTools.map((t) => t.name);
+  const tool = (index = creates.length - 1) =>
+    creates[index]!.customTools.find((t) => t.name === "memory");
+  const toolNames = (index = creates.length - 1) =>
+    creates[index]!.customTools.map((t) => t.name);
   return { agent, creates, path, tool, toolNames };
 }
 
-type ToolResult = { content: Array<{ type: string; text?: string }>; isError?: boolean };
+type ToolResult = {
+  content: Array<{ type: string; text?: string }>;
+  isError?: boolean;
+};
 
 /** The model sees a tool's output inside <tool_output> tags; this is what is inside them. */
 const unwrap = (result: ToolResult) =>
-  result.content[0]!.text!.replace(/^<tool_output[^>]*>\n?/, "").replace(/\n?<\/tool_output>$/, "");
+  result.content[0]!.text!.replace(/^<tool_output[^>]*>\n?/, "").replace(
+    /\n?<\/tool_output>$/,
+    ""
+  );
 const text = async (promise: Promise<ToolResult>) =>
   JSON.parse(unwrap(await promise)) as Record<string, unknown>;
 
@@ -68,18 +90,33 @@ describe("Thebe Memory and the prompt cache", () => {
     const empty = await setup();
     await without.agent.createSession();
     await empty.agent.createSession();
-    expect(empty.creates[0]!.systemPrompt).toBe(without.creates[0]!.systemPrompt);
-    expect(empty.toolNames().filter((n) => n !== "memory")).toEqual(without.toolNames());
+    expect(empty.creates[0]!.systemPrompt).toBe(
+      without.creates[0]!.systemPrompt
+    );
+    expect(empty.toolNames().filter((n) => n !== "memory")).toEqual(
+      without.toolNames()
+    );
     expect(empty.creates[0]!.toolsRequiringApproval).toContain("memory");
   });
 
   it("saved memory is appended after the built-in prompt", async () => {
     const empty = await setup();
-    const filled = await setup({ initial: { user: ["Prefers Chinese replies"], notes: ["The NAS is Atlas"] } });
+    const filled = await setup({
+      initial: {
+        user: ["Prefers Chinese replies"],
+        notes: ["The NAS is Atlas"],
+      },
+    });
     await empty.agent.createSession();
     await filled.agent.createSession();
-    expect(filled.creates[0]!.systemPrompt!.startsWith(empty.creates[0]!.systemPrompt!)).toBe(true);
-    expect(filled.creates[0]!.systemPrompt).toContain("- Prefers Chinese replies");
+    expect(
+      filled.creates[0]!.systemPrompt!.startsWith(
+        empty.creates[0]!.systemPrompt!
+      )
+    ).toBe(true);
+    expect(filled.creates[0]!.systemPrompt).toContain(
+      "- Prefers Chinese replies"
+    );
     expect(filled.creates[0]!.systemPrompt).toContain("- The NAS is Atlas");
   });
 
@@ -97,8 +134,18 @@ describe("Thebe Memory and the prompt cache", () => {
     const { agent, creates, tool } = await setup();
     await agent.createSession();
     const before = creates[0]!.systemPrompt!;
-    const saved = await text(tool(0)!.execute("c1", { target: "user", operations: [{ action: "add", content: "Call me Li" }] }));
-    expect(saved).toMatchObject({ ok: true, changed: true, entries: ["Call me Li"], appliesFrom: "next session" });
+    const saved = await text(
+      tool(0)!.execute("c1", {
+        target: "user",
+        operations: [{ action: "add", content: "Call me Li" }],
+      })
+    );
+    expect(saved).toMatchObject({
+      ok: true,
+      changed: true,
+      entries: ["Call me Li"],
+      appliesFrom: "next session",
+    });
     expect(creates[0]!.systemPrompt).toBe(before);
     await agent.createSession();
     await agent.createSession();
@@ -108,7 +155,9 @@ describe("Thebe Memory and the prompt cache", () => {
   });
 
   it("changing other settings does not touch the prompt", async () => {
-    const { agent, creates } = await setup({ initial: { user: ["a"], notes: [] } });
+    const { agent, creates } = await setup({
+      initial: { user: ["a"], notes: [] },
+    });
     await agent.createSession();
     await agent.updateAgentSettings({ autoCompact: false });
     await agent.createSession();
@@ -118,43 +167,75 @@ describe("Thebe Memory and the prompt cache", () => {
 
 describe("the memory tool and the owner's edits", () => {
   it("returns the entries and the size, and a refusal shows what is there", async () => {
-    const { agent, tool } = await setup({ initial: { user: [], notes: ["x".repeat(MEMORY_LIMIT_BYTES.notes - 10)] } });
+    const { agent, tool } = await setup({
+      initial: { user: [], notes: ["x".repeat(MEMORY_LIMIT_BYTES.notes - 10)] },
+    });
     await agent.createSession();
-    const refused = await text(tool(0)!.execute("c", { target: "notes", operations: [{ action: "add", content: "y".repeat(50) }] }));
-    expect(refused).toMatchObject({ ok: false, limitBytes: MEMORY_LIMIT_BYTES.notes });
+    const refused = await text(
+      tool(0)!.execute("c", {
+        target: "notes",
+        operations: [{ action: "add", content: "y".repeat(50) }],
+      })
+    );
+    expect(refused).toMatchObject({
+      ok: false,
+      limitBytes: MEMORY_LIMIT_BYTES.notes,
+    });
     expect((refused.entries as string[]).length).toBe(1);
   });
 
   it("reports malformed arguments as an error", async () => {
     const { agent, tool } = await setup();
     await agent.createSession();
-    const badTarget = await tool(0)!.execute("c", { target: "elsewhere", operations: [] });
+    const badTarget = await tool(0)!.execute("c", {
+      target: "elsewhere",
+      operations: [],
+    });
     expect(badTarget.isError).toBe(true);
     expect(unwrap(badTarget)).toMatch(/target/);
-    const noContent = await tool(0)!.execute("c", { target: "user", operations: [{ action: "add" }] });
+    const noContent = await tool(0)!.execute("c", {
+      target: "user",
+      operations: [{ action: "add" }],
+    });
     expect(noContent.isError).toBe(true);
     expect(unwrap(noContent)).toMatch(/content/);
   });
 
   it("the owner can edit it without approval, and the file holds the result", async () => {
     const { agent, path } = await setup();
-    const result = await agent.editMemory("user", [{ action: "add", content: "Likes short answers" }]);
+    const result = await agent.editMemory("user", [
+      { action: "add", content: "Likes short answers" },
+    ]);
     expect(result.ok).toBe(true);
-    expect(agent.getMemory().memory.user.entries).toEqual(["Likes short answers"]);
-    expect(JSON.parse(await readFile(path, "utf8"))).toEqual({ user: ["Likes short answers"], notes: [] });
-    const refused = await agent.editMemory("user", [{ action: "remove", oldText: "no such entry" }]);
+    expect(agent.getMemory().memory.user.entries).toEqual([
+      "Likes short answers",
+    ]);
+    expect(JSON.parse(await readFile(path, "utf8"))).toEqual({
+      user: ["Likes short answers"],
+      notes: [],
+    });
+    const refused = await agent.editMemory("user", [
+      { action: "remove", oldText: "no such entry" },
+    ]);
     expect(refused.ok).toBe(false);
-    expect(agent.getMemory().memory.user.entries).toEqual(["Likes short answers"]);
+    expect(agent.getMemory().memory.user.entries).toEqual([
+      "Likes short answers",
+    ]);
   });
 
   it("audits each change by hash, never the text", async () => {
     const dir = await mkdtemp(join(tmpdir(), "thebe-memory-audit-"));
     const auditPath = join(dir, "audit.jsonl");
     const { agent } = await setup({ auditPath });
-    await agent.editMemory("notes", [{ action: "add", content: "private detail about the house" }]);
+    await agent.editMemory("notes", [
+      { action: "add", content: "private detail about the house" },
+    ]);
     const raw = await readFile(auditPath, "utf8");
     expect(raw).not.toContain("private detail");
-    expect(JSON.parse(raw.trim().split("\n").at(-1)!)).toMatchObject({ method: "memory.edit", result: "ok" });
+    expect(JSON.parse(raw.trim().split("\n").at(-1)!)).toMatchObject({
+      method: "memory.edit",
+      result: "ok",
+    });
   });
 
   it("two writes at once both land", async () => {
@@ -163,6 +244,9 @@ describe("the memory tool and the owner's edits", () => {
       agent.editMemory("user", [{ action: "add", content: "one" }]),
       agent.editMemory("user", [{ action: "add", content: "two" }]),
     ]);
-    expect(agent.getMemory().memory.user.entries.sort()).toEqual(["one", "two"]);
+    expect(agent.getMemory().memory.user.entries.sort()).toEqual([
+      "one",
+      "two",
+    ]);
   });
 });

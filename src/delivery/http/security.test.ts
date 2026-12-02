@@ -12,7 +12,9 @@ function post(headers: Record<string, string>): Request {
 
 describe("validateRequestSecurity host allowlist", () => {
   it("allows an allowlisted loopback Host", () => {
-    expect(validateRequestSecurity(post({ host: "127.0.0.1:8787" }), allowed)).toEqual({
+    expect(
+      validateRequestSecurity(post({ host: "127.0.0.1:8787" }), allowed)
+    ).toEqual({
       ok: true,
     });
   });
@@ -34,12 +36,16 @@ describe("validateRequestSecurity host allowlist", () => {
   });
 
   it("rejects a public host that is not listed", () => {
-    expect(validateRequestSecurity(post({ host: "evil.com" }), allowed).ok).toBe(false);
+    expect(
+      validateRequestSecurity(post({ host: "evil.com" }), allowed).ok
+    ).toBe(false);
   });
 
   it("accepts any Host when the allowlist is the wildcard", () => {
     const wildcard = new Set(["*"]);
-    expect(validateRequestSecurity(post({ host: "evil.com" }), wildcard)).toEqual({
+    expect(
+      validateRequestSecurity(post({ host: "evil.com" }), wildcard)
+    ).toEqual({
       ok: true,
     });
   });
@@ -47,7 +53,7 @@ describe("validateRequestSecurity host allowlist", () => {
   it("rejects a cross-site browser request", () => {
     const result = validateRequestSecurity(
       post({ host: "127.0.0.1:8787", "sec-fetch-site": "cross-site" }),
-      allowed,
+      allowed
     );
     expect(result.ok).toBe(false);
   });
@@ -55,7 +61,7 @@ describe("validateRequestSecurity host allowlist", () => {
   it("rejects a cross-origin public Origin", () => {
     const result = validateRequestSecurity(
       post({ host: "127.0.0.1:8787", origin: "https://evil.com" }),
-      allowed,
+      allowed
     );
     expect(result.ok).toBe(false);
   });

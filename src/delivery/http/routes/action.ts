@@ -3,7 +3,7 @@ import {
   quiescedWrite,
   type ThebeHttpContext,
 } from "../context.ts";
-import { json, readJson } from "../json.ts";
+import { json, readJson } from "../http-helpers.ts";
 import type { ResourceRef } from "../../../agent/diagnosis/types.ts";
 import { CONTAINER_RESTART_ACTION_ID } from "../../../agent/capabilities/containers.ts";
 

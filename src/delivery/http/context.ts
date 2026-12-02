@@ -2,9 +2,9 @@ import type { ThebeAgent } from "../../agent/index.ts";
 import type { NotificationService } from "../../agent/notifications/service.ts";
 import type { NotificationChannelConfigService } from "../../agent/notifications/channel-config-service.ts";
 import type { ImGateway } from "../../agent/im/gateway.ts";
-import { json } from "./json.ts";
+import { json } from "./http-helpers.ts";
 import type { DeviceRegistry } from "./devices.ts";
-import type { PushOutboxStatus } from "./push-status.ts";
+import type { PushOutboxStatus } from "./http-helpers.ts";
 import type { QuietHoursStore } from "../../agent/notifications/quiet-hours.ts";
 import type { TokenCaller } from "./token-store.ts";
 

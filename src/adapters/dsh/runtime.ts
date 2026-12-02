@@ -34,7 +34,7 @@ import {
   PI_BUILTIN_TOOLS,
   asPromptInput,
 } from "../../agent/runtime/interface.ts";
-import { sanitizeBashEnv } from "../../agent/security/process-env.ts";
+import { sanitizeBashEnv } from "../../agent/security/session-policies.ts";
 import { readDshApiKey, writeDshApiKey } from "./auth-store.ts";
 import { mapDshSessionEvent, type DshSessionEventLike } from "./events.ts";
 import {

@@ -12,7 +12,7 @@ const deliveryRoot = join(srcRoot, "delivery");
 const tuiRoot = join(deliveryRoot, "tui");
 const tuiRenderingAdapter = join(tuiRoot, "rendering", "adapter.ts");
 const deliveryRoots = ["cli", "http", "tui"].map((name) =>
-  join(deliveryRoot, name),
+  join(deliveryRoot, name)
 );
 
 const PI_CODING_AGENT = "@earendil-works/pi-coding-agent";
@@ -101,7 +101,9 @@ describe("source architecture", () => {
       for (const specifier of staticImportSpecifiers(text)) {
         const target = resolveLocalImport(file, specifier, knownFiles);
         if (target && target.startsWith(tuiRoot + "/")) {
-          leaks.push(`${relative(srcRoot, file)} -> ${relative(srcRoot, target)}`);
+          leaks.push(
+            `${relative(srcRoot, file)} -> ${relative(srcRoot, target)}`
+          );
         }
       }
     }
@@ -119,7 +121,9 @@ describe("source architecture", () => {
       for (const specifier of staticImportSpecifiers(text)) {
         const target = resolveLocalImport(file, specifier, knownFiles);
         if (target && target.startsWith(piAdapterRoot + "/")) {
-          leaks.push(`${relative(srcRoot, file)} -> ${relative(srcRoot, target)}`);
+          leaks.push(
+            `${relative(srcRoot, file)} -> ${relative(srcRoot, target)}`
+          );
         }
       }
     }
@@ -129,9 +133,7 @@ describe("source architecture", () => {
 
   it("keeps the coding-agent package out of delivery code while allowing pi-tui", async () => {
     const files = (
-      await Promise.all(
-        deliveryRoots.map((root) => collectAllTs(root)),
-      )
+      await Promise.all(deliveryRoots.map((root) => collectAllTs(root)))
     ).flat();
     const leaks: string[] = [];
 
@@ -163,7 +165,9 @@ describe("source architecture", () => {
           (target && target.startsWith(piAdapterRoot + "/")) ||
           (target && target.startsWith(adaptersRoot + "/"))
         ) {
-          leaks.push(`${relative(srcRoot, file)} -> ${relative(srcRoot, target)}`);
+          leaks.push(
+            `${relative(srcRoot, file)} -> ${relative(srcRoot, target)}`
+          );
         }
       }
     }
@@ -184,7 +188,9 @@ describe("source architecture", () => {
           (target && target.startsWith(piAdapterRoot + "/")) ||
           (target && target.startsWith(adaptersRoot + "/"))
         ) {
-          leaks.push(`${relative(srcRoot, file)} -> ${relative(srcRoot, target)}`);
+          leaks.push(
+            `${relative(srcRoot, file)} -> ${relative(srcRoot, target)}`
+          );
         }
       }
     }
@@ -195,7 +201,8 @@ describe("source architecture", () => {
 
 function staticImportSpecifiers(text: string): string[] {
   const specs: string[] = [];
-  const pattern = /\bfrom\s*["']([^"']+)["']|\bimport\s*\(\s*["']([^"']+)["']\s*\)/g;
+  const pattern =
+    /\bfrom\s*["']([^"']+)["']|\bimport\s*\(\s*["']([^"']+)["']\s*\)/g;
   for (const match of text.matchAll(pattern)) {
     const specifier = match[1] ?? match[2];
     if (specifier) {
@@ -208,7 +215,7 @@ function staticImportSpecifiers(text: string): string[] {
 function resolveLocalImport(
   source: string,
   specifier: string,
-  knownFiles: Set<string>,
+  knownFiles: Set<string>
 ): string | undefined {
   if (!specifier.startsWith(".")) {
     return undefined;
@@ -256,5 +263,10 @@ async function collectAllTs(dir: string): Promise<string[]> {
 }
 
 async function expectPathToBeAbsent(path: string): Promise<void> {
-  await expect(access(path).then(() => true, () => false)).resolves.toBe(false);
+  await expect(
+    access(path).then(
+      () => true,
+      () => false
+    )
+  ).resolves.toBe(false);
 }

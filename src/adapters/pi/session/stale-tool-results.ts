@@ -1,4 +1,4 @@
-import { limitModelOutput } from "../../../agent/tools/model-output-limit.ts";
+import { limitModelOutput } from "../../../agent/tools/tool-support.ts";
 
 /**
  * Every model call resends the whole transcript, so a tool result costs its size once per later

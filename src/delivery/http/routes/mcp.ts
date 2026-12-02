@@ -15,9 +15,9 @@ import {
   type McpToolInfo,
   type McpWireTool,
 } from "../../../agent/extensions/mcp.ts";
-import { parseCapabilityResult } from "../../../agent/capabilities/invoke.ts";
+import { parseCapabilityResult } from "../../../agent/capabilities/misc.ts";
 import type { McpCaller } from "../../../agent/index.ts";
-import { asObject, json, readJson } from "../json.ts";
+import { asObject, json, readJson } from "../http-helpers.ts";
 import {
   tokenMayCallTool,
   tokenMayDeleteIrreversibly,
