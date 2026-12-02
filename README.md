@@ -1,8 +1,8 @@
-# Thebe Core
+# Thebe Agent
 
-[简体中文](README.zh-CN.md)
+[简体中文](README.zh-CN.md) · [Website](https://www.thebe.cc) · [Thebe Agent Overview](https://core.thebe.cc/en/) · [Documentation](https://docs.thebe.cc/en/)
 
-Thebe Core is a homelab agent server with approvals and an audit log. It connects to the services you already run (media library, photos, music, files, downloads, containers) and lets an agent operate them safely: reads run freely, risky actions wait for your approval, and every call is recorded.
+**Thebe Agent** (`thebe-agent`, formerly **Thebe Core**; npm package `thebe-core`) is an open-source, self-hosted homelab AI agent server with approvals, an audit log, an MCP server, a terminal TUI, and an HTTP API. It connects to the services you already run (NAS, Proxmox, Docker/Arcane, media library, photos, music, files, downloads) and lets an agent operate them safely: reads run freely, risky actions wait for your approval, and every call is recorded.
 
 Run it on a NAS, a mini PC, a Raspberry Pi or a cloud server. Use it three ways:
 
@@ -34,7 +34,7 @@ Models, service URLs and credentials are in the [configuration guide](docs/confi
 
 ## Quick start
 
-The container is the supported way to run Core; see the [deployment guide](docs/DEPLOYMENT.md). It is built for x86_64 and arm64. A workflow publishes a multi-arch image to GitHub Container Registry (`ghcr.io/unitsung/thebe-core`) when a `v*` tag is pushed. The `v0.1.0` tag publishes the first image; you can always build the image from this repository instead.
+The container is the supported way to run Thebe Agent (Core); see the [deployment guide](docs/DEPLOYMENT.md). It is built for x86_64 and arm64. A workflow publishes a multi-arch image to GitHub Container Registry (`ghcr.io/unitsung/thebe-agent`) when a `v*` tag is pushed. The `v0.1.0` tag publishes the first image; you can always build the image from this repository instead.
 
 ```bash
 cd deploy

@@ -16,7 +16,7 @@ if you can.
 
 ## Deployment security model
 
-Thebe Core is designed to run on your own hardware:
+Thebe Agent (Thebe Core) is designed to run on your own hardware:
 
 - **Token-gated.** `NODE_ENV=production` refuses to start without `THEBE_TOKEN`,
   and every route except `/docs` and `/openapi.json` requires it as

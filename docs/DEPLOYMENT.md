@@ -1,6 +1,6 @@
 # Core deployment and operator runbook
 
-Status: supported path for a self-hosted Thebe Core.
+Status: supported path for a self-hosted Thebe Agent (Core).
 Shape: **one container** that runs `node dist/serve.js` against a mounted data
 directory. A host service is
 possible for development, but the container is the supported release shape.
@@ -50,7 +50,7 @@ echo "$GHCR_TOKEN" | docker login ghcr.io -u <github-user> --password-stdin   # 
 Point the compose file at it in `deploy/.env`:
 
 ```bash
-THEBE_IMAGE=ghcr.io/unitsung/thebe-core:latest   # or :1.2.3, :1.2, or a sha-* tag (git tag v1.2.3 gives :1.2.3)
+THEBE_IMAGE=ghcr.io/unitsung/thebe-agent:latest   # or :1.2.3, :1.2, or a sha-* tag (git tag v1.2.3 gives :1.2.3)
 ```
 
 ```bash
@@ -172,9 +172,8 @@ Secret handling:
 
 Core stores push device registrations (`GET/POST /v1/devices`, `DELETE
 /v1/devices/{registrationId}`) with a redacted token. Core holds **no** APNs
-credentials. Delivery is optional and goes through a separately deployed Push
-Relay (`relay/` in this repository), so a self-hosted Core never embeds Thebe's
-APNs key.
+credentials. Delivery is optional and goes through a separately deployed official Push
+Relay (`thebe-relay`, maintained privately for official APNs credentials; legacy `relay/` in this repository is deprecated), so a self-hosted Core never embeds Thebe's APNs key.
 
 Set `THEBE_PUSH_RELAY_URL` to the relay's HTTPS address to turn it on. Core then
 creates an Ed25519 signing key next to its device state (`push-signing-key.pem`,
