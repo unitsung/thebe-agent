@@ -2,7 +2,7 @@
 
 [简体中文](README.zh-CN.md) · [Website](https://www.thebe.cc) · [Product Overview](https://core.thebe.cc/en/) · [Documentation](https://docs.thebe.cc/en/)
 
-**Thebe Agent** (`thebe-agent`, formerly **Thebe Core**; npm package `thebe-core`) is an open-source, self-hosted homelab AI agent server with approval gates, an append-only audit log, an MCP server, a terminal TUI, and an HTTP API. It connects to the services you already run (NAS, Docker/Arcane, media library, photos, music, files, downloads, notifications) and lets an agent operate them safely: reads run freely, risky actions wait for your approval, and every call is recorded.
+**Thebe Agent** (`thebe-agent`, npm package `thebe-core`) is an open-source, self-hosted homelab AI agent server with approval gates, an append-only audit log, an MCP server, a terminal TUI, and an HTTP API. It connects to the services you already run (NAS, Docker/Arcane, media library, photos, music, files, downloads, notifications) and lets an agent operate them safely: reads run freely, risky actions wait for your approval, and every call is recorded.
 
 Run it on a NAS, a mini PC, a Raspberry Pi, or a cloud server. Use it three ways:
 

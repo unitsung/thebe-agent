@@ -2,7 +2,7 @@
 
 [English](README.md) · [官网](https://www.thebe.cc) · [产品概览](https://core.thebe.cc) · [文档站](https://docs.thebe.cc)
 
-**Thebe Agent**（`thebe-agent`，原名 **Thebe Core**；npm 包仍为 `thebe-core`）是一个开源、可自托管的 Homelab AI Agent 服务端，内置审批门控、只追加审计日志、MCP 服务器、终端 TUI 和 HTTP API。它连接你已经在跑的服务（NAS、Docker/Arcane、影视库、照片、音乐、文件、下载、通知），让 Agent 能安全地操作它们：读操作直接执行，有风险的操作等你批准，每次调用都有记录。
+**Thebe Agent**（`thebe-agent`，npm 包为 `thebe-core`）是一个开源、可自托管的 Homelab AI Agent 服务端，内置审批门控、只追加审计日志、MCP 服务器、终端 TUI 和 HTTP API。它连接你已经在跑的服务（NAS、Docker/Arcane、影视库、照片、音乐、文件、下载、通知），让 Agent 能安全地操作它们：读操作直接执行，有风险的操作等你批准，每次调用都有记录。
 
 可以跑在 NAS、迷你主机、树莓派或云服务器上。有三种用法：
 
