@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { createThebeHttpHandler } from "./handler.ts";
 
 export const MAX_HTTP_BODY_BYTES = 10 * 1024 * 1024;
+export const DEFAULT_HTTP_DRAIN_TIMEOUT_MS = 15_000;
 
 export type ThebeNodeMiddleware = (
   request: IncomingMessage,
@@ -11,6 +12,8 @@ export type ThebeNodeMiddleware = (
 export type ThebeListenOptions = {
   host?: string;
   port?: number;
+  /** Maximum time to wait for a backpressured response socket to drain before dropping it. */
+  drainTimeoutMs?: number;
   /** Handles protocol-specific Node requests before conversion to the fetch API. */
   nodeMiddleware?: ThebeNodeMiddleware;
 };
@@ -21,8 +24,10 @@ export async function listenThebeHttp(
 ): Promise<{ server: Server; url: string; bind: string }> {
   const host = options.host ?? "127.0.0.1";
   const port = options.port ?? 8787;
+  const drainTimeoutMs =
+    options.drainTimeoutMs ?? DEFAULT_HTTP_DRAIN_TIMEOUT_MS;
   const server = createServer((req, res) => {
-    void handleNode(app, req, res, options.nodeMiddleware);
+    void handleNode(app, req, res, options.nodeMiddleware, drainTimeoutMs);
   });
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
@@ -40,7 +45,8 @@ async function handleNode(
   app: ReturnType<typeof createThebeHttpHandler>,
   req: IncomingMessage,
   res: import("node:http").ServerResponse,
-  nodeMiddleware?: ThebeNodeMiddleware
+  nodeMiddleware?: ThebeNodeMiddleware,
+  drainTimeoutMs: number = DEFAULT_HTTP_DRAIN_TIMEOUT_MS
 ): Promise<void> {
   try {
     if (await nodeMiddleware?.(req, res)) return;
@@ -56,19 +62,37 @@ async function handleNode(
       return;
     }
     const reader = response.body.getReader();
-    req.on("close", () => {
+    let clientClosed = false;
+    const cancelStream = () => {
+      if (clientClosed) return;
+      clientClosed = true;
       void reader.cancel();
-    });
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) {
-        break;
+    };
+    const onResponseClose = () => {
+      if (!res.writableFinished) cancelStream();
+    };
+    res.on("close", onResponseClose);
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done || clientClosed || res.destroyed || res.writableEnded) {
+          break;
+        }
+        if (value && !res.write(value)) {
+          const drained = await waitForResponseDrain(res, drainTimeoutMs);
+          if (!drained) {
+            cancelStream();
+            res.destroy();
+            break;
+          }
+        }
       }
-      if (value) {
-        res.write(value);
-      }
+    } finally {
+      res.off("close", onResponseClose);
     }
-    res.end();
+    if (!res.destroyed && !res.writableEnded) {
+      res.end();
+    }
   } catch (error) {
     if (res.headersSent) {
       res.destroy();
@@ -91,6 +115,36 @@ async function handleNode(
     );
     req.destroy();
   }
+}
+
+function waitForResponseDrain(
+  res: import("node:http").ServerResponse,
+  timeoutMs: number
+): Promise<boolean> {
+  if (res.destroyed || res.writableEnded) {
+    return Promise.resolve(false);
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const finish = (drained: boolean) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      res.off("drain", onDrain);
+      res.off("close", onStop);
+      res.off("error", onStop);
+      resolve(drained);
+    };
+    const onDrain = () => finish(true);
+    const onStop = () => finish(false);
+    res.on("drain", onDrain);
+    res.on("close", onStop);
+    res.on("error", onStop);
+    if (timeoutMs > 0) {
+      timer = setTimeout(() => finish(false), timeoutMs);
+    }
+  });
 }
 
 async function toRequest(req: IncomingMessage): Promise<Request> {
