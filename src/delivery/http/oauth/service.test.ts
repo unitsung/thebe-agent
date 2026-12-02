@@ -7,7 +7,7 @@ import { decodeJwt, importJWK, SignJWT } from "jose";
 import { describe, expect, it } from "vitest";
 import { createThebeHttpHandler } from "../handler.ts";
 import { listenThebeHttp } from "../listen.ts";
-import { createMcpOnlyHandler } from "../mcp-only.ts";
+import { createMcpOnlyHandler } from "../http-helpers.ts";
 import { resolveOAuthConfig } from "./config.ts";
 import { createOAuthAdapter } from "./adapter.ts";
 import { oauthKeysPath } from "./keys.ts";

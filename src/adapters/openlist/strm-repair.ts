@@ -3,7 +3,7 @@ import type {
   StrmRepairOutcome,
   StrmRepairProvider,
   StrmRepairRequest,
-} from "../../agent/capabilities/strm.ts";
+} from "../../agent/capabilities/misc.ts";
 
 type JsonObject = Record<string, unknown>;
 

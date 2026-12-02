@@ -1,12 +1,16 @@
-import { agentUnavailable, quiescedWrite, type ThebeHttpContext } from "../context.ts";
-import { json } from "../json.ts";
-import { agentError, promptBodyError } from "../parsing/errors.ts";
-import { readPromptBody } from "../parsing/prompt.ts";
+import {
+  agentUnavailable,
+  quiescedWrite,
+  type ThebeHttpContext,
+} from "../context.ts";
+import { json } from "../http-helpers.ts";
+import { agentError, promptBodyError } from "../parsing/parsing.ts";
+import { readPromptBody } from "../parsing/parsing.ts";
 import { sessionLogStream } from "../protocol/sse.ts";
 
 /** POST /v1/messages — prompt body compatibility for older clients. */
 export async function handleCompatibility(
-  context: ThebeHttpContext,
+  context: ThebeHttpContext
 ): Promise<Response> {
   const { request, agent } = context;
   if (!agent) {
@@ -27,17 +31,14 @@ export async function handleCompatibility(
       parsed.stream === true ||
       (request.headers.get("accept") ?? "").includes("text/event-stream");
     if (wantsStream) {
-      if (
-        (parsed.mode ?? "prompt") === "prompt" &&
-        agent.isBusy(sessionId)
-      ) {
+      if ((parsed.mode ?? "prompt") === "prompt" && agent.isBusy(sessionId)) {
         return json(
           {
             ok: false,
             error: "session is streaming; use steer or followUp",
             code: "session_running",
           },
-          409,
+          409
         );
       }
       const stream = sessionLogStream(agent, sessionId, request, 0, {
@@ -46,7 +47,7 @@ export async function handleCompatibility(
       void agent
         .prompt(
           { text: parsed.text, files: parsed.files },
-          { thebeSessionId: sessionId, mode: parsed.mode },
+          { thebeSessionId: sessionId, mode: parsed.mode }
         )
         .catch((error) => {
           const message =
@@ -62,7 +63,7 @@ export async function handleCompatibility(
         thebeSessionId: sessionId,
         mode: parsed.mode,
         nonInteractive: true,
-      },
+      }
     );
     return json({
       ok: true,

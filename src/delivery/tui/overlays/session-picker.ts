@@ -9,7 +9,7 @@ import {
   type Focusable,
   type TUI,
 } from "../rendering/adapter.ts";
-import { formatSessionAge } from "../display/format.ts";
+import { formatSessionAge } from "../display/display.ts";
 import type { ThebeAgent } from "../../../agent/index.ts";
 import { insertOverlay } from "./index.ts";
 
@@ -105,7 +105,7 @@ export class SearchableSessionPicker implements Component, Focusable {
         this.allSessions,
         query,
         (s) =>
-          `${s.title ?? ""} ${s.firstMessage ?? ""} ${s.thebeSessionId} ${s.status} ${s.lastActiveAt ?? s.createdAt ?? ""}`,
+          `${s.title ?? ""} ${s.firstMessage ?? ""} ${s.thebeSessionId} ${s.status} ${s.lastActiveAt ?? s.createdAt ?? ""}`
       );
       this.filteredSessions = matches;
     }
@@ -162,7 +162,7 @@ export class SearchableSessionPicker implements Component, Focusable {
       if (this.filteredSessions.length > 0) {
         this.selectedIndex = Math.min(
           this.filteredSessions.length - 1,
-          this.selectedIndex + this.pageSize,
+          this.selectedIndex + this.pageSize
         );
         this.onRequestRender?.();
       }
@@ -188,8 +188,8 @@ export class SearchableSessionPicker implements Component, Focusable {
         0,
         Math.min(
           this.selectedIndex - Math.floor(this.pageSize / 2),
-          total - this.pageSize,
-        ),
+          total - this.pageSize
+        )
       );
       const endIndex = Math.min(startIndex + this.pageSize, total);
 
@@ -215,15 +215,21 @@ export class SearchableSessionPicker implements Component, Focusable {
           ? chalk.dim(formatSessionAge(new Date(timeStr)))
           : "";
         const msgBadge = item.messageCount
-          ? chalk.dim(`${item.messageCount} msg${item.messageCount > 1 ? "s" : ""}`)
+          ? chalk.dim(
+              `${item.messageCount} msg${item.messageCount > 1 ? "s" : ""}`
+            )
           : "";
 
         const leftParts = [
           `  ${cursor}${currentMarker}${titleText}`,
           idBadge,
           branchBadge,
-        ].filter(Boolean).join(" ");
-        const rightParts = [statusBadge, msgBadge, ageBadge].filter(Boolean).join(" ");
+        ]
+          .filter(Boolean)
+          .join(" ");
+        const rightParts = [statusBadge, msgBadge, ageBadge]
+          .filter(Boolean)
+          .join(" ");
 
         const leftWidth = visibleWidth(leftParts);
         const rightWidth = visibleWidth(rightParts);
@@ -235,7 +241,6 @@ export class SearchableSessionPicker implements Component, Focusable {
         lines.push(chalk.dim(`    (${this.selectedIndex + 1}/${total})`));
       }
     }
-
 
     lines.push(chalk.dim("  ↑/↓: navigate · Enter: switch · Esc: cancel"));
 
@@ -252,7 +257,7 @@ export interface AttachSessionPickerOptions {
 
 export async function attachSearchableSessionPicker(
   tui: TUI,
-  options: AttachSessionPickerOptions,
+  options: AttachSessionPickerOptions
 ): Promise<ProductSessionRow | null> {
   const sessions = (await options.agent.listSessions()) as ProductSessionRow[];
   if (sessions.length === 0) {

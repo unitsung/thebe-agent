@@ -1,5 +1,5 @@
 import { quiescedWrite, type ThebeHttpContext } from "../context.ts";
-import { json } from "../json.ts";
+import { json } from "../http-helpers.ts";
 import type { OAuthHttpIntegration } from "../oauth/service.ts";
 
 export async function handleOAuthRoutes(

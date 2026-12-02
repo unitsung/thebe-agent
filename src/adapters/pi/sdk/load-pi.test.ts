@@ -17,7 +17,9 @@ describe("pi-ai resolution", () => {
     const fromAgentPackage = findPiAiDist([realpathSync(piDistDir())]);
     if (fromAgentPackage) {
       expect(fromAgentPackage).toContain(join("@earendil-works", "pi-ai"));
-      expect(existsSync(join(fromAgentPackage, "api", "google-shared.js"))).toBe(true);
+      expect(
+        existsSync(join(fromAgentPackage, "api", "google-shared.js"))
+      ).toBe(true);
     }
   });
 });

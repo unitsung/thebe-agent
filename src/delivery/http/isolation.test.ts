@@ -43,7 +43,7 @@ describe("GET /v1/system/isolation", () => {
       workspacePath: dir,
     });
     const response = await app.handler.handle(
-      new Request("http://127.0.0.1:8787/v1/system/isolation"),
+      new Request("http://127.0.0.1:8787/v1/system/isolation")
     );
     expect(response.status).toBe(200);
     const report = (await response.json()) as {
@@ -65,9 +65,11 @@ describe("GET /v1/system/isolation", () => {
       version: "0.1.0",
     });
     const response = await app.handler.handle(
-      new Request("http://127.0.0.1:8787/openapi.json"),
+      new Request("http://127.0.0.1:8787/openapi.json")
     );
-    const document = (await response.json()) as { paths: Record<string, unknown> };
+    const document = (await response.json()) as {
+      paths: Record<string, unknown>;
+    };
     expect(document.paths).toHaveProperty("/v1/system/isolation");
   });
 });

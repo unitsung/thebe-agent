@@ -1,6 +1,6 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
-import { createContainerTools } from "../tools/container-tools.ts";
+import { createContainerTools } from "../tools/misc-tools.ts";
 import { createPipelineTools } from "../tools/pipeline-tools.ts";
 import { createPolicyEngine } from "../security/policy/policy-engine.ts";
 import type { ContainerInfoProvider } from "./containers.ts";

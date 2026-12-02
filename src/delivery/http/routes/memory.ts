@@ -1,8 +1,12 @@
 import { parseMemoryOperations } from "../../../agent/tools/memory-tool.ts";
-import { agentUnavailable, quiescedWrite, type ThebeHttpContext } from "../context.ts";
-import { json, readJson } from "../json.ts";
-import { agentError, invalidBody, notFound } from "../parsing/errors.ts";
-import { PRODUCT_HTTP_PATH } from "../product-paths.ts";
+import {
+  agentUnavailable,
+  quiescedWrite,
+  type ThebeHttpContext,
+} from "../context.ts";
+import { json, readJson } from "../http-helpers.ts";
+import { agentError, invalidBody, notFound } from "../parsing/parsing.ts";
+import { PRODUCT_HTTP_PATH } from "../http-helpers.ts";
 
 /** Thebe Memory for its owner: read it, and edit it without the approval the model's tool needs. */
 export async function handleMemoryRoutes(
@@ -20,11 +24,13 @@ export async function handleMemoryRoutes(
     if (request.method !== "POST") return undefined;
     const blocked = quiescedWrite(context);
     if (blocked) return blocked;
-    if (!agent.getMemory().enabled) return notFound("memory is not enabled on this Core");
+    if (!agent.getMemory().enabled)
+      return notFound("memory is not enabled on this Core");
     const parsed = parseMemoryOperations(await readJson(request));
     if (typeof parsed === "string") return invalidBody(parsed);
     const result = await agent.editMemory(parsed.target, parsed.operations);
-    if (!result.ok) return invalidBody(result.error ?? "the memory edit was refused");
+    if (!result.ok)
+      return invalidBody(result.error ?? "the memory edit was refused");
     return json({ ok: true, memory: result.memory });
   } catch (error) {
     return agentError(error);

@@ -6,10 +6,10 @@ export {
   sameProvider,
   type DismissibleOverlay,
   type DismissiblePicker,
-} from "./base.ts";
-export { attachPromptInput } from "./prompt-input.ts";
+} from "./primitives.ts";
+export { attachPromptInput } from "./primitives.ts";
 export { attachSettingsMenu } from "./settings-menu.ts";
-export { attachModalSelectList, attachSelectList } from "./select-list.ts";
+export { attachModalSelectList, attachSelectList } from "./primitives.ts";
 export {
   SearchableModelPicker,
   attachSearchableModelPicker,

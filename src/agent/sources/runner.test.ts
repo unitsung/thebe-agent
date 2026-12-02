@@ -2,7 +2,7 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { key } from "../tickets/ids.ts";
+import { key } from "../tickets/helpers.ts";
 import { createSourceRunner } from "./runner.ts";
 import { createTriggerStore } from "./store.ts";
 import type { Source, Trigger } from "./types.ts";

@@ -1,5 +1,5 @@
 import { quiescedWrite, type ThebeHttpContext } from "../context.ts";
-import { json, readJson } from "../json.ts";
+import { json, readJson } from "../http-helpers.ts";
 import { NotificationInputError } from "../../../agent/notifications/settings.ts";
 import {
   NOTIFICATION_CHANNEL_CONFIG_GROUPS,

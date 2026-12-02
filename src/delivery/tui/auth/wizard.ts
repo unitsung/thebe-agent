@@ -19,7 +19,7 @@ export type CustomProviderWizardDeps = {
 
 export async function runCustomProviderWizard(
   deps: CustomProviderWizardDeps,
-  initialProviderId?: string,
+  initialProviderId?: string
 ): Promise<{ providerId: string; modelId: string } | null> {
   const { tui, editor, agent, notice, getActiveSelectListTheme } = deps;
 
@@ -55,7 +55,7 @@ export async function runCustomProviderWizard(
     })),
     editor,
     undefined,
-    getActiveSelectListTheme(),
+    getActiveSelectListTheme()
   );
   if (!chosenApi) {
     notice("custom endpoint setup cancelled");
@@ -66,7 +66,8 @@ export async function runCustomProviderWizard(
   // 2. Base URL endpoint
   let defaultPlaceholder = "https://api.deepseek.com/v1";
   if (api === "openai-completions") {
-    defaultPlaceholder = "https://api.deepseek.com/v1 (or http://localhost:11434/v1)";
+    defaultPlaceholder =
+      "https://api.deepseek.com/v1 (or http://localhost:11434/v1)";
   } else if (api === "openai-responses") {
     defaultPlaceholder = "https://api.openai.com/v1";
   } else if (api === "anthropic-messages") {
@@ -120,7 +121,7 @@ export async function runCustomProviderWizard(
   // 4. API Key
   const keyInput = await attachPromptInput(tui, {
     prompt: chalk.cyan(
-      "API key (optional for local/keyless servers, press Enter to skip): ",
+      "API key (optional for local/keyless servers, press Enter to skip): "
     ),
     placeholder: "sk-... or press Enter if keyless",
     focusBack: editor,
@@ -165,7 +166,7 @@ export async function runCustomProviderWizard(
       selectItems,
       editor,
       undefined,
-      getActiveSelectListTheme(),
+      getActiveSelectListTheme()
     );
     if (!chosenModel) {
       notice("custom endpoint setup cancelled");

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createToolNameMap } from "./tool-names.ts";
+import { createToolNameMap } from "./pi-tools.ts";
 
 describe("the names the model sees for Core's tools", () => {
   it("are safe for every provider, and Core gets its own name back", () => {

@@ -4,7 +4,7 @@ import {
   removeConfiguredMcpServer,
   type McpServerConfig,
 } from "./config.ts";
-import { McpConnection } from "./connection.ts";
+import { McpConnection } from "./support.ts";
 import type {
   HomelabCapabilityCategory,
   HomelabCapabilityPermission,

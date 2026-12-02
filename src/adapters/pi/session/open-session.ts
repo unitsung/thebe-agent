@@ -14,9 +14,9 @@ import {
   permissionRisk,
   summarizeArgs,
 } from "../../../agent/security/redaction.ts";
-import { createExplicitResourceLoader } from "../sdk/explicit-loader.ts";
+import { createExplicitResourceLoader } from "../sdk/load-pi.ts";
 import type { PiSdk } from "../sdk/load-pi.ts";
-import { sanitizeBashEnv } from "../../../agent/security/process-env.ts";
+import { sanitizeBashEnv } from "../../../agent/security/session-policies.ts";
 import { resolveHostSecurity } from "../../../agent/security/host-security.ts";
 import { wrapOsSandboxCommand } from "../../../agent/security/os-sandbox.ts";
 import {
@@ -24,17 +24,17 @@ import {
   trackSandboxedCommand,
   type NetworkDecision,
 } from "../../../agent/security/network-policy.ts";
-import { loadThebeUserConfig } from "../config/user-config.ts";
-import type { PiSession } from "./pi-session.ts";
+import { loadThebeUserConfig } from "../config/provider-config.ts";
+import type { PiSession } from "./pi-tools.ts";
 import {
   createMcpGuardExtension,
   createMcpTransportFactory,
   toPiMcpConfig,
 } from "./mcp-extension.ts";
 import { toPiTool } from "./pi-tools.ts";
-import { createToolNameMap } from "./tool-names.ts";
+import { createToolNameMap } from "./pi-tools.ts";
 import { wrapSession as wrapPiSession } from "./wrap-session.ts";
-import type { PiModelShape } from "../config/model-shape.ts";
+import type { PiModelShape } from "../config/model-config.ts";
 import type { BackgroundTaskRegistry } from "./background-tasks.ts";
 
 const sessionToolControllers = new WeakMap<

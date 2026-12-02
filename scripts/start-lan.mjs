@@ -16,7 +16,11 @@ export function discoverLanIPv4s(interfaces = networkInterfaces()) {
   for (const entries of Object.values(interfaces)) {
     for (const entry of entries ?? []) {
       const family = entry.family;
-      if (entry.internal || (family !== "IPv4" && family !== 4) || !entry.address) {
+      if (
+        entry.internal ||
+        (family !== "IPv4" && family !== 4) ||
+        !entry.address
+      ) {
         continue;
       }
       if (!seen.has(entry.address)) {
@@ -41,7 +45,10 @@ export function parseEnvLocal(text) {
     }
     const key = trimmed.slice(0, separator).trim();
     let value = trimmed.slice(separator + 1).trim();
-    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+    if (
+      (value.startsWith('"') && value.endsWith('"')) ||
+      (value.startsWith("'") && value.endsWith("'"))
+    ) {
       value = value.slice(1, -1);
     }
     values[key] = value;
@@ -63,7 +70,9 @@ function envValue(name, processEnv, localEnv) {
     return fromProcess.trim();
   }
   const fromFile = localEnv[name];
-  return typeof fromFile === "string" && fromFile.trim() ? fromFile.trim() : undefined;
+  return typeof fromFile === "string" && fromFile.trim()
+    ? fromFile.trim()
+    : undefined;
 }
 
 export function resolveLanConfig({
@@ -72,12 +81,14 @@ export function resolveLanConfig({
   addresses = discoverLanIPv4s(),
   tokenFactory = () => "thebe-" + randomBytes(18).toString("base64url"),
 } = {}) {
-  const advertisedHost = envValue("THEBE_LAN_IP", env, localEnv) ?? addresses[0] ?? "127.0.0.1";
+  const advertisedHost =
+    envValue("THEBE_LAN_IP", env, localEnv) ?? addresses[0] ?? "127.0.0.1";
   const host = envValue("THEBE_HOST", env, localEnv) ?? "0.0.0.0";
   const port = envValue("THEBE_PORT", env, localEnv) ?? "8787";
   const configuredHosts = envValue("THEBE_ALLOWED_HOSTS", env, localEnv);
   const discoveredHosts = [...new Set([...addresses, advertisedHost])];
-  const allowedHosts = configuredHosts ?? (discoveredHosts.join(",") || advertisedHost);
+  const allowedHosts =
+    configuredHosts ?? (discoveredHosts.join(",") || advertisedHost);
   const existingToken = envValue("THEBE_TOKEN", env, localEnv);
   const token = existingToken ?? tokenFactory();
   return {
@@ -96,7 +107,9 @@ export function persistToken(token, path = envLocalPath) {
     const line = "THEBE_TOKEN=" + token;
     const tokenLine = /(^|\n)THEBE_TOKEN\s*=[^\n]*/;
     if (tokenLine.test(current)) {
-      writeFileSync(path, current.replace(tokenLine, "$1" + line), { mode: 0o600 });
+      writeFileSync(path, current.replace(tokenLine, "$1" + line), {
+        mode: 0o600,
+      });
     } else {
       const prefix = current.length > 0 && !current.endsWith("\n") ? "\n" : "";
       writeFileSync(path, current + prefix + line + "\n", { mode: 0o600 });
@@ -136,7 +149,9 @@ function startServer(config) {
 export function run() {
   const config = resolveLanConfig();
   if (config.generatedToken && !persistToken(config.token)) {
-    console.warn("Could not save THEBE_TOKEN to .env.local; use the printed token for this run.");
+    console.warn(
+      "Could not save THEBE_TOKEN to .env.local; use the printed token for this run."
+    );
   }
   const baseURL = "http://" + config.advertisedHost + ":" + config.port;
   console.log("Thebe Core LAN: " + baseURL);
@@ -146,6 +161,9 @@ export function run() {
   return startServer(config);
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (
+  process.argv[1] &&
+  resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+) {
   run();
 }

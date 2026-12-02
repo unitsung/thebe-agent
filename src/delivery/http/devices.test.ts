@@ -7,7 +7,9 @@ import { createThebeHttpHandler } from "./handler.ts";
 const tempDirs: string[] = [];
 
 afterEach(async () => {
-  await Promise.all(tempDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
+  await Promise.all(
+    tempDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true }))
+  );
 });
 
 async function json(response: Response): Promise<Record<string, unknown>> {
@@ -39,29 +41,33 @@ describe("device registration product HTTP", () => {
           deviceId: "iphone-17",
           categories: ["thebe.activity", "thebe.permission"],
         }),
-      }),
+      })
     );
 
     expect(response.status).toBe(200);
     const registered = await json(response);
-    expect(registered).toEqual(expect.objectContaining({
-      ok: true,
-      registered: true,
-      platform: "ios",
-      deviceId: "iphone-17",
-      categories: ["thebe.activity", "thebe.permission"],
-      registrationId: expect.stringMatching(/^ios_[a-f0-9]{32}$/),
-    }));
+    expect(registered).toEqual(
+      expect.objectContaining({
+        ok: true,
+        registered: true,
+        platform: "ios",
+        deviceId: "iphone-17",
+        categories: ["thebe.activity", "thebe.permission"],
+        registrationId: expect.stringMatching(/^ios_[a-f0-9]{32}$/),
+      })
+    );
     expect(JSON.stringify(registered)).not.toContain("apns-secret-token");
 
     const listed = await json(
-      await app.handle(new Request("http://127.0.0.1:8787/v1/devices")),
+      await app.handle(new Request("http://127.0.0.1:8787/v1/devices"))
     );
-    expect(listed.devices).toEqual([expect.objectContaining({
-      registrationId: registered.registrationId,
-      deviceId: "iphone-17",
-      platform: "ios",
-    })]);
+    expect(listed.devices).toEqual([
+      expect.objectContaining({
+        registrationId: registered.registrationId,
+        deviceId: "iphone-17",
+        platform: "ios",
+      }),
+    ]);
   });
 
   it("updates the existing token without creating a duplicate and survives handler recreation", async () => {
@@ -78,8 +84,8 @@ describe("device registration product HTTP", () => {
             deviceId: "old-device-id",
             categories: ["thebe.activity"],
           }),
-        }),
-      ),
+        })
+      )
     );
 
     const secondApp = handler(dir);
@@ -94,8 +100,8 @@ describe("device registration product HTTP", () => {
             deviceId: "new-device-id",
             categories: ["thebe.permission"],
           }),
-        }),
-      ),
+        })
+      )
     );
 
     expect(second.registrationId).toBe(first.registrationId);
@@ -103,10 +109,12 @@ describe("device registration product HTTP", () => {
     expect(second.categories).toEqual(["thebe.permission"]);
 
     const listed = await json(
-      await secondApp.handle(new Request("http://127.0.0.1:8787/v1/devices")),
+      await secondApp.handle(new Request("http://127.0.0.1:8787/v1/devices"))
     );
     expect(listed.devices).toHaveLength(1);
-    expect((listed.devices as Array<Record<string, unknown>>)[0]?.deviceId).toBe("new-device-id");
+    expect(
+      (listed.devices as Array<Record<string, unknown>>)[0]?.deviceId
+    ).toBe("new-device-id");
   });
 
   it("rejects malformed categories and supports token de-registration", async () => {
@@ -121,7 +129,7 @@ describe("device registration product HTTP", () => {
           platform: "ios",
           categories: ["", "x".repeat(65)],
         }),
-      }),
+      })
     );
     expect(invalid.status).toBe(400);
 
@@ -131,21 +139,21 @@ describe("device registration product HTTP", () => {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ token: "valid-token", platform: "ios" }),
-        }),
-      ),
+        })
+      )
     );
     const registrationId = String(registered.registrationId);
     const removed = await json(
       await app.handle(
         new Request(`http://127.0.0.1:8787/v1/devices/${registrationId}`, {
           method: "DELETE",
-        }),
-      ),
+        })
+      )
     );
     expect(removed).toEqual({ ok: true, removed: true, registrationId });
 
     const listed = await json(
-      await app.handle(new Request("http://127.0.0.1:8787/v1/devices")),
+      await app.handle(new Request("http://127.0.0.1:8787/v1/devices"))
     );
     expect(listed.devices).toEqual([]);
   });

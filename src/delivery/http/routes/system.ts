@@ -1,5 +1,5 @@
 import type { ThebeHttpContext } from "../context.ts";
-import { json } from "../json.ts";
+import { json } from "../http-helpers.ts";
 import { buildIsolationReport } from "../../../agent/security/isolation.ts";
 
 /** System lifecycle controls and the running-session compatibility view. */

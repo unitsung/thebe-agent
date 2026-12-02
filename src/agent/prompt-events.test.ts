@@ -49,7 +49,9 @@ describe("prompt result events", () => {
     release();
     const result = await pending;
 
-    expect(result.events.some((event) => event.type === "interrupted")).toBe(false);
+    expect(result.events.some((event) => event.type === "interrupted")).toBe(
+      false
+    );
     expect(result.events.length).toBeGreaterThan(0);
   });
 });

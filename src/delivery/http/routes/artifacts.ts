@@ -3,13 +3,13 @@ import {
   type ArtifactQuery,
 } from "../../../agent/artifacts/types.ts";
 import { agentUnavailable, type ThebeHttpContext } from "../context.ts";
-import { json } from "../json.ts";
-import { agentError, invalidBody, notFound } from "../parsing/errors.ts";
-import { asMember } from "../parsing/query.ts";
-import { PRODUCT_HTTP_PATH } from "../product-paths.ts";
+import { json } from "../http-helpers.ts";
+import { agentError, invalidBody, notFound } from "../parsing/parsing.ts";
+import { asMember } from "../parsing/parsing.ts";
+import { PRODUCT_HTTP_PATH } from "../http-helpers.ts";
 
 export async function handleArtifactRoutes(
-  context: ThebeHttpContext,
+  context: ThebeHttpContext
 ): Promise<Response | undefined> {
   if (!context.path.startsWith(PRODUCT_HTTP_PATH.artifacts)) {
     return undefined;
@@ -21,10 +21,16 @@ export async function handleArtifactRoutes(
     if (context.path === PRODUCT_HTTP_PATH.artifacts) {
       const query = parseQuery(context);
       if (!query.ok) return invalidBody(query.error);
-      return json({ artifacts: await context.agent.listArtifacts(query.value) });
+      return json({
+        artifacts: await context.agent.listArtifacts(query.value),
+      });
     }
 
-    if (context.parts.length === 4 && context.parts[1] === "artifacts" && context.parts[3] === "content") {
+    if (
+      context.parts.length === 4 &&
+      context.parts[1] === "artifacts" &&
+      context.parts[3] === "content"
+    ) {
       const artifactId = decodeURIComponent(context.parts[2] ?? "");
       const content = await context.agent.getArtifactContent(artifactId);
       return content ? json(content) : notFound("artifact not found");
@@ -42,7 +48,7 @@ export async function handleArtifactRoutes(
 }
 
 function parseQuery(
-  context: ThebeHttpContext,
+  context: ThebeHttpContext
 ): { ok: true; value: ArtifactQuery } | { ok: false; error: string } {
   const rawKind = context.url.searchParams.get("kind");
   const kind = asMember(rawKind, ARTIFACT_KINDS);

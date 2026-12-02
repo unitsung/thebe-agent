@@ -35,7 +35,9 @@ describe("SubagentDetailOverlay", () => {
     const rendered = view.render(80).join("\n");
 
     expect(rendered).toContain("[x]");
-    expect(rendered).not.toContain("Task: # Independent goal verification Review");
+    expect(rendered).not.toContain(
+      "Task: # Independent goal verification Review"
+    );
     expect(view.handleMouse(click(78))?.handled).toBe(true);
     expect(close).toHaveBeenCalledOnce();
   });
@@ -47,7 +49,9 @@ describe("SubagentDetailOverlay", () => {
     view.handleInput("q");
 
     expect(close).toHaveBeenCalledOnce();
-    expect(view.render(80).every((line) => visibleWidth(line) <= 80)).toBe(true);
+    expect(view.render(80).every((line) => visibleWidth(line) <= 80)).toBe(
+      true
+    );
   });
 
   it("can occupy the whole terminal so parent output is not visible around it", () => {
@@ -94,7 +98,9 @@ describe("SubagentDetailOverlay", () => {
     expect(rendered).toContain("Progress");
     expect(rendered).toContain("Inspecting the affected files");
     expect(rendered).toContain("Child response");
-    expect(rendered).toContain("The child completed the requested implementation.");
+    expect(rendered).toContain(
+      "The child completed the requested implementation."
+    );
   });
 
   it("turns image Markdown and bare URLs in the child response into links", () => {
@@ -132,7 +138,10 @@ describe("SubagentDetailOverlay", () => {
           at: "2026-09-13T00:00:02.000Z",
           kind: "tool",
           title: "read completed",
-          detail: Array.from({ length: 20 }, (_, index) => `line-${index} ${"x".repeat(300)}`).join("\n"),
+          detail: Array.from(
+            { length: 20 },
+            (_, index) => `line-${index} ${"x".repeat(300)}`
+          ).join("\n"),
         },
       ],
     };

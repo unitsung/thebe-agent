@@ -5,8 +5,8 @@ import {
   ToolExecutionComponent,
   type Theme,
 } from "../rendering/adapter.ts";
-import { activityGlyph } from "../display/activity.ts";
-import { formatMemoryArgs } from "./memory-call.ts";
+import { activityGlyph } from "../display/display.ts";
+import { formatMemoryArgs } from "./state.ts";
 
 class SingleLineText {
   constructor(private readonly text: string) {}

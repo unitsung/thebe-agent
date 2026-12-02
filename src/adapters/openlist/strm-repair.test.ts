@@ -11,7 +11,12 @@ function jsonResponse(status: number, body: unknown): Response {
 describe("OpenListStrmRepairProvider", () => {
   it("finds a later-page candidate, repairs the STRM path, and verifies the target", async () => {
     let strmContent = "/Movies/Dune-old.mkv\n";
-    const requests: { method: string; url: string; headers: Headers; body: string }[] = [];
+    const requests: {
+      method: string;
+      url: string;
+      headers: Headers;
+      body: string;
+    }[] = [];
 
     const provider = new OpenListStrmRepairProvider({
       baseUrl: "https://openlist.test",
@@ -38,35 +43,45 @@ describe("OpenListStrmRepairProvider", () => {
           });
         }
 
-        if (method === "GET" && url.endsWith("/p/Movies/Dune.strm?sign=signed")) {
+        if (
+          method === "GET" &&
+          url.endsWith("/p/Movies/Dune.strm?sign=signed")
+        ) {
           return new Response(strmContent, { status: 200 });
         }
 
-        if (method === "GET" && url.endsWith("/p/Movies/Dune%20(2016).mkv?sign=signed")) {
+        if (
+          method === "GET" &&
+          url.endsWith("/p/Movies/Dune%20(2016).mkv?sign=signed")
+        ) {
           return new Response("media-bytes", {
             status: 200,
-            headers: { "content-type": "video/x-matroska", "content-length": "11" },
+            headers: {
+              "content-type": "video/x-matroska",
+              "content-length": "11",
+            },
           });
         }
 
         if (method === "POST" && url.endsWith("/api/fs/search")) {
           const payload = JSON.parse(body) as { page?: number };
           const page = payload.page ?? 1;
-          const content = page === 1
-            ? Array.from({ length: 100 }, (_, index) => ({
-                parent: "/Other",
-                name: `Unrelated-${index}.mkv`,
-                is_dir: false,
-                size: 128,
-              }))
-            : [
-                {
-                  parent: "/Movies",
-                  name: "Dune (2016).mkv",
+          const content =
+            page === 1
+              ? Array.from({ length: 100 }, (_, index) => ({
+                  parent: "/Other",
+                  name: `Unrelated-${index}.mkv`,
                   is_dir: false,
                   size: 128,
-                },
-              ];
+                }))
+              : [
+                  {
+                    parent: "/Movies",
+                    name: "Dune (2016).mkv",
+                    is_dir: false,
+                    size: 128,
+                  },
+                ];
           return jsonResponse(200, {
             code: 200,
             message: "success",
@@ -76,7 +91,11 @@ describe("OpenListStrmRepairProvider", () => {
 
         if (method === "PUT" && url.endsWith("/api/fs/put")) {
           strmContent = body;
-          return jsonResponse(200, { code: 200, message: "success", data: null });
+          return jsonResponse(200, {
+            code: 200,
+            message: "success",
+            data: null,
+          });
         }
 
         return jsonResponse(404, { code: 404, message: "not found" });
@@ -111,7 +130,7 @@ describe("OpenListStrmRepairProvider", () => {
         "POST https://openlist.test/api/fs/search",
         "GET https://openlist.test/p/Movies/Dune%20(2016).mkv?sign=signed",
         "PUT https://openlist.test/api/fs/put",
-      ]),
+      ])
     );
     const searchRequest = requests.find(({ method, url }) => {
       return method === "POST" && url.endsWith("/api/fs/search");
@@ -126,9 +145,13 @@ describe("OpenListStrmRepairProvider", () => {
       return method === "PUT" && url.endsWith("/api/fs/put");
     });
     expect(writeRequest?.headers.get("File-Path")).toBe("/Movies/Dune.strm");
-    expect(requests.filter(({ method }) => method !== "GET").every(({ headers }) => {
-      return headers.get("Authorization") === "openlist-token";
-    })).toBe(true);
+    expect(
+      requests
+        .filter(({ method }) => method !== "GET")
+        .every(({ headers }) => {
+          return headers.get("Authorization") === "openlist-token";
+        })
+    ).toBe(true);
 
     const writesAfterRepair = requests.filter(({ method, url }) => {
       return method === "PUT" && url.endsWith("/api/fs/put");
@@ -148,9 +171,11 @@ describe("OpenListStrmRepairProvider", () => {
       status: "unchanged",
       target: "/Movies/Dune (2016).mkv",
     });
-    expect(requests.filter(({ method, url }) => {
-      return method === "PUT" && url.endsWith("/api/fs/put");
-    })).toHaveLength(writesAfterRepair);
+    expect(
+      requests.filter(({ method, url }) => {
+        return method === "PUT" && url.endsWith("/api/fs/put");
+      })
+    ).toHaveLength(writesAfterRepair);
   });
 
   it("matches Unicode media titles without selecting unrelated candidates", async () => {
@@ -179,18 +204,34 @@ describe("OpenListStrmRepairProvider", () => {
           });
         }
 
-        if (method === "GET" && url.endsWith("/p/Movies/%E6%B5%81%E6%B5%AA%E5%9C%B0%E7%90%83.strm?sign=signed")) {
+        if (
+          method === "GET" &&
+          url.endsWith(
+            "/p/Movies/%E6%B5%81%E6%B5%AA%E5%9C%B0%E7%90%83.strm?sign=signed"
+          )
+        ) {
           return new Response(strmContent, { status: 200 });
         }
 
-        if (method === "GET" && url.endsWith("/p/Movies/%E6%B5%81%E6%B5%AA%E5%9C%B0%E7%90%83%202.mkv?sign=signed")) {
+        if (
+          method === "GET" &&
+          url.endsWith(
+            "/p/Movies/%E6%B5%81%E6%B5%AA%E5%9C%B0%E7%90%83%202.mkv?sign=signed"
+          )
+        ) {
           return new Response("media-bytes", {
             status: 200,
-            headers: { "content-type": "video/x-matroska", "content-length": "11" },
+            headers: {
+              "content-type": "video/x-matroska",
+              "content-length": "11",
+            },
           });
         }
 
-        if (method === "GET" && url.endsWith("/p/A/Unrelated.mkv?sign=signed")) {
+        if (
+          method === "GET" &&
+          url.endsWith("/p/A/Unrelated.mkv?sign=signed")
+        ) {
           return new Response("media-bytes", { status: 200 });
         }
 
@@ -209,7 +250,11 @@ describe("OpenListStrmRepairProvider", () => {
 
         if (method === "PUT" && url.endsWith("/api/fs/put")) {
           strmContent = body;
-          return jsonResponse(200, { code: 200, message: "success", data: null });
+          return jsonResponse(200, {
+            code: 200,
+            message: "success",
+            data: null,
+          });
         }
 
         return jsonResponse(404, { code: 404, message: "not found" });
@@ -254,11 +299,17 @@ describe("OpenListStrmRepairProvider", () => {
           });
         }
 
-        if (method === "GET" && url.endsWith("/p/Shows/Arrival.strm?sign=signed")) {
+        if (
+          method === "GET" &&
+          url.endsWith("/p/Shows/Arrival.strm?sign=signed")
+        ) {
           return new Response(strmContent, { status: 200 });
         }
 
-        if (method === "GET" && url.endsWith("/p/Shows/Arrival.m3u8?sign=signed")) {
+        if (
+          method === "GET" &&
+          url.endsWith("/p/Shows/Arrival.m3u8?sign=signed")
+        ) {
           return new Response("#EXTM3U\n", {
             status: 200,
             headers: {
@@ -272,23 +323,33 @@ describe("OpenListStrmRepairProvider", () => {
           return jsonResponse(200, {
             code: 200,
             message: "success",
-            data: { content: [{ parent: "/Shows", name: "Arrival.m3u8", is_dir: false }] },
+            data: {
+              content: [
+                { parent: "/Shows", name: "Arrival.m3u8", is_dir: false },
+              ],
+            },
           });
         }
 
         if (method === "PUT" && url.endsWith("/api/fs/put")) {
           strmContent = body;
-          return jsonResponse(200, { code: 200, message: "success", data: null });
+          return jsonResponse(200, {
+            code: 200,
+            message: "success",
+            data: null,
+          });
         }
 
         return jsonResponse(404, { code: 404, message: "not found" });
       },
     });
 
-    await expect(provider.repair({
-      arguments: { title: "Arrival", itemId: "/Shows/Arrival.strm" },
-      resource: { kind: "strm", provider: "openlist" },
-    })).resolves.toMatchObject({
+    await expect(
+      provider.repair({
+        arguments: { title: "Arrival", itemId: "/Shows/Arrival.strm" },
+        resource: { kind: "strm", provider: "openlist" },
+      })
+    ).resolves.toMatchObject({
       status: "repaired",
       target: "/Shows/Arrival.m3u8",
     });
@@ -324,7 +385,9 @@ describe("OpenListStrmRepairProvider", () => {
           return jsonResponse(200, {
             code: 200,
             message: "success",
-            data: { content: [{ parent: "/Movies", name: "Dune.mkv", is_dir: false }] },
+            data: {
+              content: [{ parent: "/Movies", name: "Dune.mkv", is_dir: false }],
+            },
           });
         }
 
@@ -332,10 +395,12 @@ describe("OpenListStrmRepairProvider", () => {
       },
     });
 
-    await expect(provider.repair({
-      arguments: { title: "!!!", itemId: "/Movies/!!!.strm" },
-      resource: { kind: "strm", provider: "openlist" },
-    })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(
+      provider.repair({
+        arguments: { title: "!!!", itemId: "/Movies/!!!.strm" },
+        resource: { kind: "strm", provider: "openlist" },
+      })
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
 
   it("does not write a STRM path when the target responds with an HTML document", async () => {
@@ -363,11 +428,17 @@ describe("OpenListStrmRepairProvider", () => {
           });
         }
 
-        if (method === "GET" && url.endsWith("/p/Movies/Dune.strm?sign=signed")) {
+        if (
+          method === "GET" &&
+          url.endsWith("/p/Movies/Dune.strm?sign=signed")
+        ) {
           return new Response("/Movies/Dune-old.mkv\n", { status: 200 });
         }
 
-        if (method === "GET" && url.endsWith("/p/Movies/Dune%20(2016).mkv?sign=signed")) {
+        if (
+          method === "GET" &&
+          url.endsWith("/p/Movies/Dune%20(2016).mkv?sign=signed")
+        ) {
           return new Response("<html>login</html>", {
             status: 200,
             headers: { "content-type": "text/html", "content-length": "128" },
@@ -378,23 +449,33 @@ describe("OpenListStrmRepairProvider", () => {
           return jsonResponse(200, {
             code: 200,
             message: "success",
-            data: { content: [{ parent: "/Movies", name: "Dune (2016).mkv", is_dir: false }] },
+            data: {
+              content: [
+                { parent: "/Movies", name: "Dune (2016).mkv", is_dir: false },
+              ],
+            },
           });
         }
 
         if (method === "PUT" && url.endsWith("/api/fs/put")) {
           writes += 1;
-          return jsonResponse(200, { code: 200, message: "success", data: null });
+          return jsonResponse(200, {
+            code: 200,
+            message: "success",
+            data: null,
+          });
         }
 
         return jsonResponse(404, { code: 404, message: "not found" });
       },
     });
 
-    await expect(provider.repair({
-      arguments: { title: "Dune", itemId: "/Movies/Dune.strm" },
-      resource: { kind: "strm", provider: "openlist" },
-    })).rejects.toMatchObject({ code: "UNKNOWN" });
+    await expect(
+      provider.repair({
+        arguments: { title: "Dune", itemId: "/Movies/Dune.strm" },
+        resource: { kind: "strm", provider: "openlist" },
+      })
+    ).rejects.toMatchObject({ code: "UNKNOWN" });
     expect(writes).toBe(0);
   });
 });

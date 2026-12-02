@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
  * package root or next to `dist/*.js`.
  */
 export function loadEnvLocal(
-  fromDir = dirname(fileURLToPath(import.meta.url)),
+  fromDir = dirname(fileURLToPath(import.meta.url))
 ): void {
   for (const path of envLocalCandidates(fromDir)) {
     let text: string;

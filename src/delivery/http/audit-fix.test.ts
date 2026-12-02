@@ -6,11 +6,11 @@ import { createThebeAgent } from "../../agent/index.ts";
 import { assertValidSessionId, createAgentStore } from "../../agent/store.ts";
 import type { ContainerInfoProvider } from "../../agent/capabilities/containers.ts";
 import { createFakeRuntime } from "../../testing/runtime/index.ts";
-import { createContainerTools } from "../../agent/tools/container-tools.ts";
+import { createContainerTools } from "../../agent/tools/misc-tools.ts";
 import { wrapCustomTools } from "../../agent/tools/wrapped-tool.ts";
 import { hashParameters } from "../../agent/security/audit/audit-log.ts";
 import { resolveAllowedHosts } from "./bind.ts";
-import { drainThebeHttpServer } from "./drain.ts";
+import { drainThebeHttpServer } from "./http-helpers.ts";
 import { createThebeHttpHandler } from "./handler.ts";
 import { listenThebeHttp, MAX_HTTP_BODY_BYTES } from "./listen.ts";
 

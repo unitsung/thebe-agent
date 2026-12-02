@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { HOMELAB_CAPABILITY_CATEGORIES } from "../../agent/extensions/mcp.ts";
-import { PRODUCT_HTTP_PATH, PRODUCT_HTTP_SEGMENT } from "./product-paths.ts";
+import { PRODUCT_HTTP_PATH, PRODUCT_HTTP_SEGMENT } from "./http-helpers.ts";
 
 /**
  * The HTTP contract is kept next to the router and exposed at runtime so

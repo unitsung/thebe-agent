@@ -4,8 +4,8 @@ import {
   quiescedWrite,
   type ThebeHttpContext,
 } from "../context.ts";
-import { json, readJson } from "../json.ts";
-import { PRODUCT_HTTP_PATH, PRODUCT_HTTP_SEGMENT } from "../product-paths.ts";
+import { json, readJson } from "../http-helpers.ts";
+import { PRODUCT_HTTP_PATH, PRODUCT_HTTP_SEGMENT } from "../http-helpers.ts";
 
 /**
  * The rules Core weighs events by, and what it decided. The policy is the person's to change; Decisions

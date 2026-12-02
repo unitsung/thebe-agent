@@ -81,7 +81,11 @@ function rmForces(args: readonly string[]): boolean {
   for (const argument of args) {
     if (argument === "--") return false;
     if (argument === "--force") return true;
-    if (argument.startsWith("-") && !argument.startsWith("--") && argument.includes("f")) {
+    if (
+      argument.startsWith("-") &&
+      !argument.startsWith("--") &&
+      argument.includes("f")
+    ) {
       return true;
     }
   }

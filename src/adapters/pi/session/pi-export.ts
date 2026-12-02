@@ -46,7 +46,7 @@ function fallbackExport(session: AgentSession): RuntimeExport {
   const htmlRows = rows
     .map(
       (row) =>
-        `<li><strong>${escapeHtml(row.role)}</strong><pre>${escapeHtml(row.text)}</pre></li>`,
+        `<li><strong>${escapeHtml(row.role)}</strong><pre>${escapeHtml(row.text)}</pre></li>`
     )
     .join("\n");
   return {
@@ -56,33 +56,33 @@ function fallbackExport(session: AgentSession): RuntimeExport {
 }
 
 export async function exportPiSession(
-  session: AgentSession,
+  session: AgentSession
 ): Promise<RuntimeExport> {
   try {
     const jsonlMod = (await import(piDistUrl("core/session-export.js"))) as {
       exportSessionToJsonl: (
         manager: AgentSession["sessionManager"],
-        outputPath?: string,
+        outputPath?: string
       ) => string;
     };
     const htmlMod = (await import(piDistUrl("core/export-html/index.js"))) as {
       exportSessionToHtml: (
         manager: AgentSession["sessionManager"],
         state?: unknown,
-        options?: string | { outputPath?: string },
+        options?: string | { outputPath?: string }
       ) => Promise<string>;
     };
     const dir = await mkdtemp(join(tmpdir(), "thebe-pi-export-"));
     try {
       const jsonlPath = jsonlMod.exportSessionToJsonl(
         session.sessionManager,
-        join(dir, "session.jsonl"),
+        join(dir, "session.jsonl")
       );
       const jsonl = await readFile(jsonlPath, "utf8");
       const htmlPath = await htmlMod.exportSessionToHtml(
         session.sessionManager,
         session.state,
-        { outputPath: join(dir, "session.html") },
+        { outputPath: join(dir, "session.html") }
       );
       const html =
         htmlPath.includes("<") && !existsSync(htmlPath)

@@ -16,13 +16,13 @@ export function createPromptApi(ctx: AgentContext) {
   return {
     async prompt(
       input: string | PromptInput,
-      promptOptions?: ThebePromptOptions,
+      promptOptions?: ThebePromptOptions
     ): Promise<ThebePromptResult> {
       return runPrompt(input, promptOptions);
     },
     async send(
       text: string,
-      thebeSessionId?: string,
+      thebeSessionId?: string
     ): Promise<ThebePromptResult> {
       return runPrompt(text, { thebeSessionId });
     },
@@ -44,7 +44,7 @@ export function createPromptApi(ctx: AgentContext) {
     },
     subscribeLog(
       thebeSessionId: string,
-      listener: (event: NormalizedEvent) => void,
+      listener: (event: NormalizedEvent) => void
     ): () => void {
       const log = sessionLog(thebeSessionId);
       log.listeners.add(listener);
@@ -67,7 +67,9 @@ export function createPromptApi(ctx: AgentContext) {
       return streaming.has(thebeSessionId);
     },
     isBusy(thebeSessionId: string): boolean {
-      return streaming.has(thebeSessionId) || ctx.promptLocks.has(thebeSessionId);
+      return (
+        streaming.has(thebeSessionId) || ctx.promptLocks.has(thebeSessionId)
+      );
     },
     emitLog(thebeSessionId: string, event: NormalizedEvent): void {
       ctx.appendEvent(thebeSessionId, event);

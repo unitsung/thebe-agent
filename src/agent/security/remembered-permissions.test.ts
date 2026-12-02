@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { hashParameters } from "../../agent/security/audit/audit-log.ts";
-import {
-  rememberedDecision,
-  rememberedPermissionKey,
-} from "./remembered-permissions.ts";
+import { rememberedDecision, rememberedPermissionKey } from "./permissions.ts";
 
 describe("remembered permissions", () => {
   it("scopes high-risk allow to the argument hash", () => {

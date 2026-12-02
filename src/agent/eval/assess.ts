@@ -1,4 +1,4 @@
-import { fenceToolOutput } from "../security/untrusted-fence.ts";
+import { fenceToolOutput } from "../security/session-policies.ts";
 import type { Trigger } from "../sources/types.ts";
 import type { PolicyRule, SpeculativePreparation } from "./types.ts";
 

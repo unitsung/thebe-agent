@@ -9,12 +9,12 @@ describe("createOpenListStrmRepairProviderFromEnv", () => {
     expect(
       createOpenListStrmRepairProviderFromEnv({
         THEBE_OPENLIST_BASE_URL: "https://openlist.test",
-      }),
+      })
     ).toBeUndefined();
     expect(
       createOpenListStrmRepairProviderFromEnv({
         THEBE_OPENLIST_TOKEN: "token",
-      }),
+      })
     ).toBeUndefined();
   });
 

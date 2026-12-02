@@ -1,4 +1,4 @@
-import { json } from "./json.ts";
+import { json } from "./http-helpers.ts";
 import { createDeviceRegistry, type DeviceRegistry } from "./devices.ts";
 import { createThebeHttpContext, type ThebeHttpContext } from "./context.ts";
 import { handleHealthEventsCompatibility } from "./routes/health.ts";
@@ -32,8 +32,8 @@ import {
   swaggerUiAsset,
   swaggerUiHtml,
 } from "./openapi.ts";
-import { PRODUCT_HTTP_PATH } from "./product-paths.ts";
-import { createRateLimiter, mcpRateLimitFromEnv } from "./rate-limit.ts";
+import { PRODUCT_HTTP_PATH } from "./http-helpers.ts";
+import { createRateLimiter, mcpRateLimitFromEnv } from "./http-helpers.ts";
 import type { TokenCaller } from "./token-store.ts";
 import type { OAuthHttpIntegration } from "./oauth/service.ts";
 import { handleOAuthRoutes } from "./routes/oauth.ts";

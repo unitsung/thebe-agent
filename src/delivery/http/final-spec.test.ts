@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ContainerInfoProvider } from "../../agent/capabilities/containers.ts";
 import { createThebeApp } from "../../app/create.ts";
 import { createFakeRuntime } from "../../testing/runtime/index.ts";
-import { sanitizeBashEnv } from "../../agent/security/process-env.ts";
+import { sanitizeBashEnv } from "../../agent/security/session-policies.ts";
 import { wrapCustomTools } from "../../agent/tools/wrapped-tool.ts";
 import { createPolicyEngine } from "../../agent/security/policy/policy-engine.ts";
 

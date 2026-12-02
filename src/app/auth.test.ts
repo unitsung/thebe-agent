@@ -24,7 +24,7 @@ describe("credential resolution", () => {
   it("does not introduce Thebe-owned OAuth token storage or refresh", async () => {
     const files = await collectTs(srcRoot);
     const outsidePi = files.filter(
-      (path) => !path.includes(`${join("runtime", "pi")}`),
+      (path) => !path.includes(`${join("runtime", "pi")}`)
     );
     const joined = (
       await Promise.all(outsidePi.map((path) => readFile(path, "utf8")))
