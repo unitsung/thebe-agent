@@ -153,13 +153,13 @@ Named after the first beta.
 
 ## Candidate directions (identified, not scheduled)
 
-- **Web client / browser surface.** Core ships no web UI and none is planned. Without a
-  graphical client, a user has the terminal, the raw API (with `/docs`) or MCP. `CONTEXT.md`
-  (TUI) explicitly rejects a Thebe-written web chat. Peers such as Open WebUI, Home Assistant
-  Assist and Hermes do offer a browser surface. This is an open question, not a decision;
-  revisit after the first release, with no hard metric. Any such client must go through the same
-  `/v1` seam and safety boundary (token, Host allowlist, origin/CSRF for browser writes, no
-  arbitrary host paths, no credential exposure) and must not become a second agent loop.
+- **Core Web settings.** Plan a standalone administration page for a Core instance.
+  Start with outbound notification credentials, destinations and policies, two-way IM setup
+  and bindings, and shared device push policy. Use the authenticated `/v1` API with existing
+  Host, browser origin and credential protections. The App's Core connection page links to
+  administration. Move the App's shared settings after the Web workflows cover existing
+  configurations. The App's notification page manages device permissions and preferences.
+- **Web chat and dashboard.** A browser client remains a separate product decision.
 - **New provider-native background-task producers.** OpenList, Arcane, and
   qBittorrent are already on the Activity source seam; another provider extends
   the same feed rather than adding a new lifecycle owner.

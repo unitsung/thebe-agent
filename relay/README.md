@@ -1,5 +1,8 @@
 # Thebe Push Relay
 
+This implementation is deprecated. Existing private deployments can keep using
+it during migration. The Core-to-relay client remains supported.
+
 An optional, separately deployed service. It holds the APNs credentials so a self-hosted Thebe Core does not have to. It has no dependencies; it needs Node 22 or newer.
 
 ## How it works
