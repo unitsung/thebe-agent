@@ -6,6 +6,7 @@ import Button from "@douyinfe/semi-ui-19/lib/es/button";
 import Card from "@douyinfe/semi-ui-19/lib/es/card";
 import Checkbox from "@douyinfe/semi-ui-19/lib/es/checkbox";
 import Collapse from "@douyinfe/semi-ui-19/lib/es/collapse";
+import DatePicker from "@douyinfe/semi-ui-19/lib/es/datePicker";
 import ConfigProvider from "@douyinfe/semi-ui-19/lib/es/configProvider";
 import Descriptions from "@douyinfe/semi-ui-19/lib/es/descriptions";
 import Divider from "@douyinfe/semi-ui-19/lib/es/divider";
@@ -34,7 +35,9 @@ import IconApps from "@douyinfe/semi-icons/lib/es/icons/IconApps";
 import IconArrowDown from "@douyinfe/semi-icons/lib/es/icons/IconArrowDown";
 import IconArrowUp from "@douyinfe/semi-icons/lib/es/icons/IconArrowUp";
 import IconBolt from "@douyinfe/semi-icons/lib/es/icons/IconBolt";
+import IconCalendar from "@douyinfe/semi-icons/lib/es/icons/IconCalendar";
 import IconCheckList from "@douyinfe/semi-icons/lib/es/icons/IconCheckList";
+import IconClock from "@douyinfe/semi-icons/lib/es/icons/IconClock";
 import IconChevronDown from "@douyinfe/semi-icons/lib/es/icons/IconChevronDown";
 import IconChevronUp from "@douyinfe/semi-icons/lib/es/icons/IconChevronUp";
 import IconClose from "@douyinfe/semi-icons/lib/es/icons/IconClose";
@@ -45,11 +48,14 @@ import IconEdit from "@douyinfe/semi-icons/lib/es/icons/IconEdit";
 import IconMaximize from "@douyinfe/semi-icons/lib/es/icons/IconMaximize";
 import IconMinimize from "@douyinfe/semi-icons/lib/es/icons/IconMinimize";
 import IconMinus from "@douyinfe/semi-icons/lib/es/icons/IconMinus";
+import IconPause from "@douyinfe/semi-icons/lib/es/icons/IconPause";
+import IconPlay from "@douyinfe/semi-icons/lib/es/icons/IconPlay";
 import IconPlus from "@douyinfe/semi-icons/lib/es/icons/IconPlus";
 import IconRefresh from "@douyinfe/semi-icons/lib/es/icons/IconRefresh";
 import IconSend from "@douyinfe/semi-icons/lib/es/icons/IconSend";
 import IconSetting from "@douyinfe/semi-icons/lib/es/icons/IconSetting";
 import IconTickCircle from "@douyinfe/semi-icons/lib/es/icons/IconTickCircle";
+import IconUser from "@douyinfe/semi-icons/lib/es/icons/IconUser";
 
 const TabPane = Tabs.TabPane;
 const RadioGroup = Radio.Group;
@@ -61,6 +67,7 @@ export {
   Checkbox,
   Collapse,
   ConfigProvider,
+  DatePicker,
   Descriptions,
   Divider,
   Empty,
@@ -70,9 +77,11 @@ export {
   IconArrowDown,
   IconArrowUp,
   IconBolt,
+  IconCalendar,
   IconCheckList,
   IconChevronDown,
   IconChevronUp,
+  IconClock,
   IconClose,
   IconCode,
   IconComment,
@@ -81,11 +90,14 @@ export {
   IconMaximize,
   IconMinimize,
   IconMinus,
+  IconPause,
+  IconPlay,
   IconPlus,
   IconRefresh,
   IconSend,
   IconSetting,
   IconTickCircle,
+  IconUser,
   Input,
   Modal,
   Popconfirm,

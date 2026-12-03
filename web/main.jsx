@@ -11,6 +11,8 @@ import { createAgentClient, connectionError } from "./agent-client.js";
 import { Chat } from "./Chat.jsx";
 import { Dock } from "./Dock.jsx";
 import { Doctor } from "./Doctor.jsx";
+import { Memory } from "./Memory.jsx";
+import { Schedules } from "./Schedules.jsx";
 import { Settings } from "./Settings.jsx";
 import { Skills } from "./Skills.jsx";
 import { StatusBar } from "./StatusBar.jsx";
@@ -32,6 +34,7 @@ import {
   ConfigProvider,
   IconActivity,
   IconApps,
+  IconCalendar,
   IconCheckList,
   IconClose,
   IconComment,
@@ -39,6 +42,7 @@ import {
   IconMinimize,
   IconMinus,
   IconSetting,
+  IconUser,
   Input,
   Spin,
   Typography,
@@ -71,6 +75,22 @@ const apps = [
     offsetY: 16,
   },
   {
+    id: "schedules",
+    name: "定时任务",
+    width: 880,
+    height: 640,
+    offsetX: 24,
+    offsetY: 12,
+  },
+  {
+    id: "memory",
+    name: "记忆",
+    width: 780,
+    height: 600,
+    offsetX: 40,
+    offsetY: 18,
+  },
+  {
     id: "doctor",
     name: "健康检查",
     width: 600,
@@ -95,6 +115,8 @@ const APP_ICONS = {
   chat: IconComment,
   tickets: IconCheckList,
   skills: IconApps,
+  schedules: IconCalendar,
+  memory: IconUser,
   doctor: IconActivity,
   settings: IconSetting,
 };
@@ -578,6 +600,12 @@ function Desktop({ connection, onDisconnect }) {
     }
     if (appId === "skills") {
       return <Skills client={client} bodyProps={bodyProps} />;
+    }
+    if (appId === "schedules") {
+      return <Schedules client={client} bodyProps={bodyProps} />;
+    }
+    if (appId === "memory") {
+      return <Memory client={client} bodyProps={bodyProps} />;
     }
     if (appId === "settings") {
       return (

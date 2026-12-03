@@ -615,6 +615,17 @@ export function createAgentClient(token) {
     updateSkillContent: (name, content) =>
       put(`/v1/skills/${enc(name)}/content`, { content }),
     importSkill: (content) => post("/v1/skills", { content }),
+    listSchedules: () => request("/v1/schedules"),
+    createSchedule: (input) => post("/v1/schedules", input),
+    updateSchedule: (id, input) =>
+      request(`/v1/schedules/${enc(id)}`, { method: "PUT", body: input }),
+    setScheduleEnabled: (id, enabled) =>
+      patch(`/v1/schedules/${enc(id)}`, { enabled }),
+    deleteSchedule: (id) => del(`/v1/schedules/${enc(id)}`),
+    runSchedule: (id) => post(`/v1/schedules/${enc(id)}/run`, {}),
+    getMemory: () => request("/v1/memory"),
+    editMemory: (target, operations) =>
+      post("/v1/memory/operations", { target, operations }),
     listMcpServers: () => request("/v1/extensions/mcp/servers"),
     listMcpTools: () => request("/v1/extensions/mcp/tools"),
     addMcpServer: (input) => post("/v1/extensions/mcp/servers", input),

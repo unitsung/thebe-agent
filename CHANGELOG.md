@@ -16,6 +16,12 @@ All notable changes to Thebe Core are documented here. The format is based on
   `editable` flag so the web console only offers editing for files inside the
   workspace or home skill folders.
 
+- Add Schedules and Memory apps to the desktop shell, bringing `/goal` schedules
+  and `/v1/memory` to the web console. Schedules list next and last runs, toggle
+  enablement, run on demand, and edit goals, acceptance criteria, timing
+  (once/interval/cron), execution mode, and iteration limits with Semi Design
+  inputs. Memory shows per-target byte budgets with inline add, edit, and delete.
+
 - Report the last accepted approval push so clients can distinguish recovered delivery from an old failure.
 
 - `GET /v1/approval-events` streams minimal pending Activity approval IDs over
