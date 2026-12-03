@@ -19,6 +19,8 @@ export async function handleOAuthRoutes(
         ok: true,
         code: issued.code,
         expiresAt: issued.expiresAt,
+        issuer: oauth.issuer,
+        resource: oauth.resource,
       },
       201,
       { "cache-control": "no-store" }
