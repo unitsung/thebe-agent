@@ -15,7 +15,7 @@
     ".": "./dist/index.js"
   },
   "scripts": {
-    "build": "tsdown",
+    "build": "tsdown && vite build web",
     "start": "node dist/serve.js",
     "mcp": "node dist/mcp-stdio.js",
     "token": "node dist/token.js",
@@ -59,10 +59,14 @@
     "@earendil-works/pi-ai": "^1.6.0",
     "@types/node": "^24.0.0",
     "@types/oidc-provider": "^9.13.1",
+    "@zag-js/floating-panel": "1.47.0",
+    "@zag-js/react": "1.47.0",
     "husky": "^9.1.7",
     "lint-staged": "^17.6.0",
     "oxfmt": "^0.72.0",
     "oxlint": "^1.87.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "tsdown": "^0.23.1",
     "typescript": "^7.0.2",
     "vite": "^8.3.4",

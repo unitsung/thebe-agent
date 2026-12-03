@@ -13,7 +13,7 @@ export type ThebeListenConfig = {
   mcpPort?: number;
   mcpHost: string;
   token?: string;
-  allowedHosts?: string[];
+  allowedHosts: string[];
 };
 
 /**

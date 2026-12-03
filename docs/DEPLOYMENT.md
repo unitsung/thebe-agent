@@ -155,9 +155,15 @@ Request contract (verified by `scripts/smoke.mjs`):
 
 ```text
 /docs, /openapi.json, /swagger   readable without the token
+/admin/ and its static assets   readable on the main listener, on an allowed host
 every other route                401 without X-Thebe-Token (or Authorization: Bearer)
 mutating routes                  403 when the Host header is not allowlisted
 ```
+
+Open `/admin/` on the main Agent listener and enter the Agent token. The
+browser keeps it in memory until you disconnect or reload. Chat opens the same
+Main Session used by other Thebe clients. Doctor reads the instance status and
+isolation report. Use an HTTPS origin when connecting from another device.
 
 Secret handling:
 

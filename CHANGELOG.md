@@ -7,6 +7,8 @@ All notable changes to Thebe Core are documented here. The format is based on
 
 ### Added
 
+- Serve the Thebe Agent desktop at `/admin/` with Main Session chat and a Doctor that reads live Agent status.
+
 - Report the last accepted approval push so clients can distinguish recovered delivery from an old failure.
 
 - `GET /v1/approval-events` streams minimal pending Activity approval IDs over

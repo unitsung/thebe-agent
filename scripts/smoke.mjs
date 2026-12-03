@@ -5,6 +5,7 @@
  *
  * Default mode spawns `dist/serve.js` with a throwaway data directory and checks:
  *   - `GET /v1/health` answers ok with the token
+ *   - the packaged Agent Web shell and bundle are served
  *   - a protected route without the token is 401
  *   - a protected route with the token is 200
  *   - a mutating request with a foreign `Host` header is 403
@@ -416,6 +417,21 @@ export async function main(argv = process.argv.slice(2)) {
           process.env.THEBE_RUNTIME?.trim().toLowerCase() === "pi"
             ? "pi-coding-agent"
             : "deepseek-harness",
+      });
+      await run("packaged Agent Web shell and bundle are served", async () => {
+        const shell = await request(first.baseUrl, { path: "/admin/" });
+        assert(shell.status === 200, `shell status ${shell.status}`);
+        const script = /src="(\/admin\/assets\/[\w-]+\.js)"/.exec(
+          shell.text
+        )?.[1];
+        assert(script, "the HTML does not reference an Agent Web bundle");
+        const asset = await request(first.baseUrl, { path: script });
+        assert(asset.status === 200, `bundle status ${asset.status}`);
+        assert(
+          asset.headers["content-type"]?.includes("javascript"),
+          "bundle content type is not JavaScript"
+        );
+        return "shell + bundle";
       });
       await writeChecks(run, { baseUrl: first.baseUrl, token });
       await run("SIGTERM drains and exits 0", async () => {
