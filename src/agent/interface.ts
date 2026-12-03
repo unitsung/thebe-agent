@@ -396,6 +396,8 @@ export interface ThebeAgent {
     input: import("./extensions/mcp.ts").McpServerRegistration
   ): Promise<McpServerInfo>;
   getSkill(name: string): Promise<SkillInfo | undefined>;
+  /** Rewrites an existing editable SKILL.md in place; the frontmatter name must not change. */
+  updateSkillContent(name: string, content: string): Promise<SkillInfo>;
   enableSkill(name: string): Promise<void>;
   disableSkill(name: string): Promise<void>;
   listCapabilities(): Promise<HomelabCapability[]>;

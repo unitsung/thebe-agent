@@ -1,3 +1,7 @@
+import { randomUUID } from "node:crypto";
+import { rename, realpath, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { basename, dirname, join, sep } from "node:path";
 import { hashParameters } from "../security/audit/audit-log.ts";
 import type { EnabledResource } from "../runtime/index.ts";
 import type { AgentContext } from "../internal/context.ts";
@@ -186,6 +190,56 @@ export function createExtensionApi(
       }
       return skill;
     },
+    async updateSkillContent(
+      name: string,
+      content: string
+    ): Promise<SkillInfo> {
+      ctx.checkNotQuiesced();
+      if (Buffer.byteLength(content, "utf8") > 1_048_576) {
+        throw httpError(400, "Skill exceeds 1 MB");
+      }
+      const skill = (await discover()).find((item) => item.name === name);
+      if (!skill) throw httpError(404, `unknown skill: ${name}`);
+      if (!skill.filePath)
+        throw httpError(400, "This skill has no file to edit");
+      const parsed = parseSkillFrontmatter(content);
+      if (parsed.name !== name) {
+        throw httpError(400, "The skill name in the frontmatter cannot change");
+      }
+      if (!parsed.description || !parsed.body.trim()) {
+        throw httpError(400, "Skill requires a description and instructions");
+      }
+      const target = await editableSkillPath(skill.filePath, workspacePath);
+      const temporary = join(
+        dirname(target),
+        `.${basename(target)}.${process.pid}.${randomUUID()}.tmp`
+      );
+      await writeFile(temporary, content, { encoding: "utf8", mode: 0o600 });
+      await rename(temporary, target);
+      const resource = enabledResources.find(
+        (item) => item.kind === "skill" && item.identity === name
+      );
+      if (resource) {
+        await putEnabledResource({
+          ...resource,
+          version: skillContentHash(content),
+          source: target,
+        });
+      } else {
+        await reloadIdleSessions();
+      }
+      await audit?.append({
+        method: "skill.update",
+        parameterHash: skillContentHash(content),
+        responseBytes: 0,
+        budgetConsumed: 0,
+        redactionFired: false,
+        identity: name,
+        source: target,
+      });
+      const updated = (await discover()).find((item) => item.name === name);
+      return updated ?? skill;
+    },
     async enableSkill(name: string): Promise<void> {
       const skill = (await discover()).find((item) => item.name === name);
       if (!skill) throw httpError(404, `unknown skill: ${name}`);
@@ -279,6 +333,37 @@ export function createExtensionApi(
       });
     },
   };
+}
+
+/** Resolves a skill file Core may edit: only the workspace or home skill folders. */
+async function editableSkillPath(
+  filePath: string,
+  workspacePath: string | undefined
+): Promise<string> {
+  const roots = [
+    workspacePath ? join(workspacePath, ".thebe", "skills") : undefined,
+    workspacePath ? join(workspacePath, ".pi", "skills") : undefined,
+    join(homedir(), ".thebe", "skills"),
+    join(homedir(), ".pi", "agent", "skills"),
+  ].filter((value): value is string => Boolean(value));
+  let realFile: string;
+  try {
+    realFile = await realpath(filePath);
+  } catch {
+    throw httpError(404, "Skill file was not found");
+  }
+  for (const root of roots) {
+    let realRoot: string;
+    try {
+      realRoot = await realpath(root);
+    } catch {
+      continue;
+    }
+    if (realFile === realRoot || realFile.startsWith(realRoot + sep)) {
+      return realFile;
+    }
+  }
+  throw httpError(403, "This skill is not editable from the web console");
 }
 
 /**

@@ -63,6 +63,26 @@ export async function handleSkillRoutes(
       if (!skill) return notFound("skill not found");
       return json(toProductSkill(skill));
     }
+    if (
+      request.method === "PUT" &&
+      parts.length === 4 &&
+      parts[3] === "content"
+    ) {
+      const blocked = quiescedWrite(context);
+      if (blocked) return blocked;
+      const body = await readJson(request);
+      if (
+        typeof body.content !== "string" ||
+        !body.content.trim() ||
+        Buffer.byteLength(body.content, "utf8") > 1_048_576
+      ) {
+        return invalidBody(
+          "content must be non-empty SKILL.md text of at most 1 MB"
+        );
+      }
+      const skill = await agent.updateSkillContent(name, body.content);
+      return json(toProductSkill(skill));
+    }
     if (request.method === "PATCH" && parts.length === 3) {
       const blocked = quiescedWrite(context);
       if (blocked) return blocked;
