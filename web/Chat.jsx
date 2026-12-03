@@ -3,67 +3,404 @@ import {
   AgentResponseError,
   connectionError,
   sendError,
+  trimToolOutput,
 } from "./agent-client.js";
 import { Toast } from "./chat-demo/base/Toast.tsx";
-import { ChatInput } from "./chat-demo/chatInput/ChatInput.tsx";
+import { showToast } from "./chat-demo/base/toastState.ts";
+import { ChatInput, decodeModelKey } from "./chat-demo/chatInput/ChatInput.tsx";
+import { ApprovalList } from "./chat-demo/messages/ApprovalCard.tsx";
 import { MessageList } from "./chat-demo/messages/MessageList.tsx";
+import { ChatTopBar, SessionSider } from "./chat-demo/sider/SessionSider.tsx";
 import { Welcome } from "./chat-demo/Welcome.tsx";
 import "./chat-demo/theme.css";
 
+function targetKey(target) {
+  if (target.kind === "main") return "main";
+  if (target.kind === "new") return "new";
+  return target.id;
+}
+
+function mapPermissionsForSession(permissions, sessionId) {
+  if (!sessionId || !Array.isArray(permissions)) return [];
+  return permissions
+    .filter((item) => item && item.sessionId === sessionId)
+    .map((item) => ({
+      id: item.id,
+      sessionId: item.sessionId,
+      toolName: item.toolName,
+      argsSummary:
+        typeof item.argsSummary === "string" && item.argsSummary.trim()
+          ? item.argsSummary
+          : undefined,
+      risk: item.risk === "high" ? "high" : "standard",
+      state: "pending",
+    }));
+}
+
 export function Chat({ client, bodyProps }) {
-  const [draft, setDraft] = useState("");
+  const [target, setTarget] = useState({ kind: "main" });
+  const [mainSessionId, setMainSessionId] = useState("thebe-main");
+  const [sessions, setSessions] = useState([]);
+  const [siderOpen, setSiderOpen] = useState(false);
+  const [isNarrow, setIsNarrow] = useState(false);
+  const [drafts, setDrafts] = useState({});
   const [messages, setMessages] = useState([]);
   const [historyState, setHistoryState] = useState("loading");
   const [turn, setTurn] = useState(null);
   const [notice, setNotice] = useState(null);
+  const [models, setModels] = useState([]);
+  const [selectedModelKey, setSelectedModelKey] = useState("");
+  const [thinkingEnabled, setThinkingEnabled] = useState(false);
+  const [approvals, setApprovals] = useState([]);
+
+  const rootRef = useRef(null);
   const historyRead = useRef(null);
   const activeTurn = useRef(null);
+  const activeTargetRef = useRef({ kind: "main" });
+  const latestTurnRef = useRef(null);
   const stoppedTurnId = useRef(null);
   const streamAbort = useRef(null);
   const sequence = useRef(0);
   const mounted = useRef(true);
+  const mainSessionIdRef = useRef("thebe-main");
+  const mainInitializedRef = useRef(false);
+  const skipNextLoadForIdRef = useRef(null);
 
-  const refreshHistory = useCallback(async () => {
-    historyRead.current?.abort();
-    const controller = new AbortController();
-    historyRead.current = controller;
-    setNotice(null);
-    setHistoryState("loading");
-    try {
-      const history = await client.history(controller.signal);
-      if (controller.signal.aborted || !mounted.current) return;
-      setMessages(history);
-      setHistoryState("ready");
-    } catch (failure) {
-      if (controller.signal.aborted || !mounted.current) return;
-      setNotice({ tone: "error", text: connectionError(failure) });
-      setHistoryState("failed");
-    }
-  }, [client]);
+  const currentKey = targetKey(target);
+  const draft = drafts[currentKey] ?? "";
+
+  const setDraftForKey = useCallback((key, valueOrUpdater) => {
+    setDrafts((current) => {
+      const prev = current[key] ?? "";
+      const next =
+        typeof valueOrUpdater === "function"
+          ? valueOrUpdater(prev)
+          : valueOrUpdater;
+      if (next === prev) return current;
+      return { ...current, [key]: next };
+    });
+  }, []);
+
+  const setDraft = useCallback(
+    (value) => setDraftForKey(currentKey, value),
+    [currentKey, setDraftForKey]
+  );
+
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el) return;
+    const updateWidth = () => {
+      setIsNarrow(el.clientWidth > 0 && el.clientWidth < 580);
+    };
+    updateWidth();
+    const observer = new ResizeObserver(updateWidth);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  const refreshSessions = useCallback(
+    async (signal) => {
+      try {
+        const list = await client.listSessions(signal);
+        if (signal?.aborted || !mounted.current) return;
+        setSessions(list);
+      } catch {
+        // Best-effort session list refresh.
+      }
+    },
+    [client]
+  );
+
+  const refreshModels = useCallback(
+    async (signal) => {
+      try {
+        const list = await client.listModels(signal);
+        if (signal?.aborted || !mounted.current) return;
+        setModels(list);
+      } catch {
+        // Best-effort model list refresh.
+      }
+    },
+    [client]
+  );
+
+  const loadTarget = useCallback(
+    async (nextTarget) => {
+      historyRead.current?.abort();
+      const controller = new AbortController();
+      historyRead.current = controller;
+      setNotice(null);
+
+      if (nextTarget.kind === "new") {
+        setMessages([]);
+        setApprovals([]);
+        setHistoryState("ready");
+        void refreshSessions(controller.signal);
+        return;
+      }
+
+      setHistoryState("loading");
+      try {
+        const [historyResult, pendingPermissions] = await Promise.all([
+          client.sessionHistory(nextTarget, controller.signal),
+          client.listPermissions(controller.signal),
+        ]);
+        if (controller.signal.aborted || !mounted.current) return;
+
+        if (nextTarget.kind === "main") {
+          if (historyResult.sessionId) {
+            mainSessionIdRef.current = historyResult.sessionId;
+            setMainSessionId(historyResult.sessionId);
+          }
+          mainInitializedRef.current = Boolean(historyResult.initialized);
+        }
+
+        setMessages(historyResult.messages);
+        setApprovals(
+          mapPermissionsForSession(pendingPermissions, historyResult.sessionId)
+        );
+        setHistoryState("ready");
+        void refreshSessions(controller.signal);
+      } catch (failure) {
+        if (controller.signal.aborted || !mounted.current) return;
+        setNotice({ tone: "error", text: connectionError(failure) });
+        setHistoryState("failed");
+      }
+    },
+    [client, refreshSessions]
+  );
 
   useEffect(() => {
     mounted.current = true;
-    void refreshHistory();
+    const controller = new AbortController();
+    void refreshModels(controller.signal);
     return () => {
       mounted.current = false;
+      controller.abort();
       historyRead.current?.abort();
       streamAbort.current?.abort();
     };
-  }, [refreshHistory]);
+  }, [refreshModels]);
 
-  const reconcileStoppedTurn = useCallback(async () => {
-    try {
-      const history = await client.history();
-      if (!mounted.current) return;
-      setMessages(history);
-      setHistoryState("ready");
-      setNotice({ tone: "info", text: "已停止回复。" });
-    } catch (refreshFailure) {
-      if (!mounted.current) return;
-      setHistoryState("failed");
-      setNotice({ tone: "error", text: connectionError(refreshFailure) });
+  useEffect(() => {
+    if (
+      target.kind === "session" &&
+      skipNextLoadForIdRef.current === target.id
+    ) {
+      skipNextLoadForIdRef.current = null;
+      return;
     }
-  }, [client]);
+    void loadTarget(target);
+  }, [target, loadTarget]);
+
+  const refreshHistory = useCallback(async () => {
+    if (activeTurn.current) return;
+    void refreshModels();
+    await loadTarget(target);
+  }, [loadTarget, refreshModels, target]);
+
+  const reconcileStoppedTurn = useCallback(
+    async (sendTarget) => {
+      try {
+        const [historyResult, pendingPermissions] = await Promise.all([
+          client.sessionHistory(sendTarget),
+          client.listPermissions(),
+        ]);
+        if (!mounted.current) return;
+        if (sendTarget.kind === "main") {
+          mainInitializedRef.current = Boolean(historyResult.initialized);
+        }
+        setMessages(historyResult.messages);
+        setApprovals(
+          mapPermissionsForSession(pendingPermissions, historyResult.sessionId)
+        );
+        setHistoryState("ready");
+        setNotice({ tone: "info", text: "已停止回复。" });
+        void refreshSessions();
+      } catch (refreshFailure) {
+        if (!mounted.current) return;
+        setHistoryState("failed");
+        setNotice({ tone: "error", text: connectionError(refreshFailure) });
+      }
+    },
+    [client, refreshSessions]
+  );
+
+  const selectTarget = useCallback(
+    (nextTarget) => {
+      if (activeTurn.current) {
+        showToast("请先等待或停止当前回复");
+        return;
+      }
+      setTarget(nextTarget);
+      if (isNarrow) {
+        setSiderOpen(false);
+      }
+    },
+    [isNarrow]
+  );
+
+  const startNewChat = useCallback(() => {
+    selectTarget({ kind: "new" });
+  }, [selectTarget]);
+
+  const handleRenameSession = useCallback(
+    async (sessionId, newTitle) => {
+      try {
+        const updated = await client.renameSession(sessionId, newTitle);
+        if (!mounted.current) return;
+        setSessions((current) =>
+          current.map((item) =>
+            item.thebeSessionId === sessionId
+              ? { ...item, ...updated, title: updated?.title ?? newTitle }
+              : item
+          )
+        );
+        showToast("已重命名对话");
+      } catch (failure) {
+        if (!mounted.current) return;
+        showToast(connectionError(failure), "error");
+      }
+    },
+    [client]
+  );
+
+  const handleDeleteSession = useCallback(
+    async (sessionId) => {
+      try {
+        await client.deleteSession(sessionId);
+        if (!mounted.current) return;
+        setSessions((current) =>
+          current.filter((item) => item.thebeSessionId !== sessionId)
+        );
+        setDrafts((current) => {
+          if (!(sessionId in current)) return current;
+          const next = { ...current };
+          delete next[sessionId];
+          return next;
+        });
+        if (target.kind === "session" && target.id === sessionId) {
+          setTarget({ kind: "main" });
+        }
+        showToast("已删除对话");
+      } catch (failure) {
+        if (!mounted.current) return;
+        showToast(connectionError(failure), "error");
+      }
+    },
+    [client, target]
+  );
+
+  const handleToggleThinking = useCallback(async () => {
+    if (activeTurn.current) return;
+    const next = !thinkingEnabled;
+    setThinkingEnabled(next);
+
+    const initializedSessionId =
+      target.kind === "session"
+        ? target.id
+        : target.kind === "main" && mainInitializedRef.current
+          ? mainSessionIdRef.current
+          : null;
+
+    if (!initializedSessionId) {
+      showToast(next ? "已开启深度思考" : "已关闭深度思考");
+      return;
+    }
+
+    try {
+      await client.setSessionThinking(
+        initializedSessionId,
+        next ? "medium" : "off"
+      );
+      if (!mounted.current) return;
+      showToast(next ? "已开启深度思考" : "已关闭深度思考");
+    } catch (failure) {
+      if (!mounted.current) return;
+      setThinkingEnabled(!next);
+      showToast(connectionError(failure), "error");
+    }
+  }, [client, target, thinkingEnabled]);
+
+  const handleSelectModel = useCallback(
+    async (nextKey) => {
+      if (activeTurn.current) return;
+      const prevKey = selectedModelKey;
+      setSelectedModelKey(nextKey);
+
+      if (!nextKey) {
+        showToast("已恢复默认模型");
+        return;
+      }
+
+      const model = decodeModelKey(nextKey);
+      if (!model) return;
+
+      const initializedSessionId =
+        target.kind === "session"
+          ? target.id
+          : target.kind === "main" && mainInitializedRef.current
+            ? mainSessionIdRef.current
+            : null;
+
+      if (!initializedSessionId) {
+        showToast("已选择模型");
+        return;
+      }
+
+      try {
+        await client.setSessionModel(initializedSessionId, model);
+        if (!mounted.current) return;
+        showToast("已切换模型");
+      } catch (failure) {
+        if (!mounted.current) return;
+        setSelectedModelKey(prevKey);
+        showToast(connectionError(failure), "error");
+      }
+    },
+    [client, selectedModelKey, target]
+  );
+
+  const handleResolveApproval = useCallback(
+    async (approvalId, decision) => {
+      setApprovals((current) =>
+        current.map((item) =>
+          item.id === approvalId
+            ? { ...item, state: "resolving", error: undefined }
+            : item
+        )
+      );
+      try {
+        await client.resolvePermission(approvalId, decision);
+        if (!mounted.current) return;
+        setApprovals((current) =>
+          current.map((item) =>
+            item.id === approvalId
+              ? {
+                  ...item,
+                  state: decision.response === "allow" ? "allowed" : "denied",
+                  error: undefined,
+                }
+              : item
+          )
+        );
+      } catch (failure) {
+        if (!mounted.current) return;
+        setApprovals((current) =>
+          current.map((item) =>
+            item.id === approvalId
+              ? {
+                  ...item,
+                  state: "pending",
+                  error: connectionError(failure),
+                }
+              : item
+          )
+        );
+      }
+    },
+    [client]
+  );
 
   const send = useCallback(async () => {
     const text = draft.trim();
@@ -71,45 +408,99 @@ export function Chat({ client, bodyProps }) {
     const id = ++sequence.current;
     activeTurn.current = id;
     stoppedTurnId.current = null;
-    setTurn({
+    const initialTurn = {
       id,
       phase: "sending",
       userText: text,
+      thinkingText: "",
       streamingText: "",
       tools: [],
-    });
-    setDraft("");
+    };
+    latestTurnRef.current = initialTurn;
+    setTurn(initialTurn);
+    setDraftForKey(currentKey, "");
     setNotice(null);
+
+    const modelObj = decodeModelKey(selectedModelKey);
+    const thinkingLevel = thinkingEnabled ? "medium" : undefined;
 
     streamAbort.current?.abort();
     const controller = new AbortController();
     streamAbort.current = controller;
     let streamTask = null;
+    let sendTarget = target;
+    let restoreKey = currentKey;
 
     try {
-      const after = await client.logCursor(controller.signal).catch(() => 0);
+      let streamSessionId =
+        target.kind === "session" ? target.id : mainSessionIdRef.current;
+
+      if (target.kind === "new") {
+        const created = await client.createSession(
+          {
+            title: text.slice(0, 48),
+            ...(modelObj ? { model: modelObj } : {}),
+          },
+          controller.signal
+        );
+        if (controller.signal.aborted || !mounted.current) return;
+        const newSessionId = created.thebeSessionId;
+        if (thinkingLevel) {
+          await client
+            .setSessionThinking(newSessionId, thinkingLevel)
+            .catch(() => {});
+        }
+        sendTarget = { kind: "session", id: newSessionId };
+        streamSessionId = newSessionId;
+        restoreKey = newSessionId;
+        skipNextLoadForIdRef.current = newSessionId;
+        setSessions((current) => [
+          created,
+          ...current.filter((item) => item.thebeSessionId !== newSessionId),
+        ]);
+        setTarget(sendTarget);
+      }
+
+      activeTargetRef.current = sendTarget;
+
+      const after = await client
+        .logCursorFor(streamSessionId, controller.signal)
+        .catch(() => 0);
       if (controller.signal.aborted || !mounted.current) return;
 
-      streamTask = client.streamSessionLog(
+      const updateTurn = (updater) => {
+        setTurn((current) => {
+          if (!current || current.id !== id) return current;
+          const next = updater(current);
+          latestTurnRef.current = next;
+          return next;
+        });
+      };
+
+      streamTask = client.streamSessionLogFor(
+        streamSessionId,
         after,
         (event) => {
           if (activeTurn.current !== id || !mounted.current) return;
           if (event.type === "text_delta" && typeof event.text === "string") {
-            setTurn((current) =>
-              current && current.id === id
-                ? {
-                    ...current,
-                    streamingText: current.streamingText + event.text,
-                  }
-                : current
-            );
+            updateTurn((current) => ({
+              ...current,
+              streamingText: current.streamingText + event.text,
+            }));
+          } else if (
+            event.type === "thinking_delta" &&
+            typeof event.text === "string"
+          ) {
+            updateTurn((current) => ({
+              ...current,
+              thinkingText: current.thinkingText + event.text,
+            }));
           } else if (
             event.type === "tool_start" &&
             typeof event.toolCallId === "string" &&
             typeof event.toolName === "string"
           ) {
-            setTurn((current) => {
-              if (!current || current.id !== id) return current;
+            updateTurn((current) => {
               const exists = current.tools.some(
                 (tool) => tool.id === event.toolCallId
               );
@@ -130,18 +521,48 @@ export function Chat({ client, bodyProps }) {
               return { ...current, tools };
             });
           } else if (
+            event.type === "tool_update" &&
+            typeof event.toolCallId === "string"
+          ) {
+            const output = trimToolOutput(event.text);
+            if (!output) return;
+            updateTurn((current) => {
+              const exists = current.tools.some(
+                (tool) => tool.id === event.toolCallId
+              );
+              const tools = exists
+                ? current.tools.map((tool) =>
+                    tool.id === event.toolCallId ? { ...tool, output } : tool
+                  )
+                : [
+                    ...current.tools,
+                    {
+                      id: event.toolCallId,
+                      name:
+                        typeof event.toolName === "string"
+                          ? event.toolName
+                          : "tool",
+                      status: "running",
+                      output,
+                    },
+                  ];
+              return { ...current, tools };
+            });
+          } else if (
             event.type === "tool_end" &&
             typeof event.toolCallId === "string"
           ) {
-            setTurn((current) => {
-              if (!current || current.id !== id) return current;
+            const output = trimToolOutput(event.text);
+            updateTurn((current) => {
               const status = event.isError ? "error" : "done";
               const exists = current.tools.some(
                 (tool) => tool.id === event.toolCallId
               );
               const tools = exists
                 ? current.tools.map((tool) =>
-                    tool.id === event.toolCallId ? { ...tool, status } : tool
+                    tool.id === event.toolCallId
+                      ? { ...tool, status, ...(output ? { output } : {}) }
+                      : tool
                   )
                 : [
                     ...current.tools,
@@ -152,38 +573,125 @@ export function Chat({ client, bodyProps }) {
                           ? event.toolName
                           : "tool",
                       status,
+                      ...(output ? { output } : {}),
                     },
                   ];
               return { ...current, tools };
+            });
+          } else if (
+            event.type === "permission_requested" &&
+            typeof event.permissionId === "string" &&
+            typeof event.toolName === "string"
+          ) {
+            const approvalId = event.permissionId;
+            setApprovals((current) => {
+              if (current.some((item) => item.id === approvalId)) {
+                return current;
+              }
+              return [
+                ...current,
+                {
+                  id: approvalId,
+                  sessionId: streamSessionId,
+                  toolName: event.toolName,
+                  argsSummary:
+                    typeof event.argsSummary === "string" &&
+                    event.argsSummary.trim()
+                      ? event.argsSummary
+                      : undefined,
+                  risk: event.risk === "high" ? "high" : "standard",
+                  state: "pending",
+                },
+              ];
             });
           }
         },
         controller.signal
       );
 
-      const result = await client.send(text);
+      const sendOptions =
+        sendTarget.kind === "main"
+          ? {
+              ...(modelObj ? { model: modelObj } : {}),
+              ...(thinkingLevel ? { thinking: thinkingLevel } : {}),
+            }
+          : {};
+      const result = await client.sendMessage(sendTarget, text, sendOptions);
       if (!mounted.current) return;
 
+      if (sendTarget.kind === "main") {
+        mainInitializedRef.current = true;
+      }
+
       if (stoppedTurnId.current === id) {
-        await reconcileStoppedTurn();
+        await reconcileStoppedTurn(sendTarget);
         return;
       }
 
       try {
-        const history = await client.history();
+        const [historyResult, pendingPermissions] = await Promise.all([
+          client.sessionHistory(sendTarget),
+          client.listPermissions(),
+        ]);
         if (!mounted.current) return;
-        setMessages(history);
+        const snapshot = latestTurnRef.current;
+        const nextMessages = historyResult.messages.slice();
+        const lastIndex = nextMessages.length - 1;
+        const lastMessage = lastIndex >= 0 ? nextMessages[lastIndex] : null;
+        if (lastMessage && lastMessage.role === "assistant" && snapshot) {
+          const liveThinking = snapshot.thinkingText?.trim();
+          const liveTools =
+            snapshot.tools && snapshot.tools.length > 0 ? snapshot.tools : null;
+          if (
+            (!lastMessage.thinking && liveThinking) ||
+            ((!lastMessage.tools || lastMessage.tools.length === 0) &&
+              liveTools)
+          ) {
+            nextMessages[lastIndex] = {
+              ...lastMessage,
+              ...(!lastMessage.thinking && liveThinking
+                ? { thinking: liveThinking }
+                : {}),
+              ...((!lastMessage.tools || lastMessage.tools.length === 0) &&
+              liveTools
+                ? { tools: liveTools }
+                : {}),
+            };
+          }
+        }
+        setMessages(nextMessages);
+        setApprovals(
+          mapPermissionsForSession(pendingPermissions, historyResult.sessionId)
+        );
+        void refreshSessions();
       } catch (refreshFailure) {
         if (!mounted.current) return;
+        const snapshot = latestTurnRef.current;
         const completed = [{ id: `local-${id}-user`, role: "user", text }];
-        if (result?.text?.trim()) {
+        const replyText = result?.text?.trim()
+          ? result.text
+          : snapshot?.streamingText || "";
+        if (
+          replyText ||
+          snapshot?.thinkingText?.trim() ||
+          (snapshot?.tools && snapshot.tools.length > 0)
+        ) {
           completed.push({
             id: `local-${id}-reply`,
             role: "assistant",
-            text: result.text,
+            text: replyText,
+            ...(snapshot?.thinkingText?.trim()
+              ? { thinking: snapshot.thinkingText.trim() }
+              : {}),
+            ...(snapshot?.tools && snapshot.tools.length > 0
+              ? { tools: snapshot.tools }
+              : {}),
           });
         }
         setMessages((items) => [...items, ...completed]);
+        setApprovals((current) =>
+          current.filter((item) => item.state === "pending")
+        );
         setNotice({
           tone: "error",
           text: `回复已收到，但无法刷新历史。${connectionError(refreshFailure)}`,
@@ -192,30 +700,43 @@ export function Chat({ client, bodyProps }) {
     } catch (failure) {
       if (!mounted.current) return;
       if (stoppedTurnId.current === id) {
-        await reconcileStoppedTurn();
+        await reconcileStoppedTurn(sendTarget);
       } else if (
         failure instanceof AgentResponseError &&
         failure.status < 500
       ) {
-        setDraft((current) => current || text);
+        setDraftForKey(restoreKey, (current) => current || text);
+        setNotice({ tone: "error", text: sendError(failure) });
+        setHistoryState("ready");
+      } else if (sendTarget.kind === "new") {
+        setDraftForKey(restoreKey, (current) => current || text);
         setNotice({ tone: "error", text: sendError(failure) });
         setHistoryState("ready");
       } else {
         try {
-          const history = await client.history();
+          const [historyResult, pendingPermissions] = await Promise.all([
+            client.sessionHistory(sendTarget),
+            client.listPermissions(),
+          ]);
           if (!mounted.current) return;
-          setMessages(history);
+          setMessages(historyResult.messages);
+          setApprovals(
+            mapPermissionsForSession(
+              pendingPermissions,
+              historyResult.sessionId
+            )
+          );
           setHistoryState("ready");
-          const lastUser = [...history]
+          const lastUser = [...historyResult.messages]
             .reverse()
             .find((item) => item.role === "user");
           if (!lastUser || lastUser.text.trim() !== text) {
-            setDraft((current) => current || text);
+            setDraftForKey(restoreKey, (current) => current || text);
           }
           setNotice({ tone: "error", text: sendError(failure) });
         } catch {
           if (!mounted.current) return;
-          setDraft((current) => current || text);
+          setDraftForKey(restoreKey, (current) => current || text);
           setNotice({ tone: "error", text: sendError(failure) });
           setHistoryState("failed");
         }
@@ -232,11 +753,23 @@ export function Chat({ client, bodyProps }) {
       if (stoppedTurnId.current === id) {
         stoppedTurnId.current = null;
       }
+      latestTurnRef.current = null;
       if (mounted.current) {
         setTurn(null);
       }
     }
-  }, [client, draft, historyState, reconcileStoppedTurn]);
+  }, [
+    client,
+    currentKey,
+    draft,
+    historyState,
+    reconcileStoppedTurn,
+    refreshSessions,
+    selectedModelKey,
+    setDraftForKey,
+    target,
+    thinkingEnabled,
+  ]);
 
   const stop = useCallback(async () => {
     const id = activeTurn.current;
@@ -246,7 +779,12 @@ export function Chat({ client, bodyProps }) {
       current && current.id === id ? { ...current, phase: "stopping" } : current
     );
     try {
-      await client.interrupt();
+      const activeTarget = activeTargetRef.current;
+      if (activeTarget && activeTarget.kind !== "new") {
+        await client.interruptSession(activeTarget);
+      } else {
+        streamAbort.current?.abort();
+      }
     } catch (failure) {
       if (activeTurn.current !== id || !mounted.current) return;
       stoppedTurnId.current = null;
@@ -258,6 +796,18 @@ export function Chat({ client, bodyProps }) {
       );
     }
   }, [client, turn?.phase]);
+
+  const activeSession =
+    target.kind === "session"
+      ? sessions.find((item) => item.thebeSessionId === target.id)
+      : null;
+
+  const conversationTitle =
+    target.kind === "main"
+      ? "主会话"
+      : target.kind === "new"
+        ? "新对话"
+        : activeSession?.title?.trim() || "未命名对话";
 
   const noticeNode = notice ? (
     <p
@@ -272,58 +822,97 @@ export function Chat({ client, bodyProps }) {
     </p>
   ) : null;
 
-  const footerActions = (
-    <div className="chat-footer-bar">
-      <button
-        className="text-button history-refresh"
-        type="button"
-        disabled={Boolean(turn) || historyState === "loading"}
-        onClick={refreshHistory}
-      >
-        刷新历史
-      </button>
-    </div>
-  );
+  const approvalNode =
+    approvals.length > 0 ? (
+      <ApprovalList
+        approvals={approvals}
+        onResolve={(approvalId, decision) =>
+          void handleResolveApproval(approvalId, decision)
+        }
+      />
+    ) : null;
 
   const showWelcome =
     historyState === "ready" && messages.length === 0 && !turn;
 
+  const controlsDisabled = Boolean(turn) || historyState === "loading";
+
   return (
     <div {...bodyProps} className="window-body chat-demo-root">
       <Toast />
-      {showWelcome ? (
-        <Welcome
-          draft={draft}
-          onDraftChange={setDraft}
-          onSend={send}
-          onStop={stop}
-          disabled={historyState !== "ready"}
-          notice={noticeNode}
-          footerActions={footerActions}
+      <ChatTopBar
+        siderOpen={siderOpen}
+        onToggleSider={() => setSiderOpen((value) => !value)}
+        title={conversationTitle}
+        onNewChat={startNewChat}
+        onRefresh={() => void refreshHistory()}
+        streaming={Boolean(turn)}
+        loadingHistory={historyState === "loading"}
+      />
+      <div ref={rootRef} className="chat-layout">
+        <SessionSider
+          open={siderOpen}
+          overlay={isNarrow}
+          target={target}
+          mainSessionId={mainSessionId}
+          sessions={sessions}
+          streaming={Boolean(turn)}
+          onSelect={selectTarget}
+          onNewChat={startNewChat}
+          onRename={handleRenameSession}
+          onDelete={handleDeleteSession}
+          onClose={() => setSiderOpen(false)}
         />
-      ) : (
-        <MessageList
-          messages={messages}
-          turn={turn}
-          loadingHistory={historyState === "loading" && messages.length === 0}
-          footer={
-            <div className="chat-footer">
-              {noticeNode}
-              <ChatInput
-                variant="session"
-                value={draft}
-                onChange={setDraft}
-                onSend={send}
-                onStop={stop}
-                streaming={Boolean(turn)}
-                stopping={turn?.phase === "stopping"}
-                disabled={historyState !== "ready"}
-              />
-              {footerActions}
-            </div>
-          }
-        />
-      )}
+        <div className="chat-main">
+          {showWelcome ? (
+            <Welcome
+              draft={draft}
+              onDraftChange={setDraft}
+              onSend={send}
+              onStop={stop}
+              disabled={historyState !== "ready"}
+              notice={noticeNode}
+              approvals={approvalNode}
+              thinkingEnabled={thinkingEnabled}
+              onToggleThinking={() => void handleToggleThinking()}
+              models={models}
+              selectedModelKey={selectedModelKey}
+              onSelectModel={(key) => void handleSelectModel(key)}
+              controlsDisabled={controlsDisabled}
+            />
+          ) : (
+            <MessageList
+              messages={messages}
+              turn={turn}
+              loadingHistory={
+                historyState === "loading" && messages.length === 0
+              }
+              footer={
+                <div className="chat-footer">
+                  {noticeNode}
+                  {approvalNode}
+                  <ChatInput
+                    variant="session"
+                    value={draft}
+                    onChange={setDraft}
+                    onSend={send}
+                    onStop={stop}
+                    streaming={Boolean(turn)}
+                    stopping={turn?.phase === "stopping"}
+                    disabled={historyState !== "ready"}
+                    thinkingEnabled={thinkingEnabled}
+                    onToggleThinking={() => void handleToggleThinking()}
+                    models={models}
+                    selectedModelKey={selectedModelKey}
+                    onSelectModel={(key) => void handleSelectModel(key)}
+                    controlsDisabled={controlsDisabled}
+                  />
+                </div>
+              }
+            />
+          )}
+        </div>
+      </div>
     </div>
   );
 }

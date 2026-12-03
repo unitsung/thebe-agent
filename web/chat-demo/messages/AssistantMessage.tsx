@@ -11,11 +11,13 @@ import {
 import { Markdown } from "../markdown/Markdown.tsx";
 import { CopyButton } from "./CopyButton.tsx";
 import styles from "./AssistantMessage.module.css";
+import "./thinking.markdown.css";
 
 export interface ToolStep {
   id: string;
   name: string;
   status: "running" | "done" | "error";
+  output?: string;
 }
 
 export interface AssistantNotice {
@@ -23,19 +25,40 @@ export interface AssistantNotice {
   text: string;
 }
 
-const ToolTimeline = ({
+const ProcessTimeline = ({
+  id,
+  thinking,
   tools,
   streaming,
+  hasAnswer,
 }: {
-  tools: ToolStep[];
+  id: string;
+  thinking?: string;
+  tools?: ToolStep[];
   streaming: boolean;
+  hasAnswer: boolean;
 }) => {
   const [open, setOpen] = useState(true);
-  const runningTool = tools.find((tool) => tool.status === "running");
-  const active = streaming && Boolean(runningTool);
-  const title = runningTool
-    ? `正在调用 ${runningTool.name}`
-    : `已调用 ${tools.length} 个工具`;
+  const toolList = tools ?? [];
+  const hasTools = toolList.length > 0;
+  const trimmedThinking = thinking?.trim() ?? "";
+  const hasThinking = trimmedThinking.length > 0;
+  const runningTool = toolList.find((tool) => tool.status === "running");
+  const thinkingActive = streaming && hasThinking && !hasAnswer && !runningTool;
+  const active = streaming && (Boolean(runningTool) || thinkingActive);
+
+  let title = "思考与工具过程";
+  if (runningTool) {
+    title = `正在调用 ${runningTool.name}`;
+  } else if (thinkingActive) {
+    title = "正在思考…";
+  } else if (hasThinking && hasTools) {
+    title = "思考与工具过程";
+  } else if (hasThinking) {
+    title = "已思考";
+  } else {
+    title = `已调用 ${toolList.length} 个工具`;
+  }
 
   return (
     <div className={styles.toolArea}>
@@ -60,8 +83,34 @@ const ToolTimeline = ({
       </button>
       {open ? (
         <div className={styles.toolSteps}>
-          {tools.map((tool, index) => {
-            const isLast = index === tools.length - 1;
+          {hasThinking ? (
+            <div
+              className={clsx(
+                styles.thinkRow,
+                hasTools && styles.thinkWithLine
+              )}
+            >
+              <span className={styles.dot}>
+                <span
+                  className={clsx(
+                    styles.dotInner,
+                    !thinkingActive && styles.dotInactive
+                  )}
+                />
+              </span>
+              <div className="ds-think-content">
+                <Markdown
+                  content={trimmedThinking}
+                  loading={thinkingActive}
+                  cacheKey={`${id}-thinking`}
+                  disableLink={false}
+                />
+              </div>
+            </div>
+          ) : null}
+          {toolList.map((tool, index) => {
+            const isLast = index === toolList.length - 1;
+            const output = tool.output?.trim() ?? "";
             return (
               <div
                 key={tool.id}
@@ -77,26 +126,40 @@ const ToolTimeline = ({
                       <IconCloseFill14 />
                     </span>
                   ) : (
-                    <span className={styles.stepStatusIcon}>
+                    <span
+                      className={clsx(styles.stepStatusIcon, styles.stepDone)}
+                    >
                       <IconCheckedOutline14 />
                     </span>
                   )}
                 </span>
-                <span
-                  className={clsx(
-                    styles.chip,
-                    tool.status === "error" && styles.chipFailed
-                  )}
-                >
-                  <span className={styles.chipText}>{tool.name}</span>
-                </span>
-                <span className={styles.stepMeta}>
-                  {tool.status === "running"
-                    ? "运行中…"
-                    : tool.status === "error"
-                      ? "调用失败"
-                      : "已完成"}
-                </span>
+                <div className={styles.toolMain}>
+                  <div className={styles.toolHeaderLine}>
+                    <span
+                      className={clsx(
+                        styles.chip,
+                        tool.status === "error" && styles.chipFailed
+                      )}
+                    >
+                      <span className={styles.chipText}>{tool.name}</span>
+                    </span>
+                    <span className={styles.stepMeta}>
+                      {tool.status === "running"
+                        ? "运行中…"
+                        : tool.status === "error"
+                          ? "调用失败"
+                          : "已完成"}
+                    </span>
+                  </div>
+                  {output ? (
+                    <details className={styles.toolOutputDetails}>
+                      <summary className={styles.toolOutputSummary}>
+                        查看输出
+                      </summary>
+                      <pre className={styles.toolOutputPre}>{output}</pre>
+                    </details>
+                  ) : null}
+                </div>
               </div>
             );
           })}
@@ -109,6 +172,7 @@ const ToolTimeline = ({
 export const AssistantMessage = memo(function AssistantMessage({
   id,
   text,
+  thinking,
   streaming = false,
   stopping = false,
   isLast,
@@ -117,6 +181,7 @@ export const AssistantMessage = memo(function AssistantMessage({
 }: {
   id: string;
   text: string;
+  thinking?: string;
   streaming?: boolean;
   stopping?: boolean;
   isLast: boolean;
@@ -124,13 +189,20 @@ export const AssistantMessage = memo(function AssistantMessage({
   notice?: AssistantNotice | null;
 }) {
   const hasTools = Boolean(tools && tools.length > 0);
-  const waiting = streaming && !text && !hasTools;
+  const hasThinking = Boolean(thinking && thinking.trim());
+  const waiting = streaming && !text && !hasTools && !hasThinking;
 
   return (
     <div className={styles.message}>
       <span className="sr-only">Thebe：</span>
-      {hasTools && tools ? (
-        <ToolTimeline tools={tools} streaming={streaming} />
+      {hasThinking || hasTools ? (
+        <ProcessTimeline
+          id={id}
+          thinking={thinking}
+          tools={tools}
+          streaming={streaming}
+          hasAnswer={Boolean(text)}
+        />
       ) : null}
       {text ? (
         <Markdown

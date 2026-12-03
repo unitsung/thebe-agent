@@ -1,12 +1,12 @@
 .toast {
-  position: fixed;
-  top: calc(40px + env(safe-area-inset-top));
+  position: absolute;
+  top: 48px;
   right: 0;
   left: 0;
-  z-index: 2000;
+  z-index: 40;
   box-sizing: border-box;
   width: fit-content;
-  max-width: min(calc(100vw - 28px), 480px);
+  max-width: min(calc(100% - 28px), 420px);
   margin: 0 auto;
   padding: 12px 18px;
   border-radius: 12px;

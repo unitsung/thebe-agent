@@ -1,8 +1,37 @@
 import clsx from "clsx";
 import { memo, useRef } from "react";
-import { IconSendOutline16, IconStopFill16 } from "../base/icons.tsx";
+import {
+  IconSendOutline16,
+  IconStopFill16,
+  IconThinkOutline14,
+} from "../base/icons.tsx";
 import { useIsMobile } from "../base/viewport.ts";
 import styles from "./ChatInput.module.css";
+
+export interface ModelOption {
+  providerId: string;
+  modelId: string;
+  displayName?: string;
+  supportsThinking?: boolean;
+  available?: boolean;
+}
+
+export const encodeModelKey = (model: {
+  providerId: string;
+  modelId: string;
+}) => `${model.providerId}\0${model.modelId}`;
+
+export const decodeModelKey = (
+  key: string
+): { providerId: string; modelId: string } | undefined => {
+  if (!key) return undefined;
+  const separator = key.indexOf("\0");
+  if (separator <= 0 || separator === key.length - 1) return undefined;
+  return {
+    providerId: key.slice(0, separator),
+    modelId: key.slice(separator + 1),
+  };
+};
 
 export const ChatInput = memo(function ChatInput({
   value,
@@ -13,6 +42,12 @@ export const ChatInput = memo(function ChatInput({
   stopping,
   disabled,
   variant = "session",
+  thinkingEnabled = false,
+  onToggleThinking,
+  models = [],
+  selectedModelKey = "",
+  onSelectModel,
+  controlsDisabled = false,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -22,10 +57,17 @@ export const ChatInput = memo(function ChatInput({
   stopping: boolean;
   disabled: boolean;
   variant?: "home" | "session";
+  thinkingEnabled?: boolean;
+  onToggleThinking?: () => void;
+  models?: ModelOption[];
+  selectedModelKey?: string;
+  onSelectModel?: (key: string) => void;
+  controlsDisabled?: boolean;
 }) {
   const isMobile = useIsMobile();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const canSend = !disabled && !streaming && value.trim().length > 0;
+  const availableModels = models.filter((model) => model.available !== false);
 
   const submit = () => {
     if (!canSend) {
@@ -88,6 +130,37 @@ export const ChatInput = memo(function ChatInput({
         </div>
       </div>
       <div className={styles.functionRow}>
+        <div className={styles.toggles}>
+          <button
+            type="button"
+            className={clsx(styles.toggle, thinkingEnabled && styles.selected)}
+            aria-pressed={thinkingEnabled}
+            disabled={controlsDisabled}
+            onClick={onToggleThinking}
+          >
+            <IconThinkOutline14 />
+            <span className={styles.toggleLabel}>深度思考</span>
+          </button>
+          <select
+            className={styles.modelSelect}
+            aria-label="选择模型"
+            value={selectedModelKey}
+            disabled={controlsDisabled}
+            onChange={(event) => onSelectModel?.(event.target.value)}
+          >
+            <option value="">默认模型</option>
+            {availableModels.map((model) => {
+              const key = encodeModelKey(model);
+              const name = model.displayName || model.modelId;
+              const label = `${model.providerId} / ${name}`;
+              return (
+                <option key={key} value={key}>
+                  {label}
+                </option>
+              );
+            })}
+          </select>
+        </div>
         <div className={styles.right}>
           {streaming ? (
             <button

@@ -8,12 +8,15 @@ export interface ChatMessageItem {
   id: string;
   role: "user" | "assistant";
   text: string;
+  thinking?: string;
+  tools?: ToolStep[];
 }
 
 export interface ActiveTurn {
   id: number;
   phase: "sending" | "stopping";
   userText: string;
+  thinkingText: string;
   streamingText: string;
   tools: ToolStep[];
 }
@@ -118,6 +121,8 @@ export const MessageList = ({
                   key={message.id}
                   id={message.id}
                   text={message.text}
+                  thinking={message.thinking}
+                  tools={message.tools}
                   isLast={!turn && index === lastIndex}
                 />
               )
@@ -134,6 +139,7 @@ export const MessageList = ({
                   key={`turn-assistant-${turn.id}`}
                   id={`turn-${turn.id}`}
                   text={turn.streamingText}
+                  thinking={turn.thinkingText}
                   tools={turn.tools}
                   streaming
                   stopping={turn.phase === "stopping"}

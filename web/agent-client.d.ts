@@ -1,3 +1,84 @@
+export type ThinkingLevel =
+  | "off"
+  | "minimal"
+  | "low"
+  | "medium"
+  | "high"
+  | "xhigh"
+  | "max";
+
+export interface ModelRef {
+  providerId: string;
+  modelId: string;
+}
+
+export interface ModelInfo extends ModelRef {
+  displayName?: string;
+  supportsThinking?: boolean;
+  available?: boolean;
+}
+
+export interface RuntimeMessage {
+  id?: string;
+  role: "user" | "assistant" | "tool" | string;
+  text?: string;
+  thinking?: string;
+  toolName?: string;
+  toolCallId?: string;
+  isError?: boolean;
+}
+
+export interface ToolStep {
+  id: string;
+  name: string;
+  status: "running" | "done" | "error";
+  output?: string;
+}
+
+export type ChatMessage =
+  | { id: string; role: "user"; text: string }
+  | {
+      id: string;
+      role: "assistant";
+      text: string;
+      thinking?: string;
+      tools?: ToolStep[];
+    };
+
+export type ChatTarget =
+  | { kind: "main" }
+  | { kind: "new" }
+  | { kind: "session"; id: string };
+
+export interface SessionSummary {
+  thebeSessionId: string;
+  runtimeId?: string;
+  title?: string;
+  createdAt?: string;
+  updatedAt?: string;
+  lastActiveAt?: string;
+  parentThebeSessionId?: string;
+  status?: "idle" | "running" | "awaiting_permission";
+  streaming?: boolean;
+}
+
+export interface PendingPermissionItem {
+  id: string;
+  sessionId: string;
+  toolName: string;
+  title?: string;
+  reason?: string;
+  argsSummary?: string;
+  requestedAt?: string;
+  rememberScopes?: string[];
+  risk?: "high" | "standard";
+}
+
+export function trimToolOutput(value: unknown, maxLength?: number): string;
+export function normalizeTranscript(
+  rawMessages: readonly RuntimeMessage[]
+): ChatMessage[];
+
 export class AgentResponseError extends Error {
   status: number;
   serverMessage: string;
@@ -20,21 +101,73 @@ export function createSseParser(
   onEvent: (event: Record<string, unknown>) => void
 ): SseParser;
 
+export interface SendMessageOptions {
+  model?: ModelRef;
+  thinking?: ThinkingLevel;
+}
+
 export interface AgentClient {
   close(): void;
   health(): Promise<unknown>;
   systemStatus(): Promise<unknown>;
   isolation(): Promise<unknown>;
-  history(
+  history(signal?: AbortSignal): Promise<ChatMessage[]>;
+  sessionHistory(
+    target: ChatTarget,
     signal?: AbortSignal
-  ): Promise<Array<{ id: string; role: "user" | "assistant"; text: string }>>;
+  ): Promise<{
+    sessionId: string | null;
+    initialized: boolean;
+    messages: ChatMessage[];
+  }>;
+  listSessions(signal?: AbortSignal): Promise<SessionSummary[]>;
+  createSession(
+    options?: { title?: string; model?: ModelRef },
+    signal?: AbortSignal
+  ): Promise<SessionSummary>;
+  renameSession(sessionId: string, title: string): Promise<SessionSummary>;
+  deleteSession(sessionId: string): Promise<{ ok: boolean }>;
+  sendMessage(
+    target: ChatTarget,
+    text: string,
+    options?: SendMessageOptions
+  ): Promise<{
+    text?: string;
+    tools?: unknown;
+    thebeSessionId?: string;
+  }>;
+  interruptSession(target: ChatTarget): Promise<{ ok: boolean }>;
   logCursor(signal?: AbortSignal): Promise<number>;
+  logCursorFor(sessionId: string, signal?: AbortSignal): Promise<number>;
   streamSessionLog(
     after: number,
     onEvent: (event: Record<string, unknown>) => void,
     signal?: AbortSignal
   ): Promise<void>;
-  send(text: string): Promise<{
+  streamSessionLogFor(
+    sessionId: string,
+    after: number,
+    onEvent: (event: Record<string, unknown>) => void,
+    signal?: AbortSignal
+  ): Promise<void>;
+  listModels(signal?: AbortSignal): Promise<ModelInfo[]>;
+  setSessionModel(sessionId: string, model: ModelRef): Promise<{ ok: boolean }>;
+  setSessionThinking(
+    sessionId: string,
+    level: ThinkingLevel
+  ): Promise<{
+    ok: boolean;
+    thinking?: { level: ThinkingLevel; availableLevels?: ThinkingLevel[] };
+  }>;
+  listPermissions(signal?: AbortSignal): Promise<PendingPermissionItem[]>;
+  resolvePermission(
+    permissionId: string,
+    options: { response: "allow" | "deny"; remember?: boolean }
+  ): Promise<{ ok: boolean }>;
+  send(
+    text: string,
+    options?: SendMessageOptions
+  ): Promise<{
     text?: string;
     tools?: unknown;
     thebeSessionId?: string;

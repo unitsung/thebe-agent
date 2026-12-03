@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ChatInput } from "./chatInput/ChatInput.tsx";
+import { ChatInput, type ModelOption } from "./chatInput/ChatInput.tsx";
 import styles from "./Welcome.module.css";
 
 export const Welcome = ({
@@ -9,7 +9,13 @@ export const Welcome = ({
   onStop,
   disabled,
   notice,
-  footerActions,
+  approvals,
+  thinkingEnabled,
+  onToggleThinking,
+  models,
+  selectedModelKey,
+  onSelectModel,
+  controlsDisabled,
 }: {
   draft: string;
   onDraftChange: (value: string) => void;
@@ -17,7 +23,13 @@ export const Welcome = ({
   onStop: () => void;
   disabled: boolean;
   notice?: ReactNode;
-  footerActions?: ReactNode;
+  approvals?: ReactNode;
+  thinkingEnabled?: boolean;
+  onToggleThinking?: () => void;
+  models?: ModelOption[];
+  selectedModelKey?: string;
+  onSelectModel?: (key: string) => void;
+  controlsDisabled?: boolean;
 }) => (
   <div className={styles.container}>
     <div className={styles.welcome}>
@@ -30,6 +42,7 @@ export const Welcome = ({
         今天想让 Thebe 帮你做什么？
       </div>
       {notice ? <div className={styles.noticeWrap}>{notice}</div> : null}
+      {approvals ? <div className={styles.noticeWrap}>{approvals}</div> : null}
       <ChatInput
         variant="home"
         value={draft}
@@ -39,10 +52,13 @@ export const Welcome = ({
         streaming={false}
         stopping={false}
         disabled={disabled}
+        thinkingEnabled={thinkingEnabled}
+        onToggleThinking={onToggleThinking}
+        models={models}
+        selectedModelKey={selectedModelKey}
+        onSelectModel={onSelectModel}
+        controlsDisabled={controlsDisabled}
       />
-      {footerActions ? (
-        <div className={styles.footerWrap}>{footerActions}</div>
-      ) : null}
     </div>
   </div>
 );

@@ -77,11 +77,25 @@
   flex-direction: column;
 }
 
+.thinkRow {
+  position: relative;
+  padding: 4px 0 6px 22px;
+}
+
+.thinkWithLine::after {
+  content: "";
+  position: absolute;
+  left: 7.5px;
+  top: 22px;
+  width: 1px;
+  height: calc(100% - 14px);
+  background-color: var(--dsw-alias-label-dimmed);
+}
+
 .toolRow {
   position: relative;
   display: flex;
-  align-items: center;
-  gap: 8px;
+  align-items: flex-start;
   min-height: 28px;
   padding: 3px 0 3px 22px;
   color: var(--dsw-alias-label-secondary);
@@ -117,11 +131,20 @@
   animation: pulse 1.5s linear infinite;
 }
 
+.dotInactive {
+  animation: none;
+  background: var(--dsw-alias-label-tertiary);
+}
+
 .stepStatusIcon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   color: var(--dsw-alias-label-tertiary);
+}
+
+.stepDone {
+  color: var(--dsw-static-green-500);
 }
 
 .stepError {
@@ -144,6 +167,21 @@
   100% {
     transform: scale(1);
   }
+}
+
+.toolMain {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+
+.toolHeaderLine {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .chip {
@@ -176,6 +214,40 @@
 .stepMeta {
   color: var(--dsw-alias-label-tertiary);
   font-size: 12px;
+}
+
+.toolOutputDetails {
+  margin-top: 2px;
+  max-width: 100%;
+}
+
+.toolOutputSummary {
+  display: inline-block;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
+  user-select: none;
+
+  &:hover {
+    color: var(--dsw-alias-label-primary);
+  }
+}
+
+.toolOutputPre {
+  margin: 4px 0 2px;
+  padding: 8px 10px;
+  max-height: 200px;
+  overflow: auto;
+  border-radius: 8px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  background: var(--dsw-alias-markdown-code-block);
+  color: var(--dsw-alias-label-secondary);
+  font-family: var(--ds-font-family-code);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 .waiting {

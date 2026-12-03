@@ -7,7 +7,7 @@ All notable changes to Thebe Core are documented here. The format is based on
 
 ### Added
 
-- Serve the Thebe Agent desktop at `/admin/` with a `deepseek-ai/chat-demo`-based Main Session chat (live SSE streaming, Markdown/code/math rendering, clean interrupt recovery) and a Doctor that reads live Agent status.
+- Serve the Thebe Agent desktop at `/admin/` with a `deepseek-ai/chat-demo`-based AI Chat (multi-session sidebar, live SSE streaming, thinking and tool timelines, inline tool approvals, model and thinking pickers, Markdown/code/math rendering, clean interrupt recovery) and a Doctor that reads live Agent status.
 
 - Report the last accepted approval push so clients can distinguish recovered delivery from an old failure.
 

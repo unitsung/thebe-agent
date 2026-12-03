@@ -3,6 +3,7 @@ import {
   AgentResponseError,
   connectionError,
   createSseParser,
+  normalizeTranscript,
   sendError,
 } from "../../../web/agent-client.js";
 import { sanitizeUrl, toMdAst } from "../../../web/chat-demo/markdown/parse.ts";
@@ -20,7 +21,16 @@ describe("agent-web client helpers", () => {
     );
     parser.push("id: 2\nevent: broken\ndata: {not-json}\n\n");
     parser.push(
-      'id: 3\nevent: tool_end\ndata: {"type":"tool_end","toolName":"bash","toolCallId":"call-1","isError":false,"text":"ok"}'
+      'id: 3\nevent: tool_end\ndata: {"type":"tool_end","toolName":"bash","toolCallId":"call-1","isError":false,"text":"ok"}\n\n'
+    );
+    parser.push(
+      'id: 4\nevent: thinking_delta\ndata: {"type":"thinking_delta","text":"先检查目录"}\n\n'
+    );
+    parser.push(
+      'id: 5\nevent: tool_update\ndata: {"type":"tool_update","toolName":"bash","toolCallId":"call-2","text":"running..."}\n\n'
+    );
+    parser.push(
+      'id: 6\nevent: permission_requested\ndata: {"type":"permission_requested","permissionId":"perm-1","toolName":"bash","toolCallId":"call-3","argsSummary":"rm -rf tmp","risk":"high"}'
     );
     parser.flush();
 
@@ -34,7 +44,117 @@ describe("agent-web client helpers", () => {
         isError: false,
         text: "ok",
       },
+      { type: "thinking_delta", text: "先检查目录" },
+      {
+        type: "tool_update",
+        toolName: "bash",
+        toolCallId: "call-2",
+        text: "running...",
+      },
+      {
+        type: "permission_requested",
+        permissionId: "perm-1",
+        toolName: "bash",
+        toolCallId: "call-3",
+        argsSummary: "rm -rf tmp",
+        risk: "high",
+      },
     ]);
+  });
+
+  it("normalizes transcript thinking, tool outputs, error states, truncation, and empty noise", () => {
+    const oversizedOutput = "a".repeat(2500);
+    const normalized = normalizeTranscript([
+      { id: "u1", role: "user", text: "检查仓库" },
+      { id: "a0", role: "assistant", text: "   " },
+      {
+        id: "a1-think",
+        role: "assistant",
+        text: "",
+        thinking: "先列出文件",
+      },
+      {
+        id: "t1",
+        role: "tool",
+        toolName: "bash",
+        toolCallId: "call-1",
+        text: oversizedOutput,
+        isError: false,
+      },
+      {
+        id: "t2",
+        role: "tool",
+        toolName: "read",
+        toolCallId: "call-2",
+        text: "ENOENT",
+        isError: true,
+      },
+      {
+        id: "a1",
+        role: "assistant",
+        text: "检查完成。",
+        thinking: "整理结果",
+      },
+      { id: "u2", role: "user", text: "再运行一次" },
+      { id: "a2", role: "assistant", text: "好的，正在执行。" },
+      {
+        id: "t3",
+        role: "tool",
+        toolName: "bash",
+        toolCallId: "call-3",
+        text: "done",
+        isError: false,
+      },
+      { id: "a-empty", role: "assistant", text: "" },
+    ]);
+
+    expect(normalized).toHaveLength(4);
+    expect(normalized[0]).toEqual({
+      id: "u1",
+      role: "user",
+      text: "检查仓库",
+    });
+
+    const firstReply = normalized[1];
+    expect(firstReply?.role).toBe("assistant");
+    if (firstReply?.role === "assistant") {
+      expect(firstReply.id).toBe("a1");
+      expect(firstReply.text).toBe("检查完成。");
+      expect(firstReply.thinking).toBe("先列出文件\n\n整理结果");
+      expect(firstReply.tools).toHaveLength(2);
+      expect(firstReply.tools?.[0]).toMatchObject({
+        id: "call-1",
+        name: "bash",
+        status: "done",
+      });
+      expect(firstReply.tools?.[0]?.output?.length).toBe(2000);
+      expect(firstReply.tools?.[0]?.output?.endsWith("…")).toBe(true);
+      expect(firstReply.tools?.[1]).toEqual({
+        id: "call-2",
+        name: "read",
+        status: "error",
+        output: "ENOENT",
+      });
+    }
+
+    expect(normalized[2]).toEqual({
+      id: "u2",
+      role: "user",
+      text: "再运行一次",
+    });
+    expect(normalized[3]).toEqual({
+      id: "a2",
+      role: "assistant",
+      text: "好的，正在执行。",
+      tools: [
+        {
+          id: "call-3",
+          name: "bash",
+          status: "done",
+          output: "done",
+        },
+      ],
+    });
   });
 
   it("maps connectionError and sendError across HTTP statuses and network failures", () => {

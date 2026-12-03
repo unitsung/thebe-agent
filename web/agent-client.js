@@ -1,6 +1,7 @@
 const readTimeout = 12_000;
 const mainSessionPath = "/v1/main-session";
 const maxServerMessageLength = 240;
+const maxToolOutputLength = 2000;
 
 function normalizeServerMessage(value) {
   if (typeof value !== "string") return "";
@@ -9,6 +10,145 @@ function normalizeServerMessage(value) {
   return trimmed.length > maxServerMessageLength
     ? trimmed.slice(0, maxServerMessageLength)
     : trimmed;
+}
+
+export function trimToolOutput(value, maxLength = maxToolOutputLength) {
+  if (typeof value !== "string") return "";
+  const trimmed = value.trim();
+  if (!trimmed) return "";
+  if (trimmed.length <= maxLength) return trimmed;
+  return `${trimmed.slice(0, Math.max(0, maxLength - 1))}…`;
+}
+
+export function normalizeTranscript(rawMessages) {
+  if (!Array.isArray(rawMessages)) return [];
+  const result = [];
+  let pendingTools = [];
+  let pendingThinking = [];
+  let pendingId = "";
+
+  function upsertTool(list, entry) {
+    const idx = list.findIndex((item) => item.id === entry.id);
+    if (idx === -1) {
+      list.push(entry);
+    } else {
+      list[idx] = { ...list[idx], ...entry };
+    }
+  }
+
+  function flushPending() {
+    if (pendingTools.length === 0 && pendingThinking.length === 0) return;
+    const last = result.at(-1);
+    if (last && last.role === "assistant") {
+      if (pendingThinking.length > 0) {
+        const joined = pendingThinking.join("\n\n");
+        last.thinking = last.thinking
+          ? `${last.thinking}\n\n${joined}`
+          : joined;
+      }
+      if (pendingTools.length > 0) {
+        const merged = last.tools ? [...last.tools] : [];
+        for (const tool of pendingTools) upsertTool(merged, tool);
+        last.tools = merged;
+      }
+    } else {
+      const item = {
+        id: pendingId || `assistant-${result.length}`,
+        role: "assistant",
+        text: "",
+      };
+      if (pendingThinking.length > 0) {
+        item.thinking = pendingThinking.join("\n\n");
+      }
+      if (pendingTools.length > 0) {
+        item.tools = pendingTools;
+      }
+      result.push(item);
+    }
+    pendingTools = [];
+    pendingThinking = [];
+    pendingId = "";
+  }
+
+  for (let i = 0; i < rawMessages.length; i += 1) {
+    const message = rawMessages[i];
+    if (!message || typeof message !== "object") continue;
+
+    if (message.role === "user") {
+      flushPending();
+      if (typeof message.text === "string" && message.text.trim()) {
+        result.push({
+          id:
+            typeof message.id === "string" && message.id
+              ? message.id
+              : `user-${i}`,
+          role: "user",
+          text: message.text,
+        });
+      }
+      continue;
+    }
+
+    if (message.role === "tool") {
+      const toolId =
+        (typeof message.toolCallId === "string" && message.toolCallId) ||
+        (typeof message.id === "string" && message.id) ||
+        `tool-${i}`;
+      const name =
+        (typeof message.toolName === "string" && message.toolName.trim()) ||
+        "tool";
+      const output = trimToolOutput(message.text);
+      const entry = {
+        id: toolId,
+        name,
+        status: message.isError ? "error" : "done",
+        ...(output ? { output } : {}),
+      };
+      upsertTool(pendingTools, entry);
+      if (!pendingId) pendingId = `assistant-tool-${toolId}`;
+      continue;
+    }
+
+    if (message.role === "assistant") {
+      const text = typeof message.text === "string" ? message.text : "";
+      const hasText = text.trim().length > 0;
+      const thinking =
+        typeof message.thinking === "string" ? message.thinking.trim() : "";
+
+      if (!hasText) {
+        if (thinking) {
+          pendingThinking.push(thinking);
+          if (!pendingId && typeof message.id === "string" && message.id) {
+            pendingId = message.id;
+          }
+        }
+        continue;
+      }
+
+      const allThinking = [...pendingThinking, ...(thinking ? [thinking] : [])];
+      const item = {
+        id:
+          typeof message.id === "string" && message.id
+            ? message.id
+            : `assistant-${i}`,
+        role: "assistant",
+        text,
+      };
+      if (allThinking.length > 0) {
+        item.thinking = allThinking.join("\n\n");
+      }
+      if (pendingTools.length > 0) {
+        item.tools = pendingTools;
+      }
+      pendingTools = [];
+      pendingThinking = [];
+      pendingId = "";
+      result.push(item);
+    }
+  }
+
+  flushPending();
+  return result;
 }
 
 export class AgentResponseError extends Error {
@@ -163,41 +303,121 @@ export function createAgentClient(token) {
     return response.json();
   }
 
-  async function history(signal) {
-    const session = await request(mainSessionPath, { signal });
-    if (typeof session?.id === "string" && session.id) {
-      mainSessionId = session.id;
-    }
-    if (!session.initialized) return [];
-    const path = `/v1/session/${encodeURIComponent(session.id)}/message`;
-    const messages = [];
+  async function loadSessionMessages(sessionId, signal) {
+    const path = `/v1/session/${encodeURIComponent(sessionId)}/message`;
+    const raw = [];
     const query = new URLSearchParams({ limit: "200" });
     for (;;) {
       const page = await request(`${path}?${query}`, { signal });
-      for (const message of page.messages) {
-        if (
-          (message.role === "user" || message.role === "assistant") &&
-          message.text?.trim()
-        ) {
-          messages.push({
-            id: message.id,
-            role: message.role,
-            text: message.text,
-          });
-        }
+      if (Array.isArray(page?.messages)) {
+        raw.push(...page.messages);
       }
-      if (!page.hasMore) return messages;
+      if (!page?.hasMore) return normalizeTranscript(raw);
       const cursor = page.messages.at(-1)?.id;
-      if (!cursor || cursor === query.get("after"))
+      if (!cursor || cursor === query.get("after")) {
         throw new Error("Message cursor did not advance");
+      }
       query.set("after", cursor);
     }
   }
 
-  async function logCursor(signal) {
+  async function sessionHistory(target, signal) {
+    if (!target || target.kind === "new") {
+      return { sessionId: null, initialized: false, messages: [] };
+    }
+    if (target.kind === "main") {
+      const session = await request(mainSessionPath, { signal });
+      if (typeof session?.id === "string" && session.id) {
+        mainSessionId = session.id;
+      }
+      if (!session?.initialized) {
+        return { sessionId: mainSessionId, initialized: false, messages: [] };
+      }
+      const messages = await loadSessionMessages(mainSessionId, signal);
+      return { sessionId: mainSessionId, initialized: true, messages };
+    }
+    const messages = await loadSessionMessages(target.id, signal);
+    return { sessionId: target.id, initialized: true, messages };
+  }
+
+  async function history(signal) {
+    const result = await sessionHistory({ kind: "main" }, signal);
+    return result.messages;
+  }
+
+  async function listSessions(signal) {
+    const data = await request("/v1/session", { signal });
+    if (!Array.isArray(data?.sessions)) return [];
+    return data.sessions.filter(
+      (session) => session && !session.parentThebeSessionId
+    );
+  }
+
+  async function createSession({ title, model } = {}, signal) {
+    const body = {};
+    if (typeof title === "string" && title.trim()) {
+      body.title = title.trim();
+    }
+    if (model && model.providerId && model.modelId) {
+      body.model = {
+        providerId: model.providerId,
+        modelId: model.modelId,
+      };
+    }
+    return request("/v1/session", { method: "POST", body, signal });
+  }
+
+  async function renameSession(sessionId, title) {
+    return request(`/v1/session/${encodeURIComponent(sessionId)}`, {
+      method: "PATCH",
+      body: { title },
+    });
+  }
+
+  async function deleteSession(sessionId) {
+    return request(`/v1/session/${encodeURIComponent(sessionId)}`, {
+      method: "DELETE",
+    });
+  }
+
+  async function sendMessage(target, text, options = {}) {
+    if (!target || target.kind === "main") {
+      const body = { text };
+      if (options.model && options.model.providerId && options.model.modelId) {
+        body.model = {
+          providerId: options.model.providerId,
+          modelId: options.model.modelId,
+        };
+      }
+      if (typeof options.thinking === "string" && options.thinking) {
+        body.thinking = options.thinking;
+      }
+      return request(`${mainSessionPath}/messages`, {
+        method: "POST",
+        body,
+        timeout: null,
+      });
+    }
+    return request(`/v1/session/${encodeURIComponent(target.id)}/prompt`, {
+      method: "POST",
+      body: { text },
+      timeout: null,
+    });
+  }
+
+  async function interruptSession(target) {
+    if (!target || target.kind === "main") {
+      return request(`${mainSessionPath}/interrupt`, { method: "POST" });
+    }
+    return request(`/v1/session/${encodeURIComponent(target.id)}/interrupt`, {
+      method: "POST",
+    });
+  }
+
+  async function logCursorFor(sessionId, signal) {
     try {
       const data = await request(
-        `/v1/session/${encodeURIComponent(mainSessionId)}/log`,
+        `/v1/session/${encodeURIComponent(sessionId)}/log`,
         { signal }
       );
       return typeof data?.next === "number" ? data.next : 0;
@@ -206,7 +426,11 @@ export function createAgentClient(token) {
     }
   }
 
-  async function streamSessionLog(after, onEvent, signal) {
+  async function logCursor(signal) {
+    return logCursorFor(mainSessionId, signal);
+  }
+
+  async function streamSessionLogFor(sessionId, after, onEvent, signal) {
     const signals = [lifetime.signal];
     if (signal) signals.push(signal);
     const combined = AbortSignal.any(signals);
@@ -214,7 +438,7 @@ export function createAgentClient(token) {
       typeof after === "number" && Number.isFinite(after) && after >= 0
         ? Math.floor(after)
         : 0;
-    const path = `/v1/session/${encodeURIComponent(mainSessionId)}/log?follow=true&after=${cursor}`;
+    const path = `/v1/session/${encodeURIComponent(sessionId)}/log?follow=true&after=${cursor}`;
     let reader = null;
     try {
       const response = await fetch(path, {
@@ -254,21 +478,83 @@ export function createAgentClient(token) {
     }
   }
 
+  async function streamSessionLog(after, onEvent, signal) {
+    return streamSessionLogFor(mainSessionId, after, onEvent, signal);
+  }
+
+  async function listModels(signal) {
+    try {
+      const data = await request("/v1/model", { signal });
+      return Array.isArray(data?.models) ? data.models : [];
+    } catch {
+      return [];
+    }
+  }
+
+  async function setSessionModel(sessionId, model) {
+    return request(`/v1/session/${encodeURIComponent(sessionId)}/model`, {
+      method: "POST",
+      body: {
+        model: {
+          providerId: model.providerId,
+          modelId: model.modelId,
+        },
+      },
+    });
+  }
+
+  async function setSessionThinking(sessionId, level) {
+    return request(`/v1/session/${encodeURIComponent(sessionId)}/thinking`, {
+      method: "POST",
+      body: { level },
+    });
+  }
+
+  async function listPermissions(signal) {
+    try {
+      const data = await request("/v1/permissions", { signal });
+      return Array.isArray(data?.permissions) ? data.permissions : [];
+    } catch {
+      return [];
+    }
+  }
+
+  async function resolvePermission(
+    permissionId,
+    { response, remember = false }
+  ) {
+    return request(
+      `/v1/permissions/${encodeURIComponent(permissionId)}/resolve`,
+      {
+        method: "POST",
+        body: { response, remember: Boolean(remember) },
+      }
+    );
+  }
+
   return {
     close: () => lifetime.abort(),
     health: () => request("/v1/health"),
     systemStatus: () => request("/v1/system/status"),
     isolation: () => request("/v1/system/isolation"),
     history,
+    sessionHistory,
+    listSessions,
+    createSession,
+    renameSession,
+    deleteSession,
+    sendMessage,
+    interruptSession,
     logCursor,
+    logCursorFor,
     streamSessionLog,
-    send: (text) =>
-      request(`${mainSessionPath}/messages`, {
-        method: "POST",
-        body: { text },
-        timeout: null,
-      }),
-    interrupt: () =>
-      request(`${mainSessionPath}/interrupt`, { method: "POST" }),
+    streamSessionLogFor,
+    listModels,
+    setSessionModel,
+    setSessionThinking,
+    listPermissions,
+    resolvePermission,
+    send: (text, options) => sendMessage({ kind: "main" }, text, options),
+    interrupt: () => interruptSession({ kind: "main" }),
   };
 }
