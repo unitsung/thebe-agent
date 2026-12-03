@@ -18,6 +18,36 @@ All notable changes to Thebe Core are documented here. The format is based on
   grouped by type, and the delivery queue count, with shortcuts to refresh and to
   the push settings tab. The status bar also gains a compact memory meter and
   tighter system monitor popover with ring gauges.
+- Edit an installed workspace or user skill in place from the Skills app with
+  `PUT /v1/skills/{name}/content`. The frontmatter name is locked, built-in and
+  virtual skill entries stay read-only, and an enabled skill's content hash is
+  refreshed before idle sessions reload. Skill responses now include an
+  `editable` flag so the web console only offers editing for files inside the
+  workspace or home skill folders.
+
+- Add Schedules and Memory apps to the desktop shell, bringing `/goal` schedules
+  and `/v1/memory` to the web console. Schedules list next and last runs, toggle
+  enablement, run on demand, and edit goals, acceptance criteria, timing
+  (once/interval/cron), execution mode, and iteration limits with Semi Design
+  inputs. Memory shows per-target byte budgets with inline add, edit, and delete.
+
+- Add a "配对与连接" Settings tab for MCP OAuth. It issues one-time pairing
+  codes with expiry, issuer, and resource details plus a copy button, lists
+  authorized connections with scopes and expiry, and revokes them. When the Core
+  has no `THEBE_OAUTH_ISSUER`, the tab explains how to enable pairing instead of
+  failing.
+
+- Fork a conversation from the chat session list with 分叉对话, matching the
+  terminal `/fork`. Forked sessions appear in the list and open their copied
+  transcript.
+
+- Chat now resumes the last open conversation, per-conversation drafts, and
+  model choice after a page reload. A remembered conversation that was deleted
+  falls back to the main session.
+
+- Polish the `/admin/` login screen with a brand mark, the Core host, token
+  guidance, autofocus, a note on where the token is kept, and an explanation
+  when a saved session expires.
 
 - Report the last accepted approval push so clients can distinguish recovered delivery from an old failure.
 

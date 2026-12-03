@@ -1,5 +1,6 @@
 const TOKEN_KEY = "thebe.agent.token";
 const DOCK_PREFS_KEY = "thebe.desktop.dockPrefs.v1";
+const CHAT_PREFS_KEY = "thebe.agent.chat";
 
 export const DEFAULT_DOCK_PREFS = {
   pinned: ["chat", "tickets", "skills", "settings"],
@@ -65,6 +66,46 @@ export function loadDockPrefs(validAppIds) {
 export function saveDockPrefs(prefs) {
   try {
     localStorage.setItem(DOCK_PREFS_KEY, JSON.stringify(prefs));
+  } catch {
+    // Ignore storage failures.
+  }
+}
+
+/** Last open chat target and unsent drafts, so a reload resumes where you were. */
+export function loadChatPrefs() {
+  const fallback = { target: { kind: "main" }, drafts: {}, modelKey: "" };
+  try {
+    const raw = localStorage.getItem(CHAT_PREFS_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw);
+    const target =
+      parsed?.target?.kind === "session" &&
+      typeof parsed.target.id === "string" &&
+      parsed.target.id
+        ? { kind: "session", id: parsed.target.id }
+        : { kind: "main" };
+    const drafts = {};
+    if (parsed?.drafts && typeof parsed.drafts === "object") {
+      for (const [key, value] of Object.entries(parsed.drafts)) {
+        if (typeof value === "string" && value.trim()) drafts[key] = value;
+      }
+    }
+    return {
+      target,
+      drafts,
+      modelKey: typeof parsed?.modelKey === "string" ? parsed.modelKey : "",
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+export function saveChatPrefs({ target, drafts, modelKey }) {
+  try {
+    localStorage.setItem(
+      CHAT_PREFS_KEY,
+      JSON.stringify({ target, drafts, modelKey })
+    );
   } catch {
     // Ignore storage failures.
   }

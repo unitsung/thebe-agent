@@ -368,9 +368,14 @@ export function createAgentClient(token) {
   async function listSessions(signal) {
     const data = await request("/v1/session", { signal });
     if (!Array.isArray(data?.sessions)) return [];
-    return data.sessions.filter(
-      (session) => session && !session.parentThebeSessionId
-    );
+    return data.sessions.filter(Boolean);
+  }
+
+  async function forkSession(sessionId) {
+    return request(`/v1/session/${encodeURIComponent(sessionId)}/fork`, {
+      method: "POST",
+      body: { mode: "new_session" },
+    });
   }
 
   async function createSession({ title, model } = {}, signal) {
@@ -612,7 +617,23 @@ export function createAgentClient(token) {
     getSkillContent: (name) => request(`/v1/skills/${enc(name)}/content`),
     setSkillEnabled: (name, enabled) =>
       patch(`/v1/skills/${enc(name)}`, { enabled }),
+    updateSkillContent: (name, content) =>
+      put(`/v1/skills/${enc(name)}/content`, { content }),
     importSkill: (content) => post("/v1/skills", { content }),
+    listSchedules: () => request("/v1/schedules"),
+    createSchedule: (input) => post("/v1/schedules", input),
+    updateSchedule: (id, input) =>
+      request(`/v1/schedules/${enc(id)}`, { method: "PUT", body: input }),
+    setScheduleEnabled: (id, enabled) =>
+      patch(`/v1/schedules/${enc(id)}`, { enabled }),
+    deleteSchedule: (id) => del(`/v1/schedules/${enc(id)}`),
+    runSchedule: (id) => post(`/v1/schedules/${enc(id)}/run`, {}),
+    getMemory: () => request("/v1/memory"),
+    editMemory: (target, operations) =>
+      post("/v1/memory/operations", { target, operations }),
+    issuePairingCode: () => post("/v1/oauth/pairing-code", {}),
+    listOAuthConnections: () => request("/v1/oauth/connections"),
+    revokeOAuthConnection: (id) => del(`/v1/oauth/connections/${enc(id)}`),
     listMcpServers: () => request("/v1/extensions/mcp/servers"),
     listMcpTools: () => request("/v1/extensions/mcp/tools"),
     addMcpServer: (input) => post("/v1/extensions/mcp/servers", input),
@@ -631,6 +652,7 @@ export function createAgentClient(token) {
     listSessions,
     createSession,
     renameSession,
+    forkSession,
     deleteSession,
     sendMessage,
     interruptSession,

@@ -1,8 +1,11 @@
 import React, { useState } from "react";
+import { connectionError } from "./agent-client.js";
 import {
+  Banner,
   Button,
   Card,
   Empty,
+  IconEdit,
   IconPlus,
   IconRefresh,
   Input,
@@ -46,6 +49,9 @@ function SkillsList({ client }) {
   const [importOpen, setImportOpen] = useState(false);
   const [contentDraft, setContentDraft] = useState("");
   const [viewing, setViewing] = useState(null);
+  const [editing, setEditing] = useState(null);
+  const [editDraft, setEditDraft] = useState("");
+  const [editError, setEditError] = useState("");
 
   async function toggleSkill(skill, enabled) {
     const result = await action.run(
@@ -75,6 +81,34 @@ function SkillsList({ client }) {
     const result = await action.run(() => client.getSkillContent(skill.name));
     if (result.ok) {
       setViewing(result.result);
+    }
+  }
+
+  async function openEdit(skill) {
+    setEditError("");
+    const result = await action.run(() => client.getSkillContent(skill.name));
+    if (result.ok) {
+      setEditing(result.result);
+      setEditDraft(result.result.content ?? "");
+    }
+  }
+
+  async function submitEdit() {
+    if (!editing) return;
+    if (!editDraft.trim()) {
+      setEditError("技能内容不能为空");
+      return;
+    }
+    const result = await action.run(
+      () => client.updateSkillContent(editing.name, editDraft),
+      `已保存「${editing.name}」`
+    );
+    if (result.ok) {
+      setEditing(null);
+      setEditDraft("");
+      void loader.reload();
+    } else {
+      setEditError(connectionError(result.error));
     }
   }
 
@@ -142,6 +176,15 @@ function SkillsList({ client }) {
                       >
                         查看内容
                       </Button>
+                      {skill.editable ? (
+                        <Button
+                          size="small"
+                          icon={<IconEdit />}
+                          onClick={() => void openEdit(skill)}
+                        >
+                          编辑
+                        </Button>
+                      ) : null}
                     </div>
                   </div>
                 </Card>
@@ -182,6 +225,45 @@ function SkillsList({ client }) {
         <pre className="st-mono st-block" style={{ maxHeight: 360 }}>
           {viewing?.content ?? ""}
         </pre>
+      </Modal>
+
+      <Modal
+        title={`编辑技能「${editing?.name ?? ""}」`}
+        visible={Boolean(editing)}
+        onOk={() => void submitEdit()}
+        onCancel={() => {
+          setEditing(null);
+          setEditDraft("");
+          setEditError("");
+        }}
+        okText="保存"
+        cancelText="取消"
+        confirmLoading={action.busy}
+        width={680}
+      >
+        <div className="st-form">
+          <Typography.Text type="tertiary" size="small">
+            直接编辑 SKILL.md。frontmatter 中的 name 必须保持不变，保存后立即生效。
+          </Typography.Text>
+          <TextArea
+            autosize={{ minRows: 12, maxRows: 24 }}
+            value={editDraft}
+            spellCheck={false}
+            onChange={(next) => {
+              setEditDraft(next);
+              setEditError("");
+            }}
+          />
+          {editError ? (
+            <Banner
+              fullMode={false}
+              bordered
+              closeIcon={null}
+              type="danger"
+              description={editError}
+            />
+          ) : null}
+        </div>
       </Modal>
     </div>
   );

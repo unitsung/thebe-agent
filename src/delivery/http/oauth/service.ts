@@ -52,6 +52,7 @@ export type OAuthHttpIntegration = {
   issuePairingCode(): IssuedPairingCode;
   listConnections(): Promise<OAuthConnection[]>;
   revokeConnection(grantId: string): Promise<boolean>;
+  readonly issuer: string;
   resource: string;
 };
 
