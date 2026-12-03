@@ -209,14 +209,18 @@ function TopBar() {
   );
 }
 
-function Connect({ onConnect }) {
+function Connect({ onConnect, initialError = "" }) {
   const [token, setToken] = useState("");
   const [remember, setRemember] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(initialError);
   const pending = useRef(null);
+  const inputRef = useRef(null);
 
   useEffect(() => () => pending.current?.close(), []);
+  useEffect(() => {
+    inputRef.current?.focus?.();
+  }, []);
 
   async function connect(event) {
     event.preventDefault();
@@ -245,21 +249,30 @@ function Connect({ onConnect }) {
     <main className="connect-area">
       <Card className="connect semi-always-light" bodyStyle={{ padding: 0 }}>
         <form className="connect-form" onSubmit={connect}>
-          <Typography.Title
-            heading={2}
-            component="h1"
-            className="connect-title"
-          >
-            连接你的 Thebe
-          </Typography.Title>
+          <div className="connect-brand">
+            <img className="connect-mark" src={thebeIconUrl} alt="" />
+            <div>
+              <Typography.Title
+                heading={3}
+                component="h1"
+                className="connect-title"
+              >
+                连接你的 Thebe
+              </Typography.Title>
+              <Typography.Text type="tertiary" size="small">
+                {location.host}
+              </Typography.Text>
+            </div>
+          </div>
           <Typography.Text type="secondary" className="connect-desc">
-            输入访问令牌，进入桌面工作区。
+            输入 Core 的访问令牌（环境变量 THEBE_TOKEN 或数据目录中的 token 文件）进入桌面工作区。
           </Typography.Text>
           <label className="connect-label" htmlFor="core-token">
             访问令牌
           </label>
           <Input
             id="core-token"
+            ref={inputRef}
             mode="password"
             size="large"
             autoComplete="off"
@@ -267,12 +280,17 @@ function Connect({ onConnect }) {
             value={token}
             onChange={(next) => setToken(next)}
           />
-          <Checkbox
-            checked={remember}
-            onChange={(event) => setRemember(event.target.checked)}
-          >
-            记住登录状态
-          </Checkbox>
+          <div className="connect-remember">
+            <Checkbox
+              checked={remember}
+              onChange={(event) => setRemember(event.target.checked)}
+            >
+              记住登录状态
+            </Checkbox>
+            <Typography.Text type="tertiary" size="small">
+              令牌只保存在此浏览器，下次打开自动连接。
+            </Typography.Text>
+          </div>
           {error ? (
             <Banner
               fullMode={false}
@@ -688,6 +706,7 @@ function Desktop({ connection, onDisconnect }) {
 
 function App() {
   const [connection, setConnection] = useState(null);
+  const [loginNotice, setLoginNotice] = useState("");
   const [restoring, setRestoring] = useState(() => Boolean(loadSavedToken()));
 
   useEffect(() => {
@@ -711,7 +730,10 @@ function App() {
       .catch(() => {
         client.close();
         clearSavedToken();
-        if (!cancelled) setRestoring(false);
+        if (!cancelled) {
+          setLoginNotice("已保存的令牌失效或 Core 不可达，请重新登录。");
+          setRestoring(false);
+        }
       });
     return () => {
       cancelled = true;
@@ -745,7 +767,13 @@ function App() {
       ) : (
         <>
           <TopBar />
-          <Connect onConnect={setConnection} />
+          <Connect
+            onConnect={(next) => {
+              setLoginNotice("");
+              setConnection(next);
+            }}
+            initialError={loginNotice}
+          />
         </>
       )}
     </ConfigProvider>

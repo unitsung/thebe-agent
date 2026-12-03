@@ -200,12 +200,32 @@ body {
   gap: 12px;
 }
 
+.connect-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.connect-mark {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  flex: none;
+  box-shadow: 0 6px 18px #1b103d33;
+}
+
 .connect-title {
   margin: 0;
 }
 
 .connect-desc {
   margin-bottom: 4px;
+}
+
+.connect-remember {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .connect-label {
