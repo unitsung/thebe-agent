@@ -1015,6 +1015,57 @@ body {
   pointer-events: none;
 }
 
+/* macOS-like open, close, and maximize/restore motion */
+@keyframes window-open-in {
+  from {
+    opacity: 0;
+    transform: scale(0.94) translateY(6px);
+  }
+
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes window-close-out {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  to {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+}
+
+.window.is-opening {
+  animation: window-open-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.window.is-exiting {
+  animation: window-close-out 160ms cubic-bezier(0.4, 0, 1, 1) both;
+  pointer-events: none;
+}
+
+.window-frame.is-staging {
+  transition:
+    top 220ms cubic-bezier(0.32, 0, 0.18, 1),
+    left 220ms cubic-bezier(0.32, 0, 0.18, 1),
+    right 220ms cubic-bezier(0.32, 0, 0.18, 1),
+    bottom 220ms cubic-bezier(0.32, 0, 0.18, 1);
+}
+
+.window.is-staging {
+  transition:
+    width 220ms cubic-bezier(0.32, 0, 0.18, 1),
+    height 220ms cubic-bezier(0.32, 0, 0.18, 1),
+    transform 220ms cubic-bezier(0.32, 0, 0.18, 1),
+    opacity 200ms ease;
+  will-change: width, height;
+}
+
 .semi-modal {
   max-width: calc(100vw - 32px);
 }

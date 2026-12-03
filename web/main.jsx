@@ -1,5 +1,6 @@
 import React, {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -296,10 +297,34 @@ function Window({
   activeRef.current = active;
   const [maximized, setMaximized] = useState(false);
   const [minimizingStyle, setMinimizingStyle] = useState(null);
+  const [phase, setPhase] = useState(open ? "open" : "closed");
+  const [staging, setStaging] = useState(false);
+  const suppressExit = useRef(false);
+  const stagingTimer = useRef(0);
   const initialRef = useRef(null);
   if (!initialRef.current) {
     initialRef.current = computeInitialRect(app);
   }
+
+  // macOS-like open and close motion: the window scales in on show and
+  // scales out on close, while minimize keeps its own genie/scale effect.
+  useLayoutEffect(() => {
+    if (open) {
+      suppressExit.current = false;
+      setPhase("opening");
+      const timer = window.setTimeout(() => setPhase("open"), 220);
+      return () => window.clearTimeout(timer);
+    }
+    if (suppressExit.current) {
+      setPhase("closed");
+      return undefined;
+    }
+    setPhase((current) => (current === "closed" ? "closed" : "exiting"));
+    const timer = window.setTimeout(() => setPhase("closed"), 200);
+    return () => window.clearTimeout(timer);
+  }, [open]);
+
+  useEffect(() => () => window.clearTimeout(stagingTimer.current), []);
 
   const service = useMachine(floatingPanel.machine, {
     id: app.id,
@@ -307,7 +332,12 @@ function Window({
     onOpenChange: ({ open: next }) => {
       if (!next) close();
     },
-    onStageChange: ({ stage }) => setMaximized(stage === "maximized"),
+    onStageChange: ({ stage }) => {
+      setMaximized(stage === "maximized");
+      setStaging(true);
+      window.clearTimeout(stagingTimer.current);
+      stagingTimer.current = window.setTimeout(() => setStaging(false), 260);
+    },
     onPositionChangeEnd: ({ position }) => {
       const size = service.context.get("size");
       const clamped = clampWindowPosition(position, size);
@@ -376,6 +406,7 @@ function Window({
   }, [app.id, focusRequest]);
 
   function handleMinimize() {
+    suppressExit.current = true;
     if (mobile || !content.current) {
       hide();
       return;
@@ -413,7 +444,7 @@ function Window({
   return (
     <div
       {...positionerProps}
-      className="window-frame"
+      className={`window-frame${staging ? " is-staging" : ""}`}
       style={{
         ...positionerProps.style,
         "--window-z": stackOrder >= 0 ? stackOrder + 1 : 0,
@@ -422,7 +453,12 @@ function Window({
       <section
         {...contentProps}
         ref={content}
-        className={`window${minimizingStyle ? " is-minimizing" : ""}`}
+        hidden={phase === "exiting" ? false : contentProps.hidden}
+        className={`window${minimizingStyle ? " is-minimizing" : ""}${
+          phase === "opening" ? " is-opening" : ""
+        }${phase === "exiting" ? " is-exiting" : ""}${
+          staging ? " is-staging" : ""
+        }`}
         style={
           minimizingStyle
             ? { ...contentProps.style, ...minimizingStyle }
@@ -557,7 +593,12 @@ function Desktop({ connection, onDisconnect }) {
 
   function hide(id, close) {
     setVisible((items) => items.filter((item) => item !== id));
-    if (close) setOpened((items) => items.filter((item) => item !== id));
+    if (close) {
+      // Keep the body mounted until the close animation finishes.
+      window.setTimeout(() => {
+        setOpened((items) => items.filter((item) => item !== id));
+      }, 200);
+    }
     requestAnimationFrame(() => document.getElementById(`dock-${id}`)?.focus());
   }
 

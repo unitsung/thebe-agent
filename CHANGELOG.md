@@ -9,6 +9,10 @@ All notable changes to Thebe Core are documented here. The format is based on
 
 - Serve the Thebe Agent desktop at `/admin/` in a macOS-style desktop shell (top system status bar with live host CPU/GPU/memory/network telemetry via `GET /v1/system/telemetry`, desktop app icons, non-fixed icon dock, and floating windows), including `deepseek-ai/chat-demo`-based AI Chat (multi-session sidebar with context menus, voice input, image/file uploads, follow-up suggestion chips, live SSE streaming, thinking and tool timelines, inline tool approvals), Tickets, Skills & MCP extensions, Health Check, and fully localized Semi Design Settings (general agent behavior and permission policy, notification delivery, shared push quiet hours and devices, modal-based IM channels and bindings, background token budget).
 
+- Animate floating windows like macOS. Opening scales a window in from 94%
+  with a small rise, closing scales it out, maximize and restore glide between
+  sizes, and minimize keeps its genie or scale effect into the dock icon.
+
 - Add a notification center drawer to the status bar clock. It lists pending
   approvals with allow-once/deny actions, recent activity from `GET /v1/activity`
   grouped by type, and the delivery queue count, with shortcuts to refresh and to
