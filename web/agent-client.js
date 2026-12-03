@@ -624,6 +624,8 @@ export function createAgentClient(token) {
     isolation: () => request("/v1/system/isolation"),
     telemetry: (signal) =>
       request("/v1/system/telemetry", { timeout: 5_000, signal }),
+    listActivity: (limit = 30, signal) =>
+      request(`/v1/activity?limit=${limit}`, { signal }),
     history,
     sessionHistory,
     listSessions,

@@ -209,6 +209,12 @@ export interface AgentClient {
     txBytesPerSec: number;
     sampledAt: string;
   }>;
+  listActivity(
+    limit?: number,
+    signal?: AbortSignal
+  ): Promise<{
+    items: Array<Record<string, unknown>>;
+  }>;
   history(signal?: AbortSignal): Promise<ChatMessage[]>;
   sessionHistory(
     target: ChatTarget,

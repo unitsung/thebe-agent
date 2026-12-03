@@ -9,6 +9,12 @@ All notable changes to Thebe Core are documented here. The format is based on
 
 - Serve the Thebe Agent desktop at `/admin/` in a macOS-style desktop shell (top system status bar with live host CPU/GPU/memory/network telemetry via `GET /v1/system/telemetry`, desktop app icons, non-fixed icon dock, and floating windows), including `deepseek-ai/chat-demo`-based AI Chat (multi-session sidebar with context menus, voice input, image/file uploads, follow-up suggestion chips, live SSE streaming, thinking and tool timelines, inline tool approvals), Tickets, Skills & MCP extensions, Health Check, and fully localized Semi Design Settings (general agent behavior and permission policy, notification delivery, shared push quiet hours and devices, modal-based IM channels and bindings, background token budget).
 
+- Add a notification center drawer to the status bar clock. It lists pending
+  approvals with allow-once/deny actions, recent activity from `GET /v1/activity`
+  grouped by type, and the delivery queue count, with shortcuts to refresh and to
+  the push settings tab. The status bar also gains a compact memory meter and
+  tighter system monitor popover with ring gauges.
+
 - Report the last accepted approval push so clients can distinguish recovered delivery from an old failure.
 
 - `GET /v1/approval-events` streams minimal pending Activity approval IDs over

@@ -566,6 +566,11 @@ function Desktop({ connection, onDisconnect }) {
     show("settings");
   }
 
+  function openNotificationSettings() {
+    setSettingsTabReq({ tab: "push", seq: Date.now() });
+    show("settings");
+  }
+
   function renderAppBody(appId, bodyProps) {
     if (appId === "chat") {
       return chatVisited ? (
@@ -597,11 +602,13 @@ function Desktop({ connection, onDisconnect }) {
   return (
     <div className="desktop-shell">
       <StatusBar
+        client={client}
         activeTitle={activeApp?.name ?? "桌面"}
         metrics={metrics}
         history={history}
         onShowDesktop={() => setVisible([])}
         onOpenDockSettings={openDockSettings}
+        onOpenNotificationSettings={openNotificationSettings}
         onDisconnect={onDisconnect}
       />
       <main className="desktop-stage">
