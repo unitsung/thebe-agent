@@ -281,6 +281,7 @@ const ContextMenu = ({
   onNewChat,
   onRefresh,
   onStartRename,
+  onFork,
   onStartDelete,
 }: {
   menu: SiderContextMenuState;
@@ -291,6 +292,7 @@ const ContextMenu = ({
   onNewChat: () => void;
   onRefresh?: () => void;
   onStartRename: (sessionId: string) => void;
+  onFork: (sessionId: string) => void;
   onStartDelete: (sessionId: string) => void;
 }) => {
   const menuRef = useRef<HTMLDivElement>(null);
@@ -430,6 +432,18 @@ const ContextMenu = ({
             type="button"
             role="menuitem"
             className={styles.contextMenuItem}
+            disabled={streaming}
+            onClick={() => {
+              onClose();
+              onFork(menu.sessionId);
+            }}
+          >
+            <span>分叉对话</span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className={styles.contextMenuItem}
             onClick={async () => {
               onClose();
               const ok = await copyText(menu.title);
@@ -474,6 +488,7 @@ export const SessionSider = ({
   onNewChat,
   onRefresh,
   onRename,
+  onFork,
   onDelete,
   onClose,
 }: {
@@ -487,6 +502,7 @@ export const SessionSider = ({
   onNewChat: () => void;
   onRefresh?: () => void;
   onRename: (sessionId: string, title: string) => Promise<void> | void;
+  onFork: (sessionId: string) => void;
   onDelete: (sessionId: string) => Promise<void> | void;
   onClose: () => void;
 }) => {
@@ -510,7 +526,6 @@ export const SessionSider = ({
     .filter(
       (session) =>
         session &&
-        !session.parentThebeSessionId &&
         session.thebeSessionId !== mainSessionId &&
         session.thebeSessionId !== "thebe-main"
     )
@@ -635,6 +650,7 @@ export const SessionSider = ({
           onStartRename={(sessionId) =>
             setRowMode({ kind: "rename", sessionId })
           }
+          onFork={onFork}
           onStartDelete={(sessionId) =>
             setRowMode({ kind: "delete", sessionId })
           }

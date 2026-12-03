@@ -224,6 +224,7 @@ export interface AgentClient {
     signal?: AbortSignal
   ): Promise<SessionSummary>;
   renameSession(sessionId: string, title: string): Promise<SessionSummary>;
+  forkSession(sessionId: string): Promise<SessionSummary>;
   deleteSession(sessionId: string): Promise<{ ok: boolean }>;
   sendMessage(
     target: ChatTarget,

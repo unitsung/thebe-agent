@@ -363,6 +363,28 @@ export function Chat({ client, bodyProps }) {
     [client]
   );
 
+  const handleForkSession = useCallback(
+    async (sessionId) => {
+      try {
+        const created = await client.forkSession(sessionId);
+        if (!mounted.current) return;
+        setSessions((current) => [
+          created,
+          ...current.filter(
+            (item) => item.thebeSessionId !== created.thebeSessionId
+          ),
+        ]);
+        setTarget({ kind: "session", id: created.thebeSessionId });
+        showToast("已分叉为新对话");
+        void refreshSessions();
+      } catch (failure) {
+        if (!mounted.current) return;
+        showToast(connectionError(failure), "error");
+      }
+    },
+    [client, refreshSessions]
+  );
+
   const handleDeleteSession = useCallback(
     async (sessionId) => {
       try {
@@ -1018,6 +1040,7 @@ export function Chat({ client, bodyProps }) {
           onNewChat={startNewChat}
           onRefresh={() => void refreshHistory()}
           onRename={handleRenameSession}
+          onFork={handleForkSession}
           onDelete={handleDeleteSession}
           onClose={() => setSiderOpen(false)}
         />

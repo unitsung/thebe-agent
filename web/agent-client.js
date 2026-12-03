@@ -368,9 +368,14 @@ export function createAgentClient(token) {
   async function listSessions(signal) {
     const data = await request("/v1/session", { signal });
     if (!Array.isArray(data?.sessions)) return [];
-    return data.sessions.filter(
-      (session) => session && !session.parentThebeSessionId
-    );
+    return data.sessions.filter(Boolean);
+  }
+
+  async function forkSession(sessionId) {
+    return request(`/v1/session/${encodeURIComponent(sessionId)}/fork`, {
+      method: "POST",
+      body: { mode: "new_session" },
+    });
   }
 
   async function createSession({ title, model } = {}, signal) {
@@ -645,6 +650,7 @@ export function createAgentClient(token) {
     listSessions,
     createSession,
     renameSession,
+    forkSession,
     deleteSession,
     sendMessage,
     interruptSession,
