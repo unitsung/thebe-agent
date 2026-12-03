@@ -1,4 +1,6 @@
-import React, { useRef, useState } from "react";
+import React, { useState } from "react";
+import { TabPane, Tabs } from "./semi/index.js";
+import { SemiSurface } from "./semi/SemiSurface.jsx";
 import { PushTab } from "./settings/Push.jsx";
 import { ImTab } from "./settings/Im.jsx";
 import { UsageTab } from "./settings/Usage.jsx";
@@ -12,67 +14,29 @@ const tabs = [
 
 export function Settings({ client, bodyProps }) {
   const [active, setActive] = useState("push");
-  // Panels mount on first visit and stay mounted, so tab state survives switching.
   const [visited, setVisited] = useState(["push"]);
-  const refs = useRef({});
 
   function select(id) {
     setActive(id);
     setVisited((items) => (items.includes(id) ? items : [...items, id]));
   }
 
-  function onKeyDown(event) {
-    const index = tabs.findIndex((tab) => tab.id === active);
-    let next = index;
-    if (event.key === "ArrowRight") next = (index + 1) % tabs.length;
-    else if (event.key === "ArrowLeft")
-      next = (index - 1 + tabs.length) % tabs.length;
-    else if (event.key === "Home") next = 0;
-    else if (event.key === "End") next = tabs.length - 1;
-    else return;
-    event.preventDefault();
-    select(tabs[next].id);
-    refs.current[tabs[next].id]?.focus();
-  }
-
   return (
-    <div {...bodyProps} className="window-body settings-root">
-      <div
-        role="tablist"
-        aria-label="设置"
-        className="st-tabs"
-        onKeyDown={onKeyDown}
+    <SemiSurface bodyProps={bodyProps} className="settings-root">
+      <Tabs
+        type="line"
+        activeKey={active}
+        onChange={select}
+        keepDOM
+        tabPaneMotion={false}
+        className="st-tabs-root"
       >
-        {tabs.map((tab) => (
-          <button
-            key={tab.id}
-            ref={(node) => {
-              refs.current[tab.id] = node;
-            }}
-            id={`settings-tab-${tab.id}`}
-            type="button"
-            role="tab"
-            aria-selected={active === tab.id}
-            aria-controls={`settings-panel-${tab.id}`}
-            tabIndex={active === tab.id ? 0 : -1}
-            onClick={() => select(tab.id)}
-          >
-            {tab.label}
-          </button>
+        {tabs.map(({ id, label, Panel }) => (
+          <TabPane key={id} itemKey={id} tab={label}>
+            {visited.includes(id) ? <Panel client={client} /> : null}
+          </TabPane>
         ))}
-      </div>
-      {tabs.map(({ id, Panel }) => (
-        <div
-          key={id}
-          id={`settings-panel-${id}`}
-          role="tabpanel"
-          aria-labelledby={`settings-tab-${id}`}
-          className="st-panel"
-          hidden={active !== id}
-        >
-          {visited.includes(id) ? <Panel client={client} /> : null}
-        </div>
-      ))}
-    </div>
+      </Tabs>
+    </SemiSurface>
   );
 }

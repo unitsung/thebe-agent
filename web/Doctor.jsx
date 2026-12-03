@@ -1,4 +1,21 @@
 import React, { useCallback, useEffect, useState } from "react";
+import {
+  Banner,
+  Button,
+  Card,
+  Collapse,
+  IconRefresh,
+  Spin,
+  Tag,
+  Typography,
+} from "./semi/index.js";
+import { SemiSurface } from "./semi/SemiSurface.jsx";
+
+const TONE_COLOR = {
+  good: "green",
+  notice: "amber",
+  unknown: "grey",
+};
 
 const checks = [
   {
@@ -74,67 +91,101 @@ export function Doctor({ client, bodyProps, onCheckHealth }) {
       )
     : [];
 
+  const hasDetails = Boolean(
+    health?.runtimeId ||
+    health?.version ||
+    capabilities.length ||
+    warnings.length ||
+    isolation?.sandbox?.reason
+  );
+
   return (
-    <div {...bodyProps} className="window-body doctor" aria-busy={loading}>
+    <SemiSurface
+      bodyProps={bodyProps}
+      className="doctor-surface"
+      aria-busy={loading}
+    >
       <div className="doctor-heading">
-        <h2>连接检查</h2>
-        <button
-          className="secondary"
-          type="button"
+        <Typography.Title heading={4} component="h2" style={{ margin: 0 }}>
+          连接检查
+        </Typography.Title>
+        <Button
+          theme="light"
+          icon={<IconRefresh />}
+          loading={loading}
           disabled={loading}
           onClick={refresh}
         >
           刷新检查
-        </button>
+        </Button>
       </div>
-      <dl className="checks" aria-live="polite">
-        {checks.map((check) => {
-          const item = results?.find((result) => result.check.id === check.id);
-          const report =
-            item?.status === "fulfilled"
-              ? check.report(item.value)
-              : { text: item ? "无法读取" : "检查中…", tone: "unknown" };
-          return (
-            <div key={check.id}>
-              <dt>{check.label}</dt>
-              <dd data-tone={report.tone}>{report.text}</dd>
-            </div>
-          );
-        })}
-      </dl>
+      <Spin spinning={loading && !results}>
+        <Card bodyStyle={{ padding: "12px 16px" }}>
+          <dl className="doctor-checks" aria-live="polite">
+            {checks.map((check) => {
+              const item = results?.find(
+                (result) => result.check.id === check.id
+              );
+              const report =
+                item?.status === "fulfilled"
+                  ? check.report(item.value)
+                  : { text: item ? "无法读取" : "检查中…", tone: "unknown" };
+              return (
+                <div key={check.id} className="doctor-check-row">
+                  <dt>{check.label}</dt>
+                  <dd>
+                    <Tag
+                      color={TONE_COLOR[report.tone] ?? "grey"}
+                      type="light"
+                      shape="circle"
+                    >
+                      {report.text}
+                    </Tag>
+                  </dd>
+                </div>
+              );
+            })}
+          </dl>
+        </Card>
+      </Spin>
       {results?.some((item) => item.status === "rejected") ? (
-        <p role="status" className="doctor-note">
-          部分状态暂时无法读取，请刷新检查。
-        </p>
+        <div role="status">
+          <Banner
+            fullMode={false}
+            bordered
+            closeIcon={null}
+            type="warning"
+            description="部分状态暂时无法读取，请刷新检查。"
+          />
+        </div>
       ) : null}
-      {health?.runtimeId ||
-      health?.version ||
-      capabilities.length ||
-      warnings.length ||
-      isolation?.sandbox?.reason ? (
-        <details className="doctor-details">
-          <summary>技术详情</summary>
-          {typeof health?.runtimeId === "string" ? (
-            <p>运行时 {health.runtimeId}</p>
-          ) : null}
-          {typeof health?.version === "string" ? (
-            <p>Agent 版本 {health.version}</p>
-          ) : null}
-          {capabilities.length ? (
-            <p>已启用能力：{capabilities.join("、")}</p>
-          ) : null}
-          {typeof isolation?.sandbox?.reason === "string" ? (
-            <p>{isolation.sandbox.reason}</p>
-          ) : null}
-          {warnings.length ? (
-            <ul>
-              {warnings.map((warning, index) => (
-                <li key={`${index}-${warning}`}>{warning}</li>
-              ))}
-            </ul>
-          ) : null}
-        </details>
+      {hasDetails ? (
+        <Collapse>
+          <Collapse.Panel header="技术详情" itemKey="details">
+            <div className="doctor-details-body">
+              {typeof health?.runtimeId === "string" ? (
+                <p>运行时 {health.runtimeId}</p>
+              ) : null}
+              {typeof health?.version === "string" ? (
+                <p>Agent 版本 {health.version}</p>
+              ) : null}
+              {capabilities.length ? (
+                <p>已启用能力：{capabilities.join("、")}</p>
+              ) : null}
+              {typeof isolation?.sandbox?.reason === "string" ? (
+                <p>{isolation.sandbox.reason}</p>
+              ) : null}
+              {warnings.length ? (
+                <ul>
+                  {warnings.map((warning, index) => (
+                    <li key={`${index}-${warning}`}>{warning}</li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+          </Collapse.Panel>
+        </Collapse>
       ) : null}
-    </div>
+    </SemiSurface>
   );
 }

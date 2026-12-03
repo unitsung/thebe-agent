@@ -615,65 +615,6 @@ button:disabled {
   overflow-wrap: anywhere;
 }
 
-.doctor {
-  overflow: auto;
-  padding: 21px 20px 28px;
-}
-
-.doctor-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-.doctor-heading h2 {
-  margin: 0;
-  font-size: 24px;
-  letter-spacing: -0.035em;
-}
-
-.checks {
-  margin: 17px 0 14px;
-  display: grid;
-  gap: 5px;
-}
-
-.checks > div {
-  display: flex;
-  align-items: start;
-  justify-content: space-between;
-  border-radius: 11px;
-  padding: 10px 11px;
-  gap: 9px;
-  background: #f3ebf9;
-  font-size: 14px;
-}
-
-.checks dd {
-  margin: 0;
-  text-align: end;
-  color: var(--muted);
-  font-weight: 630;
-}
-.checks dd[data-tone="good"] {
-  color: #146046;
-}
-.checks dd[data-tone="notice"] {
-  color: #845613;
-}
-.doctor-note,
-.doctor-details {
-  color: var(--muted);
-  font-size: 13px;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-.doctor-details summary {
-  width: fit-content;
-  color: var(--violet);
-  cursor: pointer;
-}
-
 .sr-only {
   position: absolute;
   width: 1px;

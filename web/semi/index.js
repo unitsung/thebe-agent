@@ -1,0 +1,56 @@
+import "@douyinfe/semi-ui-19/react19-adapter";
+import "@douyinfe/semi-ui-19/lib/es/_base/base.css";
+
+import Banner from "@douyinfe/semi-ui-19/lib/es/banner";
+import Button from "@douyinfe/semi-ui-19/lib/es/button";
+import Card from "@douyinfe/semi-ui-19/lib/es/card";
+import Checkbox from "@douyinfe/semi-ui-19/lib/es/checkbox";
+import Collapse from "@douyinfe/semi-ui-19/lib/es/collapse";
+import ConfigProvider from "@douyinfe/semi-ui-19/lib/es/configProvider";
+import Descriptions from "@douyinfe/semi-ui-19/lib/es/descriptions";
+import Empty from "@douyinfe/semi-ui-19/lib/es/empty";
+import Input from "@douyinfe/semi-ui-19/lib/es/input";
+import Popconfirm from "@douyinfe/semi-ui-19/lib/es/popconfirm";
+import Spin from "@douyinfe/semi-ui-19/lib/es/spin";
+import Switch from "@douyinfe/semi-ui-19/lib/es/switch";
+import Tabs from "@douyinfe/semi-ui-19/lib/es/tabs";
+import Tag from "@douyinfe/semi-ui-19/lib/es/tag";
+import Typography from "@douyinfe/semi-ui-19/lib/es/typography";
+import zh_CN from "@douyinfe/semi-ui-19/lib/es/locale/source/zh_CN";
+
+import IconAlertTriangle from "@douyinfe/semi-icons/lib/es/icons/IconAlertTriangle";
+import IconDelete from "@douyinfe/semi-icons/lib/es/icons/IconDelete";
+import IconEdit from "@douyinfe/semi-icons/lib/es/icons/IconEdit";
+import IconPlus from "@douyinfe/semi-icons/lib/es/icons/IconPlus";
+import IconRefresh from "@douyinfe/semi-icons/lib/es/icons/IconRefresh";
+import IconSend from "@douyinfe/semi-icons/lib/es/icons/IconSend";
+import IconTickCircle from "@douyinfe/semi-icons/lib/es/icons/IconTickCircle";
+
+const TabPane = Tabs.TabPane;
+
+export {
+  Banner,
+  Button,
+  Card,
+  Checkbox,
+  Collapse,
+  ConfigProvider,
+  Descriptions,
+  Empty,
+  IconAlertTriangle,
+  IconDelete,
+  IconEdit,
+  IconPlus,
+  IconRefresh,
+  IconSend,
+  IconTickCircle,
+  Input,
+  Popconfirm,
+  Spin,
+  Switch,
+  TabPane,
+  Tabs,
+  Tag,
+  Typography,
+  zh_CN,
+};

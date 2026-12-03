@@ -1,9 +1,24 @@
 import React, { useState } from "react";
 import {
+  Banner,
+  Button,
+  Checkbox,
+  Collapse,
+  Descriptions,
+  Empty,
+  IconEdit,
+  IconPlus,
+  IconRefresh,
+  IconSend,
+  Input,
+  Tag,
+  Typography,
+} from "../semi/index.js";
+import {
+  ConfirmButton,
   Feedback,
   Field,
   Loaded,
-  ConfirmButton,
   QuietHoursFields,
   Section,
   Switch,
@@ -61,12 +76,13 @@ function TargetForm({
 
   return (
     <form
-      className="st-form"
+      className="st-form st-subpanel"
       onSubmit={submit}
       aria-label={existing ? "编辑目标" : "添加目标"}
     >
       <Field label="渠道" required>
         <select
+          className="semi-native-control"
           value={form.channel}
           disabled={Boolean(existing)}
           onChange={(event) =>
@@ -82,29 +98,33 @@ function TargetForm({
         </select>
       </Field>
       {channel?.description ? (
-        <p className="st-muted">{channel.description}</p>
+        <Typography.Text type="tertiary" size="small">
+          {channel.description}
+        </Typography.Text>
       ) : null}
       {unavailable ? (
-        <p className="st-empty">
-          此渠道尚未就绪。{channel.setup ? channel.setup : "请先完成渠道配置。"}
-        </p>
+        <Banner
+          fullMode={false}
+          bordered
+          closeIcon={null}
+          type="warning"
+          description={`此渠道尚未就绪。${channel.setup ? channel.setup : "请先完成渠道配置。"}`}
+        />
       ) : (
         <>
           <Field label="名称">
-            <input
-              type="text"
+            <Input
               value={form.label}
               maxLength={80}
-              onChange={(event) => patch({ label: event.target.value })}
+              onChange={(next) => patch({ label: next })}
             />
           </Field>
           <Field label="会话标识 (thread)" required>
-            <input
-              type="text"
+            <Input
               value={form.thread}
               autoComplete="off"
               spellCheck={false}
-              onChange={(event) => patch({ thread: event.target.value })}
+              onChange={(next) => patch({ thread: next })}
             />
           </Field>
           {(channel?.addressFields ?? []).map((field) => (
@@ -113,16 +133,16 @@ function TargetForm({
               label={field.label ?? field.key}
               required={field.required}
             >
-              <input
+              <Input
                 type={field.secret ? "password" : "text"}
                 value={form.address[field.key] ?? ""}
                 autoComplete="off"
                 spellCheck={false}
-                onChange={(event) =>
+                onChange={(next) =>
                   patch({
                     address: {
                       ...form.address,
-                      [field.key]: event.target.value,
+                      [field.key]: next,
                     },
                   })
                 }
@@ -131,36 +151,34 @@ function TargetForm({
           ))}
           <fieldset className="st-fieldset">
             <legend>类别</legend>
-            <label className="st-check">
-              <input
-                type="checkbox"
-                checked={form.allCategories}
-                onChange={(event) =>
-                  patch({ allCategories: event.target.checked })
-                }
-              />
+            <Checkbox
+              checked={form.allCategories}
+              onChange={(event) =>
+                patch({ allCategories: event.target.checked })
+              }
+            >
               全部
-            </label>
+            </Checkbox>
             {CATEGORIES.map(([id, label]) => (
-              <label key={id} className="st-check">
-                <input
-                  type="checkbox"
-                  disabled={form.allCategories}
-                  checked={form.allCategories || form.categories.includes(id)}
-                  onChange={(event) =>
-                    patch({
-                      categories: event.target.checked
-                        ? [...form.categories, id]
-                        : form.categories.filter((item) => item !== id),
-                    })
-                  }
-                />
+              <Checkbox
+                key={id}
+                disabled={form.allCategories}
+                checked={form.allCategories || form.categories.includes(id)}
+                onChange={(event) =>
+                  patch({
+                    categories: event.target.checked
+                      ? [...form.categories, id]
+                      : form.categories.filter((item) => item !== id),
+                  })
+                }
+              >
                 {label}
-              </label>
+              </Checkbox>
             ))}
           </fieldset>
           <Field label="最低优先级">
             <select
+              className="semi-native-control"
               value={form.minPriority}
               onChange={(event) => patch({ minPriority: event.target.value })}
             >
@@ -182,21 +200,24 @@ function TargetForm({
         </>
       )}
       {error ? (
-        <p className="st-error" role="alert">
-          {error}
-        </p>
+        <Banner
+          fullMode={false}
+          bordered
+          closeIcon={null}
+          type="danger"
+          description={error}
+        />
       ) : null}
       <div className="st-actions">
-        <button
-          type="submit"
-          className="st-btn st-primary"
+        <Button
+          htmlType="submit"
+          theme="solid"
+          type="primary"
           disabled={busy || unavailable}
         >
           {existing ? "保存" : "添加"}
-        </button>
-        <button type="button" className="st-btn" onClick={onCancel}>
-          取消
-        </button>
+        </Button>
+        <Button onClick={onCancel}>取消</Button>
       </div>
     </form>
   );
@@ -245,105 +266,126 @@ function TargetsSection({
     <Section
       title="投递目标"
       actions={
-        <button
-          type="button"
-          className="st-btn st-primary"
+        <Button
+          theme="solid"
+          type="primary"
+          size="small"
+          icon={<IconPlus />}
           onClick={() => setEditing("new")}
           disabled={editing === "new"}
         >
           添加目标
-        </button>
+        </Button>
       }
     >
-      {targets.length === 0 ? (
-        <p className="st-muted">还没有投递目标。</p>
-      ) : null}
-      <ul className="st-list">
-        {targets.map((target) => {
-          const info = statusById.get(target.id);
-          const channelLabel =
-            catalog.find((c) => c.id === target.channel?.source)?.label ??
-            target.channel?.source;
-          return (
-            <li key={target.id} className="st-item">
-              <div className="st-item-main">
-                <div className="st-item-title">
-                  <Switch
-                    checked={target.enabled !== false}
-                    label={`启用 ${target.label || target.id}`}
-                    disabled={action.busy}
-                    onChange={(enabled) =>
-                      save(
-                        targets.map((t) =>
-                          t.id === target.id ? { ...t, enabled } : t
+      {targets.length === 0 ? <Empty description="还没有投递目标。" /> : null}
+      {targets.length > 0 ? (
+        <ul className="st-list">
+          {targets.map((target) => {
+            const info = statusById.get(target.id);
+            const channelLabel =
+              catalog.find((c) => c.id === target.channel?.source)?.label ??
+              target.channel?.source;
+            return (
+              <li key={target.id} className="st-item">
+                <div className="st-item-main">
+                  <div className="st-item-title">
+                    <Switch
+                      checked={target.enabled !== false}
+                      label={`启用 ${target.label || target.id}`}
+                      disabled={action.busy}
+                      onChange={(enabled) =>
+                        save(
+                          targets.map((t) =>
+                            t.id === target.id ? { ...t, enabled } : t
+                          )
                         )
-                      )
+                      }
+                    />
+                    <strong>{target.label || target.id}</strong>
+                    <Tag color="blue" type="light" size="small">
+                      {channelLabel}
+                    </Tag>
+                    {target.enabled === false ? (
+                      <Tag color="grey" type="light" size="small">
+                        已停用
+                      </Tag>
+                    ) : null}
+                  </div>
+                  <Typography.Text type="tertiary" size="small" component="p">
+                    {categoriesSummary(target.categories)} ·{" "}
+                    {priorityLabel(target.minPriority)}
+                    {target.quietHours
+                      ? ` · 免打扰 ${formatQuietHours(target.quietHours)}`
+                      : ""}
+                  </Typography.Text>
+                  <p className="st-muted st-mono">
+                    {target.channel?.thread}
+                    {Object.entries(target.channel?.address ?? {}).map(
+                      ([key, value]) => ` · ${key}=${value}`
+                    )}
+                  </p>
+                  {info?.lastSentAt ? (
+                    <Typography.Text type="tertiary" size="small" component="p">
+                      上次发送 {formatTimestamp(info.lastSentAt)}
+                    </Typography.Text>
+                  ) : null}
+                  {info?.lastError ? (
+                    <Banner
+                      fullMode={false}
+                      bordered
+                      closeIcon={null}
+                      type="danger"
+                      description={`上次错误：${info.lastError}${
+                        info.lastFailureAt
+                          ? `（${formatTimestamp(info.lastFailureAt)}）`
+                          : ""
+                      }`}
+                    />
+                  ) : null}
+                  {testNote?.id === target.id ? (
+                    <div role="status">
+                      <Banner
+                        fullMode={false}
+                        bordered
+                        closeIcon={null}
+                        type="success"
+                        description={testNote.text}
+                      />
+                    </div>
+                  ) : null}
+                </div>
+                <div className="st-item-actions">
+                  <Button
+                    size="small"
+                    icon={<IconSend />}
+                    loading={testing === target.id}
+                    disabled={action.busy || testing === target.id}
+                    onClick={() => test(target)}
+                  >
+                    {testing === target.id ? "发送中…" : "测试发送"}
+                  </Button>
+                  <Button
+                    size="small"
+                    icon={<IconEdit />}
+                    onClick={() => setEditing(target.id)}
+                  >
+                    编辑
+                  </Button>
+                  <ConfirmButton
+                    label="删除"
+                    confirmLabel="确认删除"
+                    disabled={action.busy}
+                    onConfirm={() =>
+                      save(targets.filter((t) => t.id !== target.id))
                     }
                   />
-                  <strong>{target.label || target.id}</strong>
-                  <span className="st-tag">{channelLabel}</span>
                 </div>
-                <p className="st-muted">
-                  {categoriesSummary(target.categories)} ·{" "}
-                  {priorityLabel(target.minPriority)}
-                  {target.quietHours
-                    ? ` · 免打扰 ${formatQuietHours(target.quietHours)}`
-                    : ""}
-                </p>
-                <p className="st-muted st-mono">
-                  {target.channel?.thread}
-                  {Object.entries(target.channel?.address ?? {}).map(
-                    ([key, value]) => ` · ${key}=${value}`
-                  )}
-                </p>
-                {info?.lastSentAt ? (
-                  <p className="st-muted">
-                    上次发送 {formatTimestamp(info.lastSentAt)}
-                  </p>
-                ) : null}
-                {info?.lastError ? (
-                  <p className="st-error">
-                    上次错误：{info.lastError}
-                    {info.lastFailureAt
-                      ? `（${formatTimestamp(info.lastFailureAt)}）`
-                      : ""}
-                  </p>
-                ) : null}
-                {testNote?.id === target.id ? (
-                  <p className="st-note" role="status">
-                    {testNote.text}
-                  </p>
-                ) : null}
-              </div>
-              <div className="st-item-actions">
-                <button
-                  type="button"
-                  className="st-btn"
-                  disabled={action.busy || testing === target.id}
-                  onClick={() => test(target)}
-                >
-                  {testing === target.id ? "发送中…" : "测试发送"}
-                </button>
-                <button
-                  type="button"
-                  className="st-btn"
-                  onClick={() => setEditing(target.id)}
-                >
-                  编辑
-                </button>
-                <ConfirmButton
-                  label="删除"
-                  confirmLabel="确认删除"
-                  disabled={action.busy}
-                  onConfirm={() =>
-                    save(targets.filter((t) => t.id !== target.id))
-                  }
-                />
-              </div>
-            </li>
-          );
-        })}
-      </ul>
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
       {editing ? (
         <Loaded loader={channels} label="渠道目录">
           {(list) => (
@@ -409,13 +451,12 @@ function LimitsSection({ settings, saveSettings, action }) {
           onChange={setQuiet}
         />
         <div className="st-actions">
-          <button
-            type="button"
-            className="st-btn"
+          <Button
+            size="small"
             onClick={() => setQuiet({ start: "", end: "", timeZone: "" })}
           >
             关闭免打扰
-          </button>
+          </Button>
         </div>
         <div className="st-inline">
           <Switch
@@ -429,23 +470,24 @@ function LimitsSection({ settings, saveSettings, action }) {
           <span>critical 不受免打扰限制</span>
         </div>
         <Field label="每小时限流（每个目标，0 为不限）">
-          <input
+          <Input
             type="number"
             min="0"
             step="1"
             inputMode="numeric"
             value={rate}
-            onChange={(event) => setRate(event.target.value)}
+            onChange={(next) => setRate(next)}
           />
         </Field>
         <div className="st-actions">
-          <button
-            type="submit"
-            className="st-btn st-primary"
+          <Button
+            htmlType="submit"
+            theme="solid"
+            type="primary"
             disabled={action.busy}
           >
             保存
-          </button>
+          </Button>
         </div>
       </form>
     </Section>
@@ -501,25 +543,30 @@ function ConfigSection({ client }) {
                     setEdits((prev) => ({ ...prev, [path]: next }));
                   if (field.kind === "boolean") {
                     return (
-                      <label key={path} className="st-check">
-                        <input
-                          type="checkbox"
-                          checked={(touched ? edits[path] : stored) === "true"}
-                          onChange={(event) =>
-                            set(event.target.checked ? "true" : "false")
-                          }
-                        />
+                      <Checkbox
+                        key={path}
+                        checked={(touched ? edits[path] : stored) === "true"}
+                        onChange={(event) =>
+                          set(event.target.checked ? "true" : "false")
+                        }
+                      >
                         {field.label}
-                      </label>
+                      </Checkbox>
                     );
                   }
                   return (
                     <Field
                       key={path}
                       label={field.label}
-                      hint={configured ? "已配置" : undefined}
+                      extra={
+                        configured ? (
+                          <Tag color="green" type="light" size="small">
+                            已配置
+                          </Tag>
+                        ) : null
+                      }
                     >
-                      <input
+                      <Input
                         type={
                           field.secret
                             ? "password"
@@ -535,7 +582,7 @@ function ConfigSection({ client }) {
                         }
                         autoComplete="off"
                         spellCheck={false}
-                        onChange={(event) => set(event.target.value)}
+                        onChange={(next) => set(next)}
                       />
                     </Field>
                   );
@@ -543,13 +590,14 @@ function ConfigSection({ client }) {
               </fieldset>
             ))}
             <div className="st-actions">
-              <button
-                type="submit"
-                className="st-btn st-primary"
+              <Button
+                htmlType="submit"
+                theme="solid"
+                type="primary"
                 disabled={action.busy || Object.keys(edits).length === 0}
               >
                 保存凭据
-              </button>
+              </Button>
             </div>
             <Feedback message={action.message} error={action.error} />
           </form>
@@ -609,50 +657,53 @@ function DevicesSection({ client }) {
               onChange={setQuiet}
             />
             <div className="st-actions">
-              <button
-                type="submit"
-                className="st-btn st-primary"
+              <Button
+                htmlType="submit"
+                theme="solid"
+                type="primary"
                 disabled={action.busy}
               >
                 保存
-              </button>
-              <button
-                type="button"
-                className="st-btn"
+              </Button>
+              <Button
                 disabled={action.busy}
                 onClick={() => void saveQuiet(null)}
               >
                 关闭
-              </button>
+              </Button>
             </div>
           </form>
         )}
       </Loaded>
       <Feedback message={action.message} error={action.error} />
-      <h4>已注册设备</h4>
+      <Typography.Title heading={6} component="h4" className="st-subhead">
+        已注册设备
+      </Typography.Title>
       <Loaded loader={devices} label="设备列表">
         {(data) => {
           const list = data.devices ?? [];
-          if (list.length === 0)
-            return <p className="st-muted">没有已注册的设备。</p>;
+          if (list.length === 0) {
+            return <Empty description="没有已注册的设备。" />;
+          }
           return (
             <ul className="st-list">
               {list.map((device) => (
                 <li key={device.registrationId} className="st-item">
                   <div className="st-item-main">
-                    <strong>{device.platform}</strong>
-                    <span className="st-muted st-mono">
-                      {" "}
-                      {device.deviceId ?? device.registrationId}
-                    </span>
-                    <p className="st-muted">
+                    <div className="st-item-title">
+                      <strong>{device.platform}</strong>
+                      <span className="st-muted st-mono">
+                        {device.deviceId ?? device.registrationId}
+                      </span>
+                    </div>
+                    <Typography.Text type="tertiary" size="small" component="p">
                       {(device.categories ?? []).length
                         ? `类别：${device.categories.join("、")}`
                         : "类别：默认"}
                       {device.updatedAt
                         ? ` · 更新于 ${formatTimestamp(device.updatedAt)}`
                         : ""}
-                    </p>
+                    </Typography.Text>
                   </div>
                   <div className="st-item-actions">
                     <ConfirmButton
@@ -670,28 +721,36 @@ function DevicesSection({ client }) {
       </Loaded>
       <Loaded loader={identity} label="推送身份">
         {(data) => (
-          <p className="st-muted">
-            推送服务：{data.available ? "可用" : "不可用"}
-            {data.pairingRequired ? "（需要配对）" : ""}
-          </p>
+          <div className="st-inline">
+            <Typography.Text type="tertiary" size="small">
+              推送服务：
+            </Typography.Text>
+            <Tag
+              color={data.available ? "green" : "grey"}
+              type="light"
+              size="small"
+            >
+              {data.available ? "可用" : "不可用"}
+              {data.pairingRequired ? "（需要配对）" : ""}
+            </Tag>
+          </div>
         )}
       </Loaded>
       {health.status === "ready" && health.data?.push ? (
-        <details className="st-details">
-          <summary>推送状态</summary>
-          <dl className="st-kv">
-            {Object.entries(health.data.push).map(([key, value]) => (
-              <React.Fragment key={key}>
-                <dt>{key}</dt>
-                <dd>
-                  {typeof value === "object"
+        <Collapse>
+          <Collapse.Panel header="推送状态" itemKey="push-status">
+            <Descriptions
+              align="left"
+              data={Object.entries(health.data.push).map(([key, value]) => ({
+                key,
+                value:
+                  typeof value === "object"
                     ? JSON.stringify(value)
-                    : String(value)}
-                </dd>
-              </React.Fragment>
-            ))}
-          </dl>
-        </details>
+                    : String(value),
+              }))}
+            />
+          </Collapse.Panel>
+        </Collapse>
       ) : null}
     </Section>
   );
@@ -702,33 +761,39 @@ function QueueSection({ status }) {
     <Section
       title="队列状态"
       actions={
-        <button
-          type="button"
-          className="st-btn"
+        <Button
+          size="small"
+          icon={<IconRefresh />}
           onClick={() => void status.reload()}
         >
           刷新
-        </button>
+        </Button>
       }
     >
       <Loaded loader={status} label="队列状态">
         {(data) => (
           <>
-            <dl className="st-kv">
-              <dt>待发送</dt>
-              <dd>{data.pending ?? 0}</dd>
-              <dt>已丢弃</dt>
-              <dd>{data.dropped ?? 0}</dd>
-              <dt>结果未知</dt>
-              <dd>{data.unknown ?? 0}</dd>
-            </dl>
+            <Descriptions
+              row
+              size="small"
+              data={[
+                { key: "待发送", value: data.pending ?? 0 },
+                { key: "已丢弃", value: data.dropped ?? 0 },
+                { key: "结果未知", value: data.unknown ?? 0 },
+              ]}
+            />
             {data.lastError ? (
-              <p className="st-error">
-                最近错误：{data.lastError}
-                {data.lastFailureAt
-                  ? `（${formatTimestamp(data.lastFailureAt)}）`
-                  : ""}
-              </p>
+              <Banner
+                fullMode={false}
+                bordered
+                closeIcon={null}
+                type="danger"
+                description={`最近错误：${data.lastError}${
+                  data.lastFailureAt
+                    ? `（${formatTimestamp(data.lastFailureAt)}）`
+                    : ""
+                }`}
+              />
             ) : null}
           </>
         )}
@@ -759,9 +824,9 @@ export function PushTab({ client }) {
 
   return (
     <div className="st-stack">
-      <p className="st-muted">
+      <Typography.Text type="tertiary" size="small">
         测试发送只表示服务方已接受请求，是否真正收到请在目标端确认。
-      </p>
+      </Typography.Text>
       <Feedback message={action.message} error={action.error} />
       <Loaded loader={settings} label="通知设置">
         {(data) => (

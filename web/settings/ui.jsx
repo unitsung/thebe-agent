@@ -1,5 +1,16 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { connectionError, settingsSectionState } from "../agent-client.js";
+import {
+  Banner,
+  Button,
+  Card,
+  Empty,
+  Input,
+  Popconfirm,
+  Spin,
+  Switch as SemiSwitch,
+  Typography,
+} from "../semi/index.js";
 
 /** Loads one resource; `status` is loading | ready | unavailable | forbidden | error. */
 export function useLoader(load) {
@@ -93,14 +104,24 @@ export function Feedback({ message, error }) {
   return (
     <>
       {error ? (
-        <p className="st-error" role="alert">
-          {error}
-        </p>
+        <Banner
+          fullMode={false}
+          bordered
+          closeIcon={null}
+          type="danger"
+          description={error}
+        />
       ) : null}
       {message ? (
-        <p className="st-note" role="status">
-          {message}
-        </p>
+        <div role="status">
+          <Banner
+            fullMode={false}
+            bordered
+            closeIcon={null}
+            type="success"
+            description={message}
+          />
+        </div>
       ) : null}
     </>
   );
@@ -109,23 +130,30 @@ export function Feedback({ message, error }) {
 /** Renders loader states; children render only when ready. */
 export function Loaded({ loader, children, label = "内容" }) {
   if (loader.status === "loading" && !loader.data) {
-    return <p className="st-muted">正在读取{label}…</p>;
+    return (
+      <div className="st-loading">
+        <Spin tip={`正在读取${label}…`} />
+      </div>
+    );
   }
   if (loader.status === "unavailable") {
-    return <p className="st-empty">此 Core 未启用该功能。</p>;
+    return <Empty description="此 Core 未启用该功能。" />;
   }
   if (loader.status === "forbidden" || loader.status === "error") {
     return (
-      <div className="st-empty" role="alert">
-        <p>{connectionError(loader.error)}</p>
-        <button
-          type="button"
-          className="st-btn"
-          onClick={() => void loader.reload()}
-        >
-          重试
-        </button>
-      </div>
+      <Banner
+        fullMode={false}
+        bordered
+        closeIcon={null}
+        type={loader.status === "forbidden" ? "warning" : "danger"}
+        description={connectionError(loader.error)}
+      >
+        <div className="st-banner-action">
+          <Button size="small" onClick={() => void loader.reload()}>
+            重试
+          </Button>
+        </div>
+      </Banner>
     );
   }
   return children(loader.data);
@@ -133,54 +161,71 @@ export function Loaded({ loader, children, label = "内容" }) {
 
 export function Section({ title, hint, actions, children }) {
   return (
-    <section className="st-section">
-      <header className="st-section-head">
-        <div>
-          <h3>{title}</h3>
-          {hint ? <p className="st-muted">{hint}</p> : null}
+    <Card
+      shadows="hover"
+      className="st-section-card"
+      headerStyle={{ padding: "12px 16px" }}
+      bodyStyle={{ padding: "14px 16px" }}
+      title={
+        <div className="st-card-head">
+          <Typography.Title
+            heading={5}
+            component="h3"
+            className="st-card-title"
+          >
+            {title}
+          </Typography.Title>
+          {hint ? (
+            <Typography.Text type="tertiary" size="small">
+              {hint}
+            </Typography.Text>
+          ) : null}
         </div>
-        {actions}
-      </header>
-      {children}
-    </section>
+      }
+      headerExtraContent={actions}
+    >
+      <div className="st-section-body">{children}</div>
+    </Card>
   );
 }
 
 export function Switch({ checked, onChange, label, disabled }) {
   return (
-    <button
-      type="button"
-      role="switch"
-      className="st-switch"
-      aria-checked={checked}
-      aria-label={label}
+    <SemiSwitch
+      checked={checked}
+      onChange={(next) => onChange(next)}
       disabled={disabled}
-      onClick={() => onChange(!checked)}
-    >
-      <span aria-hidden="true" />
-    </button>
+      aria-label={label}
+    />
   );
 }
 
-export function Field({ label, required, children, hint }) {
+export function Field({ label, required, extra, children, hint }) {
   return (
     <label className="st-field">
       <span className="st-label">
-        {label}
-        {required ? (
-          <b className="st-required" aria-hidden="true">
-            {" "}
-            *
-          </b>
-        ) : null}
+        <span>
+          {label}
+          {required ? (
+            <b className="st-required" aria-hidden="true">
+              {" "}
+              *
+            </b>
+          ) : null}
+        </span>
+        {extra}
       </span>
       {children}
-      {hint ? <span className="st-muted">{hint}</span> : null}
+      {hint ? (
+        <Typography.Text type="tertiary" size="small">
+          {hint}
+        </Typography.Text>
+      ) : null}
     </label>
   );
 }
 
-/** Two-step button: first click arms it, second click confirms. */
+/** Confirmation popover backed by Semi Popconfirm. */
 export function ConfirmButton({
   label,
   confirmLabel = "确认",
@@ -188,41 +233,30 @@ export function ConfirmButton({
   disabled,
   danger = true,
 }) {
-  const [armed, setArmed] = useState(false);
-  if (!armed) {
-    return (
-      <button
-        type="button"
-        className={`st-btn${danger ? " st-danger" : ""}`}
+  return (
+    <Popconfirm
+      title={`确定要${label}吗？`}
+      okText={confirmLabel}
+      cancelText="取消"
+      okType={danger ? "danger" : "primary"}
+      okButtonProps={danger ? { type: "danger", theme: "solid" } : undefined}
+      disabled={disabled}
+      onConfirm={onConfirm}
+    >
+      <Button
+        size="small"
+        type={danger ? "danger" : "tertiary"}
+        theme="borderless"
         disabled={disabled}
-        onClick={() => setArmed(true)}
       >
         {label}
-      </button>
-    );
-  }
-  return (
-    <span className="st-confirm" role="group" aria-label={`确认${label}`}>
-      <button
-        type="button"
-        className="st-btn st-danger-solid"
-        disabled={disabled}
-        onClick={() => {
-          setArmed(false);
-          onConfirm();
-        }}
-      >
-        {confirmLabel}
-      </button>
-      <button type="button" className="st-btn" onClick={() => setArmed(false)}>
-        取消
-      </button>
-    </span>
+      </Button>
+    </Popconfirm>
   );
 }
 
 export function QuietHoursFields({ value, onChange, idPrefix }) {
-  const set = (key) => (event) =>
+  const setNative = (key) => (event) =>
     onChange({ ...value, [key]: event.target.value });
   return (
     <div className="st-row">
@@ -230,26 +264,27 @@ export function QuietHoursFields({ value, onChange, idPrefix }) {
         <input
           id={`${idPrefix}-start`}
           type="time"
+          className="semi-native-control"
           value={value.start}
-          onChange={set("start")}
+          onChange={setNative("start")}
         />
       </Field>
       <Field label="结束">
         <input
           id={`${idPrefix}-end`}
           type="time"
+          className="semi-native-control"
           value={value.end}
-          onChange={set("end")}
+          onChange={setNative("end")}
         />
       </Field>
       <Field label="时区（可选）" hint="IANA 名称，如 Asia/Shanghai">
-        <input
+        <Input
           id={`${idPrefix}-zone`}
-          type="text"
           value={value.timeZone}
           autoComplete="off"
           spellCheck={false}
-          onChange={set("timeZone")}
+          onChange={(next) => onChange({ ...value, timeZone: next })}
         />
       </Field>
     </div>

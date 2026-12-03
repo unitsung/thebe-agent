@@ -1,6 +1,15 @@
 import React, { useEffect, useRef, useState } from "react";
 import { connectionError } from "../agent-client.js";
 import {
+  Banner,
+  Button,
+  Card,
+  Empty,
+  Input,
+  Tag,
+  Typography,
+} from "../semi/index.js";
+import {
   ConfirmButton,
   Feedback,
   Field,
@@ -25,6 +34,14 @@ const healthText = {
   error: "出错",
 };
 
+const healthColor = {
+  connected: "green",
+  starting: "blue",
+  needs_login: "amber",
+  error: "red",
+  stopped: "grey",
+};
+
 const loginText = {
   pending: "等待扫码",
   scanned: "已扫码，请在手机上确认",
@@ -33,6 +50,16 @@ const loginText = {
   expired: "二维码已过期",
   failed: "登录失败",
   cancelled: "已取消",
+};
+
+const loginColor = {
+  confirmed: "green",
+  pending: "blue",
+  scanned: "blue",
+  need_verifycode: "amber",
+  expired: "amber",
+  failed: "red",
+  cancelled: "grey",
 };
 
 function LoginPanel({ client, initial, onFinished, onClose }) {
@@ -105,18 +132,24 @@ function LoginPanel({ client, initial, onFinished, onClose }) {
   const link = safeHttpUrl(login.content);
   const terminal = isLoginTerminal(login.state);
   return (
-    <div className="st-login" aria-live="polite">
-      <p>
-        <strong>{loginText[login.state] ?? login.state}</strong>
-        {login.detail ? ` · ${login.detail}` : ""}
-      </p>
+    <div className="st-subpanel" aria-live="polite">
+      <div className="st-item-title">
+        <Tag color={loginColor[login.state] ?? "grey"} type="light">
+          {loginText[login.state] ?? login.state}
+        </Tag>
+        {login.detail ? (
+          <Typography.Text type="tertiary" size="small">
+            {login.detail}
+          </Typography.Text>
+        ) : null}
+      </div>
       {!terminal && login.content ? (
         <>
-          <p className="st-muted">
+          <Typography.Text type="tertiary" size="small">
             {login.kind === "code"
               ? "请使用下面的内容完成登录"
               : "用手机扫描二维码或打开链接"}
-          </p>
+          </Typography.Text>
           <pre className="st-mono st-block" tabIndex={0}>
             {login.content}
           </pre>
@@ -130,32 +163,39 @@ function LoginPanel({ client, initial, onFinished, onClose }) {
       {login.state === "need_verifycode" ? (
         <form className="st-form" onSubmit={submitCode}>
           <Field label="验证码">
-            <input
-              type="text"
+            <Input
               inputMode="numeric"
               autoComplete="one-time-code"
               value={code}
-              onChange={(event) => setCode(event.target.value)}
+              onChange={(next) => setCode(next)}
             />
           </Field>
-          <button
-            type="submit"
-            className="st-btn st-primary"
-            disabled={sending || !code.trim()}
-          >
-            提交验证码
-          </button>
+          <div className="st-actions">
+            <Button
+              htmlType="submit"
+              theme="solid"
+              type="primary"
+              loading={sending}
+              disabled={sending || !code.trim()}
+            >
+              提交验证码
+            </Button>
+          </div>
         </form>
       ) : null}
       {error ? (
-        <p className="st-error" role="alert">
-          {error}
-        </p>
+        <Banner
+          fullMode={false}
+          bordered
+          closeIcon={null}
+          type="danger"
+          description={error}
+        />
       ) : null}
       <div className="st-actions">
-        <button type="button" className="st-btn" onClick={onClose}>
+        <Button size="small" onClick={onClose}>
           {terminal ? "关闭" : "取消登录"}
-        </button>
+        </Button>
       </div>
     </div>
   );
@@ -203,67 +243,70 @@ function PlatformCard({ client, platform, onAdded }) {
   }
 
   return (
-    <li className="st-item st-card">
-      <div className="st-item-main">
-        <strong>{platform.platform}</strong>
-        <form className="st-form" onSubmit={submit}>
-          <Field label="名称" required>
-            <input
-              type="text"
-              value={label}
-              maxLength={80}
-              onChange={(event) => setLabel(event.target.value)}
-            />
-          </Field>
-          {credentials.map((field) => (
-            <Field
-              key={field.key}
-              label={field.label ?? field.key}
-              required={field.required !== false}
-            >
-              <input
-                type={field.secret === false ? "text" : "password"}
-                value={values[field.key] ?? ""}
-                autoComplete="off"
-                spellCheck={false}
-                onChange={(event) =>
-                  setValues({ ...values, [field.key]: event.target.value })
-                }
+    <li className="st-platform-item">
+      <Card
+        bodyStyle={{ padding: "12px 14px" }}
+        headerStyle={{ padding: "10px 14px" }}
+        title={<strong>{platform.platform}</strong>}
+      >
+        <div className="st-section-body">
+          <form className="st-form" onSubmit={submit}>
+            <Field label="名称" required>
+              <Input
+                value={label}
+                maxLength={80}
+                onChange={(next) => setLabel(next)}
               />
             </Field>
-          ))}
-          <div className="st-actions">
-            {credentials.length > 0 ? (
-              <button
-                type="submit"
-                className="st-btn st-primary"
-                disabled={action.busy}
+            {credentials.map((field) => (
+              <Field
+                key={field.key}
+                label={field.label ?? field.key}
+                required={field.required !== false}
               >
-                添加渠道
-              </button>
-            ) : null}
-            {platform.login ? (
-              <button
-                type="button"
-                className="st-btn"
-                disabled={action.busy || Boolean(login)}
-                onClick={beginLogin}
-              >
-                扫码登录
-              </button>
-            ) : null}
-          </div>
-        </form>
-        <Feedback message={action.message} error={action.error} />
-        {login ? (
-          <LoginPanel
-            client={client}
-            initial={login}
-            onFinished={onAdded}
-            onClose={() => setLogin(null)}
-          />
-        ) : null}
-      </div>
+                <Input
+                  type={field.secret === false ? "text" : "password"}
+                  value={values[field.key] ?? ""}
+                  autoComplete="off"
+                  spellCheck={false}
+                  onChange={(next) =>
+                    setValues({ ...values, [field.key]: next })
+                  }
+                />
+              </Field>
+            ))}
+            <div className="st-actions">
+              {credentials.length > 0 ? (
+                <Button
+                  htmlType="submit"
+                  theme="solid"
+                  type="primary"
+                  disabled={action.busy}
+                >
+                  添加渠道
+                </Button>
+              ) : null}
+              {platform.login ? (
+                <Button
+                  disabled={action.busy || Boolean(login)}
+                  onClick={beginLogin}
+                >
+                  扫码登录
+                </Button>
+              ) : null}
+            </div>
+          </form>
+          <Feedback message={action.message} error={action.error} />
+          {login ? (
+            <LoginPanel
+              client={client}
+              initial={login}
+              onFinished={onAdded}
+              onClose={() => setLogin(null)}
+            />
+          ) : null}
+        </div>
+      </Card>
     </li>
   );
 }
@@ -289,12 +332,18 @@ function ChannelRow({ client, channel, onChanged }) {
       <div className="st-item-main">
         <div className="st-item-title">
           <strong>{channel.label}</strong>
-          <span className="st-tag">{channel.platform}</span>
-          <span className="st-tag" data-tone={health.state}>
+          <Tag color="blue" type="light" size="small">
+            {channel.platform}
+          </Tag>
+          <Tag
+            color={healthColor[health.state] ?? "grey"}
+            type="light"
+            size="small"
+          >
             {healthText[health.state] ?? health.state ?? "未知"}
-          </span>
+          </Tag>
         </div>
-        <p className="st-muted">
+        <Typography.Text type="tertiary" size="small" component="p">
           绑定 {channel.bindings ?? 0}
           {health.detail ? ` · ${health.detail}` : ""}
           {channel.lastInboundAt
@@ -303,28 +352,31 @@ function ChannelRow({ client, channel, onChanged }) {
           {channel.lastOutboundAt
             ? ` · 最近发出 ${formatTimestamp(channel.lastOutboundAt)}`
             : ""}
-        </p>
+        </Typography.Text>
         {channel.lastError ? (
-          <p className="st-error">最近错误：{channel.lastError}</p>
+          <Banner
+            fullMode={false}
+            bordered
+            closeIcon={null}
+            type="danger"
+            description={`最近错误：${channel.lastError}`}
+          />
         ) : null}
         {fromEnv ? (
-          <p className="st-muted">来自环境变量，无法在此移除</p>
+          <Typography.Text type="tertiary" size="small" component="p">
+            来自环境变量，无法在此移除
+          </Typography.Text>
         ) : null}
         <Feedback message={action.message} error={action.error} />
       </div>
       <div className="st-item-actions">
-        <button
-          type="button"
-          className="st-btn"
-          disabled={action.busy}
-          onClick={test}
-        >
+        <Button size="small" disabled={action.busy} onClick={test}>
           测试
-        </button>
+        </Button>
         {fromEnv ? (
-          <button type="button" className="st-btn" disabled>
+          <Button size="small" disabled>
             移除
-          </button>
+          </Button>
         ) : (
           <ConfirmButton
             label="移除"
@@ -362,36 +414,36 @@ function ConversationRow({ client, conversation, onChanged }) {
   return (
     <li className="st-item">
       <div className="st-item-main">
-        <strong>{name}</strong>{" "}
-        <span className="st-tag">{conversation.platform}</span>
-        <p className="st-muted">
+        <div className="st-item-title">
+          <strong>{name}</strong>
+          <Tag color="blue" type="light" size="small">
+            {conversation.platform}
+          </Tag>
+        </div>
+        <Typography.Text type="tertiary" size="small" component="p">
           {sender?.name || sender?.id}
           {conversation.lastSeenAt
             ? ` · ${formatTimestamp(conversation.lastSeenAt)}`
             : ""}
           {binding ? ` · 已绑定（${binding.role}）` : ""}
-        </p>
+        </Typography.Text>
         <Feedback message={action.message} error={action.error} />
       </div>
       <div className="st-item-actions">
         {binding ? (
-          <button
-            type="button"
-            className="st-btn"
-            disabled={action.busy}
-            onClick={unbind}
-          >
+          <Button size="small" disabled={action.busy} onClick={unbind}>
             解除绑定
-          </button>
+          </Button>
         ) : (
-          <button
-            type="button"
-            className="st-btn st-primary"
+          <Button
+            size="small"
+            theme="solid"
+            type="primary"
             disabled={action.busy}
             onClick={bind}
           >
             绑定为主会话所有者
-          </button>
+          </Button>
         )}
       </div>
     </li>
@@ -409,7 +461,7 @@ export function ImTab({ client }) {
   }
 
   if (channels.status === "unavailable" && platforms.status === "unavailable") {
-    return <p className="st-empty">此 Core 未启用该功能。</p>;
+    return <Empty description="此 Core 未启用该功能。" />;
   }
 
   return (
@@ -418,9 +470,9 @@ export function ImTab({ client }) {
         <Loaded loader={platforms} label="平台列表">
           {(data) =>
             (data.platforms ?? []).length === 0 ? (
-              <p className="st-muted">没有可用的平台。</p>
+              <Empty description="没有可用的平台。" />
             ) : (
-              <ul className="st-list">
+              <ul className="st-platform-list">
                 {data.platforms.map((platform) => (
                   <PlatformCard
                     key={platform.platform}
@@ -438,7 +490,7 @@ export function ImTab({ client }) {
         <Loaded loader={channels} label="渠道列表">
           {(data) =>
             (data.channels ?? []).length === 0 ? (
-              <p className="st-muted">还没有配置渠道。</p>
+              <Empty description="还没有配置渠道。" />
             ) : (
               <ul className="st-list">
                 {data.channels.map((channel) => (
@@ -461,7 +513,7 @@ export function ImTab({ client }) {
         <Loaded loader={conversations} label="会话列表">
           {(data) =>
             (data.conversations ?? []).length === 0 ? (
-              <p className="st-muted">还没有收到任何会话。</p>
+              <Empty description="还没有收到任何会话。" />
             ) : (
               <ul className="st-list">
                 {data.conversations.map((conversation) => (

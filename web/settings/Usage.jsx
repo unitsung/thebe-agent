@@ -1,5 +1,14 @@
 import React, { useState } from "react";
 import {
+  Banner,
+  Button,
+  Descriptions,
+  IconRefresh,
+  Input,
+  Tag,
+  Typography,
+} from "../semi/index.js";
+import {
   Feedback,
   Field,
   Loaded,
@@ -47,30 +56,33 @@ function BudgetForm({ client, summary, onSaved }) {
   return (
     <form className="st-form" onSubmit={submit}>
       <Field label="每日后台 token 预算" hint="0 会暂停 Agent 的自主模型工作。">
-        <input
-          type="text"
+        <Input
           inputMode="numeric"
           value={input}
-          onChange={(event) => {
-            setInput(event.target.value);
+          onChange={(next) => {
+            setInput(next);
             setWarn(false);
           }}
         />
       </Field>
       {warn ? (
-        <p className="st-error" role="alert">
-          预算设为 0
-          会暂停所有自主模型工作，直到调高预算。再次点击“确认保存”以继续。
-        </p>
+        <Banner
+          fullMode={false}
+          bordered
+          closeIcon={null}
+          type="warning"
+          description="预算设为 0 会暂停所有自主模型工作，直到调高预算。再次点击“确认保存”以继续。"
+        />
       ) : null}
       <div className="st-actions">
-        <button
-          type="submit"
-          className="st-btn st-primary"
+        <Button
+          htmlType="submit"
+          theme="solid"
+          type={warn ? "warning" : "primary"}
           disabled={action.busy}
         >
           {warn ? "确认保存" : "保存"}
-        </button>
+        </Button>
       </div>
       <Feedback message={action.message} error={action.error} />
     </form>
@@ -84,32 +96,49 @@ export function UsageTab({ client }) {
       <Section
         title="后台用量"
         actions={
-          <button
-            type="button"
-            className="st-btn"
+          <Button
+            size="small"
+            icon={<IconRefresh />}
             onClick={() => void loader.reload()}
           >
             刷新
-          </button>
+          </Button>
         }
       >
         <Loaded loader={loader} label="用量">
           {(data) => (
             <>
-              <dl className="st-kv">
-                <dt>日期</dt>
-                <dd>{data.day ?? "—"}</dd>
-                <dt>今日已用</dt>
-                <dd>{number(data.usage?.counted)}</dd>
-                <dt>每日预算</dt>
-                <dd>{number(data.budget?.dailyTokens)}</dd>
-                <dt>剩余</dt>
-                <dd>{number(data.budget?.remainingTokens)}</dd>
-                <dt>状态</dt>
-                <dd>{data.budget?.paused ? "已暂停" : "运行中"}</dd>
-              </dl>
+              <Descriptions
+                align="left"
+                data={[
+                  { key: "日期", value: data.day ?? "—" },
+                  { key: "今日已用", value: number(data.usage?.counted) },
+                  {
+                    key: "每日预算",
+                    value: number(data.budget?.dailyTokens),
+                  },
+                  {
+                    key: "剩余",
+                    value: number(data.budget?.remainingTokens),
+                  },
+                  {
+                    key: "状态",
+                    value: (
+                      <Tag
+                        color={data.budget?.paused ? "amber" : "green"}
+                        type="light"
+                        size="small"
+                      >
+                        {data.budget?.paused ? "已暂停" : "运行中"}
+                      </Tag>
+                    ),
+                  },
+                ]}
+              />
               {data.budget?.pausedNotice ? (
-                <p className="st-muted">{data.budget.pausedNotice}</p>
+                <Typography.Text type="tertiary" size="small">
+                  {data.budget.pausedNotice}
+                </Typography.Text>
               ) : null}
               <BudgetForm
                 key={data.budget?.dailyTokens}
