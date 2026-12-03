@@ -626,6 +626,9 @@ export function createAgentClient(token) {
     getMemory: () => request("/v1/memory"),
     editMemory: (target, operations) =>
       post("/v1/memory/operations", { target, operations }),
+    issuePairingCode: () => post("/v1/oauth/pairing-code", {}),
+    listOAuthConnections: () => request("/v1/oauth/connections"),
+    revokeOAuthConnection: (id) => del(`/v1/oauth/connections/${enc(id)}`),
     listMcpServers: () => request("/v1/extensions/mcp/servers"),
     listMcpTools: () => request("/v1/extensions/mcp/tools"),
     addMcpServer: (input) => post("/v1/extensions/mcp/servers", input),

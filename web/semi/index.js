@@ -43,8 +43,10 @@ import IconChevronUp from "@douyinfe/semi-icons/lib/es/icons/IconChevronUp";
 import IconClose from "@douyinfe/semi-icons/lib/es/icons/IconClose";
 import IconCode from "@douyinfe/semi-icons/lib/es/icons/IconCode";
 import IconComment from "@douyinfe/semi-icons/lib/es/icons/IconComment";
+import IconCopy from "@douyinfe/semi-icons/lib/es/icons/IconCopy";
 import IconDelete from "@douyinfe/semi-icons/lib/es/icons/IconDelete";
 import IconEdit from "@douyinfe/semi-icons/lib/es/icons/IconEdit";
+import IconLink from "@douyinfe/semi-icons/lib/es/icons/IconLink";
 import IconMaximize from "@douyinfe/semi-icons/lib/es/icons/IconMaximize";
 import IconMinimize from "@douyinfe/semi-icons/lib/es/icons/IconMinimize";
 import IconMinus from "@douyinfe/semi-icons/lib/es/icons/IconMinus";
@@ -85,8 +87,10 @@ export {
   IconClose,
   IconCode,
   IconComment,
+  IconCopy,
   IconDelete,
   IconEdit,
+  IconLink,
   IconMaximize,
   IconMinimize,
   IconMinus,

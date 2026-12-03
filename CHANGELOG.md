@@ -22,6 +22,12 @@ All notable changes to Thebe Core are documented here. The format is based on
   (once/interval/cron), execution mode, and iteration limits with Semi Design
   inputs. Memory shows per-target byte budgets with inline add, edit, and delete.
 
+- Add a "配对与连接" Settings tab for MCP OAuth. It issues one-time pairing
+  codes with expiry, issuer, and resource details plus a copy button, lists
+  authorized connections with scopes and expiry, and revokes them. When the Core
+  has no `THEBE_OAUTH_ISSUER`, the tab explains how to enable pairing instead of
+  failing.
+
 - Report the last accepted approval push so clients can distinguish recovered delivery from an old failure.
 
 - `GET /v1/approval-events` streams minimal pending Activity approval IDs over
