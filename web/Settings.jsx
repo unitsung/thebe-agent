@@ -1,6 +1,7 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { TabPane, Tabs } from "./semi/index.js";
 import { SemiSurface } from "./semi/SemiSurface.jsx";
+import { AppearanceTab } from "./settings/Appearance.jsx";
 import { GeneralTab } from "./settings/General.jsx";
 import { PushTab } from "./settings/Push.jsx";
 import { ImTab } from "./settings/Im.jsx";
@@ -8,14 +9,30 @@ import { UsageTab } from "./settings/Usage.jsx";
 
 const tabs = [
   { id: "general", label: "通用", Panel: GeneralTab },
+  { id: "appearance", label: "桌面与程序坞", Panel: AppearanceTab },
   { id: "push", label: "推送通知", Panel: PushTab },
   { id: "im", label: "即时通讯", Panel: ImTab },
   { id: "usage", label: "用量", Panel: UsageTab },
 ];
 
-export function Settings({ client, bodyProps }) {
+export function Settings({
+  client,
+  bodyProps,
+  apps,
+  dockPrefs,
+  onChangeDockPrefs,
+  requestedTab,
+}) {
   const [active, setActive] = useState("general");
   const [visited, setVisited] = useState(["general"]);
+
+  useEffect(() => {
+    if (!requestedTab?.tab) return;
+    setActive(requestedTab.tab);
+    setVisited((items) =>
+      items.includes(requestedTab.tab) ? items : [...items, requestedTab.tab]
+    );
+  }, [requestedTab]);
 
   function select(id) {
     setActive(id);
@@ -34,7 +51,14 @@ export function Settings({ client, bodyProps }) {
       >
         {tabs.map(({ id, label, Panel }) => (
           <TabPane key={id} itemKey={id} tab={label}>
-            {visited.includes(id) ? <Panel client={client} /> : null}
+            {visited.includes(id) ? (
+              <Panel
+                client={client}
+                apps={apps}
+                dockPrefs={dockPrefs}
+                onChangeDockPrefs={onChangeDockPrefs}
+              />
+            ) : null}
           </TabPane>
         ))}
       </Tabs>

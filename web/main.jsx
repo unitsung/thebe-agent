@@ -9,17 +9,26 @@ import * as floatingPanel from "@zag-js/floating-panel";
 import { normalizeProps, useMachine } from "@zag-js/react";
 import { createAgentClient, connectionError } from "./agent-client.js";
 import { Chat } from "./Chat.jsx";
+import { Dock } from "./Dock.jsx";
 import { Doctor } from "./Doctor.jsx";
 import { Settings } from "./Settings.jsx";
 import { Skills } from "./Skills.jsx";
 import { StatusBar } from "./StatusBar.jsx";
 import { Tickets } from "./Tickets.jsx";
+import {
+  clearSavedToken,
+  loadDockPrefs,
+  loadSavedToken,
+  saveDockPrefs,
+  saveToken,
+} from "./desktop-prefs.js";
 import { useHostTelemetry } from "./telemetry-hook.js";
 import thebeIconUrl from "./thebe-icon.svg";
 import {
   Banner,
   Button,
   Card,
+  Checkbox,
   ConfigProvider,
   IconActivity,
   IconApps,
@@ -31,47 +40,55 @@ import {
   IconMinus,
   IconSetting,
   Input,
-  Tooltip,
+  Spin,
   Typography,
   zh_CN,
 } from "./semi/index.js";
 
 const apps = [
-  { id: "chat", name: "聊天", width: 960, height: 660, left: 0.1, top: 0.05 },
+  {
+    id: "chat",
+    name: "聊天",
+    width: 920,
+    height: 640,
+    offsetX: -24,
+    offsetY: -10,
+  },
   {
     id: "tickets",
     name: "工单",
-    width: 820,
-    height: 600,
-    left: 0.14,
-    top: 0.07,
+    width: 800,
+    height: 580,
+    offsetX: 16,
+    offsetY: 8,
   },
   {
     id: "skills",
     name: "技能与工具",
-    width: 840,
-    height: 600,
-    left: 0.16,
-    top: 0.08,
+    width: 820,
+    height: 580,
+    offsetX: 32,
+    offsetY: 16,
   },
   {
     id: "doctor",
     name: "健康检查",
-    width: 560,
-    height: 460,
-    left: 0.34,
-    top: 0.12,
+    width: 540,
+    height: 440,
+    offsetX: 48,
+    offsetY: 22,
   },
   {
     id: "settings",
     name: "设置",
-    width: 840,
-    height: 620,
-    left: 0.15,
-    top: 0.06,
+    width: 820,
+    height: 600,
+    offsetX: 0,
+    offsetY: 0,
   },
 ];
 
+const APP_IDS = apps.map((item) => item.id);
 const RESIZE_AXES = ["n", "s", "e", "w", "ne", "nw", "se", "sw"];
 
 const APP_ICONS = {
@@ -87,6 +104,44 @@ const smallScreen = matchMedia("(max-width: 700px)");
 function subscribeScreenSize(listener) {
   smallScreen.addEventListener("change", listener);
   return () => smallScreen.removeEventListener("change", listener);
+}
+
+function computeInitialRect(app) {
+  const topSafe = 38;
+  const bottomSafe = 90;
+  const sideSafe = 16;
+  const maxW = Math.max(320, innerWidth - sideSafe * 2);
+  const maxH = Math.max(260, innerHeight - topSafe - bottomSafe);
+  const width = Math.min(app.width, maxW);
+  const height = Math.min(app.height, maxH);
+  const centeredX = (innerWidth - width) / 2 + (app.offsetX ?? 0);
+  const centeredY = topSafe + (maxH - height) * 0.35 + (app.offsetY ?? 0);
+  return {
+    size: { width: Math.round(width), height: Math.round(height) },
+    position: {
+      x: Math.round(
+        Math.max(sideSafe, Math.min(centeredX, innerWidth - width - sideSafe))
+      ),
+      y: Math.round(
+        Math.max(
+          topSafe,
+          Math.min(centeredY, innerHeight - bottomSafe - height)
+        )
+      ),
+    },
+  };
+}
+
+function clampWindowPosition(pos, size) {
+  const minVisibleX = Math.min(160, size.width);
+  const minX = -(size.width - minVisibleX);
+  const maxX = Math.max(12, innerWidth - minVisibleX);
+  const minY = 34;
+  const maxY = Math.max(minY, innerHeight - 122);
+  return {
+    x: Math.round(Math.max(minX, Math.min(pos.x, maxX))),
+    y: Math.round(Math.max(minY, Math.min(pos.y, maxY))),
+  };
 }
 
 function Wallpaper() {
@@ -134,6 +189,7 @@ function TopBar() {
 
 function Connect({ onConnect }) {
   const [token, setToken] = useState("");
+  const [remember, setRemember] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const pending = useRef(null);
@@ -142,14 +198,17 @@ function Connect({ onConnect }) {
 
   async function connect(event) {
     event.preventDefault();
-    if (!token.trim() || pending.current) return;
-    const client = createAgentClient(token.trim());
+    const cleaned = token.trim();
+    if (!cleaned || pending.current) return;
+    const client = createAgentClient(cleaned);
     pending.current = client;
     setBusy(true);
     setError("");
     try {
       const health = await client.health();
       pending.current = null;
+      if (remember) saveToken(cleaned);
+      else clearSavedToken();
       setToken("");
       onConnect({ client, health });
     } catch (failure) {
@@ -186,6 +245,12 @@ function Connect({ onConnect }) {
             value={token}
             onChange={(next) => setToken(next)}
           />
+          <Checkbox
+            checked={remember}
+            onChange={(event) => setRemember(event.target.checked)}
+          >
+            记住登录状态
+          </Checkbox>
           {error ? (
             <Banner
               fullMode={false}
@@ -219,6 +284,7 @@ function Window({
   stackOrder,
   mobile,
   focusRequest,
+  minimizeEffect,
   getBoundaryEl,
   activate,
   hide,
@@ -229,9 +295,12 @@ function Window({
   const activeRef = useRef(active);
   activeRef.current = active;
   const [maximized, setMaximized] = useState(false);
-  const topInset = 40;
-  const bottomInset = 82;
-  const availableHeight = Math.max(240, innerHeight - topInset - bottomInset);
+  const [minimizingStyle, setMinimizingStyle] = useState(null);
+  const initialRef = useRef(null);
+  if (!initialRef.current) {
+    initialRef.current = computeInitialRect(app);
+  }
+
   const service = useMachine(floatingPanel.machine, {
     id: app.id,
     open,
@@ -239,28 +308,17 @@ function Window({
       if (!next) close();
     },
     onStageChange: ({ stage }) => setMaximized(stage === "maximized"),
-    defaultSize: {
-      width: Math.min(app.width, Math.max(320, innerWidth - 24)),
-      height: Math.min(app.height, availableHeight),
+    onPositionChangeEnd: ({ position }) => {
+      const size = service.context.get("size");
+      const clamped = clampWindowPosition(position, size);
+      if (clamped.x !== position.x || clamped.y !== position.y) {
+        api.setPosition(clamped);
+      }
     },
-    defaultPosition: {
-      x: Math.max(
-        12,
-        Math.min(
-          innerWidth * app.left,
-          Math.max(12, innerWidth - app.width - 16)
-        )
-      ),
-      y: Math.max(
-        topInset,
-        Math.min(
-          topInset + availableHeight * app.top,
-          Math.max(topInset, innerHeight - bottomInset - app.height)
-        )
-      ),
-    },
-    minSize: { width: 320, height: 240 },
-    allowOverflow: false,
+    defaultSize: initialRef.current.size,
+    defaultPosition: initialRef.current.position,
+    minSize: { width: 340, height: 260 },
+    allowOverflow: true,
     getBoundaryEl,
     draggable: !mobile,
     resizable: !mobile,
@@ -270,10 +328,43 @@ function Window({
   });
   const api = floatingPanel.connect(service, normalizeProps);
   const positionerProps = api.getPositionerProps();
+  const contentProps = api.getContentProps();
   const { type: _stageType, ...stageTriggerProps } = api.getStageTriggerProps({
     stage: maximized ? "default" : "maximized",
   });
   const { type: _closeType, ...closeTriggerProps } = api.getCloseTriggerProps();
+
+  // Keep open window reachable when browser viewport shrinks.
+  useEffect(() => {
+    if (!open || mobile || maximized) return undefined;
+    function fitViewport() {
+      const curSize = service.context.get("size");
+      const curPos = service.context.get("position");
+      const maxW = Math.max(340, innerWidth - 32);
+      const maxH = Math.max(260, innerHeight - 128);
+      const nextSize = {
+        width: Math.min(curSize.width, maxW),
+        height: Math.min(curSize.height, maxH),
+      };
+      if (
+        nextSize.width !== curSize.width ||
+        nextSize.height !== curSize.height
+      ) {
+        api.setSize(nextSize);
+      }
+      const nextPos = clampWindowPosition(curPos, nextSize);
+      if (nextPos.x !== curPos.x || nextPos.y !== curPos.y) {
+        api.setPosition(nextPos);
+      }
+    }
+    fitViewport();
+    window.addEventListener("resize", fitViewport);
+    return () => window.removeEventListener("resize", fitViewport);
+  }, [open, mobile, maximized]);
+
+  useEffect(() => {
+    if (open) setMinimizingStyle(null);
+  }, [open]);
 
   useEffect(() => {
     if (focusRequest?.id !== app.id) return;
@@ -283,6 +374,41 @@ function Window({
     });
     return () => cancelAnimationFrame(frame);
   }, [app.id, focusRequest]);
+
+  function handleMinimize() {
+    if (mobile || !content.current) {
+      hide();
+      return;
+    }
+    const winRect = content.current.getBoundingClientRect();
+    const dockEl =
+      document.getElementById(`dock-${app.id}`) ??
+      document.querySelector(".dock");
+    const dockRect = dockEl?.getBoundingClientRect();
+    const targetX = dockRect
+      ? dockRect.left + dockRect.width / 2
+      : innerWidth / 2;
+    const targetY = dockRect ? dockRect.top + dockRect.height / 2 : innerHeight;
+    const dx = targetX - (winRect.left + winRect.width / 2);
+    const dy = targetY - (winRect.top + winRect.height / 2);
+    const skew = Math.max(-14, Math.min(14, dx / 48));
+
+    setMinimizingStyle(
+      minimizeEffect === "scale"
+        ? {
+            transform: `translate(${(dx * 0.25).toFixed(1)}px, ${(dy * 0.25).toFixed(1)}px) scale(0.72)`,
+            opacity: 0,
+          }
+        : {
+            transform: `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px) scale(0.08, 0.14) skewX(${skew.toFixed(1)}deg)`,
+            opacity: 0,
+          }
+    );
+    window.setTimeout(() => {
+      setMinimizingStyle(null);
+      hide();
+    }, 220);
+  }
 
   return (
     <div
@@ -294,20 +420,36 @@ function Window({
       }}
     >
       <section
-        {...api.getContentProps()}
+        {...contentProps}
         ref={content}
-        className="window"
+        className={`window${minimizingStyle ? " is-minimizing" : ""}`}
+        style={
+          minimizingStyle
+            ? { ...contentProps.style, ...minimizingStyle }
+            : contentProps.style
+        }
         data-front={active}
         data-maximized={maximized || undefined}
         onPointerDownCapture={activate}
       >
-        <div {...api.getDragTriggerProps()}>
+        <div
+          {...api.getDragTriggerProps()}
+          onDoubleClick={() => {
+            if (mobile) return;
+            if (maximized) api.restore();
+            else api.maximize();
+          }}
+        >
           <header {...api.getHeaderProps()} className="window-title">
             <div className="window-name">
               <AppIcon id={app.id} />
               <strong {...api.getTitleProps()}>{app.name}</strong>
             </div>
-            <div {...api.getControlProps()} className="window-controls">
+            <div
+              {...api.getControlProps()}
+              className="window-controls"
+              onPointerDown={(event) => event.stopPropagation()}
+            >
               <Button
                 htmlType="button"
                 theme="borderless"
@@ -316,7 +458,7 @@ function Window({
                 className="window-ctrl"
                 icon={<IconMinus />}
                 aria-label={`最小化${app.name}`}
-                onClick={hide}
+                onClick={handleMinimize}
               />
               <Button
                 {...stageTriggerProps}
@@ -354,20 +496,48 @@ function Window({
   );
 }
 
-function Desktop({ connection }) {
+function Desktop({ connection, onDisconnect }) {
   const { client } = connection;
   const mobile = useSyncExternalStore(
     subscribeScreenSize,
     () => smallScreen.matches
   );
   const [opened, setOpened] = useState([]);
+  const [recent, setRecent] = useState([]);
   const [chatVisited, setChatVisited] = useState(false);
   const [visible, setVisible] = useState([]);
   const [focusRequest, setFocusRequest] = useState(null);
+  const [settingsTabReq, setSettingsTabReq] = useState(null);
+  const [dockPrefs, setDockPrefs] = useState(() => loadDockPrefs(APP_IDS));
   const { metrics, history } = useHostTelemetry(client);
   const stageRef = useRef(null);
   const active = visible.at(-1);
   const activeApp = apps.find((item) => item.id === active);
+
+  function updateDockPrefs(next) {
+    setDockPrefs(next);
+    saveDockPrefs(next);
+  }
+
+  function togglePin(id) {
+    const exists = dockPrefs.pinned.includes(id);
+    const nextPinned = exists
+      ? dockPrefs.pinned.filter((item) => item !== id)
+      : [...dockPrefs.pinned, id];
+    updateDockPrefs({ ...dockPrefs, pinned: nextPinned });
+  }
+
+  function movePinned(id, delta) {
+    const idx = dockPrefs.pinned.indexOf(id);
+    const target = idx + delta;
+    if (idx < 0 || target < 0 || target >= dockPrefs.pinned.length) return;
+    const nextPinned = [...dockPrefs.pinned];
+    [nextPinned[idx], nextPinned[target]] = [
+      nextPinned[target],
+      nextPinned[idx],
+    ];
+    updateDockPrefs({ ...dockPrefs, pinned: nextPinned });
+  }
 
   function activate(id) {
     setVisible((items) =>
@@ -377,6 +547,9 @@ function Desktop({ connection }) {
 
   function show(id) {
     setOpened((items) => (items.includes(id) ? items : [...items, id]));
+    setRecent((items) =>
+      [id, ...items.filter((item) => item !== id)].slice(0, 4)
+    );
     if (id === "chat") setChatVisited(true);
     activate(id);
     setFocusRequest({ id });
@@ -386,6 +559,11 @@ function Desktop({ connection }) {
     setVisible((items) => items.filter((item) => item !== id));
     if (close) setOpened((items) => items.filter((item) => item !== id));
     requestAnimationFrame(() => document.getElementById(`dock-${id}`)?.focus());
+  }
+
+  function openDockSettings() {
+    setSettingsTabReq({ tab: "appearance", seq: Date.now() });
+    show("settings");
   }
 
   function renderAppBody(appId, bodyProps) {
@@ -402,7 +580,16 @@ function Desktop({ connection }) {
       return <Skills client={client} bodyProps={bodyProps} />;
     }
     if (appId === "settings") {
-      return <Settings client={client} bodyProps={bodyProps} />;
+      return (
+        <Settings
+          client={client}
+          bodyProps={bodyProps}
+          apps={apps}
+          dockPrefs={dockPrefs}
+          onChangeDockPrefs={updateDockPrefs}
+          requestedTab={settingsTabReq}
+        />
+      );
     }
     return <Doctor client={client} bodyProps={bodyProps} />;
   }
@@ -413,6 +600,9 @@ function Desktop({ connection }) {
         activeTitle={activeApp?.name ?? "桌面"}
         metrics={metrics}
         history={history}
+        onShowDesktop={() => setVisible([])}
+        onOpenDockSettings={openDockSettings}
+        onDisconnect={onDisconnect}
       />
       <main className="desktop-stage">
         <div className="desktop-icons" role="region" aria-label="桌面图标">
@@ -438,6 +628,7 @@ function Desktop({ connection }) {
             stackOrder={visible.indexOf(app.id)}
             mobile={mobile}
             focusRequest={focusRequest}
+            minimizeEffect={dockPrefs.minimizeEffect}
             getBoundaryEl={() => stageRef.current}
             activate={() => activate(app.id)}
             hide={() => hide(app.id, false)}
@@ -447,55 +638,82 @@ function Desktop({ connection }) {
           </Window>
         ))}
       </main>
-      <footer className="dock-wrap">
-        <nav className="dock" aria-label="应用切换">
-          <Tooltip content="显示桌面">
-            <button
-              type="button"
-              className="dock-item dock-desktop"
-              aria-label="桌面"
-              aria-current={!active ? "true" : undefined}
-              onClick={() => setVisible([])}
-            >
-              <img
-                className="dock-brand-icon"
-                src={thebeIconUrl}
-                alt=""
-                aria-hidden="true"
-              />
-            </button>
-          </Tooltip>
-          <span className="dock-divider" aria-hidden="true" />
-          {apps.map((app) => (
-            <Tooltip key={app.id} content={app.name}>
-              <button
-                id={`dock-${app.id}`}
-                type="button"
-                className="dock-item"
-                aria-label={`切换到${app.name}`}
-                aria-current={active === app.id ? "true" : undefined}
-                data-open={opened.includes(app.id)}
-                onClick={() => show(app.id)}
-              >
-                <AppIcon id={app.id} />
-                <span className="dock-dot" aria-hidden="true" />
-              </button>
-            </Tooltip>
-          ))}
-        </nav>
-      </footer>
+      <Dock
+        apps={apps}
+        renderIcon={(id) => <AppIcon id={id} />}
+        prefs={dockPrefs}
+        opened={opened}
+        recent={recent}
+        active={active}
+        mobile={mobile}
+        onShowDesktop={() => setVisible([])}
+        onShowApp={show}
+        onMinimizeApp={(id) => hide(id, false)}
+        onCloseApp={(id) => hide(id, true)}
+        onTogglePin={togglePin}
+        onMovePinned={movePinned}
+        onOpenDockSettings={openDockSettings}
+      />
     </div>
   );
 }
 
 function App() {
   const [connection, setConnection] = useState(null);
+  const [restoring, setRestoring] = useState(() => Boolean(loadSavedToken()));
+
+  useEffect(() => {
+    const saved = loadSavedToken();
+    if (!saved) {
+      setRestoring(false);
+      return undefined;
+    }
+    let cancelled = false;
+    const client = createAgentClient(saved);
+    client
+      .health()
+      .then((health) => {
+        if (cancelled) {
+          client.close();
+          return;
+        }
+        setConnection({ client, health });
+        setRestoring(false);
+      })
+      .catch(() => {
+        client.close();
+        clearSavedToken();
+        if (!cancelled) setRestoring(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  function disconnect() {
+    clearSavedToken();
+    connection?.client?.close();
+    setConnection(null);
+  }
 
   return (
     <ConfigProvider locale={zh_CN}>
       <Wallpaper />
-      {connection ? (
-        <Desktop connection={connection} />
+      {restoring ? (
+        <main className="restore-splash">
+          <div className="restore-card">
+            <img
+              className="brand-icon"
+              src={thebeIconUrl}
+              alt=""
+              aria-hidden="true"
+            />
+            <Spin />
+            <span>正在恢复会话…</span>
+          </div>
+        </main>
+      ) : connection ? (
+        <Desktop connection={connection} onDisconnect={disconnect} />
       ) : (
         <>
           <TopBar />

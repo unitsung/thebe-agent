@@ -11,7 +11,7 @@
   --panel: #fffaff;
   --violet: #6441a2;
   --statusbar-h: 32px;
-  --dock-wrap-h: 74px;
+  --dock-wrap-h: 82px;
 }
 
 * {
@@ -214,6 +214,28 @@ body {
   color: var(--semi-color-text-0);
 }
 
+.restore-splash {
+  position: relative;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  min-height: 100dvh;
+}
+
+.restore-card {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 22px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(34, 24, 58, 0.72);
+  backdrop-filter: blur(18px);
+  color: #fff6ff;
+  font-size: 14px;
+  font-weight: 500;
+}
+
 /* macOS-style desktop shell (flex column, non-fixed dock) */
 .desktop-shell {
   position: relative;
@@ -249,6 +271,31 @@ body {
   min-width: 0;
 }
 
+.status-brand-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 24px;
+  padding: 0 7px 0 4px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  transition: background 140ms ease;
+}
+
+.status-brand-btn:hover,
+.status-brand-btn.is-open {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.status-brand-btn:focus-visible {
+  outline: 2px solid #e7c6ff;
+  outline-offset: 1px;
+}
+
 .status-brand-icon {
   width: 18px;
   height: 18px;
@@ -259,6 +306,37 @@ body {
 .status-brand-name {
   font-weight: 700;
   letter-spacing: 0.01em;
+}
+
+.brand-menu {
+  width: 184px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.brand-menu-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--semi-color-text-0);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.brand-menu-item:hover {
+  background: var(--semi-color-fill-0);
+}
+
+.brand-menu-item.is-danger {
+  color: var(--semi-color-danger);
 }
 
 .status-sep {
@@ -613,20 +691,20 @@ body {
   flex: none;
   z-index: 35;
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: center;
-  padding: 6px 12px max(10px, env(safe-area-inset-bottom));
+  padding: 6px 12px max(12px, env(safe-area-inset-bottom));
   pointer-events: none;
 }
 
 .dock {
   pointer-events: auto;
   display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 10px;
+  align-items: flex-end;
+  gap: 10px;
+  padding: 8px 13px 14px;
   border: 1px solid rgba(255, 255, 255, 0.22);
-  border-radius: 20px;
+  border-radius: 22px;
   background: rgba(34, 24, 58, 0.68);
   backdrop-filter: blur(20px);
   box-shadow: 0 12px 32px rgba(12, 7, 32, 0.45);
@@ -634,9 +712,10 @@ body {
 
 .dock-divider {
   width: 1px;
-  height: 30px;
-  background: rgba(255, 255, 255, 0.2);
-  margin: 0 2px;
+  height: 34px;
+  align-self: center;
+  margin: 0 2px 3px;
+  background: rgba(255, 255, 255, 0.22);
 }
 
 .dock-item {
@@ -645,67 +724,121 @@ body {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  width: 48px;
-  height: 48px;
+  width: 44px;
+  height: 44px;
   padding: 0;
   border: 0;
-  border-radius: 13px;
+  border-radius: 12px;
   background: transparent;
   cursor: pointer;
-  transition:
-    transform 140ms ease,
-    background 140ms ease;
-}
-
-.dock-item:hover {
-  transform: translateY(-4px) scale(1.06);
 }
 
 .dock-item:focus-visible {
   outline: 2px solid #e7c6ff;
-  outline-offset: 2px;
+  outline-offset: 3px;
 }
 
-.dock-item[aria-current="true"] {
-  background: rgba(255, 255, 255, 0.16);
+.dock-icon-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform-origin: center bottom;
+  transition: transform 110ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.dock-item:hover .dock-icon-stage {
+  filter: brightness(1.04);
 }
 
 .dock-item .app-icon {
-  width: 40px;
-  height: 40px;
-  border-radius: 11px;
-  font-size: 20px;
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  font-size: 21px;
   box-shadow:
     inset 0 1px 1px rgba(255, 255, 255, 0.55),
-    0 4px 10px rgba(16, 8, 40, 0.35);
+    0 5px 12px rgba(16, 8, 40, 0.36);
 }
 
 .dock-brand-icon {
-  width: 38px;
-  height: 38px;
-  border-radius: 10px;
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
   display: block;
-  box-shadow: 0 4px 10px rgba(16, 8, 40, 0.35);
+  box-shadow: 0 5px 12px rgba(16, 8, 40, 0.36);
 }
 
 .dock-dot {
   position: absolute;
-  bottom: 1px;
+  bottom: -9px;
   width: 4px;
   height: 4px;
   border-radius: 50%;
   background: transparent;
-  transition: background 140ms ease;
+  transition:
+    width 150ms ease,
+    background 150ms ease;
 }
 
 .dock-item[data-open="true"] .dock-dot {
-  background: rgba(255, 240, 255, 0.72);
+  background: rgba(255, 240, 255, 0.78);
 }
 
 .dock-item[aria-current="true"] .dock-dot {
-  width: 12px;
+  width: 14px;
   border-radius: 999px;
   background: #ffb6e4;
+}
+
+.dock-ctx-menu {
+  position: fixed;
+  z-index: 1200;
+  width: 184px;
+  padding: 6px;
+  border-radius: 12px;
+  border: 1px solid var(--semi-color-border);
+  background: var(--semi-color-bg-2);
+  box-shadow: 0 12px 32px rgba(15, 10, 42, 0.24);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.dock-ctx-title {
+  padding: 4px 10px 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--semi-color-text-2);
+}
+
+.dock-ctx-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--semi-color-text-0);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dock-ctx-item:hover {
+  background: var(--semi-color-fill-0);
+}
+
+.dock-ctx-item.is-danger {
+  color: var(--semi-color-danger);
+}
+
+.dock-ctx-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--semi-color-border);
 }
 
 /* Floating windows */
@@ -726,6 +859,18 @@ body {
   border: 1px solid #d9c4e7;
   border-radius: 16px;
   box-shadow: 0 18px 54px rgba(20, 10, 64, 0.42);
+  transition:
+    transform 220ms cubic-bezier(0.32, 0, 0.18, 1),
+    opacity 200ms ease;
+  will-change: transform, opacity;
+}
+
+.window.is-minimizing {
+  pointer-events: none;
+}
+
+.semi-modal {
+  max-width: calc(100vw - 32px);
 }
 
 .window[data-front="true"] {
@@ -822,9 +967,9 @@ body {
 }
 
 .resize-n {
-  top: 0;
-  left: 14px;
-  right: 14px;
+  top: -2px;
+  left: 16px;
+  right: 16px;
   height: 5px;
   cursor: ns-resize;
 }

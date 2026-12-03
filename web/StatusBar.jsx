@@ -20,8 +20,16 @@ function formatDateTime(date) {
   return `${month}月${day}日 ${weekday} ${hours}:${minutes}`;
 }
 
-export function StatusBar({ activeTitle, metrics, history }) {
+export function StatusBar({
+  activeTitle,
+  metrics,
+  history,
+  onShowDesktop,
+  onOpenDockSettings,
+  onDisconnect,
+}) {
   const [open, setOpen] = useState(false);
+  const [brandOpen, setBrandOpen] = useState(false);
   const [dateTime, setDateTime] = useState(() => formatDateTime(new Date()));
 
   useEffect(() => {
@@ -41,16 +49,73 @@ export function StatusBar({ activeTitle, metrics, history }) {
       ? `${Math.round(metrics.memoryPercent)}%`
       : "--";
 
+  const brandMenu = (
+    <div className="brand-menu semi-always-light" role="menu">
+      <button
+        type="button"
+        role="menuitem"
+        className="brand-menu-item"
+        onClick={() => {
+          setBrandOpen(false);
+          onShowDesktop?.();
+        }}
+      >
+        显示桌面
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        className="brand-menu-item"
+        onClick={() => {
+          setBrandOpen(false);
+          onOpenDockSettings?.();
+        }}
+      >
+        桌面与程序坞设置…
+      </button>
+      <div className="dock-ctx-sep" />
+      <button
+        type="button"
+        role="menuitem"
+        className="brand-menu-item is-danger"
+        onClick={() => {
+          setBrandOpen(false);
+          onDisconnect?.();
+        }}
+      >
+        退出登录
+      </button>
+    </div>
+  );
+
   return (
     <header className="status-bar" aria-label="系统状态栏">
       <div className="status-left">
-        <img
-          className="status-brand-icon"
-          src={thebeIconUrl}
-          alt=""
-          aria-hidden="true"
-        />
-        <span className="status-brand-name">Thebe</span>
+        <Popover
+          trigger="click"
+          position="bottomLeft"
+          showArrow
+          spacing={8}
+          zIndex={1050}
+          visible={brandOpen}
+          onVisibleChange={setBrandOpen}
+          content={brandMenu}
+        >
+          <button
+            type="button"
+            className={`status-brand-btn${brandOpen ? " is-open" : ""}`}
+            aria-label="Thebe 系统菜单"
+            aria-expanded={brandOpen}
+          >
+            <img
+              className="status-brand-icon"
+              src={thebeIconUrl}
+              alt=""
+              aria-hidden="true"
+            />
+            <span className="status-brand-name">Thebe</span>
+          </button>
+        </Popover>
         {activeTitle ? (
           <>
             <span className="status-sep" aria-hidden="true">
