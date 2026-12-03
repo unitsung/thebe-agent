@@ -145,6 +145,7 @@ function Window({
   stackOrder,
   mobile,
   focusRequest,
+  getBoundaryEl,
   activate,
   hide,
   close,
@@ -176,6 +177,8 @@ function Window({
       ),
     },
     minSize: { width: 315, height: 230 },
+    allowOverflow: false,
+    getBoundaryEl,
     draggable: !mobile,
     resizable: !mobile,
     persistRect: true,
@@ -264,6 +267,7 @@ function Desktop({ connection, onDisconnect }) {
   const [visible, setVisible] = useState([]);
   const [focusRequest, setFocusRequest] = useState(null);
   const [health, setHealth] = useState(connection.health);
+  const stageRef = useRef(null);
   const active = visible.at(-1);
 
   function activate(id) {
@@ -337,6 +341,15 @@ function Desktop({ connection, onDisconnect }) {
           </button>
         ))}
       </nav>
+      <div
+        ref={stageRef}
+        aria-hidden="true"
+        style={{
+          position: "fixed",
+          inset: "69px 10px 73px",
+          pointerEvents: "none",
+        }}
+      />
       {apps.map((app) => (
         <Window
           key={app.id}
@@ -346,6 +359,7 @@ function Desktop({ connection, onDisconnect }) {
           stackOrder={visible.indexOf(app.id)}
           mobile={mobile}
           focusRequest={focusRequest}
+          getBoundaryEl={() => stageRef.current}
           activate={() => activate(app.id)}
           hide={() => hide(app.id, false)}
           close={() => hide(app.id, true)}
