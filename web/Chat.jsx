@@ -17,6 +17,7 @@ import { ApprovalList } from "./chat-demo/messages/ApprovalCard.tsx";
 import { MessageList } from "./chat-demo/messages/MessageList.tsx";
 import { ChatTopBar, SessionSider } from "./chat-demo/sider/SessionSider.tsx";
 import { Welcome } from "./chat-demo/Welcome.tsx";
+import { loadChatPrefs, saveChatPrefs } from "./desktop-prefs.js";
 import "./chat-demo/theme.css";
 
 function targetKey(target) {
@@ -42,20 +43,24 @@ function mapPermissionsForSession(permissions, sessionId) {
     }));
 }
 
+const initialChatPrefs = loadChatPrefs();
+
 export function Chat({ client, bodyProps }) {
-  const [target, setTarget] = useState({ kind: "main" });
+  const [target, setTarget] = useState(initialChatPrefs.target);
   const [mainSessionId, setMainSessionId] = useState("thebe-main");
   const [sessions, setSessions] = useState([]);
   const [siderOpen, setSiderOpen] = useState(false);
   const [isNarrow, setIsNarrow] = useState(false);
-  const [drafts, setDrafts] = useState({});
+  const [drafts, setDrafts] = useState(initialChatPrefs.drafts);
   const [draftAttachments, setDraftAttachments] = useState({});
   const [messages, setMessages] = useState([]);
   const [historyState, setHistoryState] = useState("loading");
   const [turn, setTurn] = useState(null);
   const [notice, setNotice] = useState(null);
   const [models, setModels] = useState([]);
-  const [selectedModelKey, setSelectedModelKey] = useState("");
+  const [selectedModelKey, setSelectedModelKey] = useState(
+    initialChatPrefs.modelKey
+  );
   const [thinkingEnabled, setThinkingEnabled] = useState(false);
   const [approvals, setApprovals] = useState([]);
 
@@ -235,6 +240,10 @@ export function Chat({ client, bodyProps }) {
         void refreshSessions(controller.signal);
       } catch (failure) {
         if (controller.signal.aborted || !mounted.current) return;
+        if (nextTarget.kind === "session" && failure?.status === 404) {
+          setTarget({ kind: "main" });
+          return;
+        }
         setNotice({ tone: "error", text: connectionError(failure) });
         setHistoryState("failed");
       }
@@ -264,6 +273,23 @@ export function Chat({ client, bodyProps }) {
     }
     void loadTarget(target);
   }, [target, loadTarget]);
+
+  const chatPrefsRef = useRef(null);
+  chatPrefsRef.current = { target, drafts, modelKey: selectedModelKey };
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const current = chatPrefsRef.current;
+      if (!current) return;
+      saveChatPrefs({
+        target:
+          current.target.kind === "new" ? { kind: "main" } : current.target,
+        drafts: current.drafts,
+        modelKey: current.modelKey,
+      });
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [target, drafts, selectedModelKey]);
 
   const refreshHistory = useCallback(async () => {
     if (activeTurn.current) return;
