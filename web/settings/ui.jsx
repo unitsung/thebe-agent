@@ -166,7 +166,6 @@ export function Loaded({ loader, children, label = "内容" }) {
 export function Section({ title, hint, actions, children }) {
   return (
     <Card
-      shadows="hover"
       className="st-section-card"
       headerStyle={{ padding: "12px 16px" }}
       bodyStyle={{ padding: "14px 16px" }}

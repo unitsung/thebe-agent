@@ -114,11 +114,7 @@ function SkillsList({ client }) {
           return (
             <div className="st-stack">
               {list.map((skill) => (
-                <Card
-                  key={skill.name}
-                  shadows="hover"
-                  bodyStyle={{ padding: "12px 16px" }}
-                >
+                <Card key={skill.name} bodyStyle={{ padding: "12px 16px" }}>
                   <div className="st-item" style={{ padding: 0, borderTop: 0 }}>
                     <div className="st-item-main">
                       <div className="st-item-title">
@@ -296,11 +292,7 @@ function McpList({ client }) {
                     ? SERVER_STATUS_META.disabled
                     : { label: server.status || "已配置", color: "blue" });
                 return (
-                  <Card
-                    key={server.name}
-                    shadows="hover"
-                    bodyStyle={{ padding: "12px 16px" }}
-                  >
+                  <Card key={server.name} bodyStyle={{ padding: "12px 16px" }}>
                     <div
                       className="st-item"
                       style={{ padding: 0, borderTop: 0 }}

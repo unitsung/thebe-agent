@@ -1,15 +1,20 @@
 import { execFile } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { readFile, statfs } from "node:fs/promises";
 import os from "node:os";
 import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
 
 export interface HostTelemetry {
+  hostname: string;
+  uptimeSeconds: number;
   cpuPercent: number;
   memoryPercent: number;
   memoryUsedBytes: number;
   memoryTotalBytes: number;
+  diskPercent: number | null;
+  diskUsedBytes: number | null;
+  diskTotalBytes: number | null;
   gpuPercent: number | null;
   rxBytesPerSec: number;
   txBytesPerSec: number;
@@ -160,6 +165,24 @@ async function readHostMemoryUsedBytes(totalBytes: number): Promise<number> {
   return Math.max(0, totalBytes - os.freemem());
 }
 
+async function readHostDiskUsage(): Promise<{
+  diskUsedBytes: number;
+  diskTotalBytes: number;
+  diskPercent: number;
+} | null> {
+  try {
+    const stats = await statfs("/");
+    const total = Number(stats.blocks) * Number(stats.bsize);
+    const avail = Number(stats.bavail) * Number(stats.bsize);
+    if (!Number.isFinite(total) || total <= 0) return null;
+    const used = Math.max(0, total - Math.max(0, avail));
+    const diskPercent = Math.min(100, Math.round((used / total) * 1000) / 10);
+    return { diskUsedBytes: used, diskTotalBytes: total, diskPercent };
+  } catch {
+    return null;
+  }
+}
+
 async function readHostGpuPercent(): Promise<number | null> {
   try {
     if (process.platform === "darwin") {
@@ -205,10 +228,11 @@ export async function sampleHostTelemetry(): Promise<HostTelemetry> {
   lastCpu = cpuNow;
 
   const memoryTotalBytes = os.totalmem();
-  const [memoryUsedBytes, gpuPercent, netTotals] = await Promise.all([
+  const [memoryUsedBytes, gpuPercent, netTotals, disk] = await Promise.all([
     readHostMemoryUsedBytes(memoryTotalBytes),
     readHostGpuPercent(),
     readHostNetTotals(),
+    readHostDiskUsage(),
   ]);
   const memoryPercent =
     memoryTotalBytes > 0
@@ -233,10 +257,15 @@ export async function sampleHostTelemetry(): Promise<HostTelemetry> {
   }
 
   return {
+    hostname: os.hostname(),
+    uptimeSeconds: Math.floor(os.uptime()),
     cpuPercent,
     memoryPercent,
     memoryUsedBytes,
     memoryTotalBytes,
+    diskPercent: disk?.diskPercent ?? null,
+    diskUsedBytes: disk?.diskUsedBytes ?? null,
+    diskTotalBytes: disk?.diskTotalBytes ?? null,
     gpuPercent,
     rxBytesPerSec,
     txBytesPerSec,

@@ -13,7 +13,9 @@ import { Doctor } from "./Doctor.jsx";
 import { Settings } from "./Settings.jsx";
 import { Skills } from "./Skills.jsx";
 import { StatusBar } from "./StatusBar.jsx";
+import { SystemWidget } from "./SystemWidget.jsx";
 import { Tickets } from "./Tickets.jsx";
+import { useHostTelemetry } from "./telemetry-hook.js";
 import thebeIconUrl from "./thebe-icon.svg";
 import {
   Banner,
@@ -36,40 +38,42 @@ import {
 } from "./semi/index.js";
 
 const apps = [
-  { id: "chat", name: "聊天", width: 720, height: 560, left: 0.14, top: 0.08 },
+  { id: "chat", name: "聊天", width: 960, height: 660, left: 0.1, top: 0.05 },
   {
     id: "tickets",
     name: "工单",
-    width: 660,
-    height: 520,
-    left: 0.22,
-    top: 0.1,
+    width: 820,
+    height: 600,
+    left: 0.14,
+    top: 0.07,
   },
   {
     id: "skills",
     name: "技能与工具",
-    width: 660,
-    height: 520,
-    left: 0.28,
-    top: 0.12,
+    width: 840,
+    height: 600,
+    left: 0.16,
+    top: 0.08,
   },
   {
     id: "doctor",
     name: "健康检查",
-    width: 440,
-    height: 390,
-    left: 0.56,
-    top: 0.14,
+    width: 560,
+    height: 460,
+    left: 0.34,
+    top: 0.12,
   },
   {
     id: "settings",
     name: "设置",
-    width: 680,
-    height: 540,
-    left: 0.26,
-    top: 0.09,
+    width: 840,
+    height: 620,
+    left: 0.15,
+    top: 0.06,
   },
 ];
+
+const RESIZE_AXES = ["n", "s", "e", "w", "ne", "nw", "se", "sw"];
 
 const APP_ICONS = {
   chat: IconComment,
@@ -339,10 +343,13 @@ function Window({
           </header>
         </div>
         {children(api.getBodyProps())}
-        <div
-          {...api.getResizeTriggerProps({ axis: "se" })}
-          className="resize"
-        />
+        {RESIZE_AXES.map((axis) => (
+          <div
+            key={axis}
+            {...api.getResizeTriggerProps({ axis })}
+            className={`resize resize-${axis}`}
+          />
+        ))}
       </section>
     </div>
   );
@@ -358,6 +365,8 @@ function Desktop({ connection }) {
   const [chatVisited, setChatVisited] = useState(false);
   const [visible, setVisible] = useState([]);
   const [focusRequest, setFocusRequest] = useState(null);
+  const [widgetOpen, setWidgetOpen] = useState(() => !smallScreen.matches);
+  const { metrics, history } = useHostTelemetry(client);
   const stageRef = useRef(null);
   const active = visible.at(-1);
   const activeApp = apps.find((item) => item.id === active);
@@ -402,7 +411,12 @@ function Desktop({ connection }) {
 
   return (
     <div className="desktop-shell">
-      <StatusBar client={client} activeTitle={activeApp?.name ?? "桌面"} />
+      <StatusBar
+        activeTitle={activeApp?.name ?? "桌面"}
+        metrics={metrics}
+        widgetOpen={widgetOpen}
+        onToggleWidget={() => setWidgetOpen((prev) => !prev)}
+      />
       <main className="desktop-stage">
         <div className="desktop-icons" role="region" aria-label="桌面图标">
           {apps.map((app) => (
@@ -417,6 +431,12 @@ function Desktop({ connection }) {
             </button>
           ))}
         </div>
+        <SystemWidget
+          metrics={metrics}
+          history={history}
+          expanded={widgetOpen}
+          onToggle={() => setWidgetOpen((prev) => !prev)}
+        />
         <div ref={stageRef} className="window-boundary" aria-hidden="true" />
         {apps.map((app) => (
           <Window

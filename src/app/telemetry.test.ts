@@ -63,9 +63,12 @@ describe("host telemetry parsers", () => {
 
   it("samples live host telemetry cleanly", async () => {
     const sample = await sampleHostTelemetry();
+    expect(sample.hostname.length).toBeGreaterThan(0);
+    expect(sample.uptimeSeconds).toBeGreaterThanOrEqual(0);
     expect(sample.cpuPercent).toBeGreaterThanOrEqual(0);
     expect(sample.cpuPercent).toBeLessThanOrEqual(100);
     expect(sample.memoryTotalBytes).toBeGreaterThan(0);
+    expect(sample.diskTotalBytes).toBeGreaterThan(0);
     expect(sample.rxBytesPerSec).toBeGreaterThanOrEqual(0);
     expect(sample.txBytesPerSec).toBeGreaterThanOrEqual(0);
   });

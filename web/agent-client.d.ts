@@ -195,10 +195,15 @@ export interface AgentClient {
   systemStatus(): Promise<unknown>;
   isolation(): Promise<unknown>;
   telemetry(signal?: AbortSignal): Promise<{
+    hostname: string;
+    uptimeSeconds: number;
     cpuPercent: number;
     memoryPercent: number;
     memoryUsedBytes: number;
     memoryTotalBytes: number;
+    diskPercent: number | null;
+    diskUsedBytes: number | null;
+    diskTotalBytes: number | null;
     gpuPercent: number | null;
     rxBytesPerSec: number;
     txBytesPerSec: number;

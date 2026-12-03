@@ -180,7 +180,6 @@ export function Tickets({ client, bodyProps }) {
                 return (
                   <Card
                     key={ticket.id}
-                    shadows="hover"
                     headerStyle={{ padding: "12px 16px" }}
                     bodyStyle={{ padding: "12px 16px" }}
                     title={

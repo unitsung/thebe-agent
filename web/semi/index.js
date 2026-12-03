@@ -14,6 +14,7 @@ import Input from "@douyinfe/semi-ui-19/lib/es/input";
 import TextArea from "@douyinfe/semi-ui-19/lib/es/input/textarea";
 import Modal from "@douyinfe/semi-ui-19/lib/es/modal";
 import Popconfirm from "@douyinfe/semi-ui-19/lib/es/popconfirm";
+import Progress from "@douyinfe/semi-ui-19/lib/es/progress";
 import Radio from "@douyinfe/semi-ui-19/lib/es/radio";
 import Select from "@douyinfe/semi-ui-19/lib/es/select";
 import Space from "@douyinfe/semi-ui-19/lib/es/space";
@@ -33,6 +34,8 @@ import IconArrowDown from "@douyinfe/semi-icons/lib/es/icons/IconArrowDown";
 import IconArrowUp from "@douyinfe/semi-icons/lib/es/icons/IconArrowUp";
 import IconBolt from "@douyinfe/semi-icons/lib/es/icons/IconBolt";
 import IconCheckList from "@douyinfe/semi-icons/lib/es/icons/IconCheckList";
+import IconChevronDown from "@douyinfe/semi-icons/lib/es/icons/IconChevronDown";
+import IconChevronUp from "@douyinfe/semi-icons/lib/es/icons/IconChevronUp";
 import IconClose from "@douyinfe/semi-icons/lib/es/icons/IconClose";
 import IconCode from "@douyinfe/semi-icons/lib/es/icons/IconCode";
 import IconComment from "@douyinfe/semi-icons/lib/es/icons/IconComment";
@@ -67,6 +70,8 @@ export {
   IconArrowUp,
   IconBolt,
   IconCheckList,
+  IconChevronDown,
+  IconChevronUp,
   IconClose,
   IconCode,
   IconComment,
@@ -83,6 +88,7 @@ export {
   Input,
   Modal,
   Popconfirm,
+  Progress,
   Radio,
   RadioGroup,
   Select,
