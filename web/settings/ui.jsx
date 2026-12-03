@@ -133,7 +133,10 @@ export function Loaded({ loader, children, label = "内容" }) {
   if (loader.status === "loading" && !loader.data) {
     return (
       <div className="st-loading">
-        <Spin tip={`正在读取${label}…`} />
+        <Spin />
+        <Typography.Text type="tertiary" size="small">
+          正在读取{label}…
+        </Typography.Text>
       </div>
     );
   }
@@ -283,7 +286,7 @@ export function QuietHoursFields({ value, onChange, idPrefix }) {
           }
         />
       </Field>
-      <Field label="时区（可选）" hint="IANA 名称，如 Asia/Shanghai">
+      <Field label="时区（可选）" hint="例如：Asia/Shanghai">
         <Input
           id={`${idPrefix}-zone`}
           value={value.timeZone}

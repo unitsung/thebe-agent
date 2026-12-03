@@ -17,10 +17,26 @@ const TONE_COLOR = {
   unknown: "grey",
 };
 
+const CAPABILITY_LABEL = {
+  tickets: "工单任务",
+  "main-session": "主会话",
+  policy: "策略控制",
+  decisions: "审批决策",
+  notifications: "消息通知",
+  skills: "技能系统",
+  mcp: "MCP 扩展",
+  im: "即时通讯",
+  usage: "用量统计",
+  push: "设备推送",
+  files: "文件读写",
+  devices: "设备管理",
+  telemetry: "系统状态",
+};
+
 const checks = [
   {
     id: "health",
-    label: "Agent 连接",
+    label: "核心连接",
     read: (client) => client.health(),
     report: (data) => ({
       text: data.ok === true ? "在线" : "状态未知",
@@ -49,7 +65,7 @@ const checks = [
       if (!data.sandbox.enforced) return { text: "未启用", tone: "notice" };
       return data.sandbox.verified
         ? { text: "已启用", tone: "good" }
-        : { text: "运行时提供，未经 Core 检查", tone: "notice" };
+        : { text: "运行时提供，未经校验", tone: "notice" };
     },
   },
 ];
@@ -83,9 +99,11 @@ export function Doctor({ client, bodyProps }) {
     ? isolation.warnings.filter((warning) => typeof warning === "string")
     : [];
   const capabilities = Array.isArray(health?.capabilities)
-    ? health.capabilities.filter(
-        (capability) => typeof capability === "string" && capability.trim()
-      )
+    ? health.capabilities
+        .filter(
+          (capability) => typeof capability === "string" && capability.trim()
+        )
+        .map((capability) => CAPABILITY_LABEL[capability] ?? capability)
     : [];
 
   const hasDetails = Boolean(
@@ -99,12 +117,12 @@ export function Doctor({ client, bodyProps }) {
   return (
     <SemiSurface
       bodyProps={bodyProps}
-      className="doctor-surface"
+      className="panel-scroll"
       aria-busy={loading}
     >
-      <div className="doctor-heading">
+      <div className="panel-heading">
         <Typography.Title heading={4} component="h2" style={{ margin: 0 }}>
-          连接检查
+          系统健康检查
         </Typography.Title>
         <Button
           theme="light"
@@ -158,13 +176,13 @@ export function Doctor({ client, bodyProps }) {
       ) : null}
       {hasDetails ? (
         <Collapse>
-          <Collapse.Panel header="技术详情" itemKey="details">
+          <Collapse.Panel header="运行详情" itemKey="details">
             <div className="doctor-details-body">
               {typeof health?.runtimeId === "string" ? (
-                <p>运行时 {health.runtimeId}</p>
+                <p>运行时：{health.runtimeId}</p>
               ) : null}
               {typeof health?.version === "string" ? (
-                <p>Agent 版本 {health.version}</p>
+                <p>核心版本：{health.version}</p>
               ) : null}
               {capabilities.length ? (
                 <p>已启用能力：{capabilities.join("、")}</p>

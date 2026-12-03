@@ -18,7 +18,83 @@ export const PRIORITIES = [
   ["critical", "仅紧急"],
 ];
 
+const PLATFORM_LABELS = {
+  telegram: "Telegram",
+  wechat: "微信",
+  qq: "QQ",
+  imessage: "iMessage",
+  webhook: "Webhook",
+  smtp: "邮件（SMTP）",
+  email: "邮件",
+  slack: "Slack",
+  discord: "Discord",
+  bark: "Bark",
+};
+
+const DEVICE_PLATFORM_LABELS = {
+  ios: "iOS",
+  macos: "macOS",
+  ipados: "iPadOS",
+  android: "Android",
+  web: "网页端",
+};
+
+const ROLE_LABELS = {
+  owner: "主会话所有者",
+  member: "成员",
+  guest: "访客",
+};
+
+const PUSH_STATUS_LABELS = {
+  configured: "已配置",
+  available: "服务可用",
+  enabled: "已启用",
+  environment: "推送环境",
+  registeredDevices: "已注册设备数",
+  topic: "推送主题",
+  pairingRequired: "需要配对",
+  keyId: "密钥编号",
+  teamId: "团队编号",
+  relay: "中继服务",
+};
+
 const HHMM = /^([01]\d|2[0-3]):([0-5]\d)$/;
+
+export function platformLabel(platform) {
+  const key = String(platform ?? "").toLowerCase();
+  return PLATFORM_LABELS[key] ?? platform ?? "未知平台";
+}
+
+export function devicePlatformLabel(platform) {
+  const key = String(platform ?? "").toLowerCase();
+  return DEVICE_PLATFORM_LABELS[key] ?? platform ?? "设备";
+}
+
+export function roleLabel(role) {
+  return ROLE_LABELS[role] ?? role ?? "";
+}
+
+export function pushStatusKeyLabel(key) {
+  return PUSH_STATUS_LABELS[key] ?? key;
+}
+
+export function formatPushStatusValue(value) {
+  if (typeof value === "boolean") return value ? "是" : "否";
+  if (value === null || value === undefined) return "—";
+  if (typeof value === "object") return JSON.stringify(value);
+  return String(value);
+}
+
+export function localizePausedNotice(notice) {
+  if (typeof notice !== "string" || !notice.trim()) return "";
+  if (
+    notice.includes("Automatic work is paused") ||
+    notice.includes("Your chat is not limited")
+  ) {
+    return "后台自动任务已暂停至明日，正常聊天不受限制。";
+  }
+  return notice;
+}
 
 export function isRedacted(value) {
   return value === REDACTED;

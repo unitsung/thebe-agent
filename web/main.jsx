@@ -11,6 +11,9 @@ import { createAgentClient, connectionError } from "./agent-client.js";
 import { Chat } from "./Chat.jsx";
 import { Doctor } from "./Doctor.jsx";
 import { Settings } from "./Settings.jsx";
+import { Skills } from "./Skills.jsx";
+import { StatusBar } from "./StatusBar.jsx";
+import { Tickets } from "./Tickets.jsx";
 import thebeIconUrl from "./thebe-icon.svg";
 import {
   Banner,
@@ -18,6 +21,8 @@ import {
   Card,
   ConfigProvider,
   IconActivity,
+  IconApps,
+  IconCheckList,
   IconClose,
   IconComment,
   IconMaximize,
@@ -25,29 +30,54 @@ import {
   IconMinus,
   IconSetting,
   Input,
+  Tooltip,
   Typography,
   zh_CN,
 } from "./semi/index.js";
 
 const apps = [
-  { id: "chat", name: "聊天", width: 680, height: 540, left: 0.08, top: 0.1 },
+  { id: "chat", name: "聊天", width: 720, height: 560, left: 0.14, top: 0.08 },
+  {
+    id: "tickets",
+    name: "工单",
+    width: 660,
+    height: 520,
+    left: 0.22,
+    top: 0.1,
+  },
+  {
+    id: "skills",
+    name: "技能与工具",
+    width: 660,
+    height: 520,
+    left: 0.28,
+    top: 0.12,
+  },
   {
     id: "doctor",
-    name: "Doctor",
-    width: 420,
-    height: 365,
+    name: "健康检查",
+    width: 440,
+    height: 390,
     left: 0.56,
-    top: 0.16,
+    top: 0.14,
   },
   {
     id: "settings",
     name: "设置",
-    width: 640,
-    height: 520,
-    left: 0.3,
-    top: 0.08,
+    width: 680,
+    height: 540,
+    left: 0.26,
+    top: 0.09,
   },
 ];
+
+const APP_ICONS = {
+  chat: IconComment,
+  tickets: IconCheckList,
+  skills: IconApps,
+  doctor: IconActivity,
+  settings: IconSetting,
+};
 
 const smallScreen = matchMedia("(max-width: 700px)");
 
@@ -75,12 +105,7 @@ function Wallpaper() {
 }
 
 function AppIcon({ id }) {
-  const Icon =
-    id === "chat"
-      ? IconComment
-      : id === "settings"
-        ? IconSetting
-        : IconActivity;
+  const Icon = APP_ICONS[id] ?? IconActivity;
   return (
     <span className="app-icon" data-app={id} aria-hidden="true">
       <Icon size="inherit" />
@@ -144,10 +169,10 @@ function Connect({ onConnect }) {
             连接你的 Thebe
           </Typography.Title>
           <Typography.Text type="secondary" className="connect-desc">
-            输入 Core token，打开你的聊天和连接检查。
+            输入访问令牌，进入桌面工作区。
           </Typography.Text>
           <label className="connect-label" htmlFor="core-token">
-            Core token
+            访问令牌
           </label>
           <Input
             id="core-token"
@@ -201,6 +226,9 @@ function Window({
   const activeRef = useRef(active);
   activeRef.current = active;
   const [maximized, setMaximized] = useState(false);
+  const topInset = 40;
+  const bottomInset = 82;
+  const availableHeight = Math.max(240, innerHeight - topInset - bottomInset);
   const service = useMachine(floatingPanel.machine, {
     id: app.id,
     open,
@@ -209,20 +237,26 @@ function Window({
     },
     onStageChange: ({ stage }) => setMaximized(stage === "maximized"),
     defaultSize: {
-      width: app.width,
-      height: Math.min(app.height, Math.max(230, innerHeight - 96)),
+      width: Math.min(app.width, Math.max(320, innerWidth - 24)),
+      height: Math.min(app.height, availableHeight),
     },
     defaultPosition: {
-      x: Math.min(
-        innerWidth * app.left,
-        Math.max(12, innerWidth - app.width - 16)
+      x: Math.max(
+        12,
+        Math.min(
+          innerWidth * app.left,
+          Math.max(12, innerWidth - app.width - 16)
+        )
       ),
       y: Math.max(
-        12,
-        Math.min(innerHeight * app.top, innerHeight - app.height - 74)
+        topInset,
+        Math.min(
+          topInset + availableHeight * app.top,
+          Math.max(topInset, innerHeight - bottomInset - app.height)
+        )
       ),
     },
-    minSize: { width: 315, height: 230 },
+    minSize: { width: 320, height: 240 },
     allowOverflow: false,
     getBoundaryEl,
     draggable: !mobile,
@@ -326,6 +360,7 @@ function Desktop({ connection }) {
   const [focusRequest, setFocusRequest] = useState(null);
   const stageRef = useRef(null);
   const active = visible.at(-1);
+  const activeApp = apps.find((item) => item.id === active);
 
   function activate(id) {
     setVisible((items) =>
@@ -346,95 +381,99 @@ function Desktop({ connection }) {
     requestAnimationFrame(() => document.getElementById(`dock-${id}`)?.focus());
   }
 
+  function renderAppBody(appId, bodyProps) {
+    if (appId === "chat") {
+      return chatVisited ? (
+        <Chat client={client} bodyProps={bodyProps} />
+      ) : null;
+    }
+    if (!opened.includes(appId)) return null;
+    if (appId === "tickets") {
+      return <Tickets client={client} bodyProps={bodyProps} />;
+    }
+    if (appId === "skills") {
+      return <Skills client={client} bodyProps={bodyProps} />;
+    }
+    if (appId === "settings") {
+      return <Settings client={client} bodyProps={bodyProps} />;
+    }
+    return <Doctor client={client} bodyProps={bodyProps} />;
+  }
+
   return (
-    <>
-      <main className="home">
-        <h1>你的 Thebe</h1>
-        <p>接着聊天，或看看 Agent 运行得怎么样。</p>
-        <div className="launcher">
+    <div className="desktop-shell">
+      <StatusBar client={client} activeTitle={activeApp?.name ?? "桌面"} />
+      <main className="desktop-stage">
+        <div className="desktop-icons" role="region" aria-label="桌面图标">
           {apps.map((app) => (
-            <Button
+            <button
               key={app.id}
-              htmlType="button"
-              theme="borderless"
-              className="launcher-btn"
+              type="button"
+              className="desktop-icon"
               onClick={() => show(app.id)}
             >
-              <span className="launcher-btn-inner">
-                <AppIcon id={app.id} />
-                <span>{app.name}</span>
-              </span>
-            </Button>
+              <AppIcon id={app.id} />
+              <span className="desktop-icon-label">{app.name}</span>
+            </button>
           ))}
         </div>
-      </main>
-      <nav className="dock" aria-label="应用切换">
-        <Button
-          htmlType="button"
-          theme="borderless"
-          size="small"
-          className="dock-btn"
-          aria-current={!active}
-          onClick={() => setVisible([])}
-        >
-          桌面
-        </Button>
+        <div ref={stageRef} className="window-boundary" aria-hidden="true" />
         {apps.map((app) => (
-          <Button
+          <Window
             key={app.id}
-            id={`dock-${app.id}`}
-            htmlType="button"
-            theme="borderless"
-            size="small"
-            className="dock-btn"
-            aria-label={`切换到${app.name}`}
-            aria-current={active === app.id}
-            data-open={opened.includes(app.id)}
-            onClick={() => show(app.id)}
+            app={app}
+            open={mobile ? active === app.id : visible.includes(app.id)}
+            active={active === app.id}
+            stackOrder={visible.indexOf(app.id)}
+            mobile={mobile}
+            focusRequest={focusRequest}
+            getBoundaryEl={() => stageRef.current}
+            activate={() => activate(app.id)}
+            hide={() => hide(app.id, false)}
+            close={() => hide(app.id, true)}
           >
-            {app.name}
-          </Button>
+            {(bodyProps) => renderAppBody(app.id, bodyProps)}
+          </Window>
         ))}
-      </nav>
-      <div
-        ref={stageRef}
-        aria-hidden="true"
-        style={{
-          position: "fixed",
-          inset: "10px 10px 73px",
-          pointerEvents: "none",
-        }}
-      />
-      {apps.map((app) => (
-        <Window
-          key={app.id}
-          app={app}
-          open={mobile ? active === app.id : visible.includes(app.id)}
-          active={active === app.id}
-          stackOrder={visible.indexOf(app.id)}
-          mobile={mobile}
-          focusRequest={focusRequest}
-          getBoundaryEl={() => stageRef.current}
-          activate={() => activate(app.id)}
-          hide={() => hide(app.id, false)}
-          close={() => hide(app.id, true)}
-        >
-          {(bodyProps) =>
-            app.id === "chat" ? (
-              chatVisited ? (
-                <Chat client={client} bodyProps={bodyProps} />
-              ) : null
-            ) : opened.includes(app.id) ? (
-              app.id === "settings" ? (
-                <Settings client={client} bodyProps={bodyProps} />
-              ) : (
-                <Doctor client={client} bodyProps={bodyProps} />
-              )
-            ) : null
-          }
-        </Window>
-      ))}
-    </>
+      </main>
+      <footer className="dock-wrap">
+        <nav className="dock" aria-label="应用切换">
+          <Tooltip content="显示桌面">
+            <button
+              type="button"
+              className="dock-item dock-desktop"
+              aria-label="桌面"
+              aria-current={!active ? "true" : undefined}
+              onClick={() => setVisible([])}
+            >
+              <img
+                className="dock-brand-icon"
+                src={thebeIconUrl}
+                alt=""
+                aria-hidden="true"
+              />
+            </button>
+          </Tooltip>
+          <span className="dock-divider" aria-hidden="true" />
+          {apps.map((app) => (
+            <Tooltip key={app.id} content={app.name}>
+              <button
+                id={`dock-${app.id}`}
+                type="button"
+                className="dock-item"
+                aria-label={`切换到${app.name}`}
+                aria-current={active === app.id ? "true" : undefined}
+                data-open={opened.includes(app.id)}
+                onClick={() => show(app.id)}
+              >
+                <AppIcon id={app.id} />
+                <span className="dock-dot" aria-hidden="true" />
+              </button>
+            </Tooltip>
+          ))}
+        </nav>
+      </footer>
+    </div>
   );
 }
 

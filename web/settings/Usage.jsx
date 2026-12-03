@@ -16,7 +16,7 @@ import {
   useAction,
   useLoader,
 } from "./ui.jsx";
-import { parseDailyTokens } from "./model.js";
+import { localizePausedNotice, parseDailyTokens } from "./model.js";
 
 const number = (value) =>
   typeof value === "number" && Number.isFinite(value)
@@ -55,7 +55,10 @@ function BudgetForm({ client, summary, onSaved }) {
 
   return (
     <form className="st-form" onSubmit={submit}>
-      <Field label="每日后台 token 预算" hint="0 会暂停 Agent 的自主模型工作。">
+      <Field
+        label="每日后台额度上限"
+        hint="单位为 Token；设为 0 将暂停后台自主任务，不影响正常聊天。"
+      >
         <Input
           inputMode="numeric"
           value={input}
@@ -71,7 +74,7 @@ function BudgetForm({ client, summary, onSaved }) {
           bordered
           closeIcon={null}
           type="warning"
-          description="预算设为 0 会暂停所有自主模型工作，直到调高预算。再次点击“确认保存”以继续。"
+          description="上限设为 0 将暂停所有后台自主任务，直到调高额度。再次点击「确认保存」以继续。"
         />
       ) : null}
       <div className="st-actions">
@@ -95,6 +98,7 @@ export function UsageTab({ client }) {
     <div className="st-stack">
       <Section
         title="后台用量"
+        hint="统计后台定时任务与自主跟进消耗的 Token 额度。"
         actions={
           <Button
             size="small"
@@ -106,48 +110,51 @@ export function UsageTab({ client }) {
         }
       >
         <Loaded loader={loader} label="用量">
-          {(data) => (
-            <>
-              <Descriptions
-                align="left"
-                data={[
-                  { key: "日期", value: data.day ?? "—" },
-                  { key: "今日已用", value: number(data.usage?.counted) },
-                  {
-                    key: "每日预算",
-                    value: number(data.budget?.dailyTokens),
-                  },
-                  {
-                    key: "剩余",
-                    value: number(data.budget?.remainingTokens),
-                  },
-                  {
-                    key: "状态",
-                    value: (
-                      <Tag
-                        color={data.budget?.paused ? "amber" : "green"}
-                        type="light"
-                        size="small"
-                      >
-                        {data.budget?.paused ? "已暂停" : "运行中"}
-                      </Tag>
-                    ),
-                  },
-                ]}
-              />
-              {data.budget?.pausedNotice ? (
-                <Typography.Text type="tertiary" size="small">
-                  {data.budget.pausedNotice}
-                </Typography.Text>
-              ) : null}
-              <BudgetForm
-                key={data.budget?.dailyTokens}
-                client={client}
-                summary={data}
-                onSaved={() => void loader.reload()}
-              />
-            </>
-          )}
+          {(data) => {
+            const notice = localizePausedNotice(data.budget?.pausedNotice);
+            return (
+              <>
+                <Descriptions
+                  align="left"
+                  data={[
+                    { key: "日期", value: data.day ?? "—" },
+                    { key: "今日已用", value: number(data.usage?.counted) },
+                    {
+                      key: "每日预算",
+                      value: number(data.budget?.dailyTokens),
+                    },
+                    {
+                      key: "剩余额度",
+                      value: number(data.budget?.remainingTokens),
+                    },
+                    {
+                      key: "运行状态",
+                      value: (
+                        <Tag
+                          color={data.budget?.paused ? "amber" : "green"}
+                          type="light"
+                          size="small"
+                        >
+                          {data.budget?.paused ? "已暂停" : "运行中"}
+                        </Tag>
+                      ),
+                    },
+                  ]}
+                />
+                {notice ? (
+                  <Typography.Text type="tertiary" size="small">
+                    {notice}
+                  </Typography.Text>
+                ) : null}
+                <BudgetForm
+                  key={data.budget?.dailyTokens}
+                  client={client}
+                  summary={data}
+                  onSaved={() => void loader.reload()}
+                />
+              </>
+            );
+          }}
         </Loaded>
       </Section>
     </div>

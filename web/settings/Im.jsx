@@ -3,9 +3,11 @@ import { connectionError } from "../agent-client.js";
 import {
   Banner,
   Button,
-  Card,
   Empty,
+  IconPlus,
   Input,
+  Modal,
+  Select,
   Tag,
   Typography,
 } from "../semi/index.js";
@@ -23,6 +25,8 @@ import {
   formatTimestamp,
   isLoginPolling,
   isLoginTerminal,
+  platformLabel,
+  roleLabel,
   safeHttpUrl,
 } from "./model.js";
 
@@ -201,16 +205,21 @@ function LoginPanel({ client, initial, onFinished, onClose }) {
   );
 }
 
-function PlatformCard({ client, platform, onAdded }) {
+function AddChannelForm({ client, platforms, onAdded, onClose }) {
+  const [selected, setSelected] = useState(platforms[0]?.platform ?? "");
   const [label, setLabel] = useState("");
   const [values, setValues] = useState({});
   const [login, setLogin] = useState(null);
   const action = useAction();
-  const credentials = platform.credentials ?? [];
+
+  const platform =
+    platforms.find((item) => item.platform === selected) ?? platforms[0];
+  const credentials = platform?.credentials ?? [];
 
   async function submit(event) {
     event.preventDefault();
-    if (!label.trim()) return action.fail("请填写名称");
+    if (!platform) return;
+    if (!label.trim()) return action.fail("请填写渠道名称");
     for (const field of credentials) {
       if (field.required !== false && !String(values[field.key] ?? "").trim()) {
         return action.fail(`请填写${field.label ?? field.key}`);
@@ -225,17 +234,17 @@ function PlatformCard({ client, platform, onAdded }) {
             Object.entries(values).filter(([, value]) => String(value).trim())
           ),
         }),
-      "已添加"
+      "已添加渠道"
     );
     if (result.ok) {
-      setValues({});
-      setLabel("");
       onAdded();
+      onClose();
     }
   }
 
   async function beginLogin() {
-    if (!label.trim()) return action.fail("请先填写名称");
+    if (!platform) return;
+    if (!label.trim()) return action.fail("请先填写渠道名称");
     const result = await action.run(() =>
       client.beginImLogin({ platform: platform.platform, label: label.trim() })
     );
@@ -243,71 +252,84 @@ function PlatformCard({ client, platform, onAdded }) {
   }
 
   return (
-    <li className="st-platform-item">
-      <Card
-        bodyStyle={{ padding: "12px 14px" }}
-        headerStyle={{ padding: "10px 14px" }}
-        title={<strong>{platform.platform}</strong>}
-      >
-        <div className="st-section-body">
-          <form className="st-form" onSubmit={submit}>
-            <Field label="名称" required>
-              <Input
-                value={label}
-                maxLength={80}
-                onChange={(next) => setLabel(next)}
-              />
-            </Field>
-            {credentials.map((field) => (
-              <Field
-                key={field.key}
-                label={field.label ?? field.key}
-                required={field.required !== false}
-              >
-                <Input
-                  type={field.secret === false ? "text" : "password"}
-                  value={values[field.key] ?? ""}
-                  autoComplete="off"
-                  spellCheck={false}
-                  onChange={(next) =>
-                    setValues({ ...values, [field.key]: next })
-                  }
-                />
-              </Field>
-            ))}
-            <div className="st-actions">
-              {credentials.length > 0 ? (
-                <Button
-                  htmlType="submit"
-                  theme="solid"
-                  type="primary"
-                  disabled={action.busy}
-                >
-                  添加渠道
-                </Button>
-              ) : null}
-              {platform.login ? (
-                <Button
-                  disabled={action.busy || Boolean(login)}
-                  onClick={beginLogin}
-                >
-                  扫码登录
-                </Button>
-              ) : null}
-            </div>
-          </form>
-          <Feedback message={action.message} error={action.error} />
-          {login ? (
-            <LoginPanel
-              client={client}
-              initial={login}
-              onFinished={onAdded}
-              onClose={() => setLogin(null)}
+    <div className="st-section-body">
+      <form className="st-form" onSubmit={submit}>
+        <Field label="平台" required>
+          <Select
+            style={{ width: "100%" }}
+            value={platform?.platform}
+            disabled={Boolean(login)}
+            optionList={platforms.map((item) => ({
+              value: item.platform,
+              label: platformLabel(item.platform),
+            }))}
+            onChange={(next) => {
+              setSelected(String(next ?? ""));
+              setValues({});
+              setLogin(null);
+            }}
+          />
+        </Field>
+        <Field label="名称" required>
+          <Input
+            value={label}
+            maxLength={80}
+            placeholder={`例如：我的 ${platformLabel(platform?.platform)}`}
+            onChange={(next) => setLabel(next)}
+          />
+        </Field>
+        {credentials.map((field) => (
+          <Field
+            key={field.key}
+            label={field.label ?? field.key}
+            required={field.required !== false}
+          >
+            <Input
+              type={field.secret === false ? "text" : "password"}
+              value={values[field.key] ?? ""}
+              autoComplete="off"
+              spellCheck={false}
+              onChange={(next) => setValues({ ...values, [field.key]: next })}
             />
+          </Field>
+        ))}
+        <div className="st-actions">
+          {credentials.length > 0 ? (
+            <Button
+              htmlType="submit"
+              theme="solid"
+              type="primary"
+              disabled={action.busy}
+            >
+              添加渠道
+            </Button>
           ) : null}
+          {platform?.login ? (
+            <Button
+              theme={credentials.length === 0 ? "solid" : "light"}
+              type={credentials.length === 0 ? "primary" : "tertiary"}
+              disabled={action.busy || Boolean(login)}
+              onClick={beginLogin}
+            >
+              扫码登录
+            </Button>
+          ) : null}
+          <Button onClick={onClose}>取消</Button>
         </div>
-      </Card>
-    </li>
+      </form>
+      <Feedback message={action.message} error={action.error} />
+      {login ? (
+        <LoginPanel
+          client={client}
+          initial={login}
+          onFinished={() => {
+            onAdded();
+            onClose();
+          }}
+          onClose={() => setLogin(null)}
+        />
+      ) : null}
+    </div>
   );
 }
 
@@ -333,7 +355,7 @@ function ChannelRow({ client, channel, onChanged }) {
         <div className="st-item-title">
           <strong>{channel.label}</strong>
           <Tag color="blue" type="light" size="small">
-            {channel.platform}
+            {platformLabel(channel.platform)}
           </Tag>
           <Tag
             color={healthColor[health.state] ?? "grey"}
@@ -344,7 +366,7 @@ function ChannelRow({ client, channel, onChanged }) {
           </Tag>
         </div>
         <Typography.Text type="tertiary" size="small" component="p">
-          绑定 {channel.bindings ?? 0}
+          已绑定 {channel.bindings ?? 0} 个会话
           {health.detail ? ` · ${health.detail}` : ""}
           {channel.lastInboundAt
             ? ` · 最近收到 ${formatTimestamp(channel.lastInboundAt)}`
@@ -417,7 +439,7 @@ function ConversationRow({ client, conversation, onChanged }) {
         <div className="st-item-title">
           <strong>{name}</strong>
           <Tag color="blue" type="light" size="small">
-            {conversation.platform}
+            {platformLabel(conversation.platform)}
           </Tag>
         </div>
         <Typography.Text type="tertiary" size="small" component="p">
@@ -425,7 +447,7 @@ function ConversationRow({ client, conversation, onChanged }) {
           {conversation.lastSeenAt
             ? ` · ${formatTimestamp(conversation.lastSeenAt)}`
             : ""}
-          {binding ? ` · 已绑定（${binding.role}）` : ""}
+          {binding ? ` · 已绑定（${roleLabel(binding.role)}）` : ""}
         </Typography.Text>
         <Feedback message={action.message} error={action.error} />
       </div>
@@ -454,6 +476,7 @@ export function ImTab({ client }) {
   const channels = useLoader(() => client.listImChannels());
   const platforms = useLoader(() => client.listImPlatforms());
   const conversations = useLoader(() => client.listImConversations());
+  const [addOpen, setAddOpen] = useState(false);
 
   function refresh() {
     void channels.reload();
@@ -461,36 +484,33 @@ export function ImTab({ client }) {
   }
 
   if (channels.status === "unavailable" && platforms.status === "unavailable") {
-    return <Empty description="此 Core 未启用该功能。" />;
+    return <Empty description="当前核心未启用即时通讯功能。" />;
   }
+
+  const platformList = platforms.data?.platforms ?? [];
 
   return (
     <div className="st-stack">
-      <Section title="添加渠道">
-        <Loaded loader={platforms} label="平台列表">
-          {(data) =>
-            (data.platforms ?? []).length === 0 ? (
-              <Empty description="没有可用的平台。" />
-            ) : (
-              <ul className="st-platform-list">
-                {data.platforms.map((platform) => (
-                  <PlatformCard
-                    key={platform.platform}
-                    client={client}
-                    platform={platform}
-                    onAdded={refresh}
-                  />
-                ))}
-              </ul>
-            )
-          }
-        </Loaded>
-      </Section>
-      <Section title="已配置的渠道">
+      <Section
+        title="已配置渠道"
+        hint="接入 Telegram、微信、QQ 等平台后，可在对应客户端中直接对话。"
+        actions={
+          <Button
+            size="small"
+            theme="solid"
+            type="primary"
+            icon={<IconPlus />}
+            disabled={platformList.length === 0}
+            onClick={() => setAddOpen(true)}
+          >
+            添加渠道
+          </Button>
+        }
+      >
         <Loaded loader={channels} label="渠道列表">
           {(data) =>
             (data.channels ?? []).length === 0 ? (
-              <Empty description="还没有配置渠道。" />
+              <Empty description="还没有配置渠道，点击右上角添加。" />
             ) : (
               <ul className="st-list">
                 {data.channels.map((channel) => (
@@ -506,9 +526,10 @@ export function ImTab({ client }) {
           }
         </Loaded>
       </Section>
+
       <Section
-        title="会话"
-        hint="把一个会话绑定为主会话所有者后，它可以像网页端一样与 Agent 对话。"
+        title="最近会话"
+        hint="将收到的外部会话绑定为主会话所有者后，即可与助手直接对话。"
       >
         <Loaded loader={conversations} label="会话列表">
           {(data) =>
@@ -529,6 +550,31 @@ export function ImTab({ client }) {
           }
         </Loaded>
       </Section>
+
+      <Modal
+        title="添加即时通讯渠道"
+        visible={addOpen}
+        footer={null}
+        width={480}
+        onCancel={() => setAddOpen(false)}
+      >
+        {addOpen ? (
+          <Loaded loader={platforms} label="平台列表">
+            {(data) =>
+              (data.platforms ?? []).length === 0 ? (
+                <Empty description="没有可用的平台。" />
+              ) : (
+                <AddChannelForm
+                  client={client}
+                  platforms={data.platforms}
+                  onAdded={refresh}
+                  onClose={() => setAddOpen(false)}
+                />
+              )
+            }
+          </Loaded>
+        ) : null}
+      </Modal>
     </div>
   );
 }

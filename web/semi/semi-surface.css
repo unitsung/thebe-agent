@@ -3,35 +3,10 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  background: #fff;
+  background: var(--semi-color-bg-0);
   color: var(--semi-color-text-0);
   font-size: 14px;
   line-height: 1.5;
-}
-
-.semi-surface *,
-.semi-surface *::before,
-.semi-surface *::after {
-  box-sizing: border-box;
-}
-
-.semi-surface button.semi-button:disabled {
-  opacity: 1;
-}
-
-.semi-surface :focus-visible {
-  outline: 2px solid var(--semi-color-primary);
-  outline-offset: 2px;
-}
-
-.semi-surface .semi-card-header {
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.semi-surface .semi-card-header-wrapper {
-  min-width: 0;
-  flex: 1 1 180px;
 }
 
 .semi-surface .semi-descriptions table {
@@ -40,7 +15,7 @@
 }
 
 .semi-surface .semi-descriptions-key {
-  width: 96px;
+  width: 104px;
   white-space: nowrap;
 }
 
@@ -48,13 +23,13 @@
   overflow-wrap: anywhere;
 }
 
-.semi-surface.doctor-surface {
+.semi-surface.panel-scroll {
   gap: 14px;
   overflow: auto;
   padding: 18px 20px 28px;
 }
 
-.semi-surface .doctor-heading {
+.semi-surface .panel-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -115,7 +90,7 @@
 }
 
 @media (max-width: 540px) {
-  .semi-surface.doctor-surface {
+  .semi-surface.panel-scroll {
     padding: 14px 12px 24px;
   }
 }

@@ -561,6 +561,7 @@ export function createAgentClient(token) {
 
   const enc = encodeURIComponent;
   const put = (path, body) => request(path, { method: "PUT", body });
+  const patch = (path, body) => request(path, { method: "PATCH", body });
   const post = (path, body) => request(path, { method: "POST", body });
   const del = (path) => request(path, { method: "DELETE" });
 
@@ -597,9 +598,32 @@ export function createAgentClient(token) {
     unbindIm: (id) => del(`/v1/im/bind/${enc(id)}`),
     getUsageSummary: () => request("/v1/usage/summary"),
     putUsageBudget: (dailyTokens) => put("/v1/usage/budget", { dailyTokens }),
+    getAgentSettings: () => request("/v1/settings/agent"),
+    patchAgentSettings: (input) => patch("/v1/settings/agent", input),
+    getPermissionSettings: () => request("/v1/settings/permissions"),
+    patchPermissionSettings: (mode) =>
+      patch("/v1/settings/permissions", { mode }),
+    listTickets: () => request("/v1/tickets?view=execution"),
+    createTicket: (input) => post("/v1/tickets", input),
+    controlTicket: (id, action) =>
+      post(`/v1/tickets/${enc(id)}/${enc(action)}`, {}),
+    noteTicket: (id, text) => post(`/v1/tickets/${enc(id)}/note`, { text }),
+    listSkills: () => request("/v1/skills"),
+    getSkillContent: (name) => request(`/v1/skills/${enc(name)}/content`),
+    setSkillEnabled: (name, enabled) =>
+      patch(`/v1/skills/${enc(name)}`, { enabled }),
+    importSkill: (content) => post("/v1/skills", { content }),
+    listMcpServers: () => request("/v1/extensions/mcp/servers"),
+    listMcpTools: () => request("/v1/extensions/mcp/tools"),
+    addMcpServer: (input) => post("/v1/extensions/mcp/servers", input),
+    setMcpServerEnabled: (name, enabled) =>
+      patch(`/v1/extensions/mcp/servers/${enc(name)}`, { enabled }),
+    removeMcpServer: (name) => del(`/v1/extensions/mcp/servers/${enc(name)}`),
     health: () => request("/v1/health"),
     systemStatus: () => request("/v1/system/status"),
     isolation: () => request("/v1/system/isolation"),
+    telemetry: (signal) =>
+      request("/v1/system/telemetry", { timeout: 5_000, signal }),
     history,
     sessionHistory,
     listSessions,

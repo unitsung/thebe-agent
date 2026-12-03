@@ -11,6 +11,7 @@ import {
   IconRefresh,
   IconSend,
   Input,
+  Modal,
   Select,
   Tag,
   Typography,
@@ -32,14 +33,19 @@ import {
   applyConfigEdits,
   buildTargetFromForm,
   categoriesSummary,
+  categoryLabel,
   describeTestResult,
+  devicePlatformLabel,
   emptyTargetForm,
   formFromTarget,
+  formatPushStatusValue,
   formatQuietHours,
   formatTimestamp,
   isRedacted,
   parseQuietHoursInput,
+  platformLabel,
   priorityLabel,
+  pushStatusKeyLabel,
   quietHoursToInput,
 } from "./model.js";
 
@@ -73,11 +79,11 @@ function TargetForm({
 
   const channelOptions = channels.some((item) => item.id === form.channel)
     ? channels
-    : [...channels, { id: form.channel, label: form.channel }];
+    : [...channels, { id: form.channel, label: platformLabel(form.channel) }];
 
   return (
     <form
-      className="st-form st-subpanel"
+      className="st-form"
       onSubmit={submit}
       aria-label={existing ? "编辑目标" : "添加目标"}
     >
@@ -88,7 +94,7 @@ function TargetForm({
           disabled={Boolean(existing)}
           optionList={channelOptions.map((item) => ({
             value: item.id,
-            label: `${item.label ?? item.id}${item.available === false ? "（未就绪）" : ""}`,
+            label: `${item.label ?? platformLabel(item.id)}${item.available === false ? "（未就绪）" : ""}`,
           }))}
           onChange={(next) =>
             patch({ channel: String(next ?? ""), address: {} })
@@ -106,7 +112,7 @@ function TargetForm({
           bordered
           closeIcon={null}
           type="warning"
-          description={`此渠道尚未就绪。${channel.setup ? channel.setup : "请先完成渠道配置。"}`}
+          description={`此渠道尚未就绪。${channel.setup ? channel.setup : "请先完成渠道凭据配置。"}`}
         />
       ) : (
         <>
@@ -114,14 +120,16 @@ function TargetForm({
             <Input
               value={form.label}
               maxLength={80}
+              placeholder="例如：我的通知群"
               onChange={(next) => patch({ label: next })}
             />
           </Field>
-          <Field label="会话标识 (thread)" required>
+          <Field label="会话标识" required>
             <Input
               value={form.thread}
               autoComplete="off"
               spellCheck={false}
+              placeholder="目标会话或频道编号"
               onChange={(next) => patch({ thread: next })}
             />
           </Field>
@@ -148,7 +156,7 @@ function TargetForm({
             </Field>
           ))}
           <fieldset className="st-fieldset">
-            <legend>类别</legend>
+            <legend>通知类别</legend>
             <Checkbox
               checked={form.allCategories}
               onChange={(event) =>
@@ -186,7 +194,7 @@ function TargetForm({
             />
           </Field>
           <fieldset className="st-fieldset">
-            <legend>此目标的免打扰（可选，留空沿用默认）</legend>
+            <legend>单独免打扰（可选，留空沿用默认）</legend>
             <QuietHoursFields
               idPrefix="target-quiet"
               value={form.quiet}
@@ -261,6 +269,7 @@ function TargetsSection({
   return (
     <Section
       title="投递目标"
+      hint="配置接收重要提醒的外部目标。"
       actions={
         <Button
           theme="solid"
@@ -268,7 +277,6 @@ function TargetsSection({
           size="small"
           icon={<IconPlus />}
           onClick={() => setEditing("new")}
-          disabled={editing === "new"}
         >
           添加目标
         </Button>
@@ -281,7 +289,7 @@ function TargetsSection({
             const info = statusById.get(target.id);
             const channelLabel =
               catalog.find((c) => c.id === target.channel?.source)?.label ??
-              target.channel?.source;
+              platformLabel(target.channel?.source);
             return (
               <li key={target.id} className="st-item">
                 <div className="st-item-main">
@@ -382,30 +390,39 @@ function TargetsSection({
           })}
         </ul>
       ) : null}
-      {editing ? (
-        <Loaded loader={channels} label="渠道目录">
-          {(list) => (
-            <TargetForm
-              key={editing}
-              channels={list}
-              initial={
-                editingTarget ? formFromTarget(editingTarget) : undefined
-              }
-              existing={editingTarget ?? undefined}
-              takenIds={targets.map((t) => t.id)}
-              busy={action.busy}
-              onCancel={() => setEditing(null)}
-              onSave={(target) =>
-                save(
-                  editingTarget
-                    ? targets.map((t) => (t.id === target.id ? target : t))
-                    : [...targets, target]
-                )
-              }
-            />
-          )}
-        </Loaded>
-      ) : null}
+
+      <Modal
+        title={editingTarget ? "编辑投递目标" : "添加投递目标"}
+        visible={Boolean(editing)}
+        footer={null}
+        width={560}
+        onCancel={() => setEditing(null)}
+      >
+        {editing ? (
+          <Loaded loader={channels} label="渠道目录">
+            {(list) => (
+              <TargetForm
+                key={editing}
+                channels={list}
+                initial={
+                  editingTarget ? formFromTarget(editingTarget) : undefined
+                }
+                existing={editingTarget ?? undefined}
+                takenIds={targets.map((t) => t.id)}
+                busy={action.busy}
+                onCancel={() => setEditing(null)}
+                onSave={(target) =>
+                  save(
+                    editingTarget
+                      ? targets.map((t) => (t.id === target.id ? target : t))
+                      : [...targets, target]
+                  )
+                }
+              />
+            )}
+          </Loaded>
+        ) : null}
+      </Modal>
     </Section>
   );
 }
@@ -430,10 +447,7 @@ function LimitsSection({ settings, saveSettings, action }) {
   }
 
   return (
-    <Section
-      title="免打扰与限流"
-      hint="默认免打扰时段对没有单独设置的目标生效。"
-    >
+    <Section title="免打扰与限流" hint="默认免打扰时段对未单独设置的目标生效。">
       <form
         className="st-form"
         onSubmit={(event) => {
@@ -457,13 +471,13 @@ function LimitsSection({ settings, saveSettings, action }) {
         <div className="st-inline">
           <Switch
             checked={settings.criticalBypassesQuietHours !== false}
-            label="critical 不受免打扰限制"
+            label="紧急通知不受免打扰限制"
             disabled={action.busy}
             onChange={(value) =>
               void save({ criticalBypassesQuietHours: value })
             }
           />
-          <span>critical 不受免打扰限制</span>
+          <span>紧急通知不受免打扰限制</span>
         </div>
         <Field label="每小时限流（每个目标，0 为不限）">
           <Input
@@ -508,98 +522,91 @@ function ConfigSection({ client }) {
   }
 
   return (
-    <Section
-      title="渠道凭据"
-      hint="Telegram、SMTP 等渠道共用的主机凭据。已配置的密钥不会显示，只有修改的字段才会更新。"
-    >
-      <Loaded loader={loader} label="渠道凭据">
-        {(data) => (
-          <form
-            className="st-form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void save(data.config ?? {});
-            }}
-          >
-            {(data.fields ?? []).map((group) => (
-              <fieldset key={group.id} className="st-fieldset">
-                <legend>{group.label}</legend>
-                {group.fields.map((field) => {
-                  const path = `${group.id}.${field.key}`;
-                  const stored = data.config?.[group.id]?.[field.key];
-                  const touched = path in edits;
-                  const configured =
-                    field.secret && isRedacted(stored) && !touched;
-                  const value = touched
-                    ? edits[path]
-                    : field.secret
-                      ? ""
-                      : (stored ?? "");
-                  const set = (next) =>
-                    setEdits((prev) => ({ ...prev, [path]: next }));
-                  if (field.kind === "boolean") {
-                    return (
-                      <Checkbox
-                        key={path}
-                        checked={(touched ? edits[path] : stored) === "true"}
-                        onChange={(event) =>
-                          set(event.target.checked ? "true" : "false")
-                        }
-                      >
-                        {field.label}
-                      </Checkbox>
-                    );
-                  }
+    <Loaded loader={loader} label="渠道凭据">
+      {(data) => (
+        <form
+          className="st-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void save(data.config ?? {});
+          }}
+        >
+          {(data.fields ?? []).map((group) => (
+            <fieldset key={group.id} className="st-fieldset">
+              <legend>{group.label || platformLabel(group.id)}</legend>
+              {group.fields.map((field) => {
+                const path = `${group.id}.${field.key}`;
+                const stored = data.config?.[group.id]?.[field.key];
+                const touched = path in edits;
+                const configured =
+                  field.secret && isRedacted(stored) && !touched;
+                const value = touched
+                  ? edits[path]
+                  : field.secret
+                    ? ""
+                    : (stored ?? "");
+                const set = (next) =>
+                  setEdits((prev) => ({ ...prev, [path]: next }));
+                if (field.kind === "boolean") {
                   return (
-                    <Field
+                    <Checkbox
                       key={path}
-                      label={field.label}
-                      extra={
-                        configured ? (
-                          <Tag color="green" type="light" size="small">
-                            已配置
-                          </Tag>
-                        ) : null
+                      checked={(touched ? edits[path] : stored) === "true"}
+                      onChange={(event) =>
+                        set(event.target.checked ? "true" : "false")
                       }
                     >
-                      <Input
-                        type={
-                          field.secret
-                            ? "password"
-                            : field.kind === "number"
-                              ? "number"
-                              : "text"
-                        }
-                        value={value}
-                        placeholder={
-                          configured
-                            ? "已配置，留空则不修改"
-                            : field.placeholder
-                        }
-                        autoComplete="off"
-                        spellCheck={false}
-                        onChange={(next) => set(next)}
-                      />
-                    </Field>
+                      {field.label}
+                    </Checkbox>
                   );
-                })}
-              </fieldset>
-            ))}
-            <div className="st-actions">
-              <Button
-                htmlType="submit"
-                theme="solid"
-                type="primary"
-                disabled={action.busy || Object.keys(edits).length === 0}
-              >
-                保存凭据
-              </Button>
-            </div>
-            <Feedback message={action.message} error={action.error} />
-          </form>
-        )}
-      </Loaded>
-    </Section>
+                }
+                return (
+                  <Field
+                    key={path}
+                    label={field.label}
+                    extra={
+                      configured ? (
+                        <Tag color="green" type="light" size="small">
+                          已配置
+                        </Tag>
+                      ) : null
+                    }
+                  >
+                    <Input
+                      type={
+                        field.secret
+                          ? "password"
+                          : field.kind === "number"
+                            ? "number"
+                            : "text"
+                      }
+                      value={value}
+                      placeholder={
+                        configured ? "已配置，留空则不修改" : field.placeholder
+                      }
+                      autoComplete="off"
+                      spellCheck={false}
+                      onChange={(next) => set(next)}
+                    />
+                  </Field>
+                );
+              })}
+            </fieldset>
+          ))}
+          <div className="st-actions">
+            <Button
+              htmlType="submit"
+              theme="solid"
+              type="primary"
+              disabled={action.busy || Object.keys(edits).length === 0}
+            >
+              保存凭据
+            </Button>
+          </div>
+          <Feedback message={action.message} error={action.error} />
+        </form>
+      )}
+    </Loaded>
   );
 }
 
@@ -640,10 +647,7 @@ function DevicesSection({ client }) {
   }
 
   return (
-    <Section
-      title="设备推送"
-      hint="共享推送策略，影响连接到此 Core 的所有设备。"
-    >
+    <Section title="设备推送" hint="管理已绑定设备的共享推送免打扰策略。">
       <Loaded loader={quietLoader} label="推送免打扰">
         {() => (
           <form className="st-form" onSubmit={submitQuiet}>
@@ -687,14 +691,14 @@ function DevicesSection({ client }) {
                 <li key={device.registrationId} className="st-item">
                   <div className="st-item-main">
                     <div className="st-item-title">
-                      <strong>{device.platform}</strong>
+                      <strong>{devicePlatformLabel(device.platform)}</strong>
                       <span className="st-muted st-mono">
                         {device.deviceId ?? device.registrationId}
                       </span>
                     </div>
                     <Typography.Text type="tertiary" size="small" component="p">
                       {(device.categories ?? []).length
-                        ? `类别：${device.categories.join("、")}`
+                        ? `类别：${device.categories.map(categoryLabel).join("、")}`
                         : "类别：默认"}
                       {device.updatedAt
                         ? ` · 更新于 ${formatTimestamp(device.updatedAt)}`
@@ -734,15 +738,12 @@ function DevicesSection({ client }) {
       </Loaded>
       {health.status === "ready" && health.data?.push ? (
         <Collapse>
-          <Collapse.Panel header="推送状态" itemKey="push-status">
+          <Collapse.Panel header="推送服务详情" itemKey="push-status">
             <Descriptions
               align="left"
               data={Object.entries(health.data.push).map(([key, value]) => ({
-                key,
-                value:
-                  typeof value === "object"
-                    ? JSON.stringify(value)
-                    : String(value),
+                key: pushStatusKeyLabel(key),
+                value: formatPushStatusValue(value),
               }))}
             />
           </Collapse.Panel>
@@ -754,47 +755,43 @@ function DevicesSection({ client }) {
 
 function QueueSection({ status }) {
   return (
-    <Section
-      title="队列状态"
-      actions={
-        <Button
-          size="small"
-          icon={<IconRefresh />}
-          onClick={() => void status.reload()}
-        >
-          刷新
-        </Button>
-      }
-    >
-      <Loaded loader={status} label="队列状态">
-        {(data) => (
-          <>
-            <Descriptions
-              row
+    <Loaded loader={status} label="队列状态">
+      {(data) => (
+        <div className="st-section-body">
+          <div className="st-actions">
+            <Button
               size="small"
-              data={[
-                { key: "待发送", value: data.pending ?? 0 },
-                { key: "已丢弃", value: data.dropped ?? 0 },
-                { key: "结果未知", value: data.unknown ?? 0 },
-              ]}
+              icon={<IconRefresh />}
+              onClick={() => void status.reload()}
+            >
+              刷新队列
+            </Button>
+          </div>
+          <Descriptions
+            row
+            size="small"
+            data={[
+              { key: "待发送", value: data.pending ?? 0 },
+              { key: "已丢弃", value: data.dropped ?? 0 },
+              { key: "结果未知", value: data.unknown ?? 0 },
+            ]}
+          />
+          {data.lastError ? (
+            <Banner
+              fullMode={false}
+              bordered
+              closeIcon={null}
+              type="danger"
+              description={`最近错误：${data.lastError}${
+                data.lastFailureAt
+                  ? `（${formatTimestamp(data.lastFailureAt)}）`
+                  : ""
+              }`}
             />
-            {data.lastError ? (
-              <Banner
-                fullMode={false}
-                bordered
-                closeIcon={null}
-                type="danger"
-                description={`最近错误：${data.lastError}${
-                  data.lastFailureAt
-                    ? `（${formatTimestamp(data.lastFailureAt)}）`
-                    : ""
-                }`}
-              />
-            ) : null}
-          </>
-        )}
-      </Loaded>
-    </Section>
+          ) : null}
+        </div>
+      )}
+    </Loaded>
   );
 }
 
@@ -820,9 +817,6 @@ export function PushTab({ client }) {
 
   return (
     <div className="st-stack">
-      <Typography.Text type="tertiary" size="small">
-        测试发送只表示服务方已接受请求，是否真正收到请在目标端确认。
-      </Typography.Text>
       <Feedback message={action.message} error={action.error} />
       <Loaded loader={settings} label="通知设置">
         {(data) => (
@@ -844,9 +838,15 @@ export function PushTab({ client }) {
           </>
         )}
       </Loaded>
-      <ConfigSection client={client} />
       <DevicesSection client={client} />
-      <QueueSection status={status} />
+      <Collapse>
+        <Collapse.Panel header="渠道凭据配置" itemKey="config">
+          <ConfigSection client={client} />
+        </Collapse.Panel>
+        <Collapse.Panel header="投递队列状态" itemKey="queue">
+          <QueueSection status={status} />
+        </Collapse.Panel>
+      </Collapse>
     </div>
   );
 }

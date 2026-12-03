@@ -167,9 +167,43 @@ export interface AgentClient {
   unbindIm(id: string): Json;
   getUsageSummary(): Json;
   putUsageBudget(dailyTokens: number): Json;
+  getAgentSettings(): Json;
+  patchAgentSettings(input: Record<string, unknown>): Json;
+  getPermissionSettings(): Json;
+  patchPermissionSettings(mode: string): Json;
+  listTickets(): Json;
+  createTicket(input: {
+    task: string;
+    title?: string;
+    idempotencyKey?: string;
+  }): Json;
+  controlTicket(
+    id: string,
+    action: "pause" | "resume" | "stop" | "retry"
+  ): Json;
+  noteTicket(id: string, text: string): Json;
+  listSkills(): Json;
+  getSkillContent(name: string): Json;
+  setSkillEnabled(name: string, enabled: boolean): Json;
+  importSkill(content: string): Json;
+  listMcpServers(): Json;
+  listMcpTools(): Json;
+  addMcpServer(input: Record<string, unknown>): Json;
+  setMcpServerEnabled(name: string, enabled: boolean): Json;
+  removeMcpServer(name: string): Json;
   health(): Promise<unknown>;
   systemStatus(): Promise<unknown>;
   isolation(): Promise<unknown>;
+  telemetry(signal?: AbortSignal): Promise<{
+    cpuPercent: number;
+    memoryPercent: number;
+    memoryUsedBytes: number;
+    memoryTotalBytes: number;
+    gpuPercent: number | null;
+    rxBytesPerSec: number;
+    txBytesPerSec: number;
+    sampledAt: string;
+  }>;
   history(signal?: AbortSignal): Promise<ChatMessage[]>;
   sessionHistory(
     target: ChatTarget,

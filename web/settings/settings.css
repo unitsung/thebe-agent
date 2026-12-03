@@ -25,58 +25,61 @@
   padding: 16px 16px 28px;
 }
 
-.settings-root .st-stack {
+.st-stack {
   display: flex;
   flex-direction: column;
   gap: 16px;
   min-width: 0;
 }
 
-.settings-root .st-card-head {
+.st-card-head {
   display: flex;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
 }
 
-.settings-root .st-card-title,
-.settings-root .st-subhead {
+.st-card-title,
+.st-subhead {
   margin: 0;
 }
 
-.settings-root .st-subhead {
+.st-subhead {
   margin-top: 6px;
 }
 
-.settings-root .st-section-body {
+.st-section-body {
   display: flex;
   flex-direction: column;
   gap: 12px;
   min-width: 0;
 }
 
-.settings-root .st-loading {
+.st-loading {
   display: flex;
+  flex-direction: column;
+  align-items: center;
   justify-content: center;
-  padding: 20px 0;
+  gap: 8px;
+  padding: 24px 0;
 }
 
-.settings-root .st-banner-action {
+.st-banner-action {
   margin-top: 8px;
 }
 
-.settings-root .st-muted {
+.st-muted {
   color: var(--semi-color-text-2);
   font-size: 13px;
   overflow-wrap: anywhere;
 }
 
-.settings-root .st-mono {
+.st-mono {
   font-family: ui-monospace, "SF Mono", Menlo, monospace;
   font-size: 12px;
 }
 
-.settings-root .st-block {
+.st-block {
   margin: 0;
   max-height: 160px;
   overflow: auto;
@@ -88,7 +91,7 @@
   overflow-wrap: anywhere;
 }
 
-.settings-root .st-subpanel {
+.st-subpanel {
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -98,8 +101,7 @@
   background: var(--semi-color-fill-0);
 }
 
-.settings-root .st-list,
-.settings-root .st-platform-list {
+.st-list {
   display: flex;
   flex-direction: column;
   margin: 0;
@@ -107,11 +109,7 @@
   list-style: none;
 }
 
-.settings-root .st-platform-list {
-  gap: 12px;
-}
-
-.settings-root .st-item {
+.st-item {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -121,16 +119,16 @@
   border-top: 1px solid var(--semi-color-border);
 }
 
-.settings-root .st-item:first-child {
+.st-item:first-child {
   padding-top: 0;
   border-top: 0;
 }
 
-.settings-root .st-item:last-child {
+.st-item:last-child {
   padding-bottom: 0;
 }
 
-.settings-root .st-item-main {
+.st-item-main {
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -138,42 +136,42 @@
   min-width: 0;
 }
 
-.settings-root .st-item-title {
+.st-item-title {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
 }
 
-.settings-root .st-item-actions,
-.settings-root .st-actions {
+.st-item-actions,
+.st-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
 
-.settings-root .st-form {
+.st-form {
   display: flex;
   flex-direction: column;
   gap: 12px;
   min-width: 0;
 }
 
-.settings-root .st-row {
+.st-row {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
 }
 
-.settings-root .st-field {
+.st-field {
   display: flex;
   flex-direction: column;
   gap: 4px;
   min-width: 0;
 }
 
-.settings-root .st-label {
+.st-label {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -183,11 +181,11 @@
   color: var(--semi-color-text-0);
 }
 
-.settings-root .st-required {
+.st-required {
   color: var(--semi-color-danger);
 }
 
-.settings-root .st-fieldset {
+.st-fieldset {
   display: flex;
   flex-wrap: wrap;
   gap: 8px 14px;
@@ -198,23 +196,38 @@
   padding: 10px 12px;
 }
 
-.settings-root .st-fieldset legend {
+.st-fieldset legend {
   padding: 0 4px;
   font-size: 13px;
   font-weight: 600;
   color: var(--semi-color-text-1);
 }
 
-.settings-root .st-fieldset .st-field,
-.settings-root .st-fieldset .st-row {
+.st-fieldset .st-field,
+.st-fieldset .st-row {
   flex: 1 1 100%;
 }
 
-.settings-root .st-inline {
+.st-inline {
   display: inline-flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+.st-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+}
+
+.st-switch-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
 }
 
 @media (max-width: 540px) {
@@ -226,7 +239,7 @@
     padding: 12px 12px 24px;
   }
 
-  .settings-root .st-row {
+  .st-row {
     grid-template-columns: 1fr;
   }
 }
