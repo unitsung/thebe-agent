@@ -45,14 +45,23 @@ export function createExtensionApi(
 ) {
   const { enabledResources, workspacePath, audit, openedSessions, streaming } =
     ctx;
-  const discover = () =>
-    discoverSkills({
+  const discover = async () => {
+    const skills = await discoverSkills({
       cwd: workspacePath,
       enabledResources,
       loadDirectory: ctx.options.runtime.loadSkillDirectory?.bind(
         ctx.options.runtime
       ),
     });
+    return Promise.all(
+      skills.map(async (skill) => ({
+        ...skill,
+        editable: skill.filePath
+          ? await isEditableSkillFile(skill.filePath, workspacePath)
+          : false,
+      }))
+    );
+  };
 
   async function reloadIdleSessions(): Promise<void> {
     for (const id of openedSessions.keys()) ctx.resourcesNeedingReload.add(id);
@@ -340,18 +349,45 @@ async function editableSkillPath(
   filePath: string,
   workspacePath: string | undefined
 ): Promise<string> {
+  const realFile = await realSkillFile(filePath);
+  if (!(await isUnderSkillRoot(realFile, workspacePath))) {
+    throw httpError(403, "This skill is not editable from the web console");
+  }
+  return realFile;
+}
+
+async function isEditableSkillFile(
+  filePath: string,
+  workspacePath: string | undefined
+): Promise<boolean> {
+  try {
+    return await isUnderSkillRoot(
+      await realSkillFile(filePath),
+      workspacePath
+    );
+  } catch {
+    return false;
+  }
+}
+
+async function realSkillFile(filePath: string): Promise<string> {
+  try {
+    return await realpath(filePath);
+  } catch {
+    throw httpError(404, "Skill file was not found");
+  }
+}
+
+async function isUnderSkillRoot(
+  realFile: string,
+  workspacePath: string | undefined
+): Promise<boolean> {
   const roots = [
     workspacePath ? join(workspacePath, ".thebe", "skills") : undefined,
     workspacePath ? join(workspacePath, ".pi", "skills") : undefined,
     join(homedir(), ".thebe", "skills"),
     join(homedir(), ".pi", "agent", "skills"),
   ].filter((value): value is string => Boolean(value));
-  let realFile: string;
-  try {
-    realFile = await realpath(filePath);
-  } catch {
-    throw httpError(404, "Skill file was not found");
-  }
   for (const root of roots) {
     let realRoot: string;
     try {
@@ -360,10 +396,10 @@ async function editableSkillPath(
       continue;
     }
     if (realFile === realRoot || realFile.startsWith(realRoot + sep)) {
-      return realFile;
+      return true;
     }
   }
-  throw httpError(403, "This skill is not editable from the web console");
+  return false;
 }
 
 /**

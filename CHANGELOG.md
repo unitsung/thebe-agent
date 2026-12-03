@@ -12,7 +12,9 @@ All notable changes to Thebe Core are documented here. The format is based on
 - Edit an installed workspace or user skill in place from the Skills app with
   `PUT /v1/skills/{name}/content`. The frontmatter name is locked, built-in and
   virtual skill entries stay read-only, and an enabled skill's content hash is
-  refreshed before idle sessions reload.
+  refreshed before idle sessions reload. Skill responses now include an
+  `editable` flag so the web console only offers editing for files inside the
+  workspace or home skill folders.
 
 - Report the last accepted approval push so clients can distinguish recovered delivery from an old failure.
 

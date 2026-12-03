@@ -612,6 +612,8 @@ export function createAgentClient(token) {
     getSkillContent: (name) => request(`/v1/skills/${enc(name)}/content`),
     setSkillEnabled: (name, enabled) =>
       patch(`/v1/skills/${enc(name)}`, { enabled }),
+    updateSkillContent: (name, content) =>
+      put(`/v1/skills/${enc(name)}/content`, { content }),
     importSkill: (content) => post("/v1/skills", { content }),
     listMcpServers: () => request("/v1/extensions/mcp/servers"),
     listMcpTools: () => request("/v1/extensions/mcp/tools"),
