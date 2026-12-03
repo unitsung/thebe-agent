@@ -1,6 +1,7 @@
 import type { ThebeHttpContext } from "../context.ts";
 import { json } from "../http-helpers.ts";
 import { buildIsolationReport } from "../../../agent/security/isolation.ts";
+import { sampleHostTelemetry } from "../../../app/telemetry.ts";
 
 /** System lifecycle controls and the running-session compatibility view. */
 export async function handleSystemRoutes(
@@ -9,6 +10,9 @@ export async function handleSystemRoutes(
   const { request, path, agent } = context;
   if (request.method === "GET" && path === "/v1/system/status") {
     return json({ ok: true, quiesced: Boolean(agent?.isQuiesced()) });
+  }
+  if (request.method === "GET" && path === "/v1/system/telemetry") {
+    return json(await sampleHostTelemetry());
   }
   if (request.method === "GET" && path === "/v1/system/isolation") {
     return json(
