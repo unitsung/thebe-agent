@@ -28,6 +28,10 @@ All notable changes to Thebe Core are documented here. The format is based on
   has no `THEBE_OAUTH_ISSUER`, the tab explains how to enable pairing instead of
   failing.
 
+- Chat now resumes the last open conversation, per-conversation drafts, and
+  model choice after a page reload. A remembered conversation that was deleted
+  falls back to the main session.
+
 - Polish the `/admin/` login screen with a brand mark, the Core host, token
   guidance, autofocus, a note on where the token is kept, and an explanation
   when a saved session expires.
