@@ -1,8 +1,10 @@
 import type { ReactNode } from "react";
+import type { DraftAttachment } from "./chatInput/attachments.ts";
 import { ChatInput, type ModelOption } from "./chatInput/ChatInput.tsx";
 import styles from "./Welcome.module.css";
 
 export const Welcome = ({
+  composerKey,
   draft,
   onDraftChange,
   onSend,
@@ -16,7 +18,11 @@ export const Welcome = ({
   selectedModelKey,
   onSelectModel,
   controlsDisabled,
+  attachments,
+  onAddFiles,
+  onRemoveAttachment,
 }: {
+  composerKey?: string;
   draft: string;
   onDraftChange: (value: string) => void;
   onSend: () => void;
@@ -30,6 +36,9 @@ export const Welcome = ({
   selectedModelKey?: string;
   onSelectModel?: (key: string) => void;
   controlsDisabled?: boolean;
+  attachments?: DraftAttachment[];
+  onAddFiles?: (files: File[]) => void;
+  onRemoveAttachment?: (id: string) => void;
 }) => (
   <div className={styles.container}>
     <div className={styles.welcome}>
@@ -44,6 +53,7 @@ export const Welcome = ({
       {notice ? <div className={styles.noticeWrap}>{notice}</div> : null}
       {approvals ? <div className={styles.noticeWrap}>{approvals}</div> : null}
       <ChatInput
+        key={composerKey}
         variant="home"
         value={draft}
         onChange={onDraftChange}
@@ -58,6 +68,9 @@ export const Welcome = ({
         selectedModelKey={selectedModelKey}
         onSelectModel={onSelectModel}
         controlsDisabled={controlsDisabled}
+        attachments={attachments}
+        onAddFiles={onAddFiles}
+        onRemoveAttachment={onRemoveAttachment}
       />
     </div>
   </div>

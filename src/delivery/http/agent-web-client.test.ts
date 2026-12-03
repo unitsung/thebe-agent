@@ -7,6 +7,10 @@ import {
   sendError,
 } from "../../../web/agent-client.js";
 import { sanitizeUrl, toMdAst } from "../../../web/chat-demo/markdown/parse.ts";
+import {
+  buildPromptFilePayload,
+  resolveSupportedMediaType,
+} from "../../../web/chat-demo/chatInput/attachments.ts";
 import { splitFollowUps } from "../../../web/chat-demo/messages/followUps.ts";
 
 describe("agent-web client helpers", () => {
@@ -294,5 +298,69 @@ describe("agent-web client helpers", () => {
         '","继续"]\n```'
     );
     expect(deduped).toEqual({ visible: "你好", items: ["Check logs", "继续"] });
+  });
+
+  it("infers supported media types and keeps inline payload safe from >12KB reference degradation", () => {
+    expect(resolveSupportedMediaType({ name: "notes.md", type: "" })).toBe(
+      "text/markdown"
+    );
+    expect(resolveSupportedMediaType({ name: "app.ts", type: "" })).toBe(
+      "text/plain"
+    );
+    expect(
+      resolveSupportedMediaType({
+        name: "config.json",
+        type: "application/json; charset=utf-8",
+      })
+    ).toBe("application/json");
+    expect(
+      resolveSupportedMediaType({ name: "shot.png", type: "image/png" })
+    ).toBe("image/png");
+    expect(
+      resolveSupportedMediaType({
+        name: "report.pdf",
+        type: "application/pdf",
+      })
+    ).toBeNull();
+
+    expect(
+      buildPromptFilePayload({
+        mediaType: "text/plain",
+        base64: "aGVsbG8=",
+        decodedBytes: 5,
+        filename: "app.log",
+      })
+    ).toEqual({
+      mode: "inline",
+      mediaType: "text/plain",
+      data: "aGVsbG8=",
+      filename: "app.log",
+    });
+
+    expect(
+      buildPromptFilePayload({
+        mediaType: "text/plain",
+        base64: "AAAA",
+        decodedBytes: 20_000,
+        filename: "big.log",
+      })
+    ).toEqual({
+      mode: "inline",
+      mediaType: "text/plain",
+      data: "AAAA",
+    });
+
+    expect(
+      buildPromptFilePayload({
+        mediaType: "image/png",
+        base64: "iVBORw==",
+        decodedBytes: 50_000,
+        filename: "photo.png",
+      })
+    ).toEqual({
+      mode: "inline",
+      mediaType: "image/png",
+      data: "iVBORw==",
+    });
   });
 });

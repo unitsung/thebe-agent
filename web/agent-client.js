@@ -76,14 +76,19 @@ export function normalizeTranscript(rawMessages) {
 
     if (message.role === "user") {
       flushPending();
-      if (typeof message.text === "string" && message.text.trim()) {
+      const text = typeof message.text === "string" ? message.text : "";
+      const attachments = Array.isArray(message.attachments)
+        ? message.attachments.filter((item) => item && typeof item === "object")
+        : [];
+      if (text.trim() || attachments.length > 0) {
         result.push({
           id:
             typeof message.id === "string" && message.id
               ? message.id
               : `user-${i}`,
           role: "user",
-          text: message.text,
+          text,
+          ...(attachments.length > 0 ? { attachments } : {}),
         });
       }
       continue;
@@ -396,8 +401,13 @@ export function createAgentClient(token) {
   }
 
   async function sendMessage(target, text, options = {}) {
+    const files =
+      Array.isArray(options.files) && options.files.length > 0
+        ? options.files
+        : undefined;
     if (!target || target.kind === "main") {
       const body = { text };
+      if (files) body.files = files;
       if (options.model && options.model.providerId && options.model.modelId) {
         body.model = {
           providerId: options.model.providerId,
@@ -413,9 +423,11 @@ export function createAgentClient(token) {
         timeout: null,
       });
     }
+    const body = { text };
+    if (files) body.files = files;
     return request(`/v1/session/${encodeURIComponent(target.id)}/prompt`, {
       method: "POST",
-      body: { text },
+      body,
       timeout: null,
     });
   }

@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, type ReactNode } from "react";
 import { AssistantMessage, type ToolStep } from "./AssistantMessage.tsx";
 import { ScrollToBottomContext } from "./scrollContext.ts";
-import { UserMessage } from "./UserMessage.tsx";
+import { UserMessage, type MessageAttachment } from "./UserMessage.tsx";
 import styles from "./MessageList.module.css";
 
 export interface ChatMessageItem {
@@ -10,12 +10,14 @@ export interface ChatMessageItem {
   text: string;
   thinking?: string;
   tools?: ToolStep[];
+  attachments?: MessageAttachment[];
 }
 
 export interface ActiveTurn {
   id: number;
   phase: "sending" | "stopping";
   userText: string;
+  userAttachments?: MessageAttachment[];
   thinkingText: string;
   streamingText: string;
   tools: ToolStep[];
@@ -113,6 +115,7 @@ export const MessageList = ({
                 <UserMessage
                   key={message.id}
                   text={message.text}
+                  attachments={message.attachments}
                   isFirst={index === 0}
                   isLast={
                     !turn && (index === lastIndex || index === lastIndex - 1)
@@ -135,6 +138,7 @@ export const MessageList = ({
                 <UserMessage
                   key={`turn-user-${turn.id}`}
                   text={turn.userText}
+                  attachments={turn.userAttachments}
                   isFirst={messages.length === 0}
                   isLast={false}
                 />

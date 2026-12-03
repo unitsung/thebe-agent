@@ -7,7 +7,12 @@ import {
 } from "./agent-client.js";
 import { Toast } from "./chat-demo/base/Toast.tsx";
 import { showToast } from "./chat-demo/base/toastState.ts";
+import {
+  MAX_ATTACHMENTS,
+  prepareDraftAttachment,
+} from "./chat-demo/chatInput/attachments.ts";
 import { ChatInput, decodeModelKey } from "./chat-demo/chatInput/ChatInput.tsx";
+import { DragMask, useFileDrop } from "./chat-demo/chatInput/DragMask.tsx";
 import { ApprovalList } from "./chat-demo/messages/ApprovalCard.tsx";
 import { MessageList } from "./chat-demo/messages/MessageList.tsx";
 import { ChatTopBar, SessionSider } from "./chat-demo/sider/SessionSider.tsx";
@@ -44,6 +49,7 @@ export function Chat({ client, bodyProps }) {
   const [siderOpen, setSiderOpen] = useState(false);
   const [isNarrow, setIsNarrow] = useState(false);
   const [drafts, setDrafts] = useState({});
+  const [draftAttachments, setDraftAttachments] = useState({});
   const [messages, setMessages] = useState([]);
   const [historyState, setHistoryState] = useState("loading");
   const [turn, setTurn] = useState(null);
@@ -68,6 +74,9 @@ export function Chat({ client, bodyProps }) {
 
   const currentKey = targetKey(target);
   const draft = drafts[currentKey] ?? "";
+  const attachments = draftAttachments[currentKey] ?? [];
+  const attachmentsRef = useRef(draftAttachments);
+  attachmentsRef.current = draftAttachments;
 
   const setDraftForKey = useCallback((key, valueOrUpdater) => {
     setDrafts((current) => {
@@ -81,9 +90,72 @@ export function Chat({ client, bodyProps }) {
     });
   }, []);
 
+  const setAttachmentsForKey = useCallback((key, updater) => {
+    setDraftAttachments((current) => {
+      const prev = current[key] ?? [];
+      const next = typeof updater === "function" ? updater(prev) : updater;
+      if (next === prev) return current;
+      if (next.length === 0) {
+        if (!(key in current)) return current;
+        const copy = { ...current };
+        delete copy[key];
+        return copy;
+      }
+      return { ...current, [key]: next };
+    });
+  }, []);
+
   const setDraft = useCallback(
     (value) => setDraftForKey(currentKey, value),
     [currentKey, setDraftForKey]
+  );
+
+  const handleAddFiles = useCallback(
+    async (incomingFiles) => {
+      if (!Array.isArray(incomingFiles) || incomingFiles.length === 0) return;
+      const key = currentKey;
+      const existingCount = (attachmentsRef.current[key] ?? []).length;
+      const remaining = MAX_ATTACHMENTS - existingCount;
+      if (remaining <= 0) {
+        showToast(`单条消息最多添加 ${MAX_ATTACHMENTS} 个附件`, "error");
+        return;
+      }
+      const slice = incomingFiles.slice(0, remaining);
+      if (incomingFiles.length > remaining) {
+        showToast(`单条消息最多添加 ${MAX_ATTACHMENTS} 个附件`, "error");
+      }
+      const added = [];
+      for (const file of slice) {
+        const result = await prepareDraftAttachment(file);
+        if (!mounted.current) return;
+        if (result.ok) {
+          added.push(result.attachment);
+        } else {
+          showToast(result.error, "error");
+        }
+      }
+      if (added.length > 0) {
+        setAttachmentsForKey(key, (prev) =>
+          [...prev, ...added].slice(0, MAX_ATTACHMENTS)
+        );
+      }
+    },
+    [currentKey, setAttachmentsForKey]
+  );
+
+  const handleRemoveAttachment = useCallback(
+    (attachmentId) => {
+      setAttachmentsForKey(currentKey, (prev) =>
+        prev.filter((item) => item.id !== attachmentId)
+      );
+    },
+    [currentKey, setAttachmentsForKey]
+  );
+
+  const draggingFiles = useFileDrop(
+    rootRef,
+    (files) => void handleAddFiles(files),
+    Boolean(turn) || historyState !== "ready"
   );
 
   useEffect(() => {
@@ -279,6 +351,7 @@ export function Chat({ client, bodyProps }) {
           delete next[sessionId];
           return next;
         });
+        setAttachmentsForKey(sessionId, []);
         if (target.kind === "session" && target.id === sessionId) {
           setTarget({ kind: "main" });
         }
@@ -406,14 +479,27 @@ export function Chat({ client, bodyProps }) {
     async (overrideText) => {
       const fromOverride = typeof overrideText === "string";
       const text = (fromOverride ? overrideText : draft).trim();
-      if (!text || activeTurn.current || historyState !== "ready") return;
+      const pendingAttachments = fromOverride ? [] : attachments;
+      if (
+        (!text && pendingAttachments.length === 0) ||
+        activeTurn.current ||
+        historyState !== "ready"
+      ) {
+        return;
+      }
       const id = ++sequence.current;
       activeTurn.current = id;
       stoppedTurnId.current = null;
+      const userAttachments = pendingAttachments.map((item) => ({
+        name: item.name,
+        mediaType: item.mediaType,
+        previewUrl: item.previewUrl,
+      }));
       const initialTurn = {
         id,
         phase: "sending",
         userText: text,
+        userAttachments,
         thinkingText: "",
         streamingText: "",
         tools: [],
@@ -422,6 +508,9 @@ export function Chat({ client, bodyProps }) {
       setTurn(initialTurn);
       if (!fromOverride) {
         setDraftForKey(currentKey, "");
+        if (pendingAttachments.length > 0) {
+          setAttachmentsForKey(currentKey, []);
+        }
       }
       setNotice(null);
 
@@ -440,9 +529,10 @@ export function Chat({ client, bodyProps }) {
           target.kind === "session" ? target.id : mainSessionIdRef.current;
 
         if (target.kind === "new") {
+          const titleSource = text || pendingAttachments[0]?.name || "新对话";
           const created = await client.createSession(
             {
-              title: text.slice(0, 48),
+              title: titleSource.slice(0, 48),
               ...(modelObj ? { model: modelObj } : {}),
             },
             controller.signal
@@ -613,13 +703,20 @@ export function Chat({ client, bodyProps }) {
           controller.signal
         );
 
+        const filesPayload =
+          pendingAttachments.length > 0
+            ? pendingAttachments.map((item) => item.payload)
+            : undefined;
         const sendOptions =
           sendTarget.kind === "main"
             ? {
                 ...(modelObj ? { model: modelObj } : {}),
                 ...(thinkingLevel ? { thinking: thinkingLevel } : {}),
+                ...(filesPayload ? { files: filesPayload } : {}),
               }
-            : {};
+            : filesPayload
+              ? { files: filesPayload }
+              : {};
         const result = await client.sendMessage(sendTarget, text, sendOptions);
         if (!mounted.current) return;
 
@@ -640,6 +737,17 @@ export function Chat({ client, bodyProps }) {
           if (!mounted.current) return;
           const snapshot = latestTurnRef.current;
           const nextMessages = historyResult.messages.slice();
+          if (snapshot?.userAttachments?.length) {
+            for (let idx = nextMessages.length - 1; idx >= 0; idx -= 1) {
+              if (nextMessages[idx]?.role === "user") {
+                nextMessages[idx] = {
+                  ...nextMessages[idx],
+                  attachments: snapshot.userAttachments,
+                };
+                break;
+              }
+            }
+          }
           const lastIndex = nextMessages.length - 1;
           const lastMessage = lastIndex >= 0 ? nextMessages[lastIndex] : null;
           if (lastMessage && lastMessage.role === "assistant" && snapshot) {
@@ -715,10 +823,20 @@ export function Chat({ client, bodyProps }) {
           failure.status < 500
         ) {
           setDraftForKey(restoreKey, (current) => current || text);
+          if (pendingAttachments.length > 0) {
+            setAttachmentsForKey(restoreKey, (current) =>
+              current.length > 0 ? current : pendingAttachments
+            );
+          }
           setNotice({ tone: "error", text: sendError(failure) });
           setHistoryState("ready");
         } else if (sendTarget.kind === "new") {
           setDraftForKey(restoreKey, (current) => current || text);
+          if (pendingAttachments.length > 0) {
+            setAttachmentsForKey(restoreKey, (current) =>
+              current.length > 0 ? current : pendingAttachments
+            );
+          }
           setNotice({ tone: "error", text: sendError(failure) });
           setHistoryState("ready");
         } else {
@@ -769,6 +887,7 @@ export function Chat({ client, bodyProps }) {
       }
     },
     [
+      attachments,
       client,
       currentKey,
       draft,
@@ -776,6 +895,7 @@ export function Chat({ client, bodyProps }) {
       reconcileStoppedTurn,
       refreshSessions,
       selectedModelKey,
+      setAttachmentsForKey,
       setDraftForKey,
       target,
       thinkingEnabled,
@@ -878,6 +998,7 @@ export function Chat({ client, bodyProps }) {
         <div className="chat-main">
           {showWelcome ? (
             <Welcome
+              composerKey={currentKey}
               draft={draft}
               onDraftChange={setDraft}
               onSend={send}
@@ -891,6 +1012,9 @@ export function Chat({ client, bodyProps }) {
               selectedModelKey={selectedModelKey}
               onSelectModel={(key) => void handleSelectModel(key)}
               controlsDisabled={controlsDisabled}
+              attachments={attachments}
+              onAddFiles={(files) => void handleAddFiles(files)}
+              onRemoveAttachment={handleRemoveAttachment}
             />
           ) : (
             <MessageList
@@ -905,6 +1029,7 @@ export function Chat({ client, bodyProps }) {
                   {noticeNode}
                   {approvalNode}
                   <ChatInput
+                    key={currentKey}
                     variant="session"
                     value={draft}
                     onChange={setDraft}
@@ -919,6 +1044,9 @@ export function Chat({ client, bodyProps }) {
                     selectedModelKey={selectedModelKey}
                     onSelectModel={(key) => void handleSelectModel(key)}
                     controlsDisabled={controlsDisabled}
+                    attachments={attachments}
+                    onAddFiles={(files) => void handleAddFiles(files)}
+                    onRemoveAttachment={handleRemoveAttachment}
                   />
                 </div>
               }
@@ -926,6 +1054,7 @@ export function Chat({ client, bodyProps }) {
           )}
         </div>
       </div>
+      {draggingFiles ? <DragMask /> : null}
     </div>
   );
 }

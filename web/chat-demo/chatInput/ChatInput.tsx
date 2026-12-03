@@ -1,11 +1,16 @@
 import clsx from "clsx";
 import { memo, useRef } from "react";
 import {
+  IconPaperclipOutline16,
   IconSendOutline16,
   IconStopFill16,
   IconThinkOutline14,
 } from "../base/icons.tsx";
 import { useIsMobile } from "../base/viewport.ts";
+import { FILE_ACCEPT, type DraftAttachment } from "./attachments.ts";
+import { DraftAttachments } from "./DraftAttachments.tsx";
+import { useVoiceInput } from "./useVoiceInput.ts";
+import { VoiceButton } from "./VoiceButton.tsx";
 import styles from "./ChatInput.module.css";
 
 export interface ModelOption {
@@ -48,6 +53,9 @@ export const ChatInput = memo(function ChatInput({
   selectedModelKey = "",
   onSelectModel,
   controlsDisabled = false,
+  attachments = [],
+  onAddFiles,
+  onRemoveAttachment,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -63,10 +71,36 @@ export const ChatInput = memo(function ChatInput({
   selectedModelKey?: string;
   onSelectModel?: (key: string) => void;
   controlsDisabled?: boolean;
+  attachments?: DraftAttachment[];
+  onAddFiles?: (files: File[]) => void;
+  onRemoveAttachment?: (id: string) => void;
 }) {
   const isMobile = useIsMobile();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const canSend = !disabled && !streaming && value.trim().length > 0;
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const valueRef = useRef(value);
+  valueRef.current = value;
+
+  const voice = useVoiceInput((transcript) => {
+    const textarea = textareaRef.current;
+    const current = valueRef.current;
+    const start = textarea?.selectionStart ?? current.length;
+    const end = textarea?.selectionEnd ?? current.length;
+    onChange(current.slice(0, start) + transcript + current.slice(end));
+    requestAnimationFrame(() => {
+      textarea?.focus({ preventScroll: true });
+      textarea?.setSelectionRange(
+        start + transcript.length,
+        start + transcript.length
+      );
+    });
+  });
+
+  const canSend =
+    !disabled &&
+    !streaming &&
+    voice.status === "idle" &&
+    (value.trim().length > 0 || attachments.length > 0);
   const availableModels = models.filter((model) => model.available !== false);
 
   const submit = () => {
@@ -93,6 +127,9 @@ export const ChatInput = memo(function ChatInput({
         }
       }}
     >
+      {onRemoveAttachment ? (
+        <DraftAttachments items={attachments} onRemove={onRemoveAttachment} />
+      ) : null}
       <div className={styles.textareaWrapper}>
         <textarea
           ref={textareaRef}
@@ -123,6 +160,14 @@ export const ChatInput = memo(function ChatInput({
             }
             event.preventDefault();
             submit();
+          }}
+          onPaste={(event) => {
+            if (!onAddFiles || disabled) return;
+            const files = Array.from(event.clipboardData?.files ?? []);
+            if (files.length > 0) {
+              event.preventDefault();
+              onAddFiles(files);
+            }
           }}
         />
         <div className={styles.mirror} aria-hidden="true">
@@ -162,6 +207,42 @@ export const ChatInput = memo(function ChatInput({
           </select>
         </div>
         <div className={styles.right}>
+          <VoiceButton
+            status={voice.status}
+            disabled={!voice.available || disabled}
+            unavailableReason={voice.unavailableReason}
+            seconds={voice.seconds}
+            onClick={voice.toggle}
+          />
+          {onAddFiles ? (
+            <>
+              <button
+                type="button"
+                className={styles.toolButton}
+                aria-label="上传文件"
+                title="上传文件（图片、文本、代码、JSON）"
+                disabled={disabled || streaming}
+                onClick={() => fileInputRef.current?.click()}
+              >
+                <IconPaperclipOutline16 />
+              </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                hidden
+                accept={FILE_ACCEPT}
+                aria-label="选择附件"
+                onChange={(event) => {
+                  const files = Array.from(event.target.files ?? []);
+                  if (files.length > 0) {
+                    onAddFiles(files);
+                  }
+                  event.target.value = "";
+                }}
+              />
+            </>
+          ) : null}
           {streaming ? (
             <button
               type="button"

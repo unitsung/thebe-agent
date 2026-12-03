@@ -18,6 +18,12 @@ export interface ModelInfo extends ModelRef {
   available?: boolean;
 }
 
+export interface RuntimeAttachment {
+  mediaType?: string;
+  name?: string;
+  previewUrl?: string;
+}
+
 export interface RuntimeMessage {
   id?: string;
   role: "user" | "assistant" | "tool" | string;
@@ -26,6 +32,7 @@ export interface RuntimeMessage {
   toolName?: string;
   toolCallId?: string;
   isError?: boolean;
+  attachments?: RuntimeAttachment[];
 }
 
 export interface ToolStep {
@@ -36,7 +43,12 @@ export interface ToolStep {
 }
 
 export type ChatMessage =
-  | { id: string; role: "user"; text: string }
+  | {
+      id: string;
+      role: "user";
+      text: string;
+      attachments?: RuntimeAttachment[];
+    }
   | {
       id: string;
       role: "assistant";
@@ -107,9 +119,18 @@ export function createSseParser(
   onEvent: (event: Record<string, unknown>) => void
 ): SseParser;
 
+export interface PromptFileInput {
+  mode?: "inline" | "reference" | "lines";
+  mediaType: string;
+  data?: string;
+  filename?: string;
+  path?: string;
+}
+
 export interface SendMessageOptions {
   model?: ModelRef;
   thinking?: ThinkingLevel;
+  files?: PromptFileInput[];
 }
 
 type Json = Promise<any>;
