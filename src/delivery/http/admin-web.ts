@@ -7,7 +7,12 @@ const CONTENT_TYPES = {
   html: "text/html; charset=utf-8",
   js: "text/javascript; charset=utf-8",
   css: "text/css; charset=utf-8",
+  woff2: "font/woff2",
+  woff: "font/woff",
+  ttf: "font/ttf",
 } as const;
+
+type AssetExtension = keyof typeof CONTENT_TYPES;
 
 const CONTENT_SECURITY_POLICY =
   "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
@@ -46,13 +51,17 @@ export function withAdminWeb(
 
       const entryPage = path === "/admin/";
       const filePath = entryPage ? "index.html" : path.slice("/admin/".length);
-      if (!entryPage && !/^assets\/[\w-]+-[\w-]{8}\.(js|css)$/.test(filePath)) {
+      if (
+        !entryPage &&
+        (filePath.includes("..") ||
+          !/^assets\/[\w.-]+-[\w-]{8}\.(js|css|woff2|woff|ttf)$/.test(filePath))
+      ) {
         return new Response(null, { status: 404 });
       }
-      const contentType =
-        CONTENT_TYPES[
-          entryPage ? "html" : filePath.endsWith(".css") ? "css" : "js"
-        ];
+      const extension = (
+        entryPage ? "html" : filePath.slice(filePath.lastIndexOf(".") + 1)
+      ) as AssetExtension;
+      const contentType = CONTENT_TYPES[extension];
       let file: Buffer;
       try {
         file = await readFile(join(assetsDir, filePath));

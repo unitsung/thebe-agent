@@ -19,6 +19,22 @@ describe("Agent Web on the main listener", () => {
     await writeFile(join(dir, "index.html"), "<title>Thebe Agent</title>");
     await writeFile(join(dir, "assets", "index-abc123_d.js"), "export {}");
     await writeFile(join(dir, "assets", "index-abc123_d.css"), "body {}");
+    await writeFile(
+      join(dir, "assets", "prism-c.min-abc123_d.js"),
+      "export {}"
+    );
+    await writeFile(
+      join(dir, "assets", "KaTeX_Main-Regular-abc123_d.woff2"),
+      "woff2-bytes"
+    );
+    await writeFile(
+      join(dir, "assets", "KaTeX_Main-Regular-abc123_d.woff"),
+      "woff-bytes"
+    );
+    await writeFile(
+      join(dir, "assets", "KaTeX_Main-Regular-abc123_d.ttf"),
+      "ttf-bytes"
+    );
     await writeFile(join(dir, "private.txt"), "not a public asset");
     handle = withAdminWeb(
       createThebeHttpHandler({ version: "test", token }),
@@ -55,25 +71,30 @@ describe("Agent Web on the main listener", () => {
     expect(await head.text()).toBe("");
   });
 
-  it("serves only fingerprinted JS and CSS from its asset directory", async () => {
-    for (const [extension, type] of [
-      ["js", "javascript"],
-      ["css", "css"],
+  it("serves only fingerprinted JS, CSS, and font assets from its asset directory", async () => {
+    for (const [assetPath, expectedType] of [
+      ["assets/index-abc123_d.js", "text/javascript; charset=utf-8"],
+      ["assets/index-abc123_d.css", "text/css; charset=utf-8"],
+      ["assets/prism-c.min-abc123_d.js", "text/javascript; charset=utf-8"],
+      ["assets/KaTeX_Main-Regular-abc123_d.woff2", "font/woff2"],
+      ["assets/KaTeX_Main-Regular-abc123_d.woff", "font/woff"],
+      ["assets/KaTeX_Main-Regular-abc123_d.ttf", "font/ttf"],
     ]) {
       const response = await handle(
-        new Request(`${origin}/admin/assets/index-abc123_d.${extension}`)
+        new Request(`${origin}/admin/${assetPath}`)
       );
       expect(response.status).toBe(200);
-      expect(response.headers.get("content-type")).toBe(
-        `text/${type}; charset=utf-8`
-      );
+      expect(response.headers.get("content-type")).toBe(expectedType);
       expect(response.headers.get("cache-control")).toContain("immutable");
     }
     for (const path of [
       "/admin/private.txt",
       "/admin/assets/missing-abc123_d.js",
       "/admin/assets/index.js",
+      "/admin/assets/prism-c.min.js",
+      "/admin/assets/..index-abc123_d.js",
       "/admin/assets/%2e%2e%2fprivate.txt",
+      "/admin/assets/KaTeX_Main-Regular.woff2",
     ]) {
       expect((await handle(new Request(`${origin}${path}`))).status).toBe(404);
     }

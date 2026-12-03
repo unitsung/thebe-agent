@@ -68,6 +68,11 @@ export function Doctor({ client, bodyProps, onCheckHealth }) {
   const warnings = Array.isArray(isolation?.warnings)
     ? isolation.warnings.filter((warning) => typeof warning === "string")
     : [];
+  const capabilities = Array.isArray(health?.capabilities)
+    ? health.capabilities.filter(
+        (capability) => typeof capability === "string" && capability.trim()
+      )
+    : [];
 
   return (
     <div {...bodyProps} className="window-body doctor" aria-busy={loading}>
@@ -104,6 +109,7 @@ export function Doctor({ client, bodyProps, onCheckHealth }) {
       ) : null}
       {health?.runtimeId ||
       health?.version ||
+      capabilities.length ||
       warnings.length ||
       isolation?.sandbox?.reason ? (
         <details className="doctor-details">
@@ -113,6 +119,9 @@ export function Doctor({ client, bodyProps, onCheckHealth }) {
           ) : null}
           {typeof health?.version === "string" ? (
             <p>Agent 版本 {health.version}</p>
+          ) : null}
+          {capabilities.length ? (
+            <p>已启用能力：{capabilities.join("、")}</p>
           ) : null}
           {typeof isolation?.sandbox?.reason === "string" ? (
             <p>{isolation.sandbox.reason}</p>

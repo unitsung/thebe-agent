@@ -12,14 +12,14 @@ import { Chat } from "./Chat.jsx";
 import { Doctor } from "./Doctor.jsx";
 
 const apps = [
-  { id: "chat", name: "聊天", width: 575, height: 475, left: 0.14, top: 0.17 },
+  { id: "chat", name: "聊天", width: 680, height: 540, left: 0.08, top: 0.14 },
   {
     id: "doctor",
     name: "Doctor",
     width: 420,
-    height: 355,
-    left: 0.52,
-    top: 0.25,
+    height: 365,
+    left: 0.56,
+    top: 0.22,
   },
 ];
 
@@ -131,6 +131,7 @@ function Window({
   app,
   open,
   active,
+  stackOrder,
   mobile,
   focusRequest,
   activate,
@@ -139,6 +140,8 @@ function Window({
   children,
 }) {
   const content = useRef(null);
+  const activeRef = useRef(active);
+  activeRef.current = active;
   const [maximized, setMaximized] = useState(false);
   const service = useMachine(floatingPanel.machine, {
     id: app.id,
@@ -166,20 +169,29 @@ function Window({
     resizable: !mobile,
     persistRect: true,
     closeOnEscape: true,
+    initialFocusEl: () => false,
   });
   const api = floatingPanel.connect(service, normalizeProps);
+  const positionerProps = api.getPositionerProps();
 
   useEffect(() => {
     if (focusRequest?.id !== app.id) return;
     const frame = requestAnimationFrame(() => {
-      if (content.current && !content.current.hidden)
+      if (activeRef.current && content.current && !content.current.hidden)
         content.current.focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(frame);
   }, [app.id, focusRequest]);
 
   return (
-    <div {...api.getPositionerProps()} className="window-frame">
+    <div
+      {...positionerProps}
+      className="window-frame"
+      style={{
+        ...positionerProps.style,
+        "--window-z": stackOrder >= 0 ? stackOrder + 1 : 0,
+      }}
+    >
       <section
         {...api.getContentProps()}
         ref={content}
@@ -320,6 +332,7 @@ function Desktop({ connection, onDisconnect }) {
           app={app}
           open={mobile ? active === app.id : visible.includes(app.id)}
           active={active === app.id}
+          stackOrder={visible.indexOf(app.id)}
           mobile={mobile}
           focusRequest={focusRequest}
           activate={() => activate(app.id)}
