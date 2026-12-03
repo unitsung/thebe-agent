@@ -7,6 +7,7 @@ import {
   sendError,
 } from "../../../web/agent-client.js";
 import { sanitizeUrl, toMdAst } from "../../../web/chat-demo/markdown/parse.ts";
+import { splitFollowUps } from "../../../web/chat-demo/messages/followUps.ts";
 
 describe("agent-web client helpers", () => {
   it("parses incremental SSE frames across splits, CRLF, comments, and malformed JSON", () => {
@@ -242,5 +243,56 @@ describe("agent-web client helpers", () => {
       sanitizeUrl("data:text/html,<script>alert(1)</script>")
     ).toBeUndefined();
     expect(sanitizeUrl("vbscript:msgbox(1)")).toBeUndefined();
+  });
+
+  it("extracts thebe:suggest follow-up items cleanly across settled, streaming, and malformed inputs", () => {
+    const settled = splitFollowUps(
+      [
+        "你好呀，我是 Thebe。",
+        "",
+        "```thebe:suggest",
+        '{"items":["帮我看看库里有没有这部片","推荐点适合现在听的歌","帮我找一张照片","多余第四条"]}',
+        "```",
+      ].join("\n")
+    );
+    expect(settled).toEqual({
+      visible: "你好呀，我是 Thebe。",
+      items: [
+        "帮我看看库里有没有这部片",
+        "推荐点适合现在听的歌",
+        "帮我找一张照片",
+      ],
+    });
+
+    const unclosed = splitFollowUps(
+      '正文内容\n\n```thebe:suggest\n{"items":["还没发完',
+      { streaming: true }
+    );
+    expect(unclosed).toEqual({ visible: "正文内容", items: [] });
+
+    const partialMarker = splitFollowUps("正文内容\n```thebe:sug", {
+      streaming: true,
+    });
+    expect(partialMarker).toEqual({ visible: "正文内容", items: [] });
+
+    const normalCodeBlock = splitFollowUps("```js\nconst ok = true;\n```", {
+      streaming: false,
+    });
+    expect(normalCodeBlock).toEqual({
+      visible: "```js\nconst ok = true;\n```",
+      items: [],
+    });
+
+    const malformed = splitFollowUps(
+      "回复正文\n\n```thebe:suggest\n{not-json}\n```"
+    );
+    expect(malformed).toEqual({ visible: "回复正文", items: [] });
+
+    const deduped = splitFollowUps(
+      '你好\n```thebe:suggest\n["  Check logs  ","check logs","","' +
+        "长".repeat(61) +
+        '","继续"]\n```'
+    );
+    expect(deduped).toEqual({ visible: "你好", items: ["Check logs", "继续"] });
   });
 });

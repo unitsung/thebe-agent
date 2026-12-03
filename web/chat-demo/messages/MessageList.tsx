@@ -28,11 +28,13 @@ export const MessageList = ({
   turn,
   loadingHistory,
   footer,
+  onSelectSuggestion,
 }: {
   messages: ChatMessageItem[];
   turn: ActiveTurn | null;
   loadingHistory: boolean;
   footer: ReactNode;
+  onSelectSuggestion?: (item: string) => void;
 }) => {
   const scrollRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -124,6 +126,7 @@ export const MessageList = ({
                   thinking={message.thinking}
                   tools={message.tools}
                   isLast={!turn && index === lastIndex}
+                  onSelectSuggestion={onSelectSuggestion}
                 />
               )
             )}

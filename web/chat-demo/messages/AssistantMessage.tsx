@@ -10,6 +10,7 @@ import {
 } from "../base/icons.tsx";
 import { Markdown } from "../markdown/Markdown.tsx";
 import { CopyButton } from "./CopyButton.tsx";
+import { splitFollowUps } from "./followUps.ts";
 import styles from "./AssistantMessage.module.css";
 import "./thinking.markdown.css";
 
@@ -178,6 +179,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   isLast,
   tools,
   notice,
+  onSelectSuggestion,
 }: {
   id: string;
   text: string;
@@ -187,10 +189,12 @@ export const AssistantMessage = memo(function AssistantMessage({
   isLast: boolean;
   tools?: ToolStep[];
   notice?: AssistantNotice | null;
+  onSelectSuggestion?: (item: string) => void;
 }) {
+  const { visible, items: suggestions } = splitFollowUps(text, { streaming });
   const hasTools = Boolean(tools && tools.length > 0);
   const hasThinking = Boolean(thinking && thinking.trim());
-  const waiting = streaming && !text && !hasTools && !hasThinking;
+  const waiting = streaming && !visible && !hasTools && !hasThinking;
 
   return (
     <div className={styles.message}>
@@ -201,13 +205,13 @@ export const AssistantMessage = memo(function AssistantMessage({
           thinking={thinking}
           tools={tools}
           streaming={streaming}
-          hasAnswer={Boolean(text)}
+          hasAnswer={Boolean(visible)}
         />
       ) : null}
-      {text ? (
+      {visible ? (
         <Markdown
           className="ds-assistant-message-main-content"
-          content={text}
+          content={visible}
           loading={streaming}
           cacheKey={id}
           disableLink={false}
@@ -243,11 +247,28 @@ export const AssistantMessage = memo(function AssistantMessage({
           <span>{notice.text}</span>
         </div>
       ) : null}
-      {!streaming && text ? (
+      {!streaming && visible ? (
         <div className={styles.bottom}>
           <div className={clsx(styles.actions, isLast && styles.alwaysShow)}>
-            <CopyButton text={text} />
+            <CopyButton text={visible} />
           </div>
+        </div>
+      ) : null}
+      {!streaming && isLast && suggestions.length > 0 && onSelectSuggestion ? (
+        <div className={styles.suggestions} role="group" aria-label="推荐追问">
+          {suggestions.map((item) => (
+            <button
+              key={item}
+              type="button"
+              className={styles.suggestionChip}
+              onClick={() => onSelectSuggestion(item)}
+            >
+              <span>{item}</span>
+              <span className={styles.suggestionArrow} aria-hidden="true">
+                →
+              </span>
+            </button>
+          ))}
         </div>
       ) : null}
     </div>

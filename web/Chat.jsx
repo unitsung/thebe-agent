@@ -402,374 +402,385 @@ export function Chat({ client, bodyProps }) {
     [client]
   );
 
-  const send = useCallback(async () => {
-    const text = draft.trim();
-    if (!text || activeTurn.current || historyState !== "ready") return;
-    const id = ++sequence.current;
-    activeTurn.current = id;
-    stoppedTurnId.current = null;
-    const initialTurn = {
-      id,
-      phase: "sending",
-      userText: text,
-      thinkingText: "",
-      streamingText: "",
-      tools: [],
-    };
-    latestTurnRef.current = initialTurn;
-    setTurn(initialTurn);
-    setDraftForKey(currentKey, "");
-    setNotice(null);
+  const send = useCallback(
+    async (overrideText) => {
+      const fromOverride = typeof overrideText === "string";
+      const text = (fromOverride ? overrideText : draft).trim();
+      if (!text || activeTurn.current || historyState !== "ready") return;
+      const id = ++sequence.current;
+      activeTurn.current = id;
+      stoppedTurnId.current = null;
+      const initialTurn = {
+        id,
+        phase: "sending",
+        userText: text,
+        thinkingText: "",
+        streamingText: "",
+        tools: [],
+      };
+      latestTurnRef.current = initialTurn;
+      setTurn(initialTurn);
+      if (!fromOverride) {
+        setDraftForKey(currentKey, "");
+      }
+      setNotice(null);
 
-    const modelObj = decodeModelKey(selectedModelKey);
-    const thinkingLevel = thinkingEnabled ? "medium" : undefined;
+      const modelObj = decodeModelKey(selectedModelKey);
+      const thinkingLevel = thinkingEnabled ? "medium" : undefined;
 
-    streamAbort.current?.abort();
-    const controller = new AbortController();
-    streamAbort.current = controller;
-    let streamTask = null;
-    let sendTarget = target;
-    let restoreKey = currentKey;
+      streamAbort.current?.abort();
+      const controller = new AbortController();
+      streamAbort.current = controller;
+      let streamTask = null;
+      let sendTarget = target;
+      let restoreKey = currentKey;
 
-    try {
-      let streamSessionId =
-        target.kind === "session" ? target.id : mainSessionIdRef.current;
+      try {
+        let streamSessionId =
+          target.kind === "session" ? target.id : mainSessionIdRef.current;
 
-      if (target.kind === "new") {
-        const created = await client.createSession(
-          {
-            title: text.slice(0, 48),
-            ...(modelObj ? { model: modelObj } : {}),
+        if (target.kind === "new") {
+          const created = await client.createSession(
+            {
+              title: text.slice(0, 48),
+              ...(modelObj ? { model: modelObj } : {}),
+            },
+            controller.signal
+          );
+          if (controller.signal.aborted || !mounted.current) return;
+          const newSessionId = created.thebeSessionId;
+          if (thinkingLevel) {
+            await client
+              .setSessionThinking(newSessionId, thinkingLevel)
+              .catch(() => {});
+          }
+          sendTarget = { kind: "session", id: newSessionId };
+          streamSessionId = newSessionId;
+          restoreKey = newSessionId;
+          skipNextLoadForIdRef.current = newSessionId;
+          setSessions((current) => [
+            created,
+            ...current.filter((item) => item.thebeSessionId !== newSessionId),
+          ]);
+          setTarget(sendTarget);
+        }
+
+        activeTargetRef.current = sendTarget;
+
+        const after = await client
+          .logCursorFor(streamSessionId, controller.signal)
+          .catch(() => 0);
+        if (controller.signal.aborted || !mounted.current) return;
+
+        const updateTurn = (updater) => {
+          setTurn((current) => {
+            if (!current || current.id !== id) return current;
+            const next = updater(current);
+            latestTurnRef.current = next;
+            return next;
+          });
+        };
+
+        streamTask = client.streamSessionLogFor(
+          streamSessionId,
+          after,
+          (event) => {
+            if (activeTurn.current !== id || !mounted.current) return;
+            if (event.type === "text_delta" && typeof event.text === "string") {
+              updateTurn((current) => ({
+                ...current,
+                streamingText: current.streamingText + event.text,
+              }));
+            } else if (
+              event.type === "thinking_delta" &&
+              typeof event.text === "string"
+            ) {
+              updateTurn((current) => ({
+                ...current,
+                thinkingText: current.thinkingText + event.text,
+              }));
+            } else if (
+              event.type === "tool_start" &&
+              typeof event.toolCallId === "string" &&
+              typeof event.toolName === "string"
+            ) {
+              updateTurn((current) => {
+                const exists = current.tools.some(
+                  (tool) => tool.id === event.toolCallId
+                );
+                const tools = exists
+                  ? current.tools.map((tool) =>
+                      tool.id === event.toolCallId
+                        ? { ...tool, name: event.toolName, status: "running" }
+                        : tool
+                    )
+                  : [
+                      ...current.tools,
+                      {
+                        id: event.toolCallId,
+                        name: event.toolName,
+                        status: "running",
+                      },
+                    ];
+                return { ...current, tools };
+              });
+            } else if (
+              event.type === "tool_update" &&
+              typeof event.toolCallId === "string"
+            ) {
+              const output = trimToolOutput(event.text);
+              if (!output) return;
+              updateTurn((current) => {
+                const exists = current.tools.some(
+                  (tool) => tool.id === event.toolCallId
+                );
+                const tools = exists
+                  ? current.tools.map((tool) =>
+                      tool.id === event.toolCallId ? { ...tool, output } : tool
+                    )
+                  : [
+                      ...current.tools,
+                      {
+                        id: event.toolCallId,
+                        name:
+                          typeof event.toolName === "string"
+                            ? event.toolName
+                            : "tool",
+                        status: "running",
+                        output,
+                      },
+                    ];
+                return { ...current, tools };
+              });
+            } else if (
+              event.type === "tool_end" &&
+              typeof event.toolCallId === "string"
+            ) {
+              const output = trimToolOutput(event.text);
+              updateTurn((current) => {
+                const status = event.isError ? "error" : "done";
+                const exists = current.tools.some(
+                  (tool) => tool.id === event.toolCallId
+                );
+                const tools = exists
+                  ? current.tools.map((tool) =>
+                      tool.id === event.toolCallId
+                        ? { ...tool, status, ...(output ? { output } : {}) }
+                        : tool
+                    )
+                  : [
+                      ...current.tools,
+                      {
+                        id: event.toolCallId,
+                        name:
+                          typeof event.toolName === "string"
+                            ? event.toolName
+                            : "tool",
+                        status,
+                        ...(output ? { output } : {}),
+                      },
+                    ];
+                return { ...current, tools };
+              });
+            } else if (
+              event.type === "permission_requested" &&
+              typeof event.permissionId === "string" &&
+              typeof event.toolName === "string"
+            ) {
+              const approvalId = event.permissionId;
+              setApprovals((current) => {
+                if (current.some((item) => item.id === approvalId)) {
+                  return current;
+                }
+                return [
+                  ...current,
+                  {
+                    id: approvalId,
+                    sessionId: streamSessionId,
+                    toolName: event.toolName,
+                    argsSummary:
+                      typeof event.argsSummary === "string" &&
+                      event.argsSummary.trim()
+                        ? event.argsSummary
+                        : undefined,
+                    risk: event.risk === "high" ? "high" : "standard",
+                    state: "pending",
+                  },
+                ];
+              });
+            }
           },
           controller.signal
         );
-        if (controller.signal.aborted || !mounted.current) return;
-        const newSessionId = created.thebeSessionId;
-        if (thinkingLevel) {
-          await client
-            .setSessionThinking(newSessionId, thinkingLevel)
-            .catch(() => {});
-        }
-        sendTarget = { kind: "session", id: newSessionId };
-        streamSessionId = newSessionId;
-        restoreKey = newSessionId;
-        skipNextLoadForIdRef.current = newSessionId;
-        setSessions((current) => [
-          created,
-          ...current.filter((item) => item.thebeSessionId !== newSessionId),
-        ]);
-        setTarget(sendTarget);
-      }
 
-      activeTargetRef.current = sendTarget;
-
-      const after = await client
-        .logCursorFor(streamSessionId, controller.signal)
-        .catch(() => 0);
-      if (controller.signal.aborted || !mounted.current) return;
-
-      const updateTurn = (updater) => {
-        setTurn((current) => {
-          if (!current || current.id !== id) return current;
-          const next = updater(current);
-          latestTurnRef.current = next;
-          return next;
-        });
-      };
-
-      streamTask = client.streamSessionLogFor(
-        streamSessionId,
-        after,
-        (event) => {
-          if (activeTurn.current !== id || !mounted.current) return;
-          if (event.type === "text_delta" && typeof event.text === "string") {
-            updateTurn((current) => ({
-              ...current,
-              streamingText: current.streamingText + event.text,
-            }));
-          } else if (
-            event.type === "thinking_delta" &&
-            typeof event.text === "string"
-          ) {
-            updateTurn((current) => ({
-              ...current,
-              thinkingText: current.thinkingText + event.text,
-            }));
-          } else if (
-            event.type === "tool_start" &&
-            typeof event.toolCallId === "string" &&
-            typeof event.toolName === "string"
-          ) {
-            updateTurn((current) => {
-              const exists = current.tools.some(
-                (tool) => tool.id === event.toolCallId
-              );
-              const tools = exists
-                ? current.tools.map((tool) =>
-                    tool.id === event.toolCallId
-                      ? { ...tool, name: event.toolName, status: "running" }
-                      : tool
-                  )
-                : [
-                    ...current.tools,
-                    {
-                      id: event.toolCallId,
-                      name: event.toolName,
-                      status: "running",
-                    },
-                  ];
-              return { ...current, tools };
-            });
-          } else if (
-            event.type === "tool_update" &&
-            typeof event.toolCallId === "string"
-          ) {
-            const output = trimToolOutput(event.text);
-            if (!output) return;
-            updateTurn((current) => {
-              const exists = current.tools.some(
-                (tool) => tool.id === event.toolCallId
-              );
-              const tools = exists
-                ? current.tools.map((tool) =>
-                    tool.id === event.toolCallId ? { ...tool, output } : tool
-                  )
-                : [
-                    ...current.tools,
-                    {
-                      id: event.toolCallId,
-                      name:
-                        typeof event.toolName === "string"
-                          ? event.toolName
-                          : "tool",
-                      status: "running",
-                      output,
-                    },
-                  ];
-              return { ...current, tools };
-            });
-          } else if (
-            event.type === "tool_end" &&
-            typeof event.toolCallId === "string"
-          ) {
-            const output = trimToolOutput(event.text);
-            updateTurn((current) => {
-              const status = event.isError ? "error" : "done";
-              const exists = current.tools.some(
-                (tool) => tool.id === event.toolCallId
-              );
-              const tools = exists
-                ? current.tools.map((tool) =>
-                    tool.id === event.toolCallId
-                      ? { ...tool, status, ...(output ? { output } : {}) }
-                      : tool
-                  )
-                : [
-                    ...current.tools,
-                    {
-                      id: event.toolCallId,
-                      name:
-                        typeof event.toolName === "string"
-                          ? event.toolName
-                          : "tool",
-                      status,
-                      ...(output ? { output } : {}),
-                    },
-                  ];
-              return { ...current, tools };
-            });
-          } else if (
-            event.type === "permission_requested" &&
-            typeof event.permissionId === "string" &&
-            typeof event.toolName === "string"
-          ) {
-            const approvalId = event.permissionId;
-            setApprovals((current) => {
-              if (current.some((item) => item.id === approvalId)) {
-                return current;
+        const sendOptions =
+          sendTarget.kind === "main"
+            ? {
+                ...(modelObj ? { model: modelObj } : {}),
+                ...(thinkingLevel ? { thinking: thinkingLevel } : {}),
               }
-              return [
-                ...current,
-                {
-                  id: approvalId,
-                  sessionId: streamSessionId,
-                  toolName: event.toolName,
-                  argsSummary:
-                    typeof event.argsSummary === "string" &&
-                    event.argsSummary.trim()
-                      ? event.argsSummary
-                      : undefined,
-                  risk: event.risk === "high" ? "high" : "standard",
-                  state: "pending",
-                },
-              ];
-            });
-          }
-        },
-        controller.signal
-      );
-
-      const sendOptions =
-        sendTarget.kind === "main"
-          ? {
-              ...(modelObj ? { model: modelObj } : {}),
-              ...(thinkingLevel ? { thinking: thinkingLevel } : {}),
-            }
-          : {};
-      const result = await client.sendMessage(sendTarget, text, sendOptions);
-      if (!mounted.current) return;
-
-      if (sendTarget.kind === "main") {
-        mainInitializedRef.current = true;
-      }
-
-      if (stoppedTurnId.current === id) {
-        await reconcileStoppedTurn(sendTarget);
-        return;
-      }
-
-      try {
-        const [historyResult, pendingPermissions] = await Promise.all([
-          client.sessionHistory(sendTarget),
-          client.listPermissions(),
-        ]);
+            : {};
+        const result = await client.sendMessage(sendTarget, text, sendOptions);
         if (!mounted.current) return;
-        const snapshot = latestTurnRef.current;
-        const nextMessages = historyResult.messages.slice();
-        const lastIndex = nextMessages.length - 1;
-        const lastMessage = lastIndex >= 0 ? nextMessages[lastIndex] : null;
-        if (lastMessage && lastMessage.role === "assistant" && snapshot) {
-          const liveThinking = snapshot.thinkingText?.trim();
-          const liveTools =
-            snapshot.tools && snapshot.tools.length > 0 ? snapshot.tools : null;
-          if (
-            (!lastMessage.thinking && liveThinking) ||
-            ((!lastMessage.tools || lastMessage.tools.length === 0) &&
-              liveTools)
-          ) {
-            nextMessages[lastIndex] = {
-              ...lastMessage,
-              ...(!lastMessage.thinking && liveThinking
-                ? { thinking: liveThinking }
-                : {}),
-              ...((!lastMessage.tools || lastMessage.tools.length === 0) &&
-              liveTools
-                ? { tools: liveTools }
-                : {}),
-            };
-          }
+
+        if (sendTarget.kind === "main") {
+          mainInitializedRef.current = true;
         }
-        setMessages(nextMessages);
-        setApprovals(
-          mapPermissionsForSession(pendingPermissions, historyResult.sessionId)
-        );
-        void refreshSessions();
-      } catch (refreshFailure) {
-        if (!mounted.current) return;
-        const snapshot = latestTurnRef.current;
-        const completed = [{ id: `local-${id}-user`, role: "user", text }];
-        const replyText = result?.text?.trim()
-          ? result.text
-          : snapshot?.streamingText || "";
-        if (
-          replyText ||
-          snapshot?.thinkingText?.trim() ||
-          (snapshot?.tools && snapshot.tools.length > 0)
-        ) {
-          completed.push({
-            id: `local-${id}-reply`,
-            role: "assistant",
-            text: replyText,
-            ...(snapshot?.thinkingText?.trim()
-              ? { thinking: snapshot.thinkingText.trim() }
-              : {}),
-            ...(snapshot?.tools && snapshot.tools.length > 0
-              ? { tools: snapshot.tools }
-              : {}),
-          });
+
+        if (stoppedTurnId.current === id) {
+          await reconcileStoppedTurn(sendTarget);
+          return;
         }
-        setMessages((items) => [...items, ...completed]);
-        setApprovals((current) =>
-          current.filter((item) => item.state === "pending")
-        );
-        setNotice({
-          tone: "error",
-          text: `回复已收到，但无法刷新历史。${connectionError(refreshFailure)}`,
-        });
-      }
-    } catch (failure) {
-      if (!mounted.current) return;
-      if (stoppedTurnId.current === id) {
-        await reconcileStoppedTurn(sendTarget);
-      } else if (
-        failure instanceof AgentResponseError &&
-        failure.status < 500
-      ) {
-        setDraftForKey(restoreKey, (current) => current || text);
-        setNotice({ tone: "error", text: sendError(failure) });
-        setHistoryState("ready");
-      } else if (sendTarget.kind === "new") {
-        setDraftForKey(restoreKey, (current) => current || text);
-        setNotice({ tone: "error", text: sendError(failure) });
-        setHistoryState("ready");
-      } else {
+
         try {
           const [historyResult, pendingPermissions] = await Promise.all([
             client.sessionHistory(sendTarget),
             client.listPermissions(),
           ]);
           if (!mounted.current) return;
-          setMessages(historyResult.messages);
+          const snapshot = latestTurnRef.current;
+          const nextMessages = historyResult.messages.slice();
+          const lastIndex = nextMessages.length - 1;
+          const lastMessage = lastIndex >= 0 ? nextMessages[lastIndex] : null;
+          if (lastMessage && lastMessage.role === "assistant" && snapshot) {
+            const liveThinking = snapshot.thinkingText?.trim();
+            const liveTools =
+              snapshot.tools && snapshot.tools.length > 0
+                ? snapshot.tools
+                : null;
+            if (
+              (!lastMessage.thinking && liveThinking) ||
+              ((!lastMessage.tools || lastMessage.tools.length === 0) &&
+                liveTools)
+            ) {
+              nextMessages[lastIndex] = {
+                ...lastMessage,
+                ...(!lastMessage.thinking && liveThinking
+                  ? { thinking: liveThinking }
+                  : {}),
+                ...((!lastMessage.tools || lastMessage.tools.length === 0) &&
+                liveTools
+                  ? { tools: liveTools }
+                  : {}),
+              };
+            }
+          }
+          setMessages(nextMessages);
           setApprovals(
             mapPermissionsForSession(
               pendingPermissions,
               historyResult.sessionId
             )
           );
-          setHistoryState("ready");
-          const lastUser = [...historyResult.messages]
-            .reverse()
-            .find((item) => item.role === "user");
-          if (!lastUser || lastUser.text.trim() !== text) {
-            setDraftForKey(restoreKey, (current) => current || text);
-          }
-          setNotice({ tone: "error", text: sendError(failure) });
-        } catch {
+          void refreshSessions();
+        } catch (refreshFailure) {
           if (!mounted.current) return;
+          const snapshot = latestTurnRef.current;
+          const completed = [{ id: `local-${id}-user`, role: "user", text }];
+          const replyText = result?.text?.trim()
+            ? result.text
+            : snapshot?.streamingText || "";
+          if (
+            replyText ||
+            snapshot?.thinkingText?.trim() ||
+            (snapshot?.tools && snapshot.tools.length > 0)
+          ) {
+            completed.push({
+              id: `local-${id}-reply`,
+              role: "assistant",
+              text: replyText,
+              ...(snapshot?.thinkingText?.trim()
+                ? { thinking: snapshot.thinkingText.trim() }
+                : {}),
+              ...(snapshot?.tools && snapshot.tools.length > 0
+                ? { tools: snapshot.tools }
+                : {}),
+            });
+          }
+          setMessages((items) => [...items, ...completed]);
+          setApprovals((current) =>
+            current.filter((item) => item.state === "pending")
+          );
+          setNotice({
+            tone: "error",
+            text: `回复已收到，但无法刷新历史。${connectionError(refreshFailure)}`,
+          });
+        }
+      } catch (failure) {
+        if (!mounted.current) return;
+        if (stoppedTurnId.current === id) {
+          await reconcileStoppedTurn(sendTarget);
+        } else if (
+          failure instanceof AgentResponseError &&
+          failure.status < 500
+        ) {
           setDraftForKey(restoreKey, (current) => current || text);
           setNotice({ tone: "error", text: sendError(failure) });
-          setHistoryState("failed");
+          setHistoryState("ready");
+        } else if (sendTarget.kind === "new") {
+          setDraftForKey(restoreKey, (current) => current || text);
+          setNotice({ tone: "error", text: sendError(failure) });
+          setHistoryState("ready");
+        } else {
+          try {
+            const [historyResult, pendingPermissions] = await Promise.all([
+              client.sessionHistory(sendTarget),
+              client.listPermissions(),
+            ]);
+            if (!mounted.current) return;
+            setMessages(historyResult.messages);
+            setApprovals(
+              mapPermissionsForSession(
+                pendingPermissions,
+                historyResult.sessionId
+              )
+            );
+            setHistoryState("ready");
+            const lastUser = [...historyResult.messages]
+              .reverse()
+              .find((item) => item.role === "user");
+            if (!lastUser || lastUser.text.trim() !== text) {
+              setDraftForKey(restoreKey, (current) => current || text);
+            }
+            setNotice({ tone: "error", text: sendError(failure) });
+          } catch {
+            if (!mounted.current) return;
+            setDraftForKey(restoreKey, (current) => current || text);
+            setNotice({ tone: "error", text: sendError(failure) });
+            setHistoryState("failed");
+          }
+        }
+      } finally {
+        controller.abort();
+        void streamTask;
+        if (streamAbort.current === controller) {
+          streamAbort.current = null;
+        }
+        if (activeTurn.current === id) {
+          activeTurn.current = null;
+        }
+        if (stoppedTurnId.current === id) {
+          stoppedTurnId.current = null;
+        }
+        latestTurnRef.current = null;
+        if (mounted.current) {
+          setTurn(null);
         }
       }
-    } finally {
-      controller.abort();
-      void streamTask;
-      if (streamAbort.current === controller) {
-        streamAbort.current = null;
-      }
-      if (activeTurn.current === id) {
-        activeTurn.current = null;
-      }
-      if (stoppedTurnId.current === id) {
-        stoppedTurnId.current = null;
-      }
-      latestTurnRef.current = null;
-      if (mounted.current) {
-        setTurn(null);
-      }
-    }
-  }, [
-    client,
-    currentKey,
-    draft,
-    historyState,
-    reconcileStoppedTurn,
-    refreshSessions,
-    selectedModelKey,
-    setDraftForKey,
-    target,
-    thinkingEnabled,
-  ]);
+    },
+    [
+      client,
+      currentKey,
+      draft,
+      historyState,
+      reconcileStoppedTurn,
+      refreshSessions,
+      selectedModelKey,
+      setDraftForKey,
+      target,
+      thinkingEnabled,
+    ]
+  );
 
   const stop = useCallback(async () => {
     const id = activeTurn.current;
@@ -859,6 +870,7 @@ export function Chat({ client, bodyProps }) {
           streaming={Boolean(turn)}
           onSelect={selectTarget}
           onNewChat={startNewChat}
+          onRefresh={() => void refreshHistory()}
           onRename={handleRenameSession}
           onDelete={handleDeleteSession}
           onClose={() => setSiderOpen(false)}
@@ -887,6 +899,7 @@ export function Chat({ client, bodyProps }) {
               loadingHistory={
                 historyState === "loading" && messages.length === 0
               }
+              onSelectSuggestion={(item) => void send(item)}
               footer={
                 <div className="chat-footer">
                   {noticeNode}

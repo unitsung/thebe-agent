@@ -1,12 +1,16 @@
 import clsx from "clsx";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { copyText } from "../base/clipboard.ts";
 import {
+  IconCopyOutline16,
   IconEditOutline16,
   IconPanelLeftOutline16,
   IconRefreshOutline16,
   IconTrashOutline16,
   NewChatIcon,
 } from "../base/icons.tsx";
+import { showToast } from "../base/toastState.ts";
 import styles from "./SessionSider.module.css";
 
 export type ChatTarget =
@@ -24,6 +28,15 @@ export interface SessionListItem {
   status?: "idle" | "running" | "awaiting_permission";
   streaming?: boolean;
 }
+
+type SiderContextMenuState =
+  | { kind: "main"; x: number; y: number }
+  | { kind: "session"; sessionId: string; title: string; x: number; y: number };
+
+type RowMode =
+  | { kind: "rename"; sessionId: string }
+  | { kind: "delete"; sessionId: string }
+  | null;
 
 export const ChatTopBar = ({
   siderOpen,
@@ -93,38 +106,53 @@ const SessionRow = ({
   session,
   active,
   disabled,
+  editing,
+  confirmingDelete,
+  onStartEdit,
+  onCancelMode,
+  onStartDelete,
   onSelect,
   onRename,
   onDelete,
+  onContextMenu,
 }: {
   session: SessionListItem;
   active: boolean;
   disabled: boolean;
+  editing: boolean;
+  confirmingDelete: boolean;
+  onStartEdit: () => void;
+  onCancelMode: () => void;
+  onStartDelete: () => void;
   onSelect: () => void;
   onRename: (title: string) => Promise<void> | void;
   onDelete: () => Promise<void> | void;
+  onContextMenu: (event: React.MouseEvent, displayTitle: string) => void;
 }) => {
-  const [editing, setEditing] = useState(false);
-  const [confirmingDelete, setConfirmingDelete] = useState(false);
-  const [draftTitle, setDraftTitle] = useState("");
+  const displayTitle = session.title?.trim() || "未命名对话";
+  const [draftTitle, setDraftTitle] = useState(displayTitle);
   const [busy, setBusy] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (editing) {
-      inputRef.current?.focus();
-      inputRef.current?.select();
+      setDraftTitle(displayTitle);
+      const frame = requestAnimationFrame(() => {
+        inputRef.current?.focus();
+        inputRef.current?.select();
+      });
+      return () => cancelAnimationFrame(frame);
     }
-  }, [editing]);
+    return undefined;
+  }, [displayTitle, editing]);
 
-  const displayTitle = session.title?.trim() || "未命名对话";
   const isRunning = Boolean(session.streaming || session.status === "running");
 
   const commitRename = async () => {
     if (!editing || busy) return;
     const trimmed = draftTitle.trim();
     if (!trimmed || trimmed === displayTitle) {
-      setEditing(false);
+      onCancelMode();
       return;
     }
     setBusy(true);
@@ -132,7 +160,7 @@ const SessionRow = ({
       await onRename(trimmed);
     } finally {
       setBusy(false);
-      setEditing(false);
+      onCancelMode();
     }
   };
 
@@ -154,7 +182,7 @@ const SessionRow = ({
               void commitRename();
             } else if (event.key === "Escape") {
               event.preventDefault();
-              setEditing(false);
+              onCancelMode();
             }
           }}
         />
@@ -177,7 +205,7 @@ const SessionRow = ({
                 await onDelete();
               } finally {
                 setBusy(false);
-                setConfirmingDelete(false);
+                onCancelMode();
               }
             }}
           >
@@ -187,7 +215,7 @@ const SessionRow = ({
             type="button"
             className={styles.confirmCancelBtn}
             disabled={busy}
-            onClick={() => setConfirmingDelete(false)}
+            onClick={onCancelMode}
           >
             取消
           </button>
@@ -197,7 +225,10 @@ const SessionRow = ({
   }
 
   return (
-    <div className={clsx(styles.item, active && styles.active)}>
+    <div
+      className={clsx(styles.item, active && styles.active)}
+      onContextMenu={(event) => onContextMenu(event, displayTitle)}
+    >
       <button
         type="button"
         className={styles.itemSelect}
@@ -218,8 +249,7 @@ const SessionRow = ({
           disabled={disabled}
           onClick={(event) => {
             event.stopPropagation();
-            setDraftTitle(displayTitle);
-            setEditing(true);
+            onStartEdit();
           }}
         >
           <IconEditOutline16 />
@@ -232,13 +262,204 @@ const SessionRow = ({
           disabled={disabled}
           onClick={(event) => {
             event.stopPropagation();
-            setConfirmingDelete(true);
+            onStartDelete();
           }}
         >
           <IconTrashOutline16 />
         </button>
       </div>
     </div>
+  );
+};
+
+const ContextMenu = ({
+  menu,
+  target,
+  streaming,
+  onClose,
+  onSelect,
+  onNewChat,
+  onRefresh,
+  onStartRename,
+  onStartDelete,
+}: {
+  menu: SiderContextMenuState;
+  target: ChatTarget;
+  streaming: boolean;
+  onClose: () => void;
+  onSelect: (next: ChatTarget) => void;
+  onNewChat: () => void;
+  onRefresh?: () => void;
+  onStartRename: (sessionId: string) => void;
+  onStartDelete: (sessionId: string) => void;
+}) => {
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState({ left: menu.x, top: menu.y });
+
+  useLayoutEffect(() => {
+    const el = menuRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const pad = 8;
+    const left = Math.max(
+      pad,
+      Math.min(menu.x, window.innerWidth - rect.width - pad)
+    );
+    const top = Math.max(
+      pad,
+      Math.min(menu.y, window.innerHeight - rect.height - pad)
+    );
+    setPos({ left, top });
+  }, [menu.x, menu.y]);
+
+  useEffect(() => {
+    const onPointerDown = (event: PointerEvent) => {
+      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
+        onClose();
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onClose();
+      }
+    };
+    const onViewportChange = () => onClose();
+    document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("resize", onViewportChange);
+    window.addEventListener("scroll", onViewportChange, true);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("resize", onViewportChange);
+      window.removeEventListener("scroll", onViewportChange, true);
+    };
+  }, [onClose]);
+
+  const isMainActive = target.kind === "main";
+  const isSessionActive =
+    menu.kind === "session" &&
+    target.kind === "session" &&
+    target.id === menu.sessionId;
+
+  return createPortal(
+    <div
+      ref={menuRef}
+      role="menu"
+      aria-label="对话操作"
+      className={styles.contextMenu}
+      style={{ left: pos.left, top: pos.top }}
+      onContextMenu={(event) => event.preventDefault()}
+    >
+      {menu.kind === "main" ? (
+        <>
+          {!isMainActive ? (
+            <button
+              type="button"
+              role="menuitem"
+              className={styles.contextMenuItem}
+              disabled={streaming}
+              onClick={() => {
+                onClose();
+                onSelect({ kind: "main" });
+              }}
+            >
+              <span>打开主会话</span>
+            </button>
+          ) : null}
+          {onRefresh ? (
+            <button
+              type="button"
+              role="menuitem"
+              className={styles.contextMenuItem}
+              disabled={streaming}
+              onClick={() => {
+                onClose();
+                onRefresh();
+              }}
+            >
+              <IconRefreshOutline16 />
+              <span>刷新历史</span>
+            </button>
+          ) : null}
+          <button
+            type="button"
+            role="menuitem"
+            className={styles.contextMenuItem}
+            disabled={streaming}
+            onClick={() => {
+              onClose();
+              onNewChat();
+            }}
+          >
+            <NewChatIcon />
+            <span>新建对话</span>
+          </button>
+        </>
+      ) : (
+        <>
+          {!isSessionActive ? (
+            <button
+              type="button"
+              role="menuitem"
+              className={styles.contextMenuItem}
+              disabled={streaming}
+              onClick={() => {
+                onClose();
+                onSelect({ kind: "session", id: menu.sessionId });
+              }}
+            >
+              <span>打开对话</span>
+            </button>
+          ) : null}
+          <button
+            type="button"
+            role="menuitem"
+            className={styles.contextMenuItem}
+            disabled={streaming}
+            onClick={() => {
+              onClose();
+              onStartRename(menu.sessionId);
+            }}
+          >
+            <IconEditOutline16 />
+            <span>重命名</span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className={styles.contextMenuItem}
+            onClick={async () => {
+              onClose();
+              const ok = await copyText(menu.title);
+              showToast(ok ? "已复制标题" : "复制失败", ok ? "info" : "error");
+            }}
+          >
+            <IconCopyOutline16 />
+            <span>复制标题</span>
+          </button>
+          <div className={styles.contextMenuDivider} role="separator" />
+          <button
+            type="button"
+            role="menuitem"
+            className={clsx(
+              styles.contextMenuItem,
+              styles.contextMenuItemDanger
+            )}
+            disabled={streaming}
+            onClick={() => {
+              onClose();
+              onStartDelete(menu.sessionId);
+            }}
+          >
+            <IconTrashOutline16 />
+            <span>删除对话</span>
+          </button>
+        </>
+      )}
+    </div>,
+    document.body
   );
 };
 
@@ -251,6 +472,7 @@ export const SessionSider = ({
   streaming,
   onSelect,
   onNewChat,
+  onRefresh,
   onRename,
   onDelete,
   onClose,
@@ -263,10 +485,23 @@ export const SessionSider = ({
   streaming: boolean;
   onSelect: (next: ChatTarget) => void;
   onNewChat: () => void;
+  onRefresh?: () => void;
   onRename: (sessionId: string, title: string) => Promise<void> | void;
   onDelete: (sessionId: string) => Promise<void> | void;
   onClose: () => void;
 }) => {
+  const [contextMenu, setContextMenu] = useState<SiderContextMenuState | null>(
+    null
+  );
+  const [rowMode, setRowMode] = useState<RowMode>(null);
+
+  useEffect(() => {
+    if (!open) {
+      setContextMenu(null);
+      setRowMode(null);
+    }
+  }, [open]);
+
   if (!open) {
     return null;
   }
@@ -309,7 +544,18 @@ export const SessionSider = ({
         </button>
         <div className={styles.list}>
           <div className={styles.section}>
-            <div className={clsx(styles.item, mainActive && styles.active)}>
+            <div
+              className={clsx(styles.item, mainActive && styles.active)}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                setContextMenu({
+                  kind: "main",
+                  x: event.clientX,
+                  y: event.clientY,
+                });
+              }}
+            >
               <button
                 type="button"
                 className={styles.itemSelect}
@@ -334,17 +580,66 @@ export const SessionSider = ({
                     target.id === session.thebeSessionId
                   }
                   disabled={streaming}
+                  editing={
+                    rowMode?.kind === "rename" &&
+                    rowMode.sessionId === session.thebeSessionId
+                  }
+                  confirmingDelete={
+                    rowMode?.kind === "delete" &&
+                    rowMode.sessionId === session.thebeSessionId
+                  }
+                  onStartEdit={() =>
+                    setRowMode({
+                      kind: "rename",
+                      sessionId: session.thebeSessionId,
+                    })
+                  }
+                  onStartDelete={() =>
+                    setRowMode({
+                      kind: "delete",
+                      sessionId: session.thebeSessionId,
+                    })
+                  }
+                  onCancelMode={() => setRowMode(null)}
                   onSelect={() =>
                     onSelect({ kind: "session", id: session.thebeSessionId })
                   }
                   onRename={(title) => onRename(session.thebeSessionId, title)}
                   onDelete={() => onDelete(session.thebeSessionId)}
+                  onContextMenu={(event, title) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    setContextMenu({
+                      kind: "session",
+                      sessionId: session.thebeSessionId,
+                      title,
+                      x: event.clientX,
+                      y: event.clientY,
+                    });
+                  }}
                 />
               ))}
             </div>
           ) : null}
         </div>
       </aside>
+      {contextMenu ? (
+        <ContextMenu
+          menu={contextMenu}
+          target={target}
+          streaming={streaming}
+          onClose={() => setContextMenu(null)}
+          onSelect={onSelect}
+          onNewChat={onNewChat}
+          onRefresh={onRefresh}
+          onStartRename={(sessionId) =>
+            setRowMode({ kind: "rename", sessionId })
+          }
+          onStartDelete={(sessionId) =>
+            setRowMode({ kind: "delete", sessionId })
+          }
+        />
+      ) : null}
     </>
   );
 };
