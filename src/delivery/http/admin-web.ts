@@ -7,6 +7,8 @@ const CONTENT_TYPES = {
   html: "text/html; charset=utf-8",
   js: "text/javascript; charset=utf-8",
   css: "text/css; charset=utf-8",
+  svg: "image/svg+xml",
+  png: "image/png",
   woff2: "font/woff2",
   woff: "font/woff",
   ttf: "font/ttf",
@@ -54,7 +56,9 @@ export function withAdminWeb(
       if (
         !entryPage &&
         (filePath.includes("..") ||
-          !/^assets\/[\w.-]+-[\w-]{8}\.(js|css|woff2|woff|ttf)$/.test(filePath))
+          !/^assets\/[\w.-]+-[\w-]{8}\.(js|css|svg|png|woff2|woff|ttf)$/.test(
+            filePath
+          ))
       ) {
         return new Response(null, { status: 404 });
       }

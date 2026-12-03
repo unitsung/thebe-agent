@@ -35,6 +35,11 @@ describe("Agent Web on the main listener", () => {
       join(dir, "assets", "KaTeX_Main-Regular-abc123_d.ttf"),
       "ttf-bytes"
     );
+    await writeFile(
+      join(dir, "assets", "thebe-icon-abc123_d.svg"),
+      "<svg></svg>"
+    );
+    await writeFile(join(dir, "assets", "thebe-icon-abc123_d.png"), "png");
     await writeFile(join(dir, "private.txt"), "not a public asset");
     handle = withAdminWeb(
       createThebeHttpHandler({ version: "test", token }),
@@ -79,6 +84,8 @@ describe("Agent Web on the main listener", () => {
       ["assets/KaTeX_Main-Regular-abc123_d.woff2", "font/woff2"],
       ["assets/KaTeX_Main-Regular-abc123_d.woff", "font/woff"],
       ["assets/KaTeX_Main-Regular-abc123_d.ttf", "font/ttf"],
+      ["assets/thebe-icon-abc123_d.svg", "image/svg+xml"],
+      ["assets/thebe-icon-abc123_d.png", "image/png"],
     ]) {
       const response = await handle(
         new Request(`${origin}/admin/${assetPath}`)

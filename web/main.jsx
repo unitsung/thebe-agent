@@ -11,6 +11,7 @@ import { createAgentClient, connectionError } from "./agent-client.js";
 import { Chat } from "./Chat.jsx";
 import { Doctor } from "./Doctor.jsx";
 import { Settings } from "./Settings.jsx";
+import thebeIconUrl from "./thebe-icon.svg";
 import {
   Banner,
   Button,
@@ -84,6 +85,22 @@ function AppIcon({ id }) {
     <span className="app-icon" data-app={id} aria-hidden="true">
       <Icon size="inherit" />
     </span>
+  );
+}
+
+function TopBar() {
+  return (
+    <header className="bar">
+      <div className="brand">
+        <img
+          className="brand-icon"
+          src={thebeIconUrl}
+          alt=""
+          aria-hidden="true"
+        />
+        Thebe Agent
+      </div>
+    </header>
   );
 }
 
@@ -430,7 +447,10 @@ function App() {
       {connection ? (
         <Desktop connection={connection} />
       ) : (
-        <Connect onConnect={setConnection} />
+        <>
+          <TopBar />
+          <Connect onConnect={setConnection} />
+        </>
       )}
     </ConfigProvider>
   );
