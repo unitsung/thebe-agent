@@ -48,38 +48,6 @@
   overflow-wrap: anywhere;
 }
 
-.semi-surface .semi-native-control {
-  width: 100%;
-  min-height: 32px;
-  border: 1px solid transparent;
-  border-radius: var(--semi-border-radius-small);
-  padding: 4px 10px;
-  background: var(--semi-color-fill-0);
-  color: var(--semi-color-text-0);
-  font: inherit;
-  font-size: 14px;
-  line-height: 20px;
-  transition:
-    background-color 120ms ease,
-    border-color 120ms ease;
-}
-
-.semi-surface .semi-native-control:hover:not(:disabled) {
-  background: var(--semi-color-fill-1);
-}
-
-.semi-surface .semi-native-control:focus {
-  border-color: var(--semi-color-focus-border);
-  background: var(--semi-color-bg-0);
-  outline: none;
-}
-
-.semi-surface .semi-native-control:disabled {
-  background: var(--semi-color-disabled-fill);
-  color: var(--semi-color-disabled-text);
-  cursor: not-allowed;
-}
-
 .semi-surface.doctor-surface {
   gap: 14px;
   overflow: auto;
@@ -149,9 +117,5 @@
 @media (max-width: 540px) {
   .semi-surface.doctor-surface {
     padding: 14px 12px 24px;
-  }
-
-  .semi-surface .semi-native-control {
-    min-height: 40px;
   }
 }

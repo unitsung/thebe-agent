@@ -167,89 +167,12 @@ button:disabled {
   font-size: clamp(12px, 1.5vw, 23px);
 }
 
-.bar {
-  height: 61px;
-  position: relative;
-  z-index: 25;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 0 clamp(17px, 5vw, 76px);
-  border-bottom: 1px solid #fff2;
-  background: #21183f42;
-  color: #fff3ff;
-}
-
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 16px;
-  font-weight: 740;
-}
-
-.brand span {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  background: #f4acd7;
-  color: #462850;
-  font-size: 17px;
-}
-
-.bar-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.disconnect,
-.health-shortcut {
-  min-height: 34px;
-  border: 1px solid #fff3;
-  border-radius: 999px;
-  padding: 5px 13px;
-  background: #42345f;
-  color: #fff1ff;
-  font-size: 13px;
-}
-
-.disconnect:hover {
-  background: #594775;
-}
-
-.health-shortcut {
-  border-color: transparent;
-  background: transparent;
-  white-space: nowrap;
-}
-.health-shortcut:hover {
-  background: #ffffff1a;
-}
-
-.health-shortcut::before {
-  content: "";
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  margin-right: 6px;
-  border-radius: 50%;
-  background: #ffe4ab;
-  vertical-align: 1px;
-}
-
-.health-shortcut[data-online="true"]::before {
-  background: #b2f3ce;
-}
-
 .home,
 .connect-area {
   position: relative;
   width: min(1140px, 86vw);
   margin: 0 auto;
-  padding: clamp(60px, 16vh, 180px) 0 90px;
+  padding: clamp(72px, 18vh, 190px) 0 90px;
 }
 
 .home {
@@ -278,17 +201,26 @@ button:disabled {
   margin: 35px 0 0;
 }
 
-.launcher button {
+.launcher .launcher-btn.semi-button {
+  height: auto;
+  padding: 5px;
+  border-radius: 21px;
+  background: transparent;
+  color: #fff6ff;
+  font-weight: 650;
+  font-size: 14px;
+}
+
+.launcher .launcher-btn.semi-button:hover,
+.launcher .launcher-btn.semi-button:active {
+  background: transparent;
+  color: #fff6ff;
+}
+
+.launcher-btn-inner {
   display: grid;
   place-items: center;
   gap: 10px;
-  background: transparent;
-  color: #fff6ff;
-  padding: 5px;
-  border: 0;
-  border-radius: 21px;
-  font-weight: 650;
-  font-size: 14px;
 }
 
 .app-icon {
@@ -302,11 +234,11 @@ button:disabled {
   box-shadow:
     inset 0 1px 1px #fff9,
     0 11px 25px #1b103a6e;
-  font-size: 39px;
+  font-size: 32px;
   transition: transform 150ms ease;
 }
 
-.launcher button:hover .app-icon {
+.launcher .launcher-btn:hover .app-icon {
   transform: translateY(-4px);
 }
 
@@ -319,81 +251,37 @@ button:disabled {
   color: #26407f;
 }
 
-.app-glyph {
-  width: 50%;
-  height: 50%;
-  display: grid;
-  place-items: center;
-  line-height: 1;
-}
-
-.app-glyph i {
-  position: relative;
-  display: block;
-  width: 85%;
-  height: 66%;
-  background: currentColor;
-  border-radius: 37%;
-}
-
-.app-glyph i::before {
-  content: "";
-  position: absolute;
-  left: 17%;
-  bottom: -12%;
-  width: 28%;
-  height: 34%;
-  background: inherit;
-  transform: skewY(-30deg);
-}
-
-.app-glyph i::after {
-  content: "";
-  position: absolute;
-  inset: 30% 16%;
-  background: radial-gradient(circle, #ffbbe0 26%, transparent 33%) 0 0 /
-    33.333% 100% repeat-x;
-}
-
-.connect {
-  width: min(100%, 395px);
-  padding: clamp(23px, 3.1vw, 40px);
+.connect.semi-card {
+  width: min(100%, 400px);
+  padding: clamp(24px, 3.1vw, 36px);
   border: 1px solid #fff;
-  border-radius: 28px;
-  background: #fff8ff;
+  border-radius: 24px;
+  background: #fff;
   box-shadow: 0 24px 75px #1b103d7a;
 }
-.connect h1 {
+
+.connect-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.connect-title {
   margin: 0;
-  font-size: clamp(26px, 3vw, 36px);
-  letter-spacing: -0.045em;
-  line-height: 1.15;
 }
-.connect p {
-  margin: 10px 0 23px;
-  font-size: 14px;
-  color: var(--muted);
-  line-height: 1.6;
+
+.connect-desc {
+  margin-bottom: 4px;
 }
-.connect label {
-  display: block;
-  margin-bottom: 7px;
-  font-size: 14px;
-  font-weight: 650;
+
+.connect-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--semi-color-text-0);
 }
-.connect input {
-  width: 100%;
-  min-height: 45px;
-  border: 1px solid #d8c9e8;
-  border-radius: 12px;
-  background: #fff;
-  padding: 9px 12px;
-  color: var(--ink);
-}
-.connect .primary {
-  width: 100%;
-  margin-top: 14px;
-  min-height: 44px;
+
+.connect button.semi-button:disabled {
+  opacity: 1;
 }
 
 .dock {
@@ -413,23 +301,24 @@ button:disabled {
   white-space: nowrap;
 }
 
-.dock button {
+.dock .dock-btn.semi-button {
   position: relative;
   min-width: 59px;
-  min-height: 38px;
-  border: 0;
+  height: 38px;
   border-radius: 13px;
   background: transparent;
   color: #fff2ff;
   padding: 6px 12px;
   font-size: 13px;
+  font-weight: 500;
 }
 
-.dock button:is(:hover, [aria-current="true"]) {
+.dock .dock-btn.semi-button:is(:hover, :active, [aria-current="true"]) {
   background: #fff2;
+  color: #fff2ff;
 }
 
-.dock button[data-open="true"]::after {
+.dock .dock-btn.semi-button[data-open="true"]::after {
   display: inline-block;
   content: "";
   width: 5px;
@@ -474,7 +363,7 @@ button:disabled {
 }
 
 .window-frame:has(> .window[data-maximized]) {
-  inset: 69px 10px 73px !important;
+  inset: 10px 10px 73px !important;
 }
 .window[data-maximized] {
   width: 100% !important;
@@ -486,7 +375,7 @@ button:disabled {
   justify-content: space-between;
   align-items: center;
   gap: 12px;
-  padding: 10px 12px;
+  padding: 8px 12px;
   background: #f5eefa;
   border-bottom: 1px solid var(--line);
   cursor: grab;
@@ -504,7 +393,7 @@ button:disabled {
 }
 .window-name .app-icon {
   width: 28px;
-  font-size: 16px;
+  font-size: 15px;
   border-radius: 9px;
   box-shadow: none;
 }
@@ -513,26 +402,24 @@ button:disabled {
 }
 .window-controls {
   display: flex;
-  gap: 4px;
+  align-items: center;
+  gap: 2px;
 }
 
-.window-controls button {
-  display: grid;
-  place-items: center;
-  width: 31px;
-  height: 31px;
-  border: 0;
-  border-radius: 9px;
-  background: transparent;
+.window-controls .window-ctrl.semi-button {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 8px;
   color: #5e4875;
-  font-size: 18px;
-  line-height: 1;
 }
 
-.window-controls button:hover {
+.window-controls .window-ctrl.semi-button:hover {
   background: #ecdef6;
+  color: #3f2d56;
 }
-.window-controls button:last-child:hover {
+
+.window-controls .window-ctrl-close.semi-button:hover {
   background: #f4dce6;
   color: #903d63;
 }
@@ -542,16 +429,9 @@ button:disabled {
   z-index: 1;
   bottom: 0;
   right: 0;
-  width: 20px;
-  height: 20px;
-  background: linear-gradient(
-    135deg,
-    transparent 58%,
-    #a787bf 60% 65%,
-    transparent 67% 75%,
-    #a787bf 77% 82%,
-    transparent 84%
-  );
+  width: 16px;
+  height: 16px;
+  background: transparent;
   border: 0;
   cursor: nwse-resize;
   touch-action: none;
@@ -560,59 +440,6 @@ button:disabled {
 .window-body {
   flex: 1;
   min-height: 0;
-}
-
-.primary,
-.secondary {
-  min-height: 36px;
-  border: 0;
-  border-radius: 10px;
-  padding: 8px 13px;
-  font-size: 13px;
-  font-weight: 710;
-  white-space: nowrap;
-}
-
-.primary {
-  background: var(--violet);
-  color: white;
-}
-.primary:hover:enabled {
-  background: #553284;
-}
-.secondary {
-  background: #eee3f9;
-  color: #56377e;
-}
-.secondary:hover:enabled {
-  background: #e5d5f4;
-}
-
-.text-button {
-  width: fit-content;
-  min-height: 30px;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--violet);
-  padding: 4px 7px;
-  font-size: 12px;
-}
-
-.text-button:hover:enabled {
-  background: #f1e8fb;
-}
-
-.history-refresh {
-  justify-self: end;
-}
-
-.inline-error,
-.connect .inline-error {
-  margin: 3px 0 8px;
-  color: #963450;
-  font-size: 13px;
-  overflow-wrap: anywhere;
 }
 
 .sr-only {
@@ -627,20 +454,6 @@ button:disabled {
 }
 
 @media (max-width: 700px) {
-  .bar {
-    height: 55px;
-    padding-inline: 12px;
-  }
-  .brand {
-    gap: 6px;
-    font-size: 14px;
-    white-space: nowrap;
-  }
-  .disconnect,
-  .health-shortcut {
-    padding-inline: 7px;
-    font-size: 12px;
-  }
   .home {
     width: auto;
     margin: 0 7%;
@@ -656,7 +469,7 @@ button:disabled {
   .app-icon {
     width: 65px;
     border-radius: 20px;
-    font-size: 33px;
+    font-size: 28px;
   }
   .planet-scene {
     top: 19%;
@@ -671,7 +484,7 @@ button:disabled {
   }
   .window-frame,
   .window-frame:has(> .window[data-maximized]) {
-    inset: 60px 8px max(66px, calc(env(safe-area-inset-bottom) + 54px)) !important;
+    inset: 10px 8px max(66px, calc(env(safe-area-inset-bottom) + 54px)) !important;
   }
   .window {
     width: 100% !important;
@@ -687,9 +500,6 @@ button:disabled {
   .size-control,
   .resize {
     display: none !important;
-  }
-  .connect input {
-    font-size: 16px;
   }
 }
 

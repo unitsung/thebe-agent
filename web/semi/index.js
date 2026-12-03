@@ -11,19 +11,28 @@ import Descriptions from "@douyinfe/semi-ui-19/lib/es/descriptions";
 import Empty from "@douyinfe/semi-ui-19/lib/es/empty";
 import Input from "@douyinfe/semi-ui-19/lib/es/input";
 import Popconfirm from "@douyinfe/semi-ui-19/lib/es/popconfirm";
+import Select from "@douyinfe/semi-ui-19/lib/es/select";
 import Spin from "@douyinfe/semi-ui-19/lib/es/spin";
 import Switch from "@douyinfe/semi-ui-19/lib/es/switch";
 import Tabs from "@douyinfe/semi-ui-19/lib/es/tabs";
 import Tag from "@douyinfe/semi-ui-19/lib/es/tag";
+import TimePicker from "@douyinfe/semi-ui-19/lib/es/timePicker";
 import Typography from "@douyinfe/semi-ui-19/lib/es/typography";
 import zh_CN from "@douyinfe/semi-ui-19/lib/es/locale/source/zh_CN";
 
+import IconActivity from "@douyinfe/semi-icons/lib/es/icons/IconActivity";
 import IconAlertTriangle from "@douyinfe/semi-icons/lib/es/icons/IconAlertTriangle";
+import IconClose from "@douyinfe/semi-icons/lib/es/icons/IconClose";
+import IconComment from "@douyinfe/semi-icons/lib/es/icons/IconComment";
 import IconDelete from "@douyinfe/semi-icons/lib/es/icons/IconDelete";
 import IconEdit from "@douyinfe/semi-icons/lib/es/icons/IconEdit";
+import IconMaximize from "@douyinfe/semi-icons/lib/es/icons/IconMaximize";
+import IconMinimize from "@douyinfe/semi-icons/lib/es/icons/IconMinimize";
+import IconMinus from "@douyinfe/semi-icons/lib/es/icons/IconMinus";
 import IconPlus from "@douyinfe/semi-icons/lib/es/icons/IconPlus";
 import IconRefresh from "@douyinfe/semi-icons/lib/es/icons/IconRefresh";
 import IconSend from "@douyinfe/semi-icons/lib/es/icons/IconSend";
+import IconSetting from "@douyinfe/semi-icons/lib/es/icons/IconSetting";
 import IconTickCircle from "@douyinfe/semi-icons/lib/es/icons/IconTickCircle";
 
 const TabPane = Tabs.TabPane;
@@ -37,20 +46,29 @@ export {
   ConfigProvider,
   Descriptions,
   Empty,
+  IconActivity,
   IconAlertTriangle,
+  IconClose,
+  IconComment,
   IconDelete,
   IconEdit,
+  IconMaximize,
+  IconMinimize,
+  IconMinus,
   IconPlus,
   IconRefresh,
   IconSend,
+  IconSetting,
   IconTickCircle,
   Input,
   Popconfirm,
+  Select,
   Spin,
   Switch,
   TabPane,
   Tabs,
   Tag,
+  TimePicker,
   Typography,
   zh_CN,
 };

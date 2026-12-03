@@ -11,6 +11,7 @@ import {
   IconRefresh,
   IconSend,
   Input,
+  Select,
   Tag,
   Typography,
 } from "../semi/index.js";
@@ -81,21 +82,18 @@ function TargetForm({
       aria-label={existing ? "编辑目标" : "添加目标"}
     >
       <Field label="渠道" required>
-        <select
-          className="semi-native-control"
+        <Select
+          style={{ width: "100%" }}
           value={form.channel}
           disabled={Boolean(existing)}
-          onChange={(event) =>
-            patch({ channel: event.target.value, address: {} })
+          optionList={channelOptions.map((item) => ({
+            value: item.id,
+            label: `${item.label ?? item.id}${item.available === false ? "（未就绪）" : ""}`,
+          }))}
+          onChange={(next) =>
+            patch({ channel: String(next ?? ""), address: {} })
           }
-        >
-          {channelOptions.map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.label ?? item.id}
-              {item.available === false ? "（未就绪）" : ""}
-            </option>
-          ))}
-        </select>
+        />
       </Field>
       {channel?.description ? (
         <Typography.Text type="tertiary" size="small">
@@ -177,17 +175,15 @@ function TargetForm({
             ))}
           </fieldset>
           <Field label="最低优先级">
-            <select
-              className="semi-native-control"
+            <Select
+              style={{ width: "100%" }}
               value={form.minPriority}
-              onChange={(event) => patch({ minPriority: event.target.value })}
-            >
-              {PRIORITIES.map(([id, label]) => (
-                <option key={id} value={id}>
-                  {label}
-                </option>
-              ))}
-            </select>
+              optionList={PRIORITIES.map(([id, label]) => ({
+                value: id,
+                label,
+              }))}
+              onChange={(next) => patch({ minPriority: String(next ?? "") })}
+            />
           </Field>
           <fieldset className="st-fieldset">
             <legend>此目标的免打扰（可选，留空沿用默认）</legend>

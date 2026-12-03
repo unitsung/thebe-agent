@@ -54,7 +54,7 @@ const checks = [
   },
 ];
 
-export function Doctor({ client, bodyProps, onCheckHealth }) {
+export function Doctor({ client, bodyProps }) {
   const [results, setResults] = useState(null);
   const [loading, setLoading] = useState(true);
 
@@ -76,9 +76,6 @@ export function Doctor({ client, bodyProps, onCheckHealth }) {
   const health = results?.find(
     (item) => item.check.id === "health" && item.status === "fulfilled"
   )?.value;
-  useEffect(() => {
-    if (results) onCheckHealth(health);
-  }, [health, onCheckHealth, results]);
   const isolation = results?.find(
     (item) => item.check.id === "sandbox" && item.status === "fulfilled"
   )?.value;

@@ -9,6 +9,7 @@ import {
   Popconfirm,
   Spin,
   Switch as SemiSwitch,
+  TimePicker,
   Typography,
 } from "../semi/index.js";
 
@@ -256,26 +257,30 @@ export function ConfirmButton({
 }
 
 export function QuietHoursFields({ value, onChange, idPrefix }) {
-  const setNative = (key) => (event) =>
-    onChange({ ...value, [key]: event.target.value });
   return (
     <div className="st-row">
       <Field label="开始">
-        <input
+        <TimePicker
           id={`${idPrefix}-start`}
-          type="time"
-          className="semi-native-control"
-          value={value.start}
-          onChange={setNative("start")}
+          format="HH:mm"
+          placeholder="HH:mm"
+          style={{ width: "100%" }}
+          value={value.start || undefined}
+          onChange={(_, timeString) =>
+            onChange({ ...value, start: timeString ?? "" })
+          }
         />
       </Field>
       <Field label="结束">
-        <input
+        <TimePicker
           id={`${idPrefix}-end`}
-          type="time"
-          className="semi-native-control"
-          value={value.end}
-          onChange={setNative("end")}
+          format="HH:mm"
+          placeholder="HH:mm"
+          style={{ width: "100%" }}
+          value={value.end || undefined}
+          onChange={(_, timeString) =>
+            onChange({ ...value, end: timeString ?? "" })
+          }
         />
       </Field>
       <Field label="时区（可选）" hint="IANA 名称，如 Asia/Shanghai">

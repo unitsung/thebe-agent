@@ -11,16 +11,32 @@ import { createAgentClient, connectionError } from "./agent-client.js";
 import { Chat } from "./Chat.jsx";
 import { Doctor } from "./Doctor.jsx";
 import { Settings } from "./Settings.jsx";
+import {
+  Banner,
+  Button,
+  Card,
+  ConfigProvider,
+  IconActivity,
+  IconClose,
+  IconComment,
+  IconMaximize,
+  IconMinimize,
+  IconMinus,
+  IconSetting,
+  Input,
+  Typography,
+  zh_CN,
+} from "./semi/index.js";
 
 const apps = [
-  { id: "chat", name: "聊天", width: 680, height: 540, left: 0.08, top: 0.14 },
+  { id: "chat", name: "聊天", width: 680, height: 540, left: 0.08, top: 0.1 },
   {
     id: "doctor",
     name: "Doctor",
     width: 420,
     height: 365,
     left: 0.56,
-    top: 0.22,
+    top: 0.16,
   },
   {
     id: "settings",
@@ -28,7 +44,7 @@ const apps = [
     width: 640,
     height: 520,
     left: 0.3,
-    top: 0.12,
+    top: 0.08,
   },
 ];
 
@@ -58,23 +74,16 @@ function Wallpaper() {
 }
 
 function AppIcon({ id }) {
+  const Icon =
+    id === "chat"
+      ? IconComment
+      : id === "settings"
+        ? IconSetting
+        : IconActivity;
   return (
     <span className="app-icon" data-app={id} aria-hidden="true">
-      <span className="app-glyph">
-        {id === "chat" ? <i /> : id === "settings" ? "⚙" : "✿"}
-      </span>
+      <Icon size="inherit" />
     </span>
-  );
-}
-
-function TopBar({ children }) {
-  return (
-    <header className="bar">
-      <div className="brand">
-        <span aria-hidden="true">✦</span>Thebe Agent
-      </div>
-      {children}
-    </header>
   );
 }
 
@@ -108,32 +117,52 @@ function Connect({ onConnect }) {
 
   return (
     <main className="connect-area">
-      <form className="connect" onSubmit={connect}>
-        <h1>连接你的 Thebe</h1>
-        <p>输入 Core token，打开你的聊天和连接检查。</p>
-        <label htmlFor="core-token">Core token</label>
-        <input
-          id="core-token"
-          type="password"
-          autoComplete="off"
-          spellCheck={false}
-          value={token}
-          onChange={(event) => setToken(event.target.value)}
-          required
-        />
-        {error ? (
-          <p className="inline-error" role="alert">
-            {error}
-          </p>
-        ) : null}
-        <button
-          className="primary"
-          type="submit"
-          disabled={busy || !token.trim()}
-        >
-          {busy ? "正在连接…" : "连接"}
-        </button>
-      </form>
+      <Card className="connect semi-always-light" bodyStyle={{ padding: 0 }}>
+        <form className="connect-form" onSubmit={connect}>
+          <Typography.Title
+            heading={2}
+            component="h1"
+            className="connect-title"
+          >
+            连接你的 Thebe
+          </Typography.Title>
+          <Typography.Text type="secondary" className="connect-desc">
+            输入 Core token，打开你的聊天和连接检查。
+          </Typography.Text>
+          <label className="connect-label" htmlFor="core-token">
+            Core token
+          </label>
+          <Input
+            id="core-token"
+            mode="password"
+            size="large"
+            autoComplete="off"
+            spellCheck={false}
+            value={token}
+            onChange={(next) => setToken(next)}
+          />
+          {error ? (
+            <Banner
+              fullMode={false}
+              bordered
+              closeIcon={null}
+              type="danger"
+              description={error}
+            />
+          ) : null}
+          <Button
+            htmlType="submit"
+            theme="solid"
+            type="primary"
+            size="large"
+            block
+            loading={busy}
+            disabled={busy || !token.trim()}
+          >
+            {busy ? "正在连接…" : "连接"}
+          </Button>
+        </form>
+      </Card>
     </main>
   );
 }
@@ -164,7 +193,7 @@ function Window({
     onStageChange: ({ stage }) => setMaximized(stage === "maximized"),
     defaultSize: {
       width: app.width,
-      height: Math.min(app.height, Math.max(230, innerHeight - 150)),
+      height: Math.min(app.height, Math.max(230, innerHeight - 96)),
     },
     defaultPosition: {
       x: Math.min(
@@ -172,7 +201,7 @@ function Window({
         Math.max(12, innerWidth - app.width - 16)
       ),
       y: Math.max(
-        66,
+        12,
         Math.min(innerHeight * app.top, innerHeight - app.height - 74)
       ),
     },
@@ -187,6 +216,10 @@ function Window({
   });
   const api = floatingPanel.connect(service, normalizeProps);
   const positionerProps = api.getPositionerProps();
+  const { type: _stageType, ...stageTriggerProps } = api.getStageTriggerProps({
+    stage: maximized ? "default" : "maximized",
+  });
+  const { type: _closeType, ...closeTriggerProps } = api.getCloseTriggerProps();
 
   useEffect(() => {
     if (focusRequest?.id !== app.id) return;
@@ -221,28 +254,36 @@ function Window({
               <strong {...api.getTitleProps()}>{app.name}</strong>
             </div>
             <div {...api.getControlProps()} className="window-controls">
-              <button
-                type="button"
+              <Button
+                htmlType="button"
+                theme="borderless"
+                type="tertiary"
+                size="small"
+                className="window-ctrl"
+                icon={<IconMinus />}
                 aria-label={`最小化${app.name}`}
                 onClick={hide}
-              >
-                −
-              </button>
-              <button
-                {...api.getStageTriggerProps({
-                  stage: maximized ? "default" : "maximized",
-                })}
-                className="size-control"
+              />
+              <Button
+                {...stageTriggerProps}
+                htmlType="button"
+                theme="borderless"
+                type="tertiary"
+                size="small"
+                className="window-ctrl size-control"
+                icon={maximized ? <IconMinimize /> : <IconMaximize />}
                 aria-label={`${maximized ? "还原" : "最大化"}${app.name}`}
-              >
-                {maximized ? "❐" : "□"}
-              </button>
-              <button
-                {...api.getCloseTriggerProps()}
+              />
+              <Button
+                {...closeTriggerProps}
+                htmlType="button"
+                theme="borderless"
+                type="tertiary"
+                size="small"
+                className="window-ctrl window-ctrl-close"
+                icon={<IconClose />}
                 aria-label={`关闭${app.name}`}
-              >
-                ×
-              </button>
+              />
             </div>
           </header>
         </div>
@@ -256,7 +297,7 @@ function Window({
   );
 }
 
-function Desktop({ connection, onDisconnect }) {
+function Desktop({ connection }) {
   const { client } = connection;
   const mobile = useSyncExternalStore(
     subscribeScreenSize,
@@ -266,7 +307,6 @@ function Desktop({ connection, onDisconnect }) {
   const [chatVisited, setChatVisited] = useState(false);
   const [visible, setVisible] = useState([]);
   const [focusRequest, setFocusRequest] = useState(null);
-  const [health, setHealth] = useState(connection.health);
   const stageRef = useRef(null);
   const active = visible.at(-1);
 
@@ -291,54 +331,52 @@ function Desktop({ connection, onDisconnect }) {
 
   return (
     <>
-      <TopBar>
-        <div className="bar-actions">
-          <button
-            className="health-shortcut"
-            type="button"
-            aria-label="在 Doctor 查看 Agent 状态"
-            data-online={health?.ok === true}
-            onClick={() => show("doctor")}
-          >
-            {health?.ok === true ? "上次检查在线" : "状态未知"}
-          </button>
-          <button className="disconnect" type="button" onClick={onDisconnect}>
-            断开连接
-          </button>
-        </div>
-      </TopBar>
       <main className="home">
         <h1>你的 Thebe</h1>
         <p>接着聊天，或看看 Agent 运行得怎么样。</p>
         <div className="launcher">
           {apps.map((app) => (
-            <button key={app.id} type="button" onClick={() => show(app.id)}>
-              <AppIcon id={app.id} />
-              {app.name}
-            </button>
+            <Button
+              key={app.id}
+              htmlType="button"
+              theme="borderless"
+              className="launcher-btn"
+              onClick={() => show(app.id)}
+            >
+              <span className="launcher-btn-inner">
+                <AppIcon id={app.id} />
+                <span>{app.name}</span>
+              </span>
+            </Button>
           ))}
         </div>
       </main>
       <nav className="dock" aria-label="应用切换">
-        <button
-          type="button"
+        <Button
+          htmlType="button"
+          theme="borderless"
+          size="small"
+          className="dock-btn"
           aria-current={!active}
           onClick={() => setVisible([])}
         >
           桌面
-        </button>
+        </Button>
         {apps.map((app) => (
-          <button
+          <Button
             key={app.id}
             id={`dock-${app.id}`}
-            type="button"
+            htmlType="button"
+            theme="borderless"
+            size="small"
+            className="dock-btn"
             aria-label={`切换到${app.name}`}
             aria-current={active === app.id}
             data-open={opened.includes(app.id)}
             onClick={() => show(app.id)}
           >
             {app.name}
-          </button>
+          </Button>
         ))}
       </nav>
       <div
@@ -346,7 +384,7 @@ function Desktop({ connection, onDisconnect }) {
         aria-hidden="true"
         style={{
           position: "fixed",
-          inset: "69px 10px 73px",
+          inset: "10px 10px 73px",
           pointerEvents: "none",
         }}
       />
@@ -373,11 +411,7 @@ function Desktop({ connection, onDisconnect }) {
               app.id === "settings" ? (
                 <Settings client={client} bodyProps={bodyProps} />
               ) : (
-                <Doctor
-                  client={client}
-                  bodyProps={bodyProps}
-                  onCheckHealth={setHealth}
-                />
+                <Doctor client={client} bodyProps={bodyProps} />
               )
             ) : null
           }
@@ -391,23 +425,14 @@ function App() {
   const [connection, setConnection] = useState(null);
 
   return (
-    <>
+    <ConfigProvider locale={zh_CN}>
       <Wallpaper />
       {connection ? (
-        <Desktop
-          connection={connection}
-          onDisconnect={() => {
-            connection.client.close();
-            setConnection(null);
-          }}
-        />
+        <Desktop connection={connection} />
       ) : (
-        <>
-          <TopBar />
-          <Connect onConnect={setConnection} />
-        </>
+        <Connect onConnect={setConnection} />
       )}
-    </>
+    </ConfigProvider>
   );
 }
 
