@@ -1,5 +1,5 @@
 import React from "react";
-import { IconArrowDown, IconArrowUp, Progress, Tooltip } from "./semi/index.js";
+import { IconArrowDown, IconArrowUp, Tooltip } from "./semi/index.js";
 import { formatBytes, formatRate, formatUptime } from "./telemetry-hook.js";
 
 function smoothLine(coords) {
@@ -15,9 +15,9 @@ function smoothLine(coords) {
 }
 
 function Sparkline({ history }) {
-  const width = 264;
-  const height = 46;
-  const padTop = 5;
+  const width = 320;
+  const height = 68;
+  const padTop = 6;
   const usableHeight = height - padTop - 2;
   const points =
     history.length >= 2
@@ -63,34 +63,47 @@ function Sparkline({ history }) {
           <stop offset="100%" stopColor="#2563eb" stopOpacity="0.02" />
         </linearGradient>
       </defs>
+      <line
+        x1="0"
+        y1="18"
+        x2={width}
+        y2="18"
+        stroke="rgba(28,31,35,0.06)"
+        strokeDasharray="3 3"
+      />
+      <line
+        x1="0"
+        y1="42"
+        x2={width}
+        y2="42"
+        stroke="rgba(28,31,35,0.06)"
+        strokeDasharray="3 3"
+      />
       <path d={rxPath.area} fill="url(#thebe-rx-grad)" />
-      <path d={rxPath.line} fill="none" stroke="#16a34a" strokeWidth="1.5" />
+      <path d={rxPath.line} fill="none" stroke="#16a34a" strokeWidth="1.6" />
       <path d={txPath.area} fill="url(#thebe-tx-grad)" />
-      <path d={txPath.line} fill="none" stroke="#2563eb" strokeWidth="1.5" />
+      <path d={txPath.line} fill="none" stroke="#2563eb" strokeWidth="1.6" />
     </svg>
   );
 }
 
-function RingGauge({ label, valueText, subText, percent, stroke }) {
+function MeterRow({ label, percent, detail, accent }) {
   const safePercent = Math.max(0, Math.min(100, Math.round(percent ?? 0)));
   return (
-    <div className="sys-ring-item">
-      <Progress
-        type="circle"
-        width={62}
-        strokeWidth={5}
-        percent={safePercent}
-        stroke={stroke}
-        orbitStroke="rgba(28, 31, 35, 0.08)"
-        showInfo
-        format={() => (
-          <span className="sys-gauge-inner">
-            <span className="sys-gauge-label">{label}</span>
-            <span className="sys-gauge-val">{valueText}</span>
-          </span>
-        )}
-      />
-      {subText ? <span className="sys-ring-sub">{subText}</span> : null}
+    <div className="sys-meter-row">
+      <div className="sys-meter-head">
+        <span className="sys-meter-label">{label}</span>
+        <span className="sys-meter-meta">
+          {detail ? <span className="sys-meter-detail">{detail}</span> : null}
+          <strong className="sys-meter-val">{safePercent}%</strong>
+        </span>
+      </div>
+      <div className="sys-meter-track" aria-hidden="true">
+        <span
+          className="sys-meter-fill"
+          style={{ width: `${safePercent}%`, background: accent }}
+        />
+      </div>
     </div>
   );
 }
@@ -101,15 +114,18 @@ export function SystemMonitorContent({ metrics, history }) {
   const memPercent = metrics?.memoryPercent ?? 0;
   const memUsed = metrics?.memoryUsedBytes;
   const memTotal = metrics?.memoryTotalBytes;
-  const memSub =
+  const memDetail =
     typeof memUsed === "number" && typeof memTotal === "number" && memTotal > 0
-      ? `${(memUsed / 1024 ** 3).toFixed(1)}/${(memTotal / 1024 ** 3).toFixed(0)}G`
+      ? `${(memUsed / 1024 ** 3).toFixed(1)} / ${(memTotal / 1024 ** 3).toFixed(0)} GB`
       : null;
   const gpuPercent = metrics?.gpuPercent;
   const hasGpu = typeof gpuPercent === "number";
   const diskPercent = metrics?.diskPercent ?? 0;
   const hasDisk =
     typeof metrics?.diskTotalBytes === "number" && metrics.diskTotalBytes > 0;
+  const diskAvail = hasDisk
+    ? Math.max(0, metrics.diskTotalBytes - (metrics.diskUsedBytes ?? 0))
+    : 0;
 
   return (
     <div
@@ -123,29 +139,26 @@ export function SystemMonitorContent({ metrics, history }) {
             <strong className="sys-pop-hostname">{hostname}</strong>
           </Tooltip>
           <span className="sys-pop-uptime">
-            运行 {formatUptime(metrics?.uptimeSeconds)}
+            已运行 {formatUptime(metrics?.uptimeSeconds)}
           </span>
         </div>
-        <div className="sys-rings-row" aria-label="资源占用">
-          <RingGauge
+        <div className="sys-meters" aria-label="资源占用">
+          <MeterRow
             label="CPU"
-            valueText={`${Math.round(cpuPercent)}%`}
             percent={cpuPercent}
-            stroke="#2563eb"
+            accent="linear-gradient(90deg, #3b82f6, #2563eb)"
           />
-          <RingGauge
+          <MeterRow
             label="内存"
-            valueText={`${Math.round(memPercent)}%`}
-            subText={memSub}
             percent={memPercent}
-            stroke="#0ea5e9"
+            detail={memDetail}
+            accent="linear-gradient(90deg, #38bdf8, #0284c7)"
           />
           {hasGpu ? (
-            <RingGauge
+            <MeterRow
               label="GPU"
-              valueText={`${Math.round(gpuPercent)}%`}
               percent={gpuPercent}
-              stroke="#7c3aed"
+              accent="linear-gradient(90deg, #a78bfa, #7c3aed)"
             />
           ) : null}
         </div>
@@ -153,7 +166,7 @@ export function SystemMonitorContent({ metrics, history }) {
 
       <section className="sys-card">
         <div className="sys-section-row">
-          <span className="sys-section-title">网络</span>
+          <span className="sys-section-title">实时网络</span>
           <div className="sys-net-inline">
             <span className="sys-rate-tx">
               <IconArrowUp size="extra-small" />
@@ -170,18 +183,11 @@ export function SystemMonitorContent({ metrics, history }) {
 
       {hasDisk ? (
         <section className="sys-card">
-          <div className="sys-section-row">
-            <span className="sys-section-title">存储空间</span>
-            <span className="sys-disk-meta">
-              {formatBytes(metrics.diskUsedBytes)} /{" "}
-              {formatBytes(metrics.diskTotalBytes)}
-            </span>
-          </div>
-          <Progress
-            percent={Math.round(diskPercent)}
-            stroke="#2563eb"
-            orbitStroke="rgba(28, 31, 35, 0.08)"
-            style={{ height: 5 }}
+          <MeterRow
+            label="存储空间"
+            percent={diskPercent}
+            detail={`可用 ${formatBytes(diskAvail)} / 共 ${formatBytes(metrics.diskTotalBytes)}`}
+            accent="linear-gradient(90deg, #6366f1, #2563eb)"
           />
         </section>
       ) : null}

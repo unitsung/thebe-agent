@@ -426,11 +426,11 @@ body {
 
 /* Status-bar system monitor popover content */
 .sys-popover {
-  width: 304px;
-  padding: 10px;
+  width: 368px;
+  padding: 12px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
   background: #f3f5f8;
   border-radius: 12px;
   color: var(--semi-color-text-0);
@@ -440,8 +440,8 @@ body {
 .sys-card {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
+  gap: 10px;
+  padding: 12px 14px;
   border-radius: 10px;
   background: #ffffff;
   border: 1px solid rgba(28, 31, 35, 0.06);
@@ -451,13 +451,15 @@ body {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 10px;
+  gap: 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(28, 31, 35, 0.06);
 }
 
 .sys-pop-hostname {
   font-size: 13px;
   font-weight: 600;
-  line-height: 1.35;
+  line-height: 1.4;
   color: var(--semi-color-text-0);
   flex: 1;
   min-width: 0;
@@ -470,51 +472,70 @@ body {
 
 .sys-pop-uptime {
   flex: none;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.5;
   color: var(--semi-color-text-2);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
-.sys-rings-row {
+.sys-meters {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-around;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sys-meter-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.sys-meter-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
   gap: 8px;
-  padding-top: 2px;
 }
 
-.sys-ring-item {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 3px;
+.sys-meter-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--semi-color-text-0);
 }
 
-.sys-gauge-inner {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  line-height: 1.15;
+.sys-meter-meta {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
 }
 
-.sys-gauge-label {
-  font-size: 10px;
+.sys-meter-detail {
+  font-size: 11px;
   color: var(--semi-color-text-2);
 }
 
-.sys-gauge-val {
-  font-size: 12px;
+.sys-meter-val {
+  font-size: 13px;
   font-weight: 700;
   color: var(--semi-color-text-0);
-  font-variant-numeric: tabular-nums;
+  min-width: 34px;
+  text-align: right;
 }
 
-.sys-ring-sub {
-  font-size: 10px;
-  color: var(--semi-color-text-2);
-  font-variant-numeric: tabular-nums;
+.sys-meter-track {
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(28, 31, 35, 0.08);
+  overflow: hidden;
+}
+
+.sys-meter-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  transition: width 260ms ease;
 }
 
 .sys-section-row {
@@ -533,8 +554,8 @@ body {
 .sys-net-inline {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  font-size: 11px;
+  gap: 10px;
+  font-size: 12px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -543,7 +564,7 @@ body {
 .sys-rate-rx {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: 3px;
 }
 
 .sys-rate-tx {
@@ -556,15 +577,8 @@ body {
 
 .sys-sparkline {
   width: 100%;
-  height: 46px;
+  height: 68px;
   display: block;
-}
-
-.sys-disk-meta {
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--semi-color-text-2);
-  font-variant-numeric: tabular-nums;
 }
 
 .desktop-stage {

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   IconArrowDown,
   IconArrowUp,
@@ -31,6 +31,8 @@ export function StatusBar({
   const [open, setOpen] = useState(false);
   const [brandOpen, setBrandOpen] = useState(false);
   const [dateTime, setDateTime] = useState(() => formatDateTime(new Date()));
+  const monitorBtnRef = useRef(null);
+  const brandBtnRef = useRef(null);
 
   useEffect(() => {
     const timer = setInterval(
@@ -92,21 +94,30 @@ export function StatusBar({
     <header className="status-bar" aria-label="系统状态栏">
       <div className="status-left">
         <Popover
-          trigger="click"
+          trigger="custom"
           position="bottomLeft"
           showArrow
           spacing={8}
           zIndex={1050}
           style={{ padding: 0 }}
           visible={brandOpen}
-          onVisibleChange={setBrandOpen}
+          onEscKeyDown={() => setBrandOpen(false)}
+          onClickOutSide={(event) => {
+            if (brandBtnRef.current?.contains(event.target)) return;
+            setBrandOpen(false);
+          }}
           content={brandMenu}
         >
           <button
+            ref={brandBtnRef}
             type="button"
             className={`status-brand-btn${brandOpen ? " is-open" : ""}`}
             aria-label="Thebe 系统菜单"
             aria-expanded={brandOpen}
+            onClick={() => {
+              setOpen(false);
+              setBrandOpen((prev) => !prev);
+            }}
           >
             <img
               className="status-brand-icon"
@@ -128,7 +139,7 @@ export function StatusBar({
       </div>
       <div className="status-right">
         <Popover
-          trigger="click"
+          trigger="custom"
           position="bottomRight"
           showArrow
           spacing={8}
@@ -136,14 +147,23 @@ export function StatusBar({
           style={{ padding: 0, background: "#f3f5f8" }}
           arrowStyle={{ backgroundColor: "#f3f5f8" }}
           visible={open}
-          onVisibleChange={setOpen}
+          onEscKeyDown={() => setOpen(false)}
+          onClickOutSide={(event) => {
+            if (monitorBtnRef.current?.contains(event.target)) return;
+            setOpen(false);
+          }}
           content={<SystemMonitorContent metrics={metrics} history={history} />}
         >
           <button
+            ref={monitorBtnRef}
             type="button"
             className={`status-monitor-trigger${open ? " is-open" : ""}`}
             aria-label={open ? "收起系统监控" : "展开系统监控"}
             aria-expanded={open}
+            onClick={() => {
+              setBrandOpen(false);
+              setOpen((prev) => !prev);
+            }}
           >
             <span className="status-mini-stat" aria-label="CPU 使用率">
               <span className="status-metric-label">CPU</span>
