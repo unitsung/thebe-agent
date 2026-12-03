@@ -28,6 +28,10 @@ All notable changes to Thebe Core are documented here. The format is based on
   has no `THEBE_OAUTH_ISSUER`, the tab explains how to enable pairing instead of
   failing.
 
+- Polish the `/admin/` login screen with a brand mark, the Core host, token
+  guidance, autofocus, a note on where the token is kept, and an explanation
+  when a saved session expires.
+
 - Report the last accepted approval push so clients can distinguish recovered delivery from an old failure.
 
 - `GET /v1/approval-events` streams minimal pending Activity approval IDs over
