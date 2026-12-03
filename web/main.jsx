@@ -10,6 +10,7 @@ import { normalizeProps, useMachine } from "@zag-js/react";
 import { createAgentClient, connectionError } from "./agent-client.js";
 import { Chat } from "./Chat.jsx";
 import { Doctor } from "./Doctor.jsx";
+import { Settings } from "./Settings.jsx";
 
 const apps = [
   { id: "chat", name: "聊天", width: 680, height: 540, left: 0.08, top: 0.14 },
@@ -20,6 +21,14 @@ const apps = [
     height: 365,
     left: 0.56,
     top: 0.22,
+  },
+  {
+    id: "settings",
+    name: "设置",
+    width: 640,
+    height: 520,
+    left: 0.3,
+    top: 0.12,
   },
 ];
 
@@ -51,7 +60,9 @@ function Wallpaper() {
 function AppIcon({ id }) {
   return (
     <span className="app-icon" data-app={id} aria-hidden="true">
-      <span className="app-glyph">{id === "chat" ? <i /> : "✿"}</span>
+      <span className="app-glyph">
+        {id === "chat" ? <i /> : id === "settings" ? "⚙" : "✿"}
+      </span>
     </span>
   );
 }
@@ -345,11 +356,15 @@ function Desktop({ connection, onDisconnect }) {
                 <Chat client={client} bodyProps={bodyProps} />
               ) : null
             ) : opened.includes(app.id) ? (
-              <Doctor
-                client={client}
-                bodyProps={bodyProps}
-                onCheckHealth={setHealth}
-              />
+              app.id === "settings" ? (
+                <Settings client={client} bodyProps={bodyProps} />
+              ) : (
+                <Doctor
+                  client={client}
+                  bodyProps={bodyProps}
+                  onCheckHealth={setHealth}
+                />
+              )
             ) : null
           }
         </Window>

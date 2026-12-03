@@ -185,6 +185,21 @@ export function connectionError(error) {
   }
 }
 
+/** Maps a failed settings request to the state a settings section renders. */
+export function settingsSectionState(error) {
+  if (!error) return "ready";
+  const status = error.status;
+  if (status === 401 || status === 403) return "forbidden";
+  if (
+    status === 503 &&
+    (error.code === "im_unavailable" ||
+      /unavailable/i.test(String(error.serverMessage ?? "")))
+  ) {
+    return "unavailable";
+  }
+  return "error";
+}
+
 export function sendError(error) {
   if (error instanceof AgentResponseError) {
     if (error.status < 500 || error.status === 503 || error.serverMessage) {
@@ -532,8 +547,44 @@ export function createAgentClient(token) {
     );
   }
 
+  const enc = encodeURIComponent;
+  const put = (path, body) => request(path, { method: "PUT", body });
+  const post = (path, body) => request(path, { method: "POST", body });
+  const del = (path) => request(path, { method: "DELETE" });
+
   return {
     close: () => lifetime.abort(),
+    getNotificationSettings: () => request("/v1/notifications/settings"),
+    putNotificationSettings: (settings) =>
+      put("/v1/notifications/settings", { settings }),
+    listNotificationChannels: () => request("/v1/notifications/channels"),
+    getNotificationConfig: () => request("/v1/notifications/config"),
+    putNotificationConfig: (config) =>
+      put("/v1/notifications/config", { config }),
+    getNotificationStatus: () => request("/v1/notifications/status"),
+    testNotificationTarget: (targetId) =>
+      post("/v1/notifications/test", { targetId }),
+    getQuietHours: () => request("/v1/push/quiet-hours"),
+    putQuietHours: (quietHours) =>
+      put("/v1/push/quiet-hours", { quietHours: quietHours ?? null }),
+    listDevices: () => request("/v1/devices"),
+    deleteDevice: (id) => del(`/v1/devices/${enc(id)}`),
+    getPushIdentity: () => request("/v1/push/identity"),
+    listImPlatforms: () => request("/v1/im/platforms"),
+    listImChannels: () => request("/v1/im/channels"),
+    addImChannel: (input) => post("/v1/im/channels", input),
+    removeImChannel: (id) => del(`/v1/im/channels/${enc(id)}`),
+    testImChannel: (id) => post(`/v1/im/channels/${enc(id)}/test`, {}),
+    beginImLogin: (input) => post("/v1/im/logins", input),
+    pollImLogin: (id) => request(`/v1/im/logins/${enc(id)}`),
+    submitImLoginCode: (id, code) =>
+      post(`/v1/im/logins/${enc(id)}/code`, { code }),
+    cancelImLogin: (id) => del(`/v1/im/logins/${enc(id)}`),
+    listImConversations: () => request("/v1/im/conversations"),
+    bindIm: (input) => post("/v1/im/bind", input),
+    unbindIm: (id) => del(`/v1/im/bind/${enc(id)}`),
+    getUsageSummary: () => request("/v1/usage/summary"),
+    putUsageBudget: (dailyTokens) => put("/v1/usage/budget", { dailyTokens }),
     health: () => request("/v1/health"),
     systemStatus: () => request("/v1/system/status"),
     isolation: () => request("/v1/system/isolation"),

@@ -91,6 +91,12 @@ export class AgentResponseError extends Error {
 
 export function connectionError(error: unknown): string;
 export function sendError(error: unknown): string;
+export type SettingsSectionState =
+  | "ready"
+  | "unavailable"
+  | "forbidden"
+  | "error";
+export function settingsSectionState(error: unknown): SettingsSectionState;
 
 export interface SseParser {
   push(chunk: string): void;
@@ -106,8 +112,40 @@ export interface SendMessageOptions {
   thinking?: ThinkingLevel;
 }
 
+type Json = Promise<any>;
+
 export interface AgentClient {
   close(): void;
+  getNotificationSettings(): Json;
+  putNotificationSettings(settings: unknown): Json;
+  listNotificationChannels(): Json;
+  getNotificationConfig(): Json;
+  putNotificationConfig(config: unknown): Json;
+  getNotificationStatus(): Json;
+  testNotificationTarget(targetId: string): Json;
+  getQuietHours(): Json;
+  putQuietHours(quietHours: unknown | null): Json;
+  listDevices(): Json;
+  deleteDevice(id: string): Json;
+  getPushIdentity(): Json;
+  listImPlatforms(): Json;
+  listImChannels(): Json;
+  addImChannel(input: {
+    platform: string;
+    label: string;
+    credentials: Record<string, string>;
+  }): Json;
+  removeImChannel(id: string): Json;
+  testImChannel(id: string): Json;
+  beginImLogin(input: { platform: string; label: string }): Json;
+  pollImLogin(id: string): Json;
+  submitImLoginCode(id: string, code: string): Json;
+  cancelImLogin(id: string): Json;
+  listImConversations(): Json;
+  bindIm(input: unknown): Json;
+  unbindIm(id: string): Json;
+  getUsageSummary(): Json;
+  putUsageBudget(dailyTokens: number): Json;
   health(): Promise<unknown>;
   systemStatus(): Promise<unknown>;
   isolation(): Promise<unknown>;
