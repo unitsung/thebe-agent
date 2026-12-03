@@ -13,7 +13,6 @@ import { Doctor } from "./Doctor.jsx";
 import { Settings } from "./Settings.jsx";
 import { Skills } from "./Skills.jsx";
 import { StatusBar } from "./StatusBar.jsx";
-import { SystemWidget } from "./SystemWidget.jsx";
 import { Tickets } from "./Tickets.jsx";
 import { useHostTelemetry } from "./telemetry-hook.js";
 import thebeIconUrl from "./thebe-icon.svg";
@@ -365,7 +364,6 @@ function Desktop({ connection }) {
   const [chatVisited, setChatVisited] = useState(false);
   const [visible, setVisible] = useState([]);
   const [focusRequest, setFocusRequest] = useState(null);
-  const [widgetOpen, setWidgetOpen] = useState(() => !smallScreen.matches);
   const { metrics, history } = useHostTelemetry(client);
   const stageRef = useRef(null);
   const active = visible.at(-1);
@@ -414,8 +412,7 @@ function Desktop({ connection }) {
       <StatusBar
         activeTitle={activeApp?.name ?? "桌面"}
         metrics={metrics}
-        widgetOpen={widgetOpen}
-        onToggleWidget={() => setWidgetOpen((prev) => !prev)}
+        history={history}
       />
       <main className="desktop-stage">
         <div className="desktop-icons" role="region" aria-label="桌面图标">
@@ -431,12 +428,6 @@ function Desktop({ connection }) {
             </button>
           ))}
         </div>
-        <SystemWidget
-          metrics={metrics}
-          history={history}
-          expanded={widgetOpen}
-          onToggle={() => setWidgetOpen((prev) => !prev)}
-        />
         <div ref={stageRef} className="window-boundary" aria-hidden="true" />
         {apps.map((app) => (
           <Window

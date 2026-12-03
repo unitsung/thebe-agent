@@ -14,6 +14,7 @@ import Input from "@douyinfe/semi-ui-19/lib/es/input";
 import TextArea from "@douyinfe/semi-ui-19/lib/es/input/textarea";
 import Modal from "@douyinfe/semi-ui-19/lib/es/modal";
 import Popconfirm from "@douyinfe/semi-ui-19/lib/es/popconfirm";
+import Popover from "@douyinfe/semi-ui-19/lib/es/popover";
 import Progress from "@douyinfe/semi-ui-19/lib/es/progress";
 import Radio from "@douyinfe/semi-ui-19/lib/es/radio";
 import Select from "@douyinfe/semi-ui-19/lib/es/select";
@@ -88,6 +89,7 @@ export {
   Input,
   Modal,
   Popconfirm,
+  Popover,
   Progress,
   Radio,
   RadioGroup,

@@ -1,30 +1,35 @@
 import React, { useEffect, useState } from "react";
-import { IconArrowDown, IconArrowUp, Tooltip } from "./semi/index.js";
+import {
+  IconArrowDown,
+  IconArrowUp,
+  IconChevronDown,
+  Popover,
+} from "./semi/index.js";
+import { SystemMonitorContent } from "./SystemWidget.jsx";
 import { formatRate } from "./telemetry-hook.js";
 import thebeIconUrl from "./thebe-icon.svg";
 
-function formatClock(date) {
-  return date.toLocaleTimeString("zh-CN", {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  });
+const WEEKDAYS = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+
+function formatDateTime(date) {
+  const month = date.getMonth() + 1;
+  const day = date.getDate();
+  const weekday = WEEKDAYS[date.getDay()];
+  const hours = String(date.getHours()).padStart(2, "0");
+  const minutes = String(date.getMinutes()).padStart(2, "0");
+  return `${month}月${day}日 ${weekday} ${hours}:${minutes}`;
 }
 
-export function StatusBar({
-  activeTitle,
-  metrics,
-  widgetOpen,
-  onToggleWidget,
-}) {
-  const [clock, setClock] = useState(() => formatClock(new Date()));
+export function StatusBar({ activeTitle, metrics, history }) {
+  const [open, setOpen] = useState(false);
+  const [dateTime, setDateTime] = useState(() => formatDateTime(new Date()));
 
   useEffect(() => {
-    const clockTimer = setInterval(
-      () => setClock(formatClock(new Date())),
+    const timer = setInterval(
+      () => setDateTime(formatDateTime(new Date())),
       15_000
     );
-    return () => clearInterval(clockTimer);
+    return () => clearInterval(timer);
   }, []);
 
   const cpuText =
@@ -56,13 +61,21 @@ export function StatusBar({
         ) : null}
       </div>
       <div className="status-right">
-        <Tooltip content={widgetOpen ? "收起桌面系统监控" : "展开桌面系统监控"}>
+        <Popover
+          trigger="click"
+          position="bottomRight"
+          showArrow
+          spacing={8}
+          zIndex={1050}
+          visible={open}
+          onVisibleChange={setOpen}
+          content={<SystemMonitorContent metrics={metrics} history={history} />}
+        >
           <button
             type="button"
-            className="status-monitor-trigger"
-            aria-label="切换系统监控面板"
-            aria-pressed={widgetOpen}
-            onClick={onToggleWidget}
+            className={`status-monitor-trigger${open ? " is-open" : ""}`}
+            aria-label={open ? "收起系统监控" : "展开系统监控"}
+            aria-expanded={open}
           >
             <span className="status-mini-stat" aria-label="CPU 使用率">
               <span className="status-metric-label">CPU</span>
@@ -88,9 +101,18 @@ export function StatusBar({
                 {formatRate(metrics?.rxBytesPerSec ?? 0)}
               </span>
             </span>
+            <span
+              className={`status-chevron${open ? " is-open" : ""}`}
+              aria-hidden="true"
+            >
+              <IconChevronDown size="extra-small" />
+            </span>
           </button>
-        </Tooltip>
-        <span className="status-clock">{clock}</span>
+        </Popover>
+        <span className="status-divider" aria-hidden="true" />
+        <span className="status-clock" aria-label="当前日期与时间">
+          {dateTime}
+        </span>
       </div>
     </header>
   );
