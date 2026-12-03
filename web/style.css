@@ -426,37 +426,41 @@ body {
 
 /* Status-bar system monitor popover content */
 .sys-popover {
-  width: 336px;
-  padding: 14px 16px 16px;
+  width: 304px;
+  padding: 10px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 8px;
+  background: #f3f5f8;
+  border-radius: 12px;
   color: var(--semi-color-text-0);
   user-select: none;
 }
 
-.sys-pop-head {
+.sys-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #ffffff;
+  border: 1px solid rgba(28, 31, 35, 0.06);
+}
+
+.sys-host-row {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 10px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--semi-color-border);
-}
-
-.sys-pop-host {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  flex: 1;
 }
 
 .sys-pop-hostname {
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
   line-height: 1.35;
   color: var(--semi-color-text-0);
+  flex: 1;
+  min-width: 0;
   overflow-wrap: anywhere;
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -465,64 +469,52 @@ body {
 }
 
 .sys-pop-uptime {
-  font-size: 12px;
+  flex: none;
+  font-size: 11px;
+  line-height: 1.5;
   color: var(--semi-color-text-2);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
-.sys-tile-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+.sys-rings-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-around;
   gap: 8px;
+  padding-top: 2px;
 }
 
-.sys-tile-grid.has-gpu {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-.sys-tile {
+.sys-ring-item {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 10px 10px 9px;
-  border-radius: 10px;
-  background: var(--semi-color-fill-0);
-  min-width: 0;
+  align-items: center;
+  gap: 3px;
 }
 
-.sys-tile-head {
+.sys-gauge-inner {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 4px;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.15;
 }
 
-.sys-tile-label {
-  font-size: 12px;
-  font-weight: 500;
+.sys-gauge-label {
+  font-size: 10px;
   color: var(--semi-color-text-2);
 }
 
-.sys-tile-val {
-  font-size: 15px;
+.sys-gauge-val {
+  font-size: 12px;
   font-weight: 700;
   color: var(--semi-color-text-0);
   font-variant-numeric: tabular-nums;
 }
 
-.sys-tile-detail {
-  font-size: 11px;
+.sys-ring-sub {
+  font-size: 10px;
   color: var(--semi-color-text-2);
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.sys-section {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
 }
 
 .sys-section-row {
@@ -535,14 +527,14 @@ body {
 .sys-section-title {
   font-size: 12px;
   font-weight: 600;
-  color: var(--semi-color-text-1);
+  color: var(--semi-color-text-0);
 }
 
 .sys-net-inline {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  font-size: 12px;
+  gap: 8px;
+  font-size: 11px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -551,7 +543,7 @@ body {
 .sys-rate-rx {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 2px;
 }
 
 .sys-rate-tx {
@@ -559,24 +551,17 @@ body {
 }
 
 .sys-rate-rx {
-  color: #10b981;
-}
-
-.sys-chart-well {
-  padding: 4px 2px 0;
-  border-radius: 10px;
-  background: var(--semi-color-fill-0);
-  overflow: hidden;
+  color: #16a34a;
 }
 
 .sys-sparkline {
   width: 100%;
-  height: 56px;
+  height: 46px;
   display: block;
 }
 
 .sys-disk-meta {
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 500;
   color: var(--semi-color-text-2);
   font-variant-numeric: tabular-nums;

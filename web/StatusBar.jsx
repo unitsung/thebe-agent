@@ -97,6 +97,7 @@ export function StatusBar({
           showArrow
           spacing={8}
           zIndex={1050}
+          style={{ padding: 0 }}
           visible={brandOpen}
           onVisibleChange={setBrandOpen}
           content={brandMenu}
@@ -132,6 +133,8 @@ export function StatusBar({
           showArrow
           spacing={8}
           zIndex={1050}
+          style={{ padding: 0, background: "#f3f5f8" }}
+          arrowStyle={{ backgroundColor: "#f3f5f8" }}
           visible={open}
           onVisibleChange={setOpen}
           content={<SystemMonitorContent metrics={metrics} history={history} />}
