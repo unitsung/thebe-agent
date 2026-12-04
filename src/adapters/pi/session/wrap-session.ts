@@ -20,12 +20,12 @@ import {
   renderLinesSnippet,
 } from "../../../agent/runtime/prompt-files.ts";
 import { mapPiEvent, mapPiMessages } from "./map-events.ts";
-import { createToolNameMap } from "./tool-names.ts";
+import { createToolNameMap } from "./pi-tools.ts";
 import { exportPiSession } from "./pi-export.ts";
-import type { PiSession } from "./pi-session.ts";
+import type { PiSession } from "./pi-tools.ts";
 import { lastAssistantText } from "./pi-tools.ts";
-import { DEFAULT_COMPACTION_RESERVE_TOKENS } from "../config/user-config.ts";
-import type { PiModelShape } from "../config/model-shape.ts";
+import { DEFAULT_COMPACTION_RESERVE_TOKENS } from "../config/provider-config.ts";
+import type { PiModelShape } from "../config/model-config.ts";
 import type {
   BackgroundTaskRegistry,
   BashOperations,

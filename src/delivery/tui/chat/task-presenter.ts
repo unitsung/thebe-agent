@@ -1,8 +1,13 @@
-import type { GoalEvent, GoalRun, SubagentRun, ThebeAgent } from "../../../agent/index.ts";
+import type {
+  GoalEvent,
+  GoalRun,
+  SubagentRun,
+  ThebeAgent,
+} from "../../../agent/index.ts";
 import type { Component, Markdown, TUI } from "../rendering/adapter.ts";
 import type { NormalizedEvent } from "../../../agent/index.ts";
-import { formatGoalConclusion } from "../display/goal.ts";
-import type { FooterDock } from "../display/footer.ts";
+import { formatGoalConclusion } from "../display/display.ts";
+import type { FooterDock } from "../display/display.ts";
 import { showSubagentDetail } from "../overlays/subagent-detail.ts";
 import { showTaskPane } from "../overlays/task-pane.ts";
 import { ChatState } from "./state.ts";
@@ -36,7 +41,11 @@ export class TaskPresenter {
     }
     const sessionId = state.sessionId;
     const goal = agent.getGoal(sessionId) ?? state.currentGoalRun;
-    this.renderTaskDock(sessionId, goal, this.runsBySession.get(sessionId) ?? []);
+    this.renderTaskDock(
+      sessionId,
+      goal,
+      this.runsBySession.get(sessionId) ?? []
+    );
     let runs: SubagentRun[];
     try {
       runs = await agent.listSubagents(sessionId);
@@ -45,13 +54,17 @@ export class TaskPresenter {
     }
     if (state.sessionId !== sessionId) return;
     this.runsBySession.set(sessionId, runs);
-    this.renderTaskDock(sessionId, agent.getGoal(sessionId) ?? state.currentGoalRun, runs);
+    this.renderTaskDock(
+      sessionId,
+      agent.getGoal(sessionId) ?? state.currentGoalRun,
+      runs
+    );
   }
 
   private renderTaskDock(
     _sessionId: string,
     goal: GoalRun | undefined,
-    runs: SubagentRun[],
+    runs: SubagentRun[]
   ): void {
     const { footerText, tui } = this.deps;
     if (!goal && runs.length === 0) {
@@ -59,11 +72,17 @@ export class TaskPresenter {
       tui.requestRender();
       return;
     }
-    const active = runs.find((run) => run.status === "running" || run.status === "queued");
+    const active = runs.find(
+      (run) => run.status === "running" || run.status === "queued"
+    );
     const latest = active ?? runs.at(-1);
     const parts = [
-      goal ? `Goal ${goal.status} ${goal.iteration}/${goal.maxIterations}` : undefined,
-      latest ? `${latest.profileName} ${latest.status} ${latest.turns}/${latest.maxTurns}` : undefined,
+      goal
+        ? `Goal ${goal.status} ${goal.iteration}/${goal.maxIterations}`
+        : undefined,
+      latest
+        ? `${latest.profileName} ${latest.status} ${latest.turns}/${latest.maxTurns}`
+        : undefined,
       `${runs.length} child${runs.length === 1 ? "" : "ren"}`,
     ].filter(Boolean);
     footerText.setTaskStatus(parts.join(" · "), () => {
@@ -79,9 +98,12 @@ export class TaskPresenter {
       void this.refreshTaskDock();
       return;
     }
-    this.subagentUnsub = this.deps.agent.subscribeSubagents(thebeSessionId, () => {
-      void this.refreshTaskDock();
-    });
+    this.subagentUnsub = this.deps.agent.subscribeSubagents(
+      thebeSessionId,
+      () => {
+        void this.refreshTaskDock();
+      }
+    );
     void this.refreshTaskDock();
   }
 
@@ -93,7 +115,10 @@ export class TaskPresenter {
     this.goalUnsub = agent.subscribeGoal(thebeSessionId, (event) => {
       const run = agent.getGoal(thebeSessionId);
       if (!run) return;
-      if (event.type === "goal_subagent_update" && event.event?.type === "permission_requested") {
+      if (
+        event.type === "goal_subagent_update" &&
+        event.event?.type === "permission_requested"
+      ) {
         this.deps.onEvent(event.event);
       }
       this.updateGoalStatus(run, event);
@@ -115,22 +140,33 @@ export class TaskPresenter {
   showGoalConclusion(run: GoalRun, targetSessionId: string): void {
     const { state, notice } = this.deps;
     if (state.sessionId !== targetSessionId) {
-      notice(`goal ${run.status} · switch back to ${targetSessionId.slice(0, 8)} to inspect the conclusion`);
+      notice(
+        `goal ${run.status} · switch back to ${targetSessionId.slice(0, 8)} to inspect the conclusion`
+      );
     } else if (state.isResponding || state.isExecutingBash) {
       state.pendingGoalConclusions.push({ run, sessionId: targetSessionId });
     } else {
-      this.deps.insertBeforeFooter(this.deps.makeMarkdown(formatGoalConclusion(run)));
+      this.deps.insertBeforeFooter(
+        this.deps.makeMarkdown(formatGoalConclusion(run))
+      );
     }
     this.deps.tui.requestRender();
   }
 
   flushGoalConclusions(): void {
     const { state, notice, insertBeforeFooter, makeMarkdown, tui } = this.deps;
-    if (state.isResponding || state.isExecutingBash || state.pendingGoalConclusions.length === 0) return;
+    if (
+      state.isResponding ||
+      state.isExecutingBash ||
+      state.pendingGoalConclusions.length === 0
+    )
+      return;
     const pending = state.pendingGoalConclusions.splice(0);
     for (const item of pending) {
       if (state.sessionId !== item.sessionId) {
-        notice(`goal ${item.run.status} · switch back to ${item.sessionId.slice(0, 8)} to inspect the conclusion`);
+        notice(
+          `goal ${item.run.status} · switch back to ${item.sessionId.slice(0, 8)} to inspect the conclusion`
+        );
       } else {
         insertBeforeFooter(makeMarkdown(formatGoalConclusion(item.run)));
       }
@@ -154,10 +190,18 @@ export class TaskPresenter {
       return notice("no Goal or subagent tasks yet");
     }
     if (state.sessionId && state.sessionId !== id) return;
-    if (!agent.getGoal(id) && runs.length === 0) return notice("no Goal or subagent tasks yet");
-    this.taskPaneClose = showTaskPane(tui, agent, id, () => {
-      this.taskPaneClose = undefined;
-    }, (run) => this.openSubagentDetail(run), runs);
+    if (!agent.getGoal(id) && runs.length === 0)
+      return notice("no Goal or subagent tasks yet");
+    this.taskPaneClose = showTaskPane(
+      tui,
+      agent,
+      id,
+      () => {
+        this.taskPaneClose = undefined;
+      },
+      (run) => this.openSubagentDetail(run),
+      runs
+    );
   }
 
   async openLatestSubagent(): Promise<void> {
@@ -170,7 +214,10 @@ export class TaskPresenter {
     } catch {
       return notice("no subagent runs yet");
     }
-    const run = runs.find((item) => item.status === "running" || item.status === "queued") ?? runs.at(-1);
+    const run =
+      runs.find(
+        (item) => item.status === "running" || item.status === "queued"
+      ) ?? runs.at(-1);
     if (!run) return notice("no subagent runs yet");
     this.openSubagentDetail(run);
   }
@@ -190,6 +237,10 @@ export class TaskPresenter {
     this.taskPaneClose?.();
     this.taskPaneClose = undefined;
     this.childDetailClose?.();
-    this.childDetailClose = showSubagentDetail(this.deps.tui, this.deps.agent!, run);
+    this.childDetailClose = showSubagentDetail(
+      this.deps.tui,
+      this.deps.agent!,
+      run
+    );
   }
 }

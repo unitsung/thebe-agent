@@ -4,9 +4,9 @@ import { loadEnvLocal } from "../../app/config/env.ts";
 import { bootstrapThebe } from "../../app/bootstrap.ts";
 import { buildIsolationReport } from "../../agent/security/isolation.ts";
 import { resolveThebeListen } from "./bind.ts";
-import { drainThebeHttpServer } from "./drain.ts";
+import { drainThebeHttpServer } from "./http-helpers.ts";
 import { listenThebeHttp } from "./index.ts";
-import { createMcpOnlyHandler } from "./mcp-only.ts";
+import { createMcpOnlyHandler } from "./http-helpers.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 loadEnvLocal(here);

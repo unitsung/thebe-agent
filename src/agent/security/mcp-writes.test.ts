@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mcpWritesAllowed } from "./mcp-writes.ts";
+import { mcpWritesAllowed } from "./session-policies.ts";
 
 describe("mcpWritesAllowed", () => {
   it("is on unless the host turns it off", () => {

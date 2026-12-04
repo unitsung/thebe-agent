@@ -2,7 +2,7 @@ import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { bootstrapThebe } from "../../app/bootstrap.ts";
 import { parseCliArgs } from "../cli/args.ts";
-import { startThebeTui } from "./app.ts";
+import { startThebeTui } from "./types.ts";
 import { loadThebeConfig } from "./settings/config.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));

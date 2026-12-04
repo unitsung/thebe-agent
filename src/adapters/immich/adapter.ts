@@ -52,10 +52,14 @@ export class ImmichAdapter implements PhotoLibraryProvider {
 
   async searchSemantic(
     query: string,
-    options: { size?: number; page?: number } = {},
+    options: { size?: number; page?: number } = {}
   ): Promise<PhotoAsset[]> {
     const trimmed = query.trim();
-    if (!trimmed) throw new ProviderError("UNKNOWN", "Immich semantic search requires a query");
+    if (!trimmed)
+      throw new ProviderError(
+        "UNKNOWN",
+        "Immich semantic search requires a query"
+      );
     const body = await this.requestJson("/search/smart", {
       method: "POST",
       body: {
@@ -69,7 +73,7 @@ export class ImmichAdapter implements PhotoLibraryProvider {
 
   private async requestJson(
     path: string,
-    init: { method?: string; body?: unknown } = {},
+    init: { method?: string; body?: unknown } = {}
   ): Promise<Json | unknown[]> {
     let response: Response;
     try {
@@ -90,7 +94,7 @@ export class ImmichAdapter implements PhotoLibraryProvider {
         response.status === 401 || response.status === 403
           ? "UNAUTHORIZED"
           : "UNKNOWN",
-        `Immich HTTP ${response.status}`,
+        `Immich HTTP ${response.status}`
       );
     }
     return (await response.json()) as Json | unknown[];

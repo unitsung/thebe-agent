@@ -7,14 +7,14 @@ import type { RuntimeAuth } from "../agent/runtime/interface.ts";
 export async function applyThebeApiKey(
   auth: RuntimeAuth,
   providerId: string,
-  apiKey: string,
+  apiKey: string
 ): Promise<void> {
   await auth.setApiKey(providerId, apiKey);
 }
 
 export async function loginThebeOAuth(
   auth: RuntimeAuth,
-  providerId: string,
+  providerId: string
 ): Promise<{ kind: "oauth"; providerId: string }> {
   return auth.loginOAuth(providerId, { type: "oauth" });
 }

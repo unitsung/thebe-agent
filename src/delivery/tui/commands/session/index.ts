@@ -8,7 +8,7 @@ export async function handleSessionCommand(
   host: SlashHost,
   agent: ThebeAgent,
   name: string,
-  arg: string,
+  arg: string
 ): Promise<boolean> {
   if (name === "usage" || name === "session") {
     await handleUsageCommand(host, agent);

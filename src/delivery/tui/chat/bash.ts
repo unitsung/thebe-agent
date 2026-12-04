@@ -19,7 +19,7 @@ export async function runChatBash(
     signal: AbortSignal;
     onData: (chunk: string) => void;
     cwd?: string;
-  },
+  }
 ): Promise<{ exitCode?: number; cancelled: boolean }> {
   const { tui, insertBeforeFooter, notice } = hooks;
   const bashComp = new BashExecutionComponent(command, tui, excludeFromContext);
@@ -36,16 +36,21 @@ export async function runChatBash(
           opts.onData(chunk);
           tui.requestRender();
         },
-        { excludeFromContext },
+        { excludeFromContext }
       );
       bashComp.setComplete(res.exitCode, res.cancelled);
       return { exitCode: res.exitCode, cancelled: res.cancelled };
     }
-    const exitCode = await runLocalCommand(command, opts.cwd ?? process.cwd(), opts.signal, (chunk) => {
-      bashComp.appendOutput(chunk);
-      opts.onData(chunk);
-      tui.requestRender();
-    });
+    const exitCode = await runLocalCommand(
+      command,
+      opts.cwd ?? process.cwd(),
+      opts.signal,
+      (chunk) => {
+        bashComp.appendOutput(chunk);
+        opts.onData(chunk);
+        tui.requestRender();
+      }
+    );
     bashComp.setComplete(exitCode, false);
     return { exitCode, cancelled: false };
   } catch (err: unknown) {
@@ -54,7 +59,9 @@ export async function runChatBash(
       return { cancelled: true };
     }
     bashComp.setComplete(1, false);
-    notice(`Bash command failed: ${err instanceof Error ? err.message : String(err)}`);
+    notice(
+      `Bash command failed: ${err instanceof Error ? err.message : String(err)}`
+    );
     return { exitCode: 1, cancelled: false };
   }
 }
@@ -63,10 +70,14 @@ function runLocalCommand(
   command: string,
   cwd: string,
   signal: AbortSignal,
-  onData: (chunk: string) => void,
+  onData: (chunk: string) => void
 ): Promise<number | undefined> {
   return new Promise((resolve, reject) => {
-    const child = spawn(command, { cwd, shell: true, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(command, {
+      cwd,
+      shell: true,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
     const forward = (data: Buffer) => onData(data.toString("utf8"));
     child.stdout.on("data", forward);
     child.stderr.on("data", forward);

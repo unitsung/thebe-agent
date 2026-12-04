@@ -4,7 +4,7 @@ import { chalk } from "../theme.ts";
 import { attachSearchableModelPicker } from "../overlays/model-picker.ts";
 import { THINKING_LEVELS, THINKING_DESCRIPTIONS } from "./registry.ts";
 import { attachSelectList } from "../overlays/index.ts";
-import { resolveListedProvider } from "../overlays/model-ref.ts";
+import { resolveListedProvider } from "../overlays/primitives.ts";
 import type { SlashHost } from "./context.ts";
 
 export async function handleAgentCommand(

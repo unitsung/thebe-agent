@@ -16,7 +16,7 @@ import type {
   HomelabCapabilityPermission,
   McpServerRegistration,
 } from "../../agent/extensions/mcp.ts";
-import { presetMcpServers } from "./presets.ts";
+import { presetMcpServers } from "./support.ts";
 
 export function validateMcpRegistration(input: McpServerRegistration): void {
   if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(input.name))

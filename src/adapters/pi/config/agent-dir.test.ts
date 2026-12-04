@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { syncAgentModelsFile } from "./agent-dir.ts";
+import { syncAgentModelsFile } from "./provider-config.ts";
 
 describe("syncAgentModelsFile", () => {
   it("leaves a models.json it cannot parse in place", () => {

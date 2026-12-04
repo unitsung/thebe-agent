@@ -61,7 +61,10 @@ export class OpenListBackgroundTaskProvider implements ProductBackgroundTaskProv
     const tasks = new Map<string, ProviderBackgroundTask>();
     for (const type of OPENLIST_TASK_TYPES) {
       for (const phase of OPENLIST_TASK_PHASES) {
-        const data = await this.requestJSON(`/api/task/${type}/${phase}`, "GET");
+        const data = await this.requestJSON(
+          `/api/task/${type}/${phase}`,
+          "GET"
+        );
         if (!Array.isArray(data)) continue;
         for (const raw of data) {
           const task = toProviderTask(type, raw);
@@ -79,7 +82,7 @@ export class OpenListBackgroundTaskProvider implements ProductBackgroundTaskProv
     }
     await this.requestJSON(
       `/api/task/${parsed.type}/cancel?tid=${encodeURIComponent(parsed.id)}`,
-      "POST",
+      "POST"
     );
   }
 
@@ -88,11 +91,14 @@ export class OpenListBackgroundTaskProvider implements ProductBackgroundTaskProv
     await Promise.all(
       tasks
         .filter((task) => task.status === "running")
-        .map((task) => this.stop(task.id)),
+        .map((task) => this.stop(task.id))
     );
   }
 
-  private async requestJSON(path: string, method: "GET" | "POST"): Promise<unknown> {
+  private async requestJSON(
+    path: string,
+    method: "GET" | "POST"
+  ): Promise<unknown> {
     let response: Response;
     try {
       response = await this.fetchImpl(`${this.baseUrl}${path}`, {
@@ -103,13 +109,19 @@ export class OpenListBackgroundTaskProvider implements ProductBackgroundTaskProv
         },
       });
     } catch (cause) {
-      throw new ProviderError("UNREACHABLE", "OpenList API is unreachable", cause);
+      throw new ProviderError(
+        "UNREACHABLE",
+        "OpenList API is unreachable",
+        cause
+      );
     }
 
     if (!response.ok) {
       throw new ProviderError(
-        response.status === 401 || response.status === 403 ? "UNAUTHORIZED" : "UNKNOWN",
-        `OpenList API request failed (${response.status})`,
+        response.status === 401 || response.status === 403
+          ? "UNAUTHORIZED"
+          : "UNKNOWN",
+        `OpenList API request failed (${response.status})`
       );
     }
 
@@ -117,14 +129,18 @@ export class OpenListBackgroundTaskProvider implements ProductBackgroundTaskProv
     try {
       envelope = await response.json();
     } catch (cause) {
-      throw new ProviderError("UNKNOWN", "OpenList API returned invalid JSON", cause);
+      throw new ProviderError(
+        "UNKNOWN",
+        "OpenList API returned invalid JSON",
+        cause
+      );
     }
     const object = asObject(envelope);
     const code = typeof object.code === "number" ? object.code : 0;
     if (code !== 200) {
       throw new ProviderError(
         code === 401 || code === 403 ? "UNAUTHORIZED" : "UNKNOWN",
-        stringField(object, "message") || `OpenList API error (${code})`,
+        stringField(object, "message") || `OpenList API error (${code})`
       );
     }
     return object.data;
@@ -133,7 +149,7 @@ export class OpenListBackgroundTaskProvider implements ProductBackgroundTaskProv
 
 function toProviderTask(
   type: OpenListTaskType,
-  value: unknown,
+  value: unknown
 ): ProviderBackgroundTask | undefined {
   const dto = asObject(value) as OpenListTaskDTO;
   const id = stringField(dto, "id");
@@ -162,7 +178,9 @@ function statusForState(value: unknown): ProviderBackgroundTask["status"] {
   return "running";
 }
 
-function parseProductTaskId(value: string): { type: OpenListTaskType; id: string } | undefined {
+function parseProductTaskId(
+  value: string
+): { type: OpenListTaskType; id: string } | undefined {
   const separator = value.indexOf(":");
   if (separator <= 0 || separator >= value.length - 1) return undefined;
   const type = value.slice(0, separator);
@@ -173,7 +191,7 @@ function parseProductTaskId(value: string): { type: OpenListTaskType; id: string
 
 function asObject(value: unknown): JsonObject {
   return value && typeof value === "object" && !Array.isArray(value)
-    ? value as JsonObject
+    ? (value as JsonObject)
     : {};
 }
 

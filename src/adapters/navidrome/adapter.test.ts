@@ -9,7 +9,7 @@ const PASSWORD = "test-password";
 function response(body: Record<string, unknown>): Response {
   return new Response(
     JSON.stringify({ "subsonic-response": { status: "ok", ...body } }),
-    { status: 200, headers: { "content-type": "application/json" } },
+    { status: 200, headers: { "content-type": "application/json" } }
   );
 }
 
@@ -21,7 +21,7 @@ function errorResponse(code: number, message: string): Response {
         error: { code, message },
       },
     }),
-    { status: 200, headers: { "content-type": "application/json" } },
+    { status: 200, headers: { "content-type": "application/json" } }
   );
 }
 
@@ -58,7 +58,9 @@ describe("NavidromeAdapter", () => {
                 index: [
                   {
                     name: "N",
-                    artist: [{ id: "artist-1", name: "Night Service", albumCount: 2 }],
+                    artist: [
+                      { id: "artist-1", name: "Night Service", albumCount: 2 },
+                    ],
                   },
                 ],
               },
@@ -66,13 +68,17 @@ describe("NavidromeAdapter", () => {
           case "/rest/getPlaylists.view":
             return response({
               playlists: {
-                playlist: [{ id: "playlist-1", name: "Late Shift", songCount: 12 }],
+                playlist: [
+                  { id: "playlist-1", name: "Late Shift", songCount: 12 },
+                ],
               },
             });
           case "/rest/search3.view":
             return response({
               searchResult3: {
-                song: [{ id: "song-1", title: "Afterglow", artist: "Night Service" }],
+                song: [
+                  { id: "song-1", title: "Afterglow", artist: "Night Service" },
+                ],
               },
             });
           default:
@@ -82,7 +88,7 @@ describe("NavidromeAdapter", () => {
     });
 
     await expect(
-      adapter.listLibrary({ mode: "recent", limit: 10, offset: 0 }),
+      adapter.listLibrary({ mode: "recent", limit: 10, offset: 0 })
     ).resolves.toEqual({
       mode: "recent",
       albums: [
@@ -98,7 +104,7 @@ describe("NavidromeAdapter", () => {
       ],
     });
     await expect(
-      adapter.listLibrary({ mode: "artists", limit: 10, offset: 0 }),
+      adapter.listLibrary({ mode: "artists", limit: 10, offset: 0 })
     ).resolves.toEqual({
       mode: "artists",
       artists: [
@@ -111,7 +117,7 @@ describe("NavidromeAdapter", () => {
       ],
     });
     await expect(
-      adapter.listLibrary({ mode: "playlists", limit: 10, offset: 0 }),
+      adapter.listLibrary({ mode: "playlists", limit: 10, offset: 0 })
     ).resolves.toEqual({
       mode: "playlists",
       playlists: [
@@ -124,7 +130,7 @@ describe("NavidromeAdapter", () => {
       ],
     });
     await expect(
-      adapter.listLibrary({ mode: "songs", limit: 10, offset: 0 }),
+      adapter.listLibrary({ mode: "songs", limit: 10, offset: 0 })
     ).resolves.toEqual({
       mode: "songs",
       songs: [
@@ -294,13 +300,13 @@ describe("NavidromeAdapter", () => {
           synced: false,
           lines: [{ text: "A lyric" }],
         },
-      }),
+      })
     );
     expect(new URL(direct.items[0]!.streamUrl).searchParams.get("format")).toBe(
-      "raw",
+      "raw"
     );
     expect(new URL(direct.items[0]!.artworkUrl!).searchParams.get("id")).toBe(
-      "cover-1",
+      "cover-1"
     );
 
     const transcoded = await adapter.getPlaybackQueue({
@@ -338,7 +344,7 @@ describe("NavidromeAdapter", () => {
     });
 
     await expect(
-      adapter.createPlaylist({ name: "Late Shift", songIds: ["song-1"] }),
+      adapter.createPlaylist({ name: "Late Shift", songIds: ["song-1"] })
     ).resolves.toEqual({
       id: "playlist-1",
       name: "Late Shift",
@@ -387,7 +393,9 @@ describe("NavidromeAdapter", () => {
 
     await adapter.listLibrary({ mode: "recent", limit: 1, offset: 0 });
     expect(requested).toHaveLength(2);
-    expect(requested[1]).toContain("https://music.example.com/rest/getAlbumList2.view");
+    expect(requested[1]).toContain(
+      "https://music.example.com/rest/getAlbumList2.view"
+    );
 
     const unauthorized = new NavidromeAdapter({
       baseUrl: "http://navidrome.internal:4533",

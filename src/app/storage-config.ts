@@ -9,7 +9,7 @@ import { writeFileAtomicSync } from "../atomic-write.ts";
 import { LocalFilesProvider } from "../adapters/pipeline/local-files.ts";
 import { OpenListFilesProvider } from "../adapters/pipeline/openlist-files.ts";
 import { WebDavFilesProvider } from "../adapters/pipeline/webdav-files.ts";
-import { thebeUserConfigPath } from "../adapters/pi/config/user-config.ts";
+import { thebeUserConfigPath } from "../adapters/pi/config/provider-config.ts";
 
 const BACKEND_ID = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
 

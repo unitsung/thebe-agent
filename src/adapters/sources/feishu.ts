@@ -5,7 +5,7 @@ import type {
   SourceAdmission,
   Trigger,
 } from "../../agent/sources/types.ts";
-import { key } from "../../agent/tickets/ids.ts";
+import { key } from "../../agent/tickets/helpers.ts";
 
 export const FEISHU_SOURCE_ID = "feishu";
 

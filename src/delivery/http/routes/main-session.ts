@@ -3,10 +3,10 @@ import {
   quiescedWrite,
   type ThebeHttpContext,
 } from "../context.ts";
-import { json } from "../json.ts";
-import { agentError, promptBodyError } from "../parsing/errors.ts";
-import { readPromptBody } from "../parsing/prompt.ts";
-import { PRODUCT_HTTP_PATH, PRODUCT_HTTP_SEGMENT } from "../product-paths.ts";
+import { json } from "../http-helpers.ts";
+import { agentError, promptBodyError } from "../parsing/parsing.ts";
+import { readPromptBody } from "../parsing/parsing.ts";
+import { PRODUCT_HTTP_PATH, PRODUCT_HTTP_SEGMENT } from "../http-helpers.ts";
 
 export async function handleMainSessionRoutes(
   context: ThebeHttpContext

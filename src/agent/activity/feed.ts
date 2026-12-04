@@ -1,5 +1,5 @@
 import type { ProductGoal, ProductGoalStatus } from "../goals/product.ts";
-import type { CapabilityRun } from "../capabilities/invoke.ts";
+import type { CapabilityRun } from "../capabilities/misc.ts";
 import type { ProductWorker } from "../subagents/product.ts";
 import {
   backgroundTaskActivityId,
@@ -98,7 +98,7 @@ export type ActivityFeedFilters = {
 };
 
 export function goalActivityGroup(
-  status: ProductGoalStatus,
+  status: ProductGoalStatus
 ): Exclude<ActivityGroup, "needs_approval"> {
   if (status === "queued" || status === "running" || status === "paused") {
     return "running";
@@ -106,7 +106,9 @@ export function goalActivityGroup(
   return "recent";
 }
 
-export function recordToFeedItem(record: ActivityRecord): ActivityFeedItem | undefined {
+export function recordToFeedItem(
+  record: ActivityRecord
+): ActivityFeedItem | undefined {
   const grouped = assignActivityGroups([record])[0] ?? record;
   if (isPendingApproval(grouped)) {
     return {
@@ -150,7 +152,8 @@ export function goalToFeedItem(goal: ProductGoal): ActivityFeedItem {
 }
 
 export function capabilityRunToFeedItem(run: CapabilityRun): ActivityFeedItem {
-  const group = run.status === "queued" || run.status === "running" ? "running" : "recent";
+  const group =
+    run.status === "queued" || run.status === "running" ? "running" : "recent";
   return {
     type: "run",
     id: run.runId,
@@ -161,7 +164,7 @@ export function capabilityRunToFeedItem(run: CapabilityRun): ActivityFeedItem {
 }
 
 export function workerActivityGroup(
-  status: ProductWorker["status"],
+  status: ProductWorker["status"]
 ): Exclude<ActivityGroup, "needs_approval"> {
   return status === "queued" || status === "running" ? "running" : "recent";
 }
@@ -176,7 +179,9 @@ export function workerToFeedItem(run: ProductWorker): ActivityFeedItem {
   };
 }
 
-export function backgroundTaskToFeedItem(task: ProductBackgroundTask): ActivityFeedItem {
+export function backgroundTaskToFeedItem(
+  task: ProductBackgroundTask
+): ActivityFeedItem {
   return {
     type: "background_task",
     id: backgroundTaskActivityId(task.sessionId, task.id),
@@ -186,16 +191,22 @@ export function backgroundTaskToFeedItem(task: ProductBackgroundTask): ActivityF
   };
 }
 
-export function encodeActivityCursor(item: Pick<ActivityFeedItem, "updatedAt" | "id">): string {
+export function encodeActivityCursor(
+  item: Pick<ActivityFeedItem, "updatedAt" | "id">
+): string {
   return Buffer.from(
     JSON.stringify({ version: 1, updatedAt: item.updatedAt, id: item.id }),
-    "utf8",
+    "utf8"
   ).toString("base64url");
 }
 
-export function decodeActivityCursor(value: string): ActivityCursor | undefined {
+export function decodeActivityCursor(
+  value: string
+): ActivityCursor | undefined {
   try {
-    const parsed = JSON.parse(Buffer.from(value, "base64url").toString("utf8")) as {
+    const parsed = JSON.parse(
+      Buffer.from(value, "base64url").toString("utf8")
+    ) as {
       version?: unknown;
       updatedAt?: unknown;
       id?: unknown;
@@ -224,10 +235,12 @@ export function normalizeActivityLimit(value: number | undefined): number {
 
 export function paginateActivityFeed(
   items: ActivityFeedItem[],
-  options: { limit?: number; cursor?: string } = {},
+  options: { limit?: number; cursor?: string } = {}
 ): ActivityFeedPage {
   const sorted = [...items].sort(compareActivityItems);
-  const cursor = options.cursor ? decodeActivityCursor(options.cursor) : undefined;
+  const cursor = options.cursor
+    ? decodeActivityCursor(options.cursor)
+    : undefined;
   const afterCursor = cursor
     ? sorted.filter((item) => compareActivityItems(item, cursor) > 0)
     : sorted;
@@ -242,13 +255,18 @@ export function paginateActivityFeed(
 
 export function filterActivityFeed(
   items: ActivityFeedItem[],
-  filters: ActivityFeedFilters = {},
+  filters: ActivityFeedFilters = {}
 ): ActivityFeedItem[] {
-  const updatedAfter = filters.updatedAfter ? Date.parse(filters.updatedAfter) : undefined;
-  const updatedBefore = filters.updatedBefore ? Date.parse(filters.updatedBefore) : undefined;
+  const updatedAfter = filters.updatedAfter
+    ? Date.parse(filters.updatedAfter)
+    : undefined;
+  const updatedBefore = filters.updatedBefore
+    ? Date.parse(filters.updatedBefore)
+    : undefined;
   return items.filter((item) => {
     if (filters.source && item.type !== filters.source) return false;
-    if (filters.status && activityFeedItemStatus(item) !== filters.status) return false;
+    if (filters.status && activityFeedItemStatus(item) !== filters.status)
+      return false;
     const updatedAt = Date.parse(item.updatedAt);
     if (updatedAfter !== undefined && updatedAt < updatedAfter) return false;
     if (updatedBefore !== undefined && updatedAt > updatedBefore) return false;
@@ -281,7 +299,7 @@ export function toActivityFeed(
   group?: ActivityGroup,
   capabilityRuns: CapabilityRun[] = [],
   workers: ProductWorker[] = [],
-  backgroundTasks: ProductBackgroundTask[] = [],
+  backgroundTasks: ProductBackgroundTask[] = []
 ): ActivityFeedItem[] {
   const items: ActivityFeedItem[] = [];
   for (const record of records) {
@@ -306,7 +324,7 @@ export function toActivityFeed(
 
 function compareActivityItems(
   left: Pick<ActivityFeedItem, "updatedAt" | "id">,
-  right: Pick<ActivityFeedItem, "updatedAt" | "id">,
+  right: Pick<ActivityFeedItem, "updatedAt" | "id">
 ): number {
   if (left.updatedAt < right.updatedAt) return 1;
   if (left.updatedAt > right.updatedAt) return -1;

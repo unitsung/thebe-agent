@@ -49,8 +49,15 @@ export function createJsonMemoryStore(path: string): AgentMemoryStore {
       // every entry the owner had.
       assertMemoryFileIsReplaceable(path);
       mkdirSync(dirname(path), { recursive: true });
-      const temporaryPath = join(dirname(path), `.${basename(path)}.${process.pid}.${randomUUID()}.tmp`);
-      writeFileSync(temporaryPath, `${JSON.stringify({ user: snapshot.user, notes: snapshot.notes }, null, 2)}\n`, "utf8");
+      const temporaryPath = join(
+        dirname(path),
+        `.${basename(path)}.${process.pid}.${randomUUID()}.tmp`
+      );
+      writeFileSync(
+        temporaryPath,
+        `${JSON.stringify({ user: snapshot.user, notes: snapshot.notes }, null, 2)}\n`,
+        "utf8"
+      );
       renameSync(temporaryPath, path);
     },
   };

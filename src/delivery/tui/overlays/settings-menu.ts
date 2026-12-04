@@ -8,7 +8,7 @@ import {
 import type { PermissionMode, ThinkingLevel } from "../../../agent/index.ts";
 import { chalk, type ThemeName } from "../theme.ts";
 import { THINKING_LEVELS } from "../commands/registry.ts";
-import { insertOverlay, type DismissibleOverlay } from "./base.ts";
+import { insertOverlay, type DismissibleOverlay } from "./primitives.ts";
 
 const defaultSettingsListTheme: SettingsListTheme = {
   label: (text, selected) => (selected ? chalk.bold.cyan(text) : text),

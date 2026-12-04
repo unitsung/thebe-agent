@@ -12,7 +12,7 @@ import {
   activitySummary,
   progressBar,
   progressPercent,
-} from "../display/activity.ts";
+} from "../display/display.ts";
 
 export function renderActivity(
   entry: SubagentActivity,

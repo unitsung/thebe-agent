@@ -2,7 +2,7 @@ import type {
   DownloadItem,
   DownloadProvider,
 } from "../capabilities/pipeline.ts";
-import { key } from "../tickets/ids.ts";
+import { key } from "../tickets/helpers.ts";
 import type { Source, Trigger } from "./types.ts";
 
 export const DOWNLOAD_COMPLETED_SOURCE_ID = "download-completed";

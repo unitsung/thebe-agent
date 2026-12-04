@@ -1,9 +1,9 @@
 import { AUDIT_RESULTS } from "../../../agent/security/audit/audit-log.ts";
 import { agentUnavailable, type ThebeHttpContext } from "../context.ts";
-import { json } from "../json.ts";
-import { agentError, invalidBody, notFound } from "../parsing/errors.ts";
-import { asMember, parseLimit } from "../parsing/query.ts";
-import { PRODUCT_HTTP_PATH } from "../product-paths.ts";
+import { json } from "../http-helpers.ts";
+import { agentError, invalidBody, notFound } from "../parsing/parsing.ts";
+import { asMember, parseLimit } from "../parsing/parsing.ts";
+import { PRODUCT_HTTP_PATH } from "../http-helpers.ts";
 
 export async function handleAuditRoutes(
   context: ThebeHttpContext

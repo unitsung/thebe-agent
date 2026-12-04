@@ -20,8 +20,8 @@ import {
 import { backgroundTaskActivityId } from "../../../agent/background-tasks/product.ts";
 import { toProductWorker } from "../../../agent/subagents/product.ts";
 import { agentUnavailable, type ThebeHttpContext } from "../context.ts";
-import { json } from "../json.ts";
-import { invalidBody } from "../parsing/errors.ts";
+import { json } from "../http-helpers.ts";
+import { invalidBody } from "../parsing/parsing.ts";
 import { approvalEventStream } from "../protocol/sse.ts";
 
 export async function handleActivityRoutes(

@@ -36,7 +36,7 @@ import { loadNotificationChannelConfig } from "../agent/notifications/channel-co
 import type { ThebeAgent } from "../agent/interface.ts";
 import type { ContainerInfoProvider } from "../agent/capabilities/containers.ts";
 import type { AgentRuntime } from "../agent/runtime/interface.ts";
-import { loadThebeUserConfig } from "../adapters/pi/config/user-config.ts";
+import { loadThebeUserConfig } from "../adapters/pi/config/provider-config.ts";
 import {
   selectDeepSeekHarnessModel,
   selectRuntimeBootstrap,

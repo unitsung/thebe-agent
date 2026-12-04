@@ -1,4 +1,4 @@
-import { key } from "../tickets/ids.ts";
+import { key } from "../tickets/helpers.ts";
 import { correlationFor } from "../correlations/store.ts";
 import type { Trigger } from "../sources/types.ts";
 import {

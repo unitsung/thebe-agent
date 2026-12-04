@@ -16,8 +16,8 @@ import {
   redactToolOutput,
   summarizeArgs,
 } from "../../agent/security/redaction.ts";
-import { fenceToolOutput } from "../../agent/security/untrusted-fence.ts";
-import { mcpServerEnv } from "../mcp/env.ts";
+import { fenceToolOutput } from "../../agent/security/session-policies.ts";
+import { mcpServerEnv } from "../mcp/support.ts";
 
 type ToolList = {
   tools: Array<{

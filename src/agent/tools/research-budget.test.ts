@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createResearchBudget, RESEARCH_LIMITS } from "./research-budget.ts";
+import { createResearchBudget, RESEARCH_LIMITS } from "./tool-support.ts";
 
 describe("research budget", () => {
   it("lets the allowed number of different web searches run and skips the next", () => {

@@ -22,7 +22,7 @@ import type {
   ImMediaFetchResult,
   ImSendResult,
 } from "../../agent/im/types.ts";
-import { sanitizeBashEnv } from "../../agent/security/process-env.ts";
+import { sanitizeBashEnv } from "../../agent/security/session-policies.ts";
 
 export const IMESSAGE_MAX_TEXT = 10_000;
 const DEFAULT_RETRY_MS = 3_000;

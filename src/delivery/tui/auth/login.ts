@@ -1,7 +1,7 @@
 import type { TUI } from "../rendering/adapter.ts";
 import type { ThebeAgent } from "../../../agent/index.ts";
 import { chalk } from "../theme.ts";
-import { openBrowser } from "../display/clipboard.ts";
+import { openBrowser } from "../display/display.ts";
 import { attachPromptInput } from "../overlays/index.ts";
 
 export async function runOAuthLogin(
@@ -9,7 +9,7 @@ export async function runOAuthLogin(
   agent: ThebeAgent,
   providerId: string,
   focusBack: unknown,
-  notice: (text: string) => void,
+  notice: (text: string) => void
 ): Promise<boolean> {
   try {
     notice(`initiating OAuth login for ${providerId}...`);
@@ -53,7 +53,8 @@ export async function runOAuthLogin(
 
     const callback = await attachPromptInput(tui, {
       prompt: chalk.cyan(`OAuth callback for ${providerId}: `),
-      placeholder: "waiting for browser callback (or paste redirect URL/code here)",
+      placeholder:
+        "waiting for browser callback (or paste redirect URL/code here)",
       focusBack,
       abortSignal: abortController.signal,
     });
@@ -71,7 +72,7 @@ export async function runOAuthLogin(
       notice(
         callback === null
           ? `OAuth login for ${providerId} cancelled`
-          : `OAuth callback required for ${providerId}`,
+          : `OAuth callback required for ${providerId}`
       );
       return false;
     }
@@ -91,7 +92,7 @@ export async function runOAuthLogin(
     return true;
   } catch (e) {
     notice(
-      `OAuth login error for ${providerId}: ${e instanceof Error ? e.message : String(e)}`,
+      `OAuth login error for ${providerId}: ${e instanceof Error ? e.message : String(e)}`
     );
     return false;
   }

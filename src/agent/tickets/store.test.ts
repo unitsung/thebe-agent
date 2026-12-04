@@ -9,7 +9,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { key } from "./ids.ts";
+import { key } from "./helpers.ts";
 import { createTicketStore, MAX_INPUTS_PER_TICKET } from "./store.ts";
 
 const request = (n: number) => ({

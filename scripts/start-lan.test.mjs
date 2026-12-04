@@ -19,12 +19,14 @@ describe("start:lan helpers", () => {
         ],
         lo0: [{ address: "127.0.0.1", family: 4, internal: true }],
         en1: [{ address: "fe80::1", family: "IPv6", internal: false }],
-      }),
+      })
     ).toEqual(["192.168.5.10"]);
   });
 
   it("parses simple .env.local values and strips matching quotes", () => {
-    expect(parseEnvLocal("# comment\nTHEBE_TOKEN='secret'\nTHEBE_PORT=9000")).toEqual({
+    expect(
+      parseEnvLocal("# comment\nTHEBE_TOKEN='secret'\nTHEBE_PORT=9000")
+    ).toEqual({
       THEBE_TOKEN: "secret",
       THEBE_PORT: "9000",
     });
@@ -37,7 +39,7 @@ describe("start:lan helpers", () => {
         localEnv: {},
         addresses: ["192.168.5.10"],
         tokenFactory: () => "thebe-test",
-      }),
+      })
     ).toEqual({
       advertisedHost: "192.168.5.10",
       host: "0.0.0.0",
@@ -62,7 +64,7 @@ describe("start:lan helpers", () => {
         },
         addresses: ["192.168.5.10"],
         tokenFactory: () => "unused",
-      }),
+      })
     ).toMatchObject({
       advertisedHost: "100.64.0.2",
       allowedHosts: "100.64.0.2,thebe.local",
@@ -78,7 +80,7 @@ describe("start:lan helpers", () => {
         localEnv: {},
         addresses: ["192.168.5.10"],
         tokenFactory: () => "thebe-test",
-      }).allowedHosts,
+      }).allowedHosts
     ).toBe("192.168.5.10,100.64.0.2");
   });
 
@@ -86,7 +88,10 @@ describe("start:lan helpers", () => {
     const directory = mkdtempSync(join(tmpdir(), "thebe-start-lan-"));
     const path = join(directory, ".env.local");
     try {
-      writeFileSync(path, "ARCANE_BASE_URL=http://127.0.0.1:3552\nTHEBE_TOKEN=\n");
+      writeFileSync(
+        path,
+        "ARCANE_BASE_URL=http://127.0.0.1:3552\nTHEBE_TOKEN=\n"
+      );
       expect(persistToken("thebe-first", path)).toBe(true);
       expect(persistToken("thebe-second", path)).toBe(true);
       const text = readFileSync(path, "utf8");

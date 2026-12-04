@@ -12,7 +12,7 @@ import type { AgentContext } from "../internal/context.ts";
 import {
   toProductPendingPermission,
   type ProductPendingPermission,
-} from "../security/pending-permission.ts";
+} from "../security/permissions.ts";
 
 type SessionCreateInput = {
   title?: string;

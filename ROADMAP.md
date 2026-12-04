@@ -1,4 +1,4 @@
-# Thebe Core — Roadmap
+# Thebe Agent — Roadmap
 
 > 中文速览：这是 Core 的路线图。0.1.0 已交付见 **Shipped**；0.1.0 后已接受的能力见
 > **Accepted after 0.1.0**；首个 beta 待办见 **Next**；内测后见 **Later**；已识别但未排期的

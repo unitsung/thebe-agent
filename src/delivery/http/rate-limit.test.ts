@@ -3,7 +3,7 @@ import {
   DEFAULT_MCP_RATE_LIMIT,
   createRateLimiter,
   mcpRateLimitFromEnv,
-} from "./rate-limit.ts";
+} from "./http-helpers.ts";
 
 describe("createRateLimiter", () => {
   it("lets a caller through up to the limit, then says how long to wait", () => {

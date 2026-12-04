@@ -21,14 +21,14 @@ import type { ServiceAPIProvider } from "./capabilities/service-api.ts";
 import type { GoalSchedule, GoalScheduleInput } from "./schedules/types.ts";
 import type { NavidromeProvider } from "./capabilities/navidrome.ts";
 import type { PipelineProviders } from "./tools/pipeline-tools.ts";
-import type { MusicResearchProvider } from "./capabilities/music-research.ts";
+import type { MusicResearchProvider } from "./capabilities/misc.ts";
 import type { MusicSourcesProvider } from "./capabilities/music-sources.ts";
-import type { WebSearchProvider } from "./capabilities/web-search.ts";
+import type { WebSearchProvider } from "./capabilities/misc.ts";
 import type {
   MediaLibraryProvider,
   PhotoLibraryProvider,
 } from "./capabilities/media.ts";
-import type { StrmRepairProvider } from "./capabilities/strm.ts";
+import type { StrmRepairProvider } from "./capabilities/misc.ts";
 import type { AgentSessionMeta } from "./store.ts";
 import type { GoalEvent } from "./goals/runner.ts";
 import type { SkillInfo } from "./extensions/skills.ts";
@@ -42,8 +42,8 @@ import type {
   CapabilityInvokeInput,
   CapabilityInvokeResult,
   CapabilityRun,
-} from "./capabilities/invoke.ts";
-import type { ProductPendingPermission } from "./security/pending-permission.ts";
+} from "./capabilities/misc.ts";
+import type { ProductPendingPermission } from "./security/permissions.ts";
 import type {
   AuditPage,
   AuditRecord,
@@ -581,7 +581,7 @@ export interface ThebeAgent {
   listTicketTasks(): Promise<TicketTaskView[]>;
   getTicketLog(
     id: string
-  ): Promise<import("./tickets/log.ts").TicketExecutionLog | undefined>;
+  ): Promise<import("./tickets/helpers.ts").TicketExecutionLog | undefined>;
   getTicketForGoal(goalId: string): Promise<Ticket | undefined>;
   /** Delegate one direct Ticket and Goal from the person-facing HTTP API. Idempotent by key. */
   delegateTicket(

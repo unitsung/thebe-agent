@@ -21,9 +21,7 @@ export function handleHelpCommand(host: SlashHost, name: string): boolean {
           c.aliases && c.aliases.length > 0
             ? ` (${c.aliases.map((a) => `/${a}`).join(", ")})`
             : "";
-        lines.push(
-          `  /${c.name.padEnd(12)} — ${c.description ?? ""}${alias}`,
-        );
+        lines.push(`  /${c.name.padEnd(12)} — ${c.description ?? ""}${alias}`);
       }
     }
     notice(lines.join("\n"));

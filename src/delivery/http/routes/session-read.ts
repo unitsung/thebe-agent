@@ -1,11 +1,11 @@
 import type { ThebeHttpContext } from "../context.ts";
-import { json } from "../json.ts";
-import { parseLimit, parseLogCursor } from "../parsing/query.ts";
+import { json } from "../http-helpers.ts";
+import { parseLimit, parseLogCursor } from "../parsing/parsing.ts";
 import { sessionLogStream } from "../protocol/sse.ts";
 
 /** Session listing, inspection, transcript, event, and export queries. */
 export async function handleSessionRead(
-  context: ThebeHttpContext,
+  context: ThebeHttpContext
 ): Promise<Response | undefined> {
   const { request, url, parts, agent } = context;
   if (!agent || parts[0] !== "v1" || parts[1] !== "session") {
@@ -50,7 +50,10 @@ export async function handleSessionRead(
       return sessionLogStream(agent, id, request, afterResult.after);
     }
     const events = agent.events(id);
-    return json({ events: events.slice(afterResult.after), next: events.length });
+    return json({
+      events: events.slice(afterResult.after),
+      next: events.length,
+    });
   }
   if (method === "GET" && action === "context") {
     return json(await agent.getContext(id));
@@ -72,12 +75,16 @@ export async function handleSessionRead(
       id,
       "git diff --no-ext-diff --no-color -- .",
       undefined,
-      { excludeFromContext: true },
+      { excludeFromContext: true }
     );
     if (result.cancelled) {
       return json(
-        { ok: false, code: "diff_cancelled", error: "workspace diff was cancelled" },
-        409,
+        {
+          ok: false,
+          code: "diff_cancelled",
+          error: "workspace diff was cancelled",
+        },
+        409
       );
     }
     if (result.exitCode !== undefined && result.exitCode !== 0) {
@@ -87,7 +94,7 @@ export async function handleSessionRead(
           code: "diff_unavailable",
           error: result.output.trim() || "workspace is not a git repository",
         },
-        501,
+        501
       );
     }
     return json({ diff: result.output, workspacePath: agent.workspacePath });
@@ -107,7 +114,7 @@ function decodePathPart(value: string | undefined): string | undefined {
 async function readMessages(
   agent: NonNullable<ThebeHttpContext["agent"]>,
   id: string,
-  url: URL,
+  url: URL
 ): Promise<Response> {
   const messages = await agent.loadMessages(id);
   const limitResult = parseLimit(url.searchParams.get("limit"));
@@ -147,7 +154,7 @@ async function readMessages(
 async function exportSession(
   agent: NonNullable<ThebeHttpContext["agent"]>,
   id: string,
-  format: string | null,
+  format: string | null
 ): Promise<Response> {
   const exported = await agent.exportSession(id);
   if (format === "jsonl") {
@@ -165,7 +172,8 @@ async function exportSession(
         "content-type": "text/html",
         "content-disposition": `attachment; filename="session-${id}.html"`,
         "x-content-type-options": "nosniff",
-        "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'",
+        "content-security-policy":
+          "default-src 'none'; style-src 'unsafe-inline'",
       },
     });
   }
@@ -178,6 +186,6 @@ async function exportSession(
 function notImplemented(message: string): Response {
   return json(
     { ok: false, code: "feature_not_implemented", error: message },
-    501,
+    501
   );
 }

@@ -26,10 +26,10 @@ import {
 } from "../runtime/index.ts";
 import { createStreamGuard } from "../../agent/security/stream-guard/stream-guard.ts";
 import { commandGuardPreflight } from "../security/command-risk.ts";
-import { acceptEditsApproves } from "../security/accept-edits.ts";
+import { acceptEditsApproves } from "../security/session-policies.ts";
 import { buildIsolationReport } from "../security/isolation.ts";
-import { remoteBashAllowed as remoteBashHostAllowed } from "../security/remote-bash.ts";
-import { mcpWritesAllowed as mcpWritesHostAllowed } from "../security/mcp-writes.ts";
+import { remoteBashAllowed as remoteBashHostAllowed } from "../security/session-policies.ts";
+import { mcpWritesAllowed as mcpWritesHostAllowed } from "../security/session-policies.ts";
 import {
   resolveHostSecurity,
   sandboxForcedOff,
@@ -42,12 +42,12 @@ import {
   parseNetworkHostList,
   setNetworkAllowlist,
 } from "../security/network-policy.ts";
-import { createContainerTools } from "../../agent/tools/container-tools.ts";
-import { createNavidromeTools } from "../../agent/tools/navidrome-tools.ts";
-import { createMusicResearchTools } from "../tools/music-research-tools.ts";
+import { createContainerTools } from "../tools/misc-tools.ts";
+import { createNavidromeTools } from "../tools/navidrome-tools.ts";
+import { createMusicResearchTools } from "../tools/music-sources-tools.ts";
 import { createMusicSourcesTools } from "../tools/music-sources-tools.ts";
 import {} from "../capabilities/music-sources.ts";
-import { createWebSearchTools } from "../tools/web-search-tools.ts";
+import { createWebSearchTools } from "../tools/misc-tools.ts";
 import { createServiceAPITools } from "../tools/service-api-tools.ts";
 import {
   allPipelineToolNames,
@@ -82,9 +82,9 @@ import {
   type ThebePromptResult,
 } from "../types.ts";
 import { wrapCustomTools } from "../../agent/tools/wrapped-tool.ts";
-import { createResearchBudget } from "../../agent/tools/research-budget.ts";
+import { createResearchBudget } from "../tools/tool-support.ts";
 import { createRuntimeMcpOptions } from "../tools/mcp-tools.ts";
-import { createCoreEventTools } from "../tools/core-event-tools.ts";
+import { createCoreEventTools } from "../tools/misc-tools.ts";
 import type { CreateThebeAgentOptions } from "../interface.ts";
 import { createAutoSummary } from "./auto-summary.ts";
 import {
@@ -100,12 +100,12 @@ import {
   DEFAULT_SESSION_IDLE_TIMEOUT_MS,
 } from "./session-registry.ts";
 import { createSessionState } from "./session-state.ts";
-import { cardCatalogPrompt } from "../capabilities/cards.ts";
+import { cardCatalogPrompt } from "../capabilities/misc.ts";
 import type { OpenedSession } from "./session-state.ts";
 import {
   createWorkspaceAccessPolicy,
   WORKSPACE_READ_TOOLS,
-} from "../security/workspace-policy.ts";
+} from "../security/permissions.ts";
 import {
   applyMemoryOperations,
   emptyMemory,

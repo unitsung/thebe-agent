@@ -49,7 +49,7 @@ import {
 import {
   STRM_REPAIR_CAPABILITY_ID,
   type StrmRepairRequest,
-} from "../capabilities/strm.ts";
+} from "../capabilities/misc.ts";
 import {
   CAPABILITY_INVOKE_MODE_BACKGROUND,
   CAPABILITY_INVOKE_MODE_DIRECT,
@@ -62,11 +62,11 @@ import {
   type CapabilityInvokeInput,
   type CapabilityInvokeResult,
   type CapabilityRun,
-} from "../capabilities/invoke.ts";
+} from "../capabilities/misc.ts";
 import { createCapabilityRunStore } from "../capabilities/runs.ts";
 import type { ArtifactStore } from "../artifacts/store.ts";
 import { redactToolOutput } from "../security/redaction.ts";
-import { REMOTE_BASH_OUTPUT_LIMIT } from "../security/remote-bash.ts";
+import { REMOTE_BASH_OUTPUT_LIMIT } from "../security/session-policies.ts";
 import {
   toProductBackgroundTask,
   providerBackgroundTaskSessionId,

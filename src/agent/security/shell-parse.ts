@@ -48,14 +48,18 @@ export function shellScriptOf(argv: readonly string[]): string | undefined {
   const [shell, flag, script] = argv as [string, string, string];
   if (flag !== "-lc" && flag !== "-c") return undefined;
   const name = shell.split("/").pop();
-  return name === "bash" || name === "zsh" || name === "sh" ? script : undefined;
+  return name === "bash" || name === "zsh" || name === "sh"
+    ? script
+    : undefined;
 }
 
 /**
  * The statically known words of every command in `script`, or `undefined` when the script does not
  * parse cleanly (the caller must not treat that as safe).
  */
-export async function literalCommands(script: string): Promise<string[][] | undefined> {
+export async function literalCommands(
+  script: string
+): Promise<string[][] | undefined> {
   const tree = (await bashParser()).parse(script);
   if (!tree || tree.rootNode.hasError) return undefined;
   const commands: string[][] = [];
@@ -129,7 +133,8 @@ function doubleQuoted(node: Node): string | undefined {
     if (part?.type !== "string_content") return undefined;
   }
   const raw = node.text;
-  if (raw.length < 2 || !raw.startsWith('"') || !raw.endsWith('"')) return undefined;
+  if (raw.length < 2 || !raw.startsWith('"') || !raw.endsWith('"'))
+    return undefined;
   const stripped = raw.slice(1, -1);
   // Double quotes keep escape removal, so only contents spelled literally are accepted.
   return /\\[$`"\\\n]/.test(stripped) ? undefined : stripped;
