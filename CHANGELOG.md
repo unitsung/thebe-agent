@@ -195,6 +195,9 @@ All notable changes to Thebe Core are documented here. The format is based on
 - CI runs again on every push to `dev`, and the container job runs the restored
   `scripts/check-pi-resolution.mjs` against the pruned production install, so a pi-ai layout
   change fails the build instead of the release.
+- LINE notifications treat a repeated `X-Line-Retry-Key` (`409 Conflict`) as already delivered,
+  Discord notifications honour the `retry_after` body field on `429`, and the WhatsApp Cloud API
+  defaults to Graph `v26.0` instead of the retired `v20.0`.
 
 ### Added
 

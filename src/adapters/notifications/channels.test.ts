@@ -399,7 +399,7 @@ describe("WhatsApp notification adapter", () => {
       status: "sent",
     });
     expect(calls[0]!.url).toBe(
-      "https://graph.facebook.com/v20.0/123456789/messages"
+      "https://graph.facebook.com/v26.0/123456789/messages"
     );
     expect(headers(calls[0]!).authorization).toBe(`Bearer ${TOKEN}`);
     expect(jsonBody(calls[0]!)).toMatchObject({
