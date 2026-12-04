@@ -841,6 +841,16 @@ body {
   color: #36206b;
 }
 
+.app-icon[data-app="schedules"] {
+  background: linear-gradient(145deg, #ffd8cc, #f59a7a);
+  color: #6b2410;
+}
+
+.app-icon[data-app="memory"] {
+  background: linear-gradient(145deg, #c7f0ff, #6bc5f2);
+  color: #0e4a6b;
+}
+
 .app-icon[data-app="doctor"] {
   background: linear-gradient(145deg, #fff0bc, #f3ca77);
   color: #61430c;
@@ -849,6 +859,53 @@ body {
 .app-icon[data-app="settings"] {
   background: linear-gradient(145deg, #dbe6ff, #9db6fb);
   color: #26407f;
+}
+
+.app-icon-launchpad {
+  background: linear-gradient(145deg, #f6f8ff, #d9e2f8);
+  color: #2c3556;
+}
+
+.launchpad-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 6px);
+  grid-template-rows: repeat(3, 6px);
+  gap: 3px;
+}
+
+.launchpad-grid i {
+  display: block;
+  width: 6px;
+  height: 6px;
+  border-radius: 2px;
+}
+
+.launchpad-grid i:nth-child(1) {
+  background: #ff6b9d;
+}
+.launchpad-grid i:nth-child(2) {
+  background: #ff9f43;
+}
+.launchpad-grid i:nth-child(3) {
+  background: #feca57;
+}
+.launchpad-grid i:nth-child(4) {
+  background: #1dd1a1;
+}
+.launchpad-grid i:nth-child(5) {
+  background: #48dbfb;
+}
+.launchpad-grid i:nth-child(6) {
+  background: #54a0ff;
+}
+.launchpad-grid i:nth-child(7) {
+  background: #a29bfe;
+}
+.launchpad-grid i:nth-child(8) {
+  background: #ff79c6;
+}
+.launchpad-grid i:nth-child(9) {
+  background: #6c5ce7;
 }
 
 /* Non-fixed macOS-style bottom Dock in normal flex flow */
@@ -897,6 +954,200 @@ body {
   border-radius: 12px;
   background: transparent;
   cursor: pointer;
+  transition: margin 110ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dock-item.is-dragging {
+  opacity: 0.45;
+}
+
+.dock-item.is-drop-target::before {
+  content: "";
+  position: absolute;
+  left: -6px;
+  top: 4px;
+  bottom: 4px;
+  width: 2px;
+  border-radius: 2px;
+  background: #ffb6e4;
+}
+
+/* macOS Launchpad / Start Panel overlay */
+.start-panel-backdrop {
+  position: fixed;
+  inset: var(--statusbar-h) 0 var(--dock-wrap-h) 0;
+  z-index: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 20px;
+  background: rgba(20, 14, 42, 0.46);
+  backdrop-filter: blur(26px);
+  animation: start-fade-in 160ms ease;
+}
+
+@keyframes start-fade-in {
+  from {
+    opacity: 0;
+    transform: scale(1.02);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.start-panel {
+  width: min(740px, 100%);
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 24px 26px 18px;
+  border-radius: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(32, 23, 56, 0.72);
+  box-shadow: 0 24px 72px rgba(10, 6, 28, 0.52);
+  color: #fff6ff;
+  overflow: auto;
+}
+
+.start-panel-search {
+  max-width: 360px;
+  width: 100%;
+  margin: 0 auto;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow: 0 4px 16px rgba(10, 6, 28, 0.22);
+}
+
+.start-panel-empty {
+  padding: 40px 0;
+  text-align: center;
+  font-size: 14px;
+  color: rgba(255, 240, 255, 0.72);
+}
+
+.start-panel-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 14px;
+}
+
+.start-app-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 10px 10px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.06);
+  transition:
+    background 140ms ease,
+    border-color 140ms ease,
+    transform 140ms ease;
+}
+
+.start-app-card:hover {
+  background: rgba(255, 255, 255, 0.13);
+  border-color: rgba(255, 255, 255, 0.22);
+  transform: translateY(-2px);
+}
+
+.start-app-launch {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.start-app-icon-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.start-app-running {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #34d399;
+  border: 2px solid #231840;
+}
+
+.start-app-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: #fff8ff;
+}
+
+.start-app-desc {
+  font-size: 11px;
+  line-height: 1.4;
+  color: rgba(244, 230, 255, 0.72);
+  text-align: center;
+}
+
+.start-app-pin {
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: transparent;
+  color: rgba(255, 240, 255, 0.85);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  transition:
+    background 140ms ease,
+    border-color 140ms ease;
+}
+
+.start-app-pin:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.start-app-pin.is-pinned {
+  border-color: rgba(255, 182, 228, 0.45);
+  background: rgba(255, 182, 228, 0.18);
+  color: #ffd9f0;
+}
+
+.start-panel-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.start-foot-link {
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: rgba(255, 242, 255, 0.9);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background 140ms ease,
+    color 140ms ease;
+}
+
+.start-foot-link:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
 }
 
 .dock-item:focus-visible {

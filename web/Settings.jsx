@@ -22,7 +22,9 @@ export function Settings({
   bodyProps,
   apps,
   dockPrefs,
+  recentApps,
   onChangeDockPrefs,
+  onClearRecent,
   requestedTab,
 }) {
   const [active, setActive] = useState("general");
@@ -58,7 +60,9 @@ export function Settings({
                 client={client}
                 apps={apps}
                 dockPrefs={dockPrefs}
+                recentApps={recentApps}
                 onChangeDockPrefs={onChangeDockPrefs}
+                onClearRecent={onClearRecent}
               />
             ) : null}
           </TabPane>

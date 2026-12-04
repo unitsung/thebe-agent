@@ -1,11 +1,14 @@
 const TOKEN_KEY = "thebe.agent.token";
 const DOCK_PREFS_KEY = "thebe.desktop.dockPrefs.v1";
+const RECENT_APPS_KEY = "thebe.desktop.recentApps.v1";
 const CHAT_PREFS_KEY = "thebe.agent.chat";
 
 export const DEFAULT_DOCK_PREFS = {
   pinned: ["chat", "tickets", "skills", "settings"],
+  showStartPanel: true,
   showDesktopButton: false,
   showRecent: true,
+  maxRecent: 3,
   magnification: true,
   minimizeEffect: "genie",
 };
@@ -42,8 +45,19 @@ export function loadDockPrefs(validAppIds) {
           (id, idx, arr) => valid.has(id) && arr.indexOf(id) === idx
         )
       : [...DEFAULT_DOCK_PREFS.pinned];
+    const maxRecent =
+      typeof parsed.maxRecent === "number" &&
+      Number.isInteger(parsed.maxRecent) &&
+      parsed.maxRecent >= 1 &&
+      parsed.maxRecent <= 5
+        ? parsed.maxRecent
+        : DEFAULT_DOCK_PREFS.maxRecent;
     return {
       pinned,
+      showStartPanel:
+        typeof parsed.showStartPanel === "boolean"
+          ? parsed.showStartPanel
+          : DEFAULT_DOCK_PREFS.showStartPanel,
       showDesktopButton:
         typeof parsed.showDesktopButton === "boolean"
           ? parsed.showDesktopButton
@@ -52,6 +66,7 @@ export function loadDockPrefs(validAppIds) {
         typeof parsed.showRecent === "boolean"
           ? parsed.showRecent
           : DEFAULT_DOCK_PREFS.showRecent,
+      maxRecent,
       magnification:
         typeof parsed.magnification === "boolean"
           ? parsed.magnification
@@ -66,6 +81,29 @@ export function loadDockPrefs(validAppIds) {
 export function saveDockPrefs(prefs) {
   try {
     localStorage.setItem(DOCK_PREFS_KEY, JSON.stringify(prefs));
+  } catch {
+    // Ignore storage failures.
+  }
+}
+
+export function loadRecentApps(validAppIds) {
+  const valid = new Set(validAppIds);
+  try {
+    const raw = localStorage.getItem(RECENT_APPS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (id, idx, arr) => valid.has(id) && arr.indexOf(id) === idx
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function saveRecentApps(ids) {
+  try {
+    localStorage.setItem(RECENT_APPS_KEY, JSON.stringify(ids));
   } catch {
     // Ignore storage failures.
   }

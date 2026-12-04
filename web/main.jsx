@@ -16,13 +16,16 @@ import { Memory } from "./Memory.jsx";
 import { Schedules } from "./Schedules.jsx";
 import { Settings } from "./Settings.jsx";
 import { Skills } from "./Skills.jsx";
+import { StartPanel } from "./StartPanel.jsx";
 import { StatusBar } from "./StatusBar.jsx";
 import { Tickets } from "./Tickets.jsx";
 import {
   clearSavedToken,
   loadDockPrefs,
+  loadRecentApps,
   loadSavedToken,
   saveDockPrefs,
+  saveRecentApps,
   saveToken,
 } from "./desktop-prefs.js";
 import { useHostTelemetry } from "./telemetry-hook.js";
@@ -580,9 +583,10 @@ function Desktop({ connection, onDisconnect }) {
     () => smallScreen.matches
   );
   const [opened, setOpened] = useState([]);
-  const [recent, setRecent] = useState([]);
+  const [recent, setRecent] = useState(() => loadRecentApps(APP_IDS));
   const [chatVisited, setChatVisited] = useState(false);
   const [visible, setVisible] = useState([]);
+  const [startPanelOpen, setStartPanelOpen] = useState(false);
   const [focusRequest, setFocusRequest] = useState(null);
   const [settingsTabReq, setSettingsTabReq] = useState(null);
   const [dockPrefs, setDockPrefs] = useState(() => loadDockPrefs(APP_IDS));
@@ -594,6 +598,14 @@ function Desktop({ connection, onDisconnect }) {
   function updateDockPrefs(next) {
     setDockPrefs(next);
     saveDockPrefs(next);
+  }
+
+  function updateRecent(updater) {
+    setRecent((items) => {
+      const next = typeof updater === "function" ? updater(items) : updater;
+      saveRecentApps(next);
+      return next;
+    });
   }
 
   function togglePin(id) {
@@ -616,16 +628,36 @@ function Desktop({ connection, onDisconnect }) {
     updateDockPrefs({ ...dockPrefs, pinned: nextPinned });
   }
 
+  function reorderPinned(sourceId, targetId) {
+    const from = dockPrefs.pinned.indexOf(sourceId);
+    const to = dockPrefs.pinned.indexOf(targetId);
+    if (from < 0 || to < 0 || from === to) return;
+    const nextPinned = [...dockPrefs.pinned];
+    const [moved] = nextPinned.splice(from, 1);
+    nextPinned.splice(to, 0, moved);
+    updateDockPrefs({ ...dockPrefs, pinned: nextPinned });
+  }
+
+  function removeRecent(id) {
+    updateRecent((items) => items.filter((item) => item !== id));
+  }
+
+  function clearRecent() {
+    updateRecent([]);
+  }
+
   function activate(id) {
+    setStartPanelOpen(false);
     setVisible((items) =>
       items.at(-1) === id ? items : [...items.filter((item) => item !== id), id]
     );
   }
 
   function show(id) {
+    setStartPanelOpen(false);
     setOpened((items) => (items.includes(id) ? items : [...items, id]));
-    setRecent((items) =>
-      [id, ...items.filter((item) => item !== id)].slice(0, 4)
+    updateRecent((items) =>
+      [id, ...items.filter((item) => item !== id)].slice(0, 6)
     );
     if (id === "chat") setChatVisited(true);
     activate(id);
@@ -679,7 +711,9 @@ function Desktop({ connection, onDisconnect }) {
           bodyProps={bodyProps}
           apps={apps}
           dockPrefs={dockPrefs}
+          recentApps={recent}
           onChangeDockPrefs={updateDockPrefs}
+          onClearRecent={clearRecent}
           requestedTab={settingsTabReq}
         />
       );
@@ -691,10 +725,13 @@ function Desktop({ connection, onDisconnect }) {
     <div className="desktop-shell">
       <StatusBar
         client={client}
-        activeTitle={activeApp?.name ?? "桌面"}
+        activeTitle={startPanelOpen ? "启动台" : (activeApp?.name ?? "桌面")}
         metrics={metrics}
         history={history}
-        onShowDesktop={() => setVisible([])}
+        onShowDesktop={() => {
+          setStartPanelOpen(false);
+          setVisible([]);
+        }}
         onOpenDockSettings={openDockSettings}
         onOpenNotificationSettings={openNotificationSettings}
         onDisconnect={onDisconnect}
@@ -733,6 +770,18 @@ function Desktop({ connection, onDisconnect }) {
           </Window>
         ))}
       </main>
+      <StartPanel
+        open={startPanelOpen}
+        apps={apps}
+        renderIcon={(id) => <AppIcon id={id} />}
+        opened={opened}
+        pinned={dockPrefs.pinned}
+        onLaunch={show}
+        onTogglePin={togglePin}
+        onShowDesktop={() => setVisible([])}
+        onOpenDockSettings={openDockSettings}
+        onClose={() => setStartPanelOpen(false)}
+      />
       <Dock
         apps={apps}
         renderIcon={(id) => <AppIcon id={id} />}
@@ -740,13 +789,21 @@ function Desktop({ connection, onDisconnect }) {
         opened={opened}
         recent={recent}
         active={active}
+        startPanelOpen={startPanelOpen}
         mobile={mobile}
-        onShowDesktop={() => setVisible([])}
+        onToggleStartPanel={() => setStartPanelOpen((prev) => !prev)}
+        onShowDesktop={() => {
+          setStartPanelOpen(false);
+          setVisible([]);
+        }}
         onShowApp={show}
         onMinimizeApp={(id) => hide(id, false)}
         onCloseApp={(id) => hide(id, true)}
         onTogglePin={togglePin}
         onMovePinned={movePinned}
+        onReorderPinned={reorderPinned}
+        onRemoveRecent={removeRecent}
+        onClearRecent={clearRecent}
         onOpenDockSettings={openDockSettings}
       />
     </div>

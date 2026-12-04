@@ -8,10 +8,28 @@ function computeMagnifyScale(pointerX, el) {
   const rect = el.getBoundingClientRect();
   const center = rect.left + rect.width / 2;
   const dist = Math.abs(pointerX - center);
-  const radius = 128;
+  const radius = 132;
   if (dist >= radius) return 1;
   const wave = Math.cos((dist / radius) * (Math.PI / 2));
-  return 1 + 0.34 * wave * wave;
+  return 1 + 0.36 * wave * wave;
+}
+
+function StartPanelIcon() {
+  return (
+    <span className="app-icon app-icon-launchpad" aria-hidden="true">
+      <span className="launchpad-grid">
+        <i />
+        <i />
+        <i />
+        <i />
+        <i />
+        <i />
+        <i />
+        <i />
+        <i />
+      </span>
+    </span>
+  );
 }
 
 function DockContextMenu({ menu, onClose, actions }) {
@@ -34,7 +52,7 @@ function DockContextMenu({ menu, onClose, actions }) {
     };
   }, [onClose]);
 
-  const left = Math.max(8, Math.min(menu.x, window.innerWidth - 196));
+  const left = Math.max(8, Math.min(menu.x, window.innerWidth - 204));
   const bottom = Math.max(12, window.innerHeight - menu.y + 8);
 
   return createPortal(
@@ -104,7 +122,7 @@ function DockContextMenu({ menu, onClose, actions }) {
           onClose();
         }}
       >
-        {menu.isPinned ? "从程序坞取消固定" : "固定到程序坞左侧"}
+        {menu.isPinned ? "从程序坞移除固定" : "在程序坞中保留"}
       </button>
       {menu.isPinned && menu.canMoveLeft ? (
         <button
@@ -132,6 +150,32 @@ function DockContextMenu({ menu, onClose, actions }) {
           向右移动
         </button>
       ) : null}
+      {!menu.isPinned && !menu.isOpen ? (
+        <button
+          type="button"
+          role="menuitem"
+          className="dock-ctx-item"
+          onClick={() => {
+            actions.removeRecent(menu.app.id);
+            onClose();
+          }}
+        >
+          从最近应用中移除
+        </button>
+      ) : null}
+      {!menu.isPinned && menu.hasClearableRecent ? (
+        <button
+          type="button"
+          role="menuitem"
+          className="dock-ctx-item"
+          onClick={() => {
+            actions.clearRecent();
+            onClose();
+          }}
+        >
+          清空最近应用
+        </button>
+      ) : null}
       <div className="dock-ctx-sep" />
       <button
         type="button"
@@ -156,39 +200,67 @@ export function Dock({
   opened,
   recent,
   active,
+  startPanelOpen,
   mobile,
+  onToggleStartPanel,
   onShowDesktop,
   onShowApp,
   onMinimizeApp,
   onCloseApp,
   onTogglePin,
   onMovePinned,
+  onReorderPinned,
+  onRemoveRecent,
+  onClearRecent,
   onOpenDockSettings,
 }) {
   const [pointerX, setPointerX] = useState(null);
   const [menu, setMenu] = useState(null);
+  const [dragId, setDragId] = useState(null);
+  const [dropTargetId, setDropTargetId] = useState(null);
   const itemRefs = useRef(new Map());
 
   const appById = new Map(apps.map((item) => [item.id, item]));
   const pinnedApps = prefs.pinned.map((id) => appById.get(id)).filter(Boolean);
   const pinnedSet = new Set(prefs.pinned);
 
-  const recentIds = prefs.showRecent
-    ? [...new Set([...opened, ...recent])].filter(
-        (id) => !pinnedSet.has(id) && appById.has(id)
-      )
+  const openUnpinned = opened.filter(
+    (id) => !pinnedSet.has(id) && appById.has(id)
+  );
+  const closedRecent = prefs.showRecent
+    ? recent
+        .filter(
+          (id) =>
+            !pinnedSet.has(id) && !openUnpinned.includes(id) && appById.has(id)
+        )
+        .slice(0, Math.max(0, (prefs.maxRecent ?? 3) - openUnpinned.length))
     : [];
+  const recentIds = [...openUnpinned, ...closedRecent];
   const recentApps = recentIds.map((id) => appById.get(id));
 
-  const useMagnify = prefs.magnification && !mobile;
+  const useMagnify = prefs.magnification && !mobile && !dragId;
+
+  function magnifyMotion(refKey) {
+    const scale = useMagnify
+      ? computeMagnifyScale(pointerX, itemRefs.current.get(refKey))
+      : 1;
+    const lift = scale > 1 ? -(scale - 1) * 28 : 0;
+    const spread = scale > 1 ? (scale - 1) * 14 : 0;
+    return {
+      itemStyle:
+        spread > 0 ? { marginInline: `${spread.toFixed(1)}px` } : undefined,
+      stageStyle: useMagnify
+        ? {
+            transform: `translateY(${lift.toFixed(1)}px) scale(${scale.toFixed(3)})`,
+          }
+        : undefined,
+    };
+  }
 
   function renderDockButton(app, isPinned, pinnedIndex) {
     const isOpen = opened.includes(app.id);
-    const isActive = active === app.id;
-    const scale = useMagnify
-      ? computeMagnifyScale(pointerX, itemRefs.current.get(app.id))
-      : 1;
-    const lift = scale > 1 ? -(scale - 1) * 26 : 0;
+    const isActive = active === app.id && !startPanelOpen;
+    const { itemStyle, stageStyle } = magnifyMotion(app.id);
 
     return (
       <Tooltip key={app.id} content={app.name}>
@@ -199,11 +271,41 @@ export function Dock({
           }}
           id={`dock-${app.id}`}
           type="button"
-          className="dock-item"
+          className={`dock-item${dragId === app.id ? " is-dragging" : ""}${dropTargetId === app.id ? " is-drop-target" : ""}`}
+          style={itemStyle}
+          draggable={isPinned && !mobile}
           aria-label={`切换到${app.name}`}
           aria-current={isActive ? "true" : undefined}
           data-open={isOpen}
           data-pinned={isPinned}
+          onDragStart={(event) => {
+            if (!isPinned || mobile) return;
+            setDragId(app.id);
+            setPointerX(null);
+            event.dataTransfer.effectAllowed = "move";
+            event.dataTransfer.setData("text/plain", app.id);
+          }}
+          onDragOver={(event) => {
+            if (!isPinned || !dragId || dragId === app.id) return;
+            event.preventDefault();
+            event.dataTransfer.dropEffect = "move";
+            setDropTargetId(app.id);
+          }}
+          onDragLeave={() => {
+            if (dropTargetId === app.id) setDropTargetId(null);
+          }}
+          onDrop={(event) => {
+            event.preventDefault();
+            if (isPinned && dragId && dragId !== app.id) {
+              onReorderPinned?.(dragId, app.id);
+            }
+            setDragId(null);
+            setDropTargetId(null);
+          }}
+          onDragEnd={() => {
+            setDragId(null);
+            setDropTargetId(null);
+          }}
           onClick={() => onShowApp(app.id)}
           onContextMenu={(event) => {
             event.preventDefault();
@@ -215,19 +317,11 @@ export function Dock({
               isPinned,
               canMoveLeft: isPinned && pinnedIndex > 0,
               canMoveRight: isPinned && pinnedIndex < pinnedApps.length - 1,
+              hasClearableRecent: closedRecent.length > 0,
             });
           }}
         >
-          <span
-            className="dock-icon-stage"
-            style={
-              useMagnify
-                ? {
-                    transform: `translateY(${lift.toFixed(1)}px) scale(${scale.toFixed(3)})`,
-                  }
-                : undefined
-            }
-          >
+          <span className="dock-icon-stage" style={stageStyle}>
             {renderIcon(app.id)}
           </span>
           <span className="dock-dot" aria-hidden="true" />
@@ -236,10 +330,9 @@ export function Dock({
     );
   }
 
-  const desktopScale = useMagnify
-    ? computeMagnifyScale(pointerX, itemRefs.current.get("__desktop__"))
-    : 1;
-  const desktopLift = desktopScale > 1 ? -(desktopScale - 1) * 26 : 0;
+  const startMotion = magnifyMotion("__start__");
+  const desktopMotion = magnifyMotion("__desktop__");
+  const hasLeading = prefs.showStartPanel || prefs.showDesktopButton;
 
   return (
     <footer className="dock-wrap">
@@ -251,44 +344,65 @@ export function Dock({
         }}
         onPointerLeave={() => setPointerX(null)}
       >
+        {prefs.showStartPanel ? (
+          <Tooltip content="启动台">
+            <button
+              ref={(node) => {
+                if (node) itemRefs.current.set("__start__", node);
+                else itemRefs.current.delete("__start__");
+              }}
+              id="dock-start-panel"
+              type="button"
+              className="dock-item dock-start"
+              style={startMotion.itemStyle}
+              aria-label="启动台"
+              aria-expanded={startPanelOpen}
+              aria-current={startPanelOpen ? "true" : undefined}
+              onClick={onToggleStartPanel}
+            >
+              <span className="dock-icon-stage" style={startMotion.stageStyle}>
+                <StartPanelIcon />
+              </span>
+              <span className="dock-dot" aria-hidden="true" />
+            </button>
+          </Tooltip>
+        ) : null}
+
         {prefs.showDesktopButton ? (
-          <>
-            <Tooltip content="显示桌面">
-              <button
-                ref={(node) => {
-                  if (node) itemRefs.current.set("__desktop__", node);
-                  else itemRefs.current.delete("__desktop__");
-                }}
-                type="button"
-                className="dock-item dock-desktop"
-                aria-label="桌面"
-                aria-current={!active ? "true" : undefined}
-                onClick={onShowDesktop}
+          <Tooltip content="显示桌面">
+            <button
+              ref={(node) => {
+                if (node) itemRefs.current.set("__desktop__", node);
+                else itemRefs.current.delete("__desktop__");
+              }}
+              type="button"
+              className="dock-item dock-desktop"
+              style={desktopMotion.itemStyle}
+              aria-label="桌面"
+              aria-current={!active && !startPanelOpen ? "true" : undefined}
+              onClick={onShowDesktop}
+            >
+              <span
+                className="dock-icon-stage"
+                style={desktopMotion.stageStyle}
               >
-                <span
-                  className="dock-icon-stage"
-                  style={
-                    useMagnify
-                      ? {
-                          transform: `translateY(${desktopLift.toFixed(1)}px) scale(${desktopScale.toFixed(3)})`,
-                        }
-                      : undefined
-                  }
-                >
-                  <img
-                    className="dock-brand-icon"
-                    src={thebeIconUrl}
-                    alt=""
-                    aria-hidden="true"
-                  />
-                </span>
-                <span className="dock-dot" aria-hidden="true" />
-              </button>
-            </Tooltip>
-            {pinnedApps.length > 0 || recentApps.length > 0 ? (
-              <span className="dock-divider" aria-hidden="true" />
-            ) : null}
-          </>
+                <img
+                  className="dock-brand-icon"
+                  src={thebeIconUrl}
+                  alt=""
+                  aria-hidden="true"
+                />
+              </span>
+              <span className="dock-dot" aria-hidden="true" />
+            </button>
+          </Tooltip>
+        ) : null}
+
+        {hasLeading && (pinnedApps.length > 0 || recentApps.length > 0) ? (
+          <span
+            className="dock-divider dock-divider-start"
+            aria-hidden="true"
+          />
         ) : null}
 
         {pinnedApps.map((app, index) => renderDockButton(app, true, index))}
@@ -313,6 +427,8 @@ export function Dock({
             close: onCloseApp,
             togglePin: onTogglePin,
             movePinned: onMovePinned,
+            removeRecent: onRemoveRecent,
+            clearRecent: onClearRecent,
             openDockSettings: onOpenDockSettings,
           }}
         />

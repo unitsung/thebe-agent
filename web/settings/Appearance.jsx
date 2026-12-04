@@ -10,7 +10,15 @@ import {
 import { DEFAULT_DOCK_PREFS } from "../desktop-prefs.js";
 import { Section, Switch } from "./ui.jsx";
 
-export function AppearanceTab({ apps, dockPrefs, onChangeDockPrefs }) {
+const RECENT_LIMITS = [1, 2, 3, 4, 5];
+
+export function AppearanceTab({
+  apps,
+  dockPrefs,
+  recentApps = [],
+  onChangeDockPrefs,
+  onClearRecent,
+}) {
   if (!dockPrefs || !onChangeDockPrefs) return null;
 
   const pinnedSet = new Set(dockPrefs.pinned);
@@ -18,6 +26,9 @@ export function AppearanceTab({ apps, dockPrefs, onChangeDockPrefs }) {
     .map((id) => apps.find((app) => app.id === id))
     .filter(Boolean);
   const unpinnedList = apps.filter((app) => !pinnedSet.has(app.id));
+  const recentUnpinnedCount = recentApps.filter(
+    (id) => !pinnedSet.has(id)
+  ).length;
 
   function update(patch) {
     onChangeDockPrefs({ ...dockPrefs, ...patch });
@@ -43,13 +54,29 @@ export function AppearanceTab({ apps, dockPrefs, onChangeDockPrefs }) {
     <div className="st-stack">
       <Section
         title="程序坞外观与效果"
-        hint="自定义底部程序坞的行为、神奇效果与显示项，修改立即生效。"
+        hint="参照 macOS 程序坞布局：左侧启动台、中间固定应用、右侧最近应用，修改立即生效。"
       >
+        <div className="st-switch-row">
+          <div className="st-switch-copy">
+            <Typography.Text strong>
+              显示左侧启动台（Start Panel）
+            </Typography.Text>
+            <Typography.Text type="tertiary" size="small">
+              在程序坞最左侧保留启动台入口，支持搜索并快速启动或固定全部应用。
+            </Typography.Text>
+          </div>
+          <Switch
+            checked={Boolean(dockPrefs.showStartPanel)}
+            label="显示左侧启动台"
+            onChange={(next) => update({ showStartPanel: next })}
+          />
+        </div>
+
         <div className="st-switch-row">
           <div className="st-switch-copy">
             <Typography.Text strong>悬停波浪放大</Typography.Text>
             <Typography.Text type="tertiary" size="small">
-              鼠标划过底部图标时呈现平滑的波浪放大效果。
+              鼠标划过底部图标时呈现平滑的波浪放大与间距推开效果。
             </Typography.Text>
           </div>
           <Switch
@@ -61,23 +88,59 @@ export function AppearanceTab({ apps, dockPrefs, onChangeDockPrefs }) {
 
         <div className="st-switch-row">
           <div className="st-switch-copy">
-            <Typography.Text strong>显示右侧“最近打开”</Typography.Text>
+            <Typography.Text strong>显示右侧“最近应用”</Typography.Text>
             <Typography.Text type="tertiary" size="small">
-              未固定的应用打开后显示在分割线右侧，方便随时切回。
+              未固定的应用打开后显示在右侧分割线区域，刷新后仍会保留记录。
             </Typography.Text>
           </div>
           <Switch
             checked={Boolean(dockPrefs.showRecent)}
-            label="显示右侧最近打开"
+            label="显示右侧最近应用"
             onChange={(next) => update({ showRecent: next })}
           />
         </div>
 
+        {dockPrefs.showRecent ? (
+          <div className="st-switch-row">
+            <div className="st-switch-copy">
+              <Typography.Text strong>最近应用最多显示数量</Typography.Text>
+              <Typography.Text type="tertiary" size="small">
+                正在运行的未固定应用会始终显示，其余按最近打开顺序保留。
+              </Typography.Text>
+            </div>
+            <Space>
+              <RadioGroup
+                type="button"
+                size="small"
+                value={dockPrefs.maxRecent ?? 3}
+                onChange={(event) =>
+                  update({ maxRecent: Number(event.target.value) })
+                }
+              >
+                {RECENT_LIMITS.map((count) => (
+                  <Radio key={count} value={count}>
+                    {count}
+                  </Radio>
+                ))}
+              </RadioGroup>
+              {onClearRecent ? (
+                <Button
+                  size="small"
+                  disabled={recentUnpinnedCount === 0}
+                  onClick={onClearRecent}
+                >
+                  清空记录
+                </Button>
+              ) : null}
+            </Space>
+          </div>
+        ) : null}
+
         <div className="st-switch-row">
           <div className="st-switch-copy">
-            <Typography.Text strong>显示左侧“显示桌面”图标</Typography.Text>
+            <Typography.Text strong>显示“显示桌面”图标</Typography.Text>
             <Typography.Text type="tertiary" size="small">
-              在程序坞最左侧添加 Thebe 快捷按钮，点击一键收起所有窗口。
+              在启动台旁显示 Thebe 快捷按钮，点击一键收起所有窗口。
             </Typography.Text>
           </div>
           <Switch
@@ -101,8 +164,8 @@ export function AppearanceTab({ apps, dockPrefs, onChangeDockPrefs }) {
       </Section>
 
       <Section
-        title="左侧固定应用"
-        hint="左侧显示固定应用，未固定的应用将在打开后出现在右侧“最近打开”区域。也可以直接在程序坞图标上右键调整。"
+        title="固定应用与顺序"
+        hint="已固定应用显示在程序坞中间区域，支持直接在程序坞上拖拽排序或右键调整。"
         actions={
           <Button
             size="small"
@@ -154,7 +217,7 @@ export function AppearanceTab({ apps, dockPrefs, onChangeDockPrefs }) {
                 <div className="st-item-title">
                   <strong>{app.name}</strong>
                   <Tag color="grey" type="light" size="small">
-                    最近打开
+                    未固定
                   </Tag>
                 </div>
               </div>
@@ -164,7 +227,7 @@ export function AppearanceTab({ apps, dockPrefs, onChangeDockPrefs }) {
                 type="primary"
                 onClick={() => togglePin(app.id)}
               >
-                固定到左侧
+                固定到程序坞
               </Button>
             </li>
           ))}
