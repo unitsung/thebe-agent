@@ -247,3 +247,21 @@ describe("Agent Web workflows through Core HTTP", () => {
     );
   });
 });
+
+it("preserves the configured model when changing a schedule title", async () => {
+  const { buildInput, formFromSchedule } =
+    await import("../web/schedule-form.js");
+  const form = formFromSchedule({
+    title: "Original",
+    goal: "Inspect the library",
+    startAt: "2027-01-01T08:00:00.000Z",
+    model: { providerId: "custom", modelId: "configured-model" },
+  });
+  expect(buildInput({ ...form, title: "Renamed" })).toMatchObject({
+    errors: [],
+    input: {
+      title: "Renamed",
+      model: { providerId: "custom", modelId: "configured-model" },
+    },
+  });
+});

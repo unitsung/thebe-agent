@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { connectionError } from "./agent-client.js";
+import { buildInput, formFromSchedule } from "./schedule-form.js";
 import { SemiSurface } from "./semi/SemiSurface.jsx";
 import {
   Banner,
@@ -96,79 +96,6 @@ function emptyForm() {
   };
 }
 
-function formFromSchedule(schedule) {
-  return {
-    title: schedule.title ?? "",
-    goal: schedule.goal ?? "",
-    criteriaText: (schedule.criteria ?? []).join("\n"),
-    startAt: parseDate(schedule.startAt) ?? new Date(),
-    mode: schedule.cron
-      ? "cron"
-      : schedule.intervalMinutes
-        ? "interval"
-        : "once",
-    intervalMinutes: String(schedule.intervalMinutes ?? 1440),
-    cron: schedule.cron ?? "",
-    timeZone:
-      schedule.timeZone ??
-      Intl.DateTimeFormat().resolvedOptions().timeZone ??
-      "",
-    acceptMode: schedule.acceptMode === "observe" ? "observe" : "auto",
-    allowAsk: Boolean(schedule.allowAsk),
-    reviewBeforeDone: Boolean(schedule.reviewBeforeDone),
-    maxIterations: String(schedule.maxIterations ?? 8),
-  };
-}
-
-function buildInput(form) {
-  const errors = [];
-  const title = form.title.trim();
-  const goal = form.goal.trim();
-  if (!title) errors.push("请填写任务名称");
-  if (!goal) errors.push("请填写目标");
-  if (!form.startAt) errors.push("请选择开始时间");
-  const input = {
-    title,
-    goal,
-    startAt: form.startAt ? form.startAt.toISOString() : "",
-    acceptMode: form.acceptMode,
-    allowAsk: form.allowAsk,
-    reviewBeforeDone: form.reviewBeforeDone,
-  };
-  const criteria = form.criteriaText
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean);
-  if (criteria.length > 0) input.criteria = criteria;
-  const maxIterations = Number(form.maxIterations);
-  if (
-    form.maxIterations.trim() &&
-    (!Number.isInteger(maxIterations) || maxIterations < 1)
-  ) {
-    errors.push("最大迭代次数需为正整数");
-  } else if (form.maxIterations.trim()) {
-    input.maxIterations = maxIterations;
-  }
-  if (form.mode === "interval") {
-    const minutes = Number(form.intervalMinutes);
-    if (!Number.isInteger(minutes) || minutes < 5 || minutes > 525_600) {
-      errors.push("间隔需在 5 到 525600 分钟之间");
-    } else {
-      input.intervalMinutes = minutes;
-    }
-  }
-  if (form.mode === "cron") {
-    const cron = form.cron.trim();
-    if (!cron) {
-      errors.push("请填写 Cron 表达式");
-    } else {
-      input.cron = cron;
-      if (form.timeZone.trim()) input.timeZone = form.timeZone.trim();
-    }
-  }
-  return { input, errors };
-}
-
 function ScheduleForm({ initial, busy, onCancel, onSave }) {
   const [form, setForm] = useState(initial ?? emptyForm);
   const [error, setError] = useState("");
@@ -195,7 +122,11 @@ function ScheduleForm({ initial, busy, onCancel, onSave }) {
           onChange={(next) => patch({ title: next })}
         />
       </Field>
-      <Field label="目标" required hint="Thebe 每次会为此目标建立独立会话并运行。">
+      <Field
+        label="目标"
+        required
+        hint="Thebe 每次会为此目标建立独立会话并运行。"
+      >
         <TextArea
           autosize={{ minRows: 3, maxRows: 8 }}
           value={form.goal}
@@ -229,7 +160,11 @@ function ScheduleForm({ initial, busy, onCancel, onSave }) {
         />
       </Field>
       {form.mode === "interval" ? (
-        <Field label="间隔分钟数" required hint="最短 5 分钟，按实际经过时间计算。">
+        <Field
+          label="间隔分钟数"
+          required
+          hint="最短 5 分钟，按实际经过时间计算。"
+        >
           <Input
             inputMode="numeric"
             value={form.intervalMinutes}
@@ -259,7 +194,10 @@ function ScheduleForm({ initial, busy, onCancel, onSave }) {
         <Select
           style={{ width: "100%" }}
           value={form.acceptMode}
-          optionList={ACCEPT_MODES.map(({ value, label }) => ({ value, label }))}
+          optionList={ACCEPT_MODES.map(({ value, label }) => ({
+            value,
+            label,
+          }))}
           onChange={(next) => patch({ acceptMode: String(next) })}
         />
       </Field>
@@ -299,12 +237,7 @@ function ScheduleForm({ initial, busy, onCancel, onSave }) {
         />
       ) : null}
       <div className="st-actions">
-        <Button
-          htmlType="submit"
-          theme="solid"
-          type="primary"
-          loading={busy}
-        >
+        <Button htmlType="submit" theme="solid" type="primary" loading={busy}>
           保存
         </Button>
         <Button onClick={onCancel}>取消</Button>
@@ -443,9 +376,7 @@ export function Schedules({ client, bodyProps }) {
                         <SemiSwitch
                           checked={schedule.enabled}
                           disabled={action.busy}
-                          onChange={(next) =>
-                            void toggle(schedule, next)
-                          }
+                          onChange={(next) => void toggle(schedule, next)}
                         />
                       </Space>
                     }
