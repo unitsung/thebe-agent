@@ -8,8 +8,9 @@ import {
   Spin,
   Tag,
   Typography,
-} from "./semi/index.js";
-import { SemiSurface } from "./semi/SemiSurface.jsx";
+} from "../semi/index.js";
+import { SemiSurface } from "../semi/SemiSurface.jsx";
+import { useI18n } from "../i18n/index.js";
 
 const TONE_COLOR = {
   good: "green",
@@ -71,6 +72,7 @@ const checks = [
 ];
 
 export function Doctor({ client, bodyProps }) {
+  const { t } = useI18n();
   const [results, setResults] = useState(null);
   const [loading, setLoading] = useState(true);
 
@@ -103,7 +105,7 @@ export function Doctor({ client, bodyProps }) {
         .filter(
           (capability) => typeof capability === "string" && capability.trim()
         )
-        .map((capability) => CAPABILITY_LABEL[capability] ?? capability)
+        .map((capability) => t(CAPABILITY_LABEL[capability] ?? capability))
     : [];
 
   const hasDetails = Boolean(
@@ -122,7 +124,7 @@ export function Doctor({ client, bodyProps }) {
     >
       <div className="panel-heading">
         <Typography.Title heading={4} component="h2" style={{ margin: 0 }}>
-          系统健康检查
+          {t("系统健康检查")}
         </Typography.Title>
         <Button
           theme="light"
@@ -131,7 +133,7 @@ export function Doctor({ client, bodyProps }) {
           disabled={loading}
           onClick={refresh}
         >
-          刷新检查
+          {t("刷新检查")}
         </Button>
       </div>
       <Spin spinning={loading && !results}>
@@ -144,17 +146,20 @@ export function Doctor({ client, bodyProps }) {
               const report =
                 item?.status === "fulfilled"
                   ? check.report(item.value)
-                  : { text: item ? "无法读取" : "检查中…", tone: "unknown" };
+                  : {
+                      text: item ? t("无法读取") : t("检查中…"),
+                      tone: "unknown",
+                    };
               return (
                 <div key={check.id} className="doctor-check-row">
-                  <dt>{check.label}</dt>
+                  <dt>{t(check.label)}</dt>
                   <dd>
                     <Tag
                       color={TONE_COLOR[report.tone] ?? "grey"}
                       type="light"
                       shape="circle"
                     >
-                      {report.text}
+                      {t(report.text)}
                     </Tag>
                   </dd>
                 </div>
@@ -170,22 +175,26 @@ export function Doctor({ client, bodyProps }) {
             bordered
             closeIcon={null}
             type="warning"
-            description="部分状态暂时无法读取，请刷新检查。"
+            description={t("部分状态暂时无法读取，请刷新检查。")}
           />
         </div>
       ) : null}
       {hasDetails ? (
         <Collapse>
-          <Collapse.Panel header="运行详情" itemKey="details">
+          <Collapse.Panel header={t("运行详情")} itemKey="details">
             <div className="doctor-details-body">
               {typeof health?.runtimeId === "string" ? (
-                <p>运行时：{health.runtimeId}</p>
+                <p>{t("运行时：{value}", { value: health.runtimeId })}</p>
               ) : null}
               {typeof health?.version === "string" ? (
-                <p>核心版本：{health.version}</p>
+                <p>{t("核心版本：{value}", { value: health.version })}</p>
               ) : null}
               {capabilities.length ? (
-                <p>已启用能力：{capabilities.join("、")}</p>
+                <p>
+                  {t("已启用能力：{value}", {
+                    value: capabilities.join(t("、")),
+                  })}
+                </p>
               ) : null}
               {typeof isolation?.sandbox?.reason === "string" ? (
                 <p>{isolation.sandbox.reason}</p>

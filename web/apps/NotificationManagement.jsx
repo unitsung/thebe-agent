@@ -10,8 +10,9 @@ import {
   Tabs,
   Tag,
   Typography,
-} from "./semi/index.js";
-import { SemiSurface } from "./semi/SemiSurface.jsx";
+} from "../semi/index.js";
+import { SemiSurface } from "../semi/SemiSurface.jsx";
+import { useI18n } from "../i18n/index.js";
 import {
   ConfirmButton,
   Feedback,
@@ -19,11 +20,11 @@ import {
   Section,
   useAction,
   useLoader,
-} from "./settings/ui.jsx";
-import { PushQuietHours, PushTab } from "./settings/Push.jsx";
-import { formatTimestamp } from "./settings/model.js";
-import { loadNotificationInbox } from "./notification-inbox.js";
-import qrcode from "./vendor/qrcode-generator/qrcode.mjs";
+} from "../settings/ui.jsx";
+import { PushQuietHours, PushTab } from "../settings/Push.jsx";
+import { formatTimestamp } from "../settings/model.js";
+import { loadNotificationInbox } from "../lib/notification-inbox.js";
+import qrcode from "../vendor/qrcode-generator/qrcode.mjs";
 
 const TABS = {
   pending: "待处理",
@@ -59,10 +60,11 @@ const REASONS = {
 };
 
 function Outcome({ status }) {
+  const { t } = useI18n();
   const [label, color] = OUTCOMES[status] ?? [status, "grey"];
   return (
     <Tag color={color} type="light" size="small">
-      {label}
+      {t(label)}
     </Tag>
   );
 }
@@ -88,6 +90,7 @@ function NotificationList({ rows, empty, render }) {
 }
 
 function Pending({ client, visible, openTicket, openSession, openActivity }) {
+  const { t } = useI18n();
   const loader = useLoader(() => loadNotificationInbox(client));
   const action = useAction();
   useRefresh(loader, visible);
@@ -105,19 +108,19 @@ function Pending({ client, visible, openTicket, openSession, openActivity }) {
 
   return (
     <Section
-      title="待审批与工单告警"
+      title={t("待审批与工单告警")}
       actions={
         <Button size="small" onClick={loader.reload}>
-          刷新
+          {t("刷新")}
         </Button>
       }
     >
       <Feedback error={action.error} />
-      <Loaded loader={loader} label="待办">
+      <Loaded loader={loader} label={t("待办")}>
         {(rows) => (
           <NotificationList
             rows={rows}
-            empty="暂无待办。"
+            empty={t("暂无待办。")}
             render={(row) => {
               const approval =
                 row.kind === "runtime" || row.kind === "activity";
@@ -131,7 +134,7 @@ function Pending({ client, visible, openTicket, openSession, openActivity }) {
                 <li className="st-item" key={row.key}>
                   <div className="st-item-main">
                     <div className="st-item-title">
-                      <Tag size="small">{ALERT_LABELS[row.kind]}</Tag>
+                      <Tag size="small">{t(ALERT_LABELS[row.kind])}</Tag>
                       <strong>{row.title}</strong>
                     </div>
                     {row.description && <p>{row.description}</p>}
@@ -140,14 +143,14 @@ function Pending({ client, visible, openTicket, openSession, openActivity }) {
                   <Space wrap>
                     {row.linkId && (
                       <Button size="small" onClick={() => open(row.linkId)}>
-                        查看
+                        {t("查看")}
                       </Button>
                     )}
                     {approval && (
                       <>
                         <ConfirmButton
-                          label="允许一次"
-                          confirmLabel="确认允许"
+                          label={t("允许一次")}
+                          confirmLabel={t("确认允许")}
                           disabled={action.busy}
                           onConfirm={() => decide(row, "allow")}
                         />
@@ -157,7 +160,7 @@ function Pending({ client, visible, openTicket, openSession, openActivity }) {
                           disabled={action.busy}
                           onClick={() => void decide(row, "deny")}
                         >
-                          拒绝
+                          {t("拒绝")}
                         </Button>
                       </>
                     )}
@@ -173,28 +176,29 @@ function Pending({ client, visible, openTicket, openSession, openActivity }) {
 }
 
 function ApprovalHistory({ client, visible, openActivity, openSession }) {
+  const { t } = useI18n();
   const loader = useLoader(() => client.getApprovalHistory());
   useRefresh(loader, visible);
   return (
     <Section
-      title="审批记录"
+      title={t("审批记录")}
       actions={
         <Button size="small" onClick={loader.reload}>
-          刷新
+          {t("刷新")}
         </Button>
       }
     >
-      <Loaded loader={loader} label="审批记录">
+      <Loaded loader={loader} label={t("审批记录")}>
         {({ items }) => (
           <NotificationList
             rows={items}
-            empty="暂无可读取的审批记录。"
+            empty={t("暂无可读取的审批记录。")}
             render={(row) => (
               <li className="st-item" key={`${row.kind}:${row.id}`}>
                 <div className="st-item-main">
                   <div className="st-item-title">
                     <Outcome status={row.result} />
-                    <strong>{row.title || ALERT_LABELS[row.kind]}</strong>
+                    <strong>{row.title || t(ALERT_LABELS[row.kind])}</strong>
                   </div>
                   <span className="st-muted">{formatTimestamp(row.at)}</span>
                 </div>
@@ -203,7 +207,7 @@ function ApprovalHistory({ client, visible, openActivity, openSession }) {
                     size="small"
                     onClick={() => openSession(row.sessionId)}
                   >
-                    打开会话
+                    {t("打开会话")}
                   </Button>
                 )}
                 {row.activityId && (
@@ -211,7 +215,7 @@ function ApprovalHistory({ client, visible, openActivity, openSession }) {
                     size="small"
                     onClick={() => openActivity(row.activityId)}
                   >
-                    查看回执
+                    {t("查看回执")}
                   </Button>
                 )}
               </li>
@@ -224,23 +228,24 @@ function ApprovalHistory({ client, visible, openActivity, openSession }) {
 }
 
 function DeliveryHistory({ client, visible }) {
+  const { t } = useI18n();
   const loader = useLoader(() => client.getNotificationHistory());
   useRefresh(loader, visible);
   return (
     <Section
-      title="投递记录"
-      hint="服务方接受后，仍需由接收方确认是否收到。"
+      title={t("投递记录")}
+      hint={t("服务方接受后，仍需由接收方确认是否收到。")}
       actions={
         <Button size="small" onClick={loader.reload}>
-          刷新
+          {t("刷新")}
         </Button>
       }
     >
-      <Loaded loader={loader} label="投递记录">
+      <Loaded loader={loader} label={t("投递记录")}>
         {({ items }) => (
           <NotificationList
             rows={items}
-            empty="暂无投递记录。"
+            empty={t("暂无投递记录。")}
             render={(row) => (
               <li className="st-item" key={row.id}>
                 <div className="st-item-main">
@@ -249,13 +254,13 @@ function DeliveryHistory({ client, visible }) {
                     <strong>
                       {row.transport === "app"
                         ? "App"
-                        : (row.channel ?? "通知渠道")}
+                        : (row.channel ?? t("通知渠道"))}
                     </strong>
                   </div>
                   <span className="st-muted">
                     {row.eventId} · {row.targetId}
                   </span>
-                  {row.reason && <p>{REASONS[row.reason] ?? row.reason}</p>}
+                  {row.reason && <p>{t(REASONS[row.reason] ?? row.reason)}</p>}
                 </div>
                 <span className="st-muted">{formatTimestamp(row.at)}</span>
               </li>
@@ -268,6 +273,7 @@ function DeliveryHistory({ client, visible }) {
 }
 
 function DeviceRow({ device, paired, busy, update, test, revoke }) {
+  const { t } = useI18n();
   const [alias, setAlias] = useState(device.alias ?? "");
   return (
     <li className="st-item">
@@ -277,23 +283,25 @@ function DeviceRow({ device, paired, busy, update, test, revoke }) {
           <Tag size="small">{device.platform}</Tag>
           <Tag size="small">
             {device.revocation === "pending"
-              ? "撤销待同步"
+              ? t("撤销待同步")
               : device.revocation === "complete"
-                ? "已撤销"
+                ? t("已撤销")
                 : paired
-                  ? "已配对"
-                  : "已注册"}
+                  ? t("已配对")
+                  : t("已注册")}
           </Tag>
         </div>
         <span className="st-muted">
-          配对于 {formatTimestamp(device.registeredAt)} · 更新于{" "}
-          {formatTimestamp(device.updatedAt)}
+          {t("配对于 {pairedAt} · 更新于 {updatedAt}", {
+            pairedAt: formatTimestamp(device.registeredAt),
+            updatedAt: formatTimestamp(device.updatedAt),
+          })}
         </span>
         <span className="st-muted">{device.categories.join(" · ")}</span>
         {!device.revocation && (
           <Space spacing={8}>
             <Input
-              aria-label="设备别名"
+              aria-label={t("设备别名")}
               size="small"
               maxLength={80}
               value={alias}
@@ -304,7 +312,7 @@ function DeviceRow({ device, paired, busy, update, test, revoke }) {
               disabled={busy || alias.trim() === (device.alias ?? "")}
               onClick={() => update({ alias })}
             >
-              保存别名
+              {t("保存别名")}
             </Button>
           </Space>
         )}
@@ -314,23 +322,23 @@ function DeviceRow({ device, paired, busy, update, test, revoke }) {
           {paired && (
             <>
               <Space spacing={6}>
-                <span>工单异常</span>
+                <span>{t("工单异常")}</span>
                 <Switch
                   size="small"
-                  aria-label="工单异常推送"
+                  aria-label={t("工单异常推送")}
                   checked={device.categories.includes("thebe.ticket")}
                   disabled={busy}
                   onChange={(ticketAlerts) => update({ ticketAlerts })}
                 />
               </Space>
               <Button size="small" disabled={busy} onClick={test}>
-                测试此设备
+                {t("测试此设备")}
               </Button>
             </>
           )}
           <ConfirmButton
-            label="解除配对"
-            confirmLabel="确认解除配对"
+            label={t("解除配对")}
+            confirmLabel={t("确认解除配对")}
             disabled={busy}
             onConfirm={revoke}
           />
@@ -341,6 +349,7 @@ function DeviceRow({ device, paired, busy, update, test, revoke }) {
 }
 
 function AppDevices({ client, visible }) {
+  const { t } = useI18n();
   const identity = useLoader(() => client.getPushIdentity());
   const devices = useLoader(() => client.listManagedPushDevices());
   const action = useAction();
@@ -374,12 +383,12 @@ function AppDevices({ client, visible }) {
 
   return (
     <div className="st-stack">
-      <Section title="App 设备">
-        <Loaded loader={identity} label="推送配置">
+      <Section title={t("App 设备")}>
+        <Loaded loader={identity} label={t("推送配置")}>
           {(data) => (
             <Space wrap>
               <Tag color={data.available ? "green" : "grey"}>
-                {data.available ? "推送已配置" : "推送关闭"}
+                {data.available ? t("推送已配置") : t("推送关闭")}
               </Tag>
               {data.relayUrl && (
                 <Typography.Text type="tertiary">
@@ -391,23 +400,23 @@ function AppDevices({ client, visible }) {
                   disabled={action.busy || location.protocol !== "https:"}
                   onClick={() => void pair()}
                 >
-                  生成配对二维码
+                  {t("生成配对二维码")}
                 </Button>
               )}
               {data.invitationsAvailable && location.protocol !== "https:" && (
                 <Typography.Text type="tertiary">
-                  请通过 HTTPS 打开此页面以配对。
+                  {t("请通过 HTTPS 打开此页面以配对。")}
                 </Typography.Text>
               )}
             </Space>
           )}
         </Loaded>
         <Feedback error={action.error} message={action.message} />
-        <Loaded loader={devices} label="设备列表">
+        <Loaded loader={devices} label={t("设备列表")}>
           {({ devices: rows }) => (
             <NotificationList
               rows={rows}
-              empty="暂无配对设备。"
+              empty={t("暂无配对设备。")}
               render={(device) => (
                 <DeviceRow
                   key={device.registrationId}
@@ -420,13 +429,13 @@ function AppDevices({ client, visible }) {
                     change(
                       () =>
                         client.updatePushDevice(device.registrationId, values),
-                      "已保存"
+                      t("已保存")
                     )
                   }
                   test={() =>
                     change(
                       () => client.testPushDevice(device.registrationId),
-                      "测试已排队，可在投递记录查看结果。"
+                      t("测试已排队，可在投递记录查看结果。")
                     )
                   }
                   revoke={() =>
@@ -438,16 +447,18 @@ function AppDevices({ client, visible }) {
           )}
         </Loaded>
         <Modal
-          title="扫描二维码配对 App"
+          title={t("扫描二维码配对 App")}
           visible={Boolean(invitation)}
           onCancel={() => setInvitation(null)}
           footer={null}
         >
           {invitation && (
             <>
-              <img src={invitation.image} alt="App 配对二维码" />
+              <img src={invitation.image} alt={t("App 配对二维码")} />
               <p>
-                有效至 {formatTimestamp(invitation.expiresAt)}，仅可使用一次。
+                {t("有效至 {time}，仅可使用一次。", {
+                  time: formatTimestamp(invitation.expiresAt),
+                })}
               </p>
             </>
           )}
@@ -462,12 +473,18 @@ export function NotificationManagement({
   client,
   bodyProps,
   visible,
+  requestedTab,
   openTicket,
   openSession,
 }) {
+  const { t } = useI18n();
   const [tab, setTab] = useState("pending");
   const [activity, setActivity] = useState(null);
   const action = useAction();
+
+  useEffect(() => {
+    if (requestedTab?.tab) setTab(requestedTab.tab);
+  }, [requestedTab]);
 
   async function openActivity(id) {
     const result = await action.run(() => client.getActivity(id));
@@ -485,7 +502,7 @@ export function NotificationManagement({
         className="st-tabs-root"
       >
         {Object.entries(TABS).map(([id, label]) => (
-          <TabPane key={id} itemKey={id} tab={label}>
+          <TabPane key={id} itemKey={id} tab={t(label)}>
             {tab === id && (
               <>
                 {id === "pending" && (
@@ -515,7 +532,7 @@ export function NotificationManagement({
         ))}
       </Tabs>
       <Modal
-        title="操作审批详情"
+        title={t("操作审批详情")}
         visible={Boolean(activity)}
         onCancel={() => setActivity(null)}
         footer={null}

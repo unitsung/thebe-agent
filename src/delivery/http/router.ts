@@ -21,6 +21,7 @@ import { handleMemoryRoutes } from "./routes/memory.ts";
 import { handleNotificationRoutes } from "./routes/notifications.ts";
 import { handleImRoutes } from "./routes/im.ts";
 import { handleSettingsRoutes } from "./routes/settings.ts";
+import { handleRuntimeRoutes } from "./routes/runtime.ts";
 import { handleStorageRoutes } from "./routes/storage.ts";
 import { handleSkillRoutes } from "./routes/skills.ts";
 import { handleSubagentRoutes } from "./routes/subagent.ts";
@@ -52,6 +53,7 @@ export type ThebeHttpRouterOptions = {
   notificationConfig?: ThebeHttpContext["notificationConfig"];
   im?: ThebeHttpContext["im"];
   workspacePath?: string;
+  runtimeSettings?: ThebeHttpContext["runtimeSettings"];
   machines?: MachineServices;
   /** Calls a minute an external agent (a scoped token) may make over `/mcp`; 0 is no limit. */
   mcpRateLimit?: number;
@@ -176,6 +178,8 @@ export function createThebeHttpRouter(options: ThebeHttpRouterOptions) {
         options.machines
       );
       if (machinesResponse) return machinesResponse;
+      const runtimeResponse = await handleRuntimeRoutes(context);
+      if (runtimeResponse) return runtimeResponse;
       const settingsResponse = await handleSettingsRoutes(context);
       if (settingsResponse) {
         return settingsResponse;

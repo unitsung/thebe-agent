@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { connectionError, settingsSectionState } from "../agent-client.js";
+import { connectionError, settingsSectionState } from "../lib/agent-client.js";
+import { useI18n } from "../i18n/index.js";
 import {
   Banner,
   Button,
@@ -129,19 +130,20 @@ export function Feedback({ message, error }) {
 }
 
 /** Renders loader states; children render only when ready. */
-export function Loaded({ loader, children, label = "内容" }) {
+export function Loaded({ loader, children, label }) {
+  const { t } = useI18n();
   if (loader.status === "loading" && !loader.data) {
     return (
       <div className="st-loading">
         <Spin />
         <Typography.Text type="tertiary" size="small">
-          正在读取{label}…
+          {t("正在读取{label}…", { label: label ? t(label) : t("内容") })}
         </Typography.Text>
       </div>
     );
   }
   if (loader.status === "unavailable") {
-    return <Empty description="此 Core 未启用该功能。" />;
+    return <Empty description={t("此 Core 未启用该功能。")} />;
   }
   if (loader.status === "forbidden" || loader.status === "error") {
     return (
@@ -154,7 +156,7 @@ export function Loaded({ loader, children, label = "内容" }) {
       >
         <div className="st-banner-action">
           <Button size="small" onClick={() => void loader.reload()}>
-            重试
+            {t("重试")}
           </Button>
         </div>
       </Banner>
@@ -231,16 +233,17 @@ export function Field({ label, required, extra, children, hint }) {
 /** Confirmation popover backed by Semi Popconfirm. */
 export function ConfirmButton({
   label,
-  confirmLabel = "确认",
+  confirmLabel,
   onConfirm,
   disabled,
   danger = true,
 }) {
+  const { t } = useI18n();
   return (
     <Popconfirm
-      title={`确定要${label}吗？`}
-      okText={confirmLabel}
-      cancelText="取消"
+      title={t("确定要{action}吗？", { action: t(label) })}
+      okText={confirmLabel ? t(confirmLabel) : t("确认")}
+      cancelText={t("取消")}
       okType={danger ? "danger" : "primary"}
       okButtonProps={danger ? { type: "danger", theme: "solid" } : undefined}
       disabled={disabled}
@@ -252,16 +255,17 @@ export function ConfirmButton({
         theme="borderless"
         disabled={disabled}
       >
-        {label}
+        {t(label)}
       </Button>
     </Popconfirm>
   );
 }
 
 export function QuietHoursFields({ value, onChange, idPrefix }) {
+  const { t } = useI18n();
   return (
     <div className="st-row">
-      <Field label="开始">
+      <Field label={t("开始")}>
         <TimePicker
           id={`${idPrefix}-start`}
           format="HH:mm"
@@ -273,7 +277,7 @@ export function QuietHoursFields({ value, onChange, idPrefix }) {
           }
         />
       </Field>
-      <Field label="结束">
+      <Field label={t("结束")}>
         <TimePicker
           id={`${idPrefix}-end`}
           format="HH:mm"
@@ -285,7 +289,7 @@ export function QuietHoursFields({ value, onChange, idPrefix }) {
           }
         />
       </Field>
-      <Field label="时区（可选）" hint="例如：Asia/Shanghai">
+      <Field label={t("时区（可选）")} hint={t("例如：Asia/Shanghai")}>
         <Input
           id={`${idPrefix}-zone`}
           value={value.timeZone}

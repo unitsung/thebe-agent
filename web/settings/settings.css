@@ -270,6 +270,124 @@
   min-width: 0;
 }
 
+/* Background usage: one progress reading, one editable limit, one history. */
+.usage-hero {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: var(--semi-border-radius-large);
+  background: var(--semi-color-fill-0);
+}
+
+.usage-hero-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.usage-hero-numbers {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.usage-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--semi-color-text-2);
+}
+
+.usage-value {
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  color: var(--semi-color-text-0);
+}
+
+.usage-limit {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--semi-color-text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-hero-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px 12px;
+  font-size: 11.5px;
+  color: var(--semi-color-text-2);
+}
+
+.usage-form {
+  padding-top: 2px;
+}
+
+.usage-history {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.usage-history-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.usage-bars {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  align-items: end;
+  gap: 4px;
+  height: 72px;
+  padding: 0 2px;
+  border-bottom: 1px solid var(--semi-color-border);
+}
+
+.usage-bar {
+  display: flex;
+  align-items: flex-end;
+  height: 100%;
+}
+
+.usage-bar i {
+  display: block;
+  width: 100%;
+  min-height: 2px;
+  border-radius: 4px 4px 0 0;
+  background: linear-gradient(
+    180deg,
+    var(--semi-color-primary-light-active),
+    var(--semi-color-primary)
+  );
+  opacity: 0.85;
+  transition: opacity 140ms ease;
+}
+
+.usage-bar:hover i {
+  opacity: 1;
+}
+
+.usage-bars-axis {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10.5px;
+  color: var(--semi-color-text-3);
+  font-variant-numeric: tabular-nums;
+}
+
 @media (max-width: 540px) {
   .settings-root .st-tabs-root > .semi-tabs-bar {
     padding: 4px 12px 0;
@@ -281,5 +399,9 @@
 
   .st-row {
     grid-template-columns: 1fr;
+  }
+
+  .usage-value {
+    font-size: 24px;
   }
 }

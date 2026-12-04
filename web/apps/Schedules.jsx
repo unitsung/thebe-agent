@@ -1,6 +1,7 @@
 import React, { useState } from "react";
-import { buildInput, formFromSchedule } from "./schedule-form.js";
-import { SemiSurface } from "./semi/SemiSurface.jsx";
+import { buildInput, formFromSchedule } from "../lib/schedule-form.js";
+import { formatDateTime, useI18n } from "../i18n/index.js";
+import { SemiSurface } from "../semi/SemiSurface.jsx";
 import {
   Banner,
   Button,
@@ -20,7 +21,7 @@ import {
   Tag,
   TextArea,
   Typography,
-} from "./semi/index.js";
+} from "../semi/index.js";
 import {
   ConfirmButton,
   Feedback,
@@ -28,7 +29,7 @@ import {
   Loaded,
   useAction,
   useLoader,
-} from "./settings/ui.jsx";
+} from "../settings/ui.jsx";
 
 const DATE_FORMAT = "yyyy-MM-dd HH:mm";
 
@@ -41,10 +42,7 @@ function parseDate(value) {
 function formatTime(value) {
   const date = parseDate(value);
   if (!date) return "—";
-  return new Intl.DateTimeFormat("zh-CN", {
-    dateStyle: "short",
-    timeStyle: "short",
-  }).format(date);
+  return formatDateTime(date);
 }
 
 const ACCEPT_MODES = [
@@ -66,17 +64,19 @@ const REPEAT_MODES = [
   { value: "cron", label: "Cron 表达式" },
 ];
 
-function repeatSummary(schedule) {
+function repeatSummary(schedule, t) {
   if (schedule.cron) {
     return `Cron ${schedule.cron}${schedule.timeZone ? ` · ${schedule.timeZone}` : ""}`;
   }
   if (schedule.intervalMinutes) {
     const minutes = schedule.intervalMinutes;
-    if (minutes % 1440 === 0) return `每 ${minutes / 1440} 天`;
-    if (minutes % 60 === 0) return `每 ${minutes / 60} 小时`;
-    return `每 ${minutes} 分钟`;
+    if (minutes % 1440 === 0)
+      return t("每 {count} 天", { count: minutes / 1440 });
+    if (minutes % 60 === 0)
+      return t("每 {count} 小时", { count: minutes / 60 });
+    return t("每 {count} 分钟", { count: minutes });
   }
-  return "只运行一次";
+  return t("只运行一次");
 }
 
 function emptyForm() {
@@ -96,7 +96,8 @@ function emptyForm() {
   };
 }
 
-function ScheduleForm({ initial, busy, onCancel, onSave }) {
+function ScheduleForm({ initial, onSave }) {
+  const { t } = useI18n();
   const [form, setForm] = useState(initial ?? emptyForm);
   const [error, setError] = useState("");
   const patch = (next) => setForm((prev) => ({ ...prev, ...next }));
@@ -105,7 +106,10 @@ function ScheduleForm({ initial, busy, onCancel, onSave }) {
     event.preventDefault();
     const { input, errors } = buildInput(form);
     if (errors.length > 0) {
-      setError(errors.join("；"));
+      setError(errors.join(t("；")));
+      event.currentTarget
+        .closest(".semi-modal-body")
+        ?.scrollTo({ top: 0, behavior: "smooth" });
       return;
     }
     setError("");
@@ -113,36 +117,50 @@ function ScheduleForm({ initial, busy, onCancel, onSave }) {
   }
 
   return (
-    <form className="st-form" onSubmit={submit} aria-label="定时任务">
-      <Field label="任务名称" required>
+    <form
+      id="schedule-form"
+      className="st-form"
+      onSubmit={submit}
+      aria-label={t("定时任务")}
+    >
+      {error ? (
+        <Banner
+          fullMode={false}
+          bordered
+          closeIcon={null}
+          type="danger"
+          description={error}
+        />
+      ) : null}
+      <Field label={t("任务名称")} required>
         <Input
           value={form.title}
           maxLength={120}
-          placeholder="例如：每晚整理下载目录"
+          placeholder={t("例如：每晚整理下载目录")}
           onChange={(next) => patch({ title: next })}
         />
       </Field>
       <Field
-        label="目标"
+        label={t("目标")}
         required
-        hint="Thebe 每次会为此目标建立独立会话并运行。"
+        hint={t("Thebe 每次会为此目标建立独立会话并运行。")}
       >
         <TextArea
           autosize={{ minRows: 3, maxRows: 8 }}
           value={form.goal}
-          placeholder="例如：检查下载目录中已完成的任务，整理并汇报异常。"
+          placeholder={t("例如：检查下载目录中已完成的任务，整理并汇报异常。")}
           onChange={(next) => patch({ goal: next })}
         />
       </Field>
-      <Field label="验收条件" hint="每行一条，可选。">
+      <Field label={t("验收条件")} hint={t("每行一条，可选。")}>
         <TextArea
           autosize={{ minRows: 2, maxRows: 6 }}
           value={form.criteriaText}
-          placeholder={"下载目录已清空已完成项\n异常任务已列出"}
+          placeholder={t("下载目录已清空已完成项\n异常任务已列出")}
           onChange={(next) => patch({ criteriaText: next })}
         />
       </Field>
-      <Field label="开始时间" required>
+      <Field label={t("开始时间")} required>
         <DatePicker
           type="dateTime"
           format={DATE_FORMAT}
@@ -151,19 +169,22 @@ function ScheduleForm({ initial, busy, onCancel, onSave }) {
           onChange={(date) => patch({ startAt: date })}
         />
       </Field>
-      <Field label="重复方式">
+      <Field label={t("重复方式")}>
         <Select
           style={{ width: "100%" }}
           value={form.mode}
-          optionList={REPEAT_MODES}
+          optionList={REPEAT_MODES.map(({ value, label }) => ({
+            value,
+            label: t(label),
+          }))}
           onChange={(next) => patch({ mode: String(next) })}
         />
       </Field>
       {form.mode === "interval" ? (
         <Field
-          label="间隔分钟数"
+          label={t("间隔分钟数")}
           required
-          hint="最短 5 分钟，按实际经过时间计算。"
+          hint={t("最短 5 分钟，按实际经过时间计算。")}
         >
           <Input
             inputMode="numeric"
@@ -174,14 +195,18 @@ function ScheduleForm({ initial, busy, onCancel, onSave }) {
       ) : null}
       {form.mode === "cron" ? (
         <div className="st-form-row">
-          <Field label="Cron 表达式" required hint="五段式，例如 0 3 * * *。">
+          <Field
+            label={t("Cron 表达式")}
+            required
+            hint={t("五段式，例如 0 3 * * *。")}
+          >
             <Input
               value={form.cron}
               placeholder="0 3 * * *"
               onChange={(next) => patch({ cron: next })}
             />
           </Field>
-          <Field label="时区">
+          <Field label={t("时区")}>
             <Input
               value={form.timeZone}
               placeholder="Asia/Shanghai"
@@ -190,22 +215,22 @@ function ScheduleForm({ initial, busy, onCancel, onSave }) {
           </Field>
         </div>
       ) : null}
-      <Field label="执行方式">
+      <Field label={t("执行方式")}>
         <Select
           style={{ width: "100%" }}
           value={form.acceptMode}
           optionList={ACCEPT_MODES.map(({ value, label }) => ({
             value,
-            label,
+            label: t(label),
           }))}
           onChange={(next) => patch({ acceptMode: String(next) })}
         />
       </Field>
       <Typography.Text type="tertiary" size="small">
-        {ACCEPT_MODES.find((item) => item.value === form.acceptMode)?.hint}
+        {t(ACCEPT_MODES.find((item) => item.value === form.acceptMode)?.hint)}
       </Typography.Text>
       <div className="st-form-row">
-        <Field label="最大迭代次数">
+        <Field label={t("最大迭代次数")}>
           <Input
             inputMode="numeric"
             value={form.maxIterations}
@@ -218,35 +243,21 @@ function ScheduleForm({ initial, busy, onCancel, onSave }) {
           checked={form.allowAsk}
           onChange={(next) => patch({ allowAsk: next })}
         />
-        <span>允许运行中向人提问</span>
+        <span>{t("允许运行中向人提问")}</span>
       </div>
       <div className="st-inline">
         <SemiSwitch
           checked={form.reviewBeforeDone}
           onChange={(next) => patch({ reviewBeforeDone: next })}
         />
-        <span>独立评审通过后等待我确认</span>
-      </div>
-      {error ? (
-        <Banner
-          fullMode={false}
-          bordered
-          closeIcon={null}
-          type="danger"
-          description={error}
-        />
-      ) : null}
-      <div className="st-actions">
-        <Button htmlType="submit" theme="solid" type="primary" loading={busy}>
-          保存
-        </Button>
-        <Button onClick={onCancel}>取消</Button>
+        <span>{t("独立评审通过后等待我确认")}</span>
       </div>
     </form>
   );
 }
 
 export function Schedules({ client, bodyProps }) {
+  const { t } = useI18n();
   const loader = useLoader(() => client.listSchedules());
   const action = useAction();
   const [editing, setEditing] = useState(null);
@@ -260,7 +271,9 @@ export function Schedules({ client, bodyProps }) {
   async function toggle(schedule, enabled) {
     const result = await action.run(
       () => client.setScheduleEnabled(schedule.id, enabled),
-      enabled ? `已启用「${schedule.title}」` : `已暂停「${schedule.title}」`
+      enabled
+        ? t("已启用「{name}」", { name: schedule.title })
+        : t("已暂停「{name}」", { name: schedule.title })
     );
     if (result.ok) void refresh();
   }
@@ -271,7 +284,11 @@ export function Schedules({ client, bodyProps }) {
     const result = await action.run(() => client.runSchedule(schedule.id));
     setRunning("");
     if (result.ok) {
-      setNote(`「${schedule.title}」已触发，可在会话中查看运行情况。`);
+      setNote(
+        t("「{name}」已触发，可在会话中查看运行情况。", {
+          name: schedule.title,
+        })
+      );
       void refresh();
     }
   }
@@ -279,7 +296,7 @@ export function Schedules({ client, bodyProps }) {
   async function remove(schedule) {
     const result = await action.run(
       () => client.deleteSchedule(schedule.id),
-      `已删除「${schedule.title}」`
+      t("已删除「{name}」", { name: schedule.title })
     );
     if (result.ok) void refresh();
   }
@@ -291,7 +308,7 @@ export function Schedules({ client, bodyProps }) {
         current
           ? client.updateSchedule(current.id, input)
           : client.createSchedule(input),
-      current ? "已保存定时任务" : "已创建定时任务"
+      current ? t("已保存定时任务") : t("已创建定时任务")
     );
     if (result.ok) {
       setEditing(null);
@@ -299,14 +316,14 @@ export function Schedules({ client, bodyProps }) {
     }
   }
 
-  const list = loader.data?.schedules ?? [];
-
   return (
     <SemiSurface bodyProps={bodyProps} className="settings-root web-page">
       <div className="st-stack">
         <div className="panel-heading">
           <Typography.Text type="tertiary" size="small">
-            按计划自动运行长期目标。每次运行都会建立独立会话，完成后写入执行记录。
+            {t(
+              "按计划自动运行长期目标。每次运行都会建立独立会话，完成后写入执行记录。"
+            )}
           </Typography.Text>
           <Space>
             <Button
@@ -315,7 +332,7 @@ export function Schedules({ client, bodyProps }) {
               loading={loader.status === "loading"}
               onClick={() => void refresh()}
             >
-              刷新
+              {t("刷新")}
             </Button>
             <Button
               size="small"
@@ -324,20 +341,22 @@ export function Schedules({ client, bodyProps }) {
               icon={<IconPlus />}
               onClick={() => setEditing("new")}
             >
-              新建任务
+              {t("新建任务")}
             </Button>
           </Space>
         </div>
         <Feedback message={action.message || note} error={action.error} />
-        <Loaded loader={loader} label="定时任务">
+        <Loaded loader={loader} label={t("定时任务")}>
           {(data) => {
             const schedules = data.schedules ?? [];
             if (schedules.length === 0) {
               return (
                 <Empty
                   image={<IconCalendar size="extra-large" />}
-                  title="还没有定时任务"
-                  description="创建一个每日或周期任务，让 Thebe 按计划执行。"
+                  title={t("还没有定时任务")}
+                  description={t(
+                    "创建一个每日或周期任务，让 Thebe 按计划执行。"
+                  )}
                 />
               );
             }
@@ -357,16 +376,16 @@ export function Schedules({ client, bodyProps }) {
                           type="light"
                           size="small"
                         >
-                          {schedule.enabled ? "已启用" : "已暂停"}
+                          {schedule.enabled ? t("已启用") : t("已暂停")}
                         </Tag>
                         {schedule.acceptMode === "observe" ? (
                           <Tag color="blue" type="light" size="small">
-                            只看不做
+                            {t("只看不做")}
                           </Tag>
                         ) : null}
                         {schedule.dispatching ? (
                           <Tag color="orange" type="light" size="small">
-                            正在触发
+                            {t("正在触发")}
                           </Tag>
                         ) : null}
                       </div>
@@ -391,8 +410,8 @@ export function Schedules({ client, bodyProps }) {
                         {schedule.goal}
                       </Typography.Text>
                       <Typography.Text type="tertiary" size="small">
-                        {repeatSummary(schedule)} · 下次运行{" "}
-                        {formatTime(schedule.nextRunAt)} · 上次运行{" "}
+                        {repeatSummary(schedule, t)} · {t("下次运行")}{" "}
+                        {formatTime(schedule.nextRunAt)} · {t("上次运行")}{" "}
                         {formatTime(schedule.lastRunAt)}
                       </Typography.Text>
                       {schedule.lastError ? (
@@ -412,18 +431,18 @@ export function Schedules({ client, bodyProps }) {
                           disabled={action.busy || running === schedule.id}
                           onClick={() => void runNow(schedule)}
                         >
-                          立即运行
+                          {t("立即运行")}
                         </Button>
                         <Button
                           size="small"
                           icon={<IconEdit />}
                           onClick={() => setEditing(schedule)}
                         >
-                          编辑
+                          {t("编辑")}
                         </Button>
                         <ConfirmButton
-                          label="删除"
-                          confirmLabel="确认删除"
+                          label={t("删除")}
+                          confirmLabel={t("确认删除")}
                           disabled={action.busy}
                           onConfirm={() => void remove(schedule)}
                         />
@@ -436,10 +455,25 @@ export function Schedules({ client, bodyProps }) {
           }}
         </Loaded>
         <Modal
-          title={editing === "new" ? "新建定时任务" : "编辑定时任务"}
+          title={editing === "new" ? t("新建定时任务") : t("编辑定时任务")}
           visible={Boolean(editing)}
-          footer={null}
           width={620}
+          footer={
+            editing ? (
+              <Space>
+                <Button onClick={() => setEditing(null)}>{t("取消")}</Button>
+                <Button
+                  htmlType="submit"
+                  form="schedule-form"
+                  theme="solid"
+                  type="primary"
+                  loading={action.busy}
+                >
+                  {t("保存")}
+                </Button>
+              </Space>
+            ) : null
+          }
           onCancel={() => setEditing(null)}
         >
           {editing ? (
@@ -448,8 +482,6 @@ export function Schedules({ client, bodyProps }) {
               initial={
                 editing === "new" ? undefined : formFromSchedule(editing)
               }
-              busy={action.busy}
-              onCancel={() => setEditing(null)}
               onSave={(input) => void save(input)}
             />
           ) : null}

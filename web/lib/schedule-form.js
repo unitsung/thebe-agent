@@ -1,3 +1,5 @@
+import { translate } from "../i18n/index.js";
+
 function parseDate(value) {
   if (!value) return null;
   const date = new Date(value);
@@ -33,9 +35,9 @@ export function buildInput(form) {
   const errors = [];
   const title = form.title.trim();
   const goal = form.goal.trim();
-  if (!title) errors.push("请填写任务名称");
-  if (!goal) errors.push("请填写目标");
-  if (!form.startAt) errors.push("请选择开始时间");
+  if (!title) errors.push(translate("请填写任务名称"));
+  if (!goal) errors.push(translate("请填写目标"));
+  if (!form.startAt) errors.push(translate("请选择开始时间"));
   const input = {
     title,
     goal,
@@ -55,14 +57,14 @@ export function buildInput(form) {
     form.maxIterations.trim() &&
     (!Number.isInteger(maxIterations) || maxIterations < 1)
   ) {
-    errors.push("最大迭代次数需为正整数");
+    errors.push(translate("最大迭代次数需为正整数"));
   } else if (form.maxIterations.trim()) {
     input.maxIterations = maxIterations;
   }
   if (form.mode === "interval") {
     const minutes = Number(form.intervalMinutes);
     if (!Number.isInteger(minutes) || minutes < 5 || minutes > 525_600) {
-      errors.push("间隔需在 5 到 525600 分钟之间");
+      errors.push(translate("间隔需在 5 到 525600 分钟之间"));
     } else {
       input.intervalMinutes = minutes;
     }
@@ -70,7 +72,7 @@ export function buildInput(form) {
   if (form.mode === "cron") {
     const cron = form.cron.trim();
     if (!cron) {
-      errors.push("请填写 Cron 表达式");
+      errors.push(translate("请填写 Cron 表达式"));
     } else {
       input.cron = cron;
       if (form.timeZone.trim()) input.timeZone = form.timeZone.trim();

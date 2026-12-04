@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Tooltip } from "./semi/index.js";
-import thebeIconUrl from "./thebe-icon.svg";
+import { Tooltip } from "../semi/index.js";
+import { useI18n } from "../i18n/index.js";
+import thebeIconUrl from "../thebe-icon.svg";
 
 function computeMagnifyScale(pointerX, el) {
   if (pointerX === null || !el) return 1;
@@ -33,6 +34,7 @@ function StartPanelIcon() {
 }
 
 function DockContextMenu({ menu, onClose, actions }) {
+  const { t } = useI18n();
   const ref = useRef(null);
 
   useEffect(() => {
@@ -62,7 +64,7 @@ function DockContextMenu({ menu, onClose, actions }) {
       role="menu"
       style={{ left, bottom }}
     >
-      <div className="dock-ctx-title">{menu.app.name}</div>
+      <div className="dock-ctx-title">{t(menu.app.name)}</div>
       {menu.isOpen ? (
         <>
           <button
@@ -74,7 +76,7 @@ function DockContextMenu({ menu, onClose, actions }) {
               onClose();
             }}
           >
-            显示窗口
+            {t("显示窗口")}
           </button>
           <button
             type="button"
@@ -85,7 +87,7 @@ function DockContextMenu({ menu, onClose, actions }) {
               onClose();
             }}
           >
-            最小化
+            {t("最小化")}
           </button>
           <button
             type="button"
@@ -96,7 +98,7 @@ function DockContextMenu({ menu, onClose, actions }) {
               onClose();
             }}
           >
-            关闭窗口
+            {t("关闭窗口")}
           </button>
         </>
       ) : (
@@ -109,7 +111,7 @@ function DockContextMenu({ menu, onClose, actions }) {
             onClose();
           }}
         >
-          打开应用
+          {t("打开应用")}
         </button>
       )}
       <div className="dock-ctx-sep" />
@@ -122,7 +124,7 @@ function DockContextMenu({ menu, onClose, actions }) {
           onClose();
         }}
       >
-        {menu.isPinned ? "从程序坞移除固定" : "在程序坞中保留"}
+        {menu.isPinned ? t("从程序坞移除固定") : t("在程序坞中保留")}
       </button>
       {menu.isPinned && menu.canMoveLeft ? (
         <button
@@ -134,7 +136,7 @@ function DockContextMenu({ menu, onClose, actions }) {
             onClose();
           }}
         >
-          向左移动
+          {t("向左移动")}
         </button>
       ) : null}
       {menu.isPinned && menu.canMoveRight ? (
@@ -147,7 +149,7 @@ function DockContextMenu({ menu, onClose, actions }) {
             onClose();
           }}
         >
-          向右移动
+          {t("向右移动")}
         </button>
       ) : null}
       {!menu.isPinned && !menu.isOpen ? (
@@ -160,7 +162,7 @@ function DockContextMenu({ menu, onClose, actions }) {
             onClose();
           }}
         >
-          从最近应用中移除
+          {t("从最近应用中移除")}
         </button>
       ) : null}
       {!menu.isPinned && menu.hasClearableRecent ? (
@@ -173,7 +175,7 @@ function DockContextMenu({ menu, onClose, actions }) {
             onClose();
           }}
         >
-          清空最近应用
+          {t("清空最近应用")}
         </button>
       ) : null}
       <div className="dock-ctx-sep" />
@@ -186,7 +188,7 @@ function DockContextMenu({ menu, onClose, actions }) {
           onClose();
         }}
       >
-        程序坞设置…
+        {t("程序坞设置…")}
       </button>
     </div>,
     document.body
@@ -214,6 +216,7 @@ export function Dock({
   onClearRecent,
   onOpenDockSettings,
 }) {
+  const { t } = useI18n();
   const [pointerX, setPointerX] = useState(null);
   const [menu, setMenu] = useState(null);
   const [dragId, setDragId] = useState(null);
@@ -263,7 +266,7 @@ export function Dock({
     const { itemStyle, stageStyle } = magnifyMotion(app.id);
 
     return (
-      <Tooltip key={app.id} content={app.name}>
+      <Tooltip key={app.id} content={t(app.name)}>
         <button
           ref={(node) => {
             if (node) itemRefs.current.set(app.id, node);
@@ -274,7 +277,7 @@ export function Dock({
           className={`dock-item${dragId === app.id ? " is-dragging" : ""}${dropTargetId === app.id ? " is-drop-target" : ""}`}
           style={itemStyle}
           draggable={isPinned && !mobile}
-          aria-label={`切换到${app.name}`}
+          aria-label={t("切换到{name}", { name: t(app.name) })}
           aria-current={isActive ? "true" : undefined}
           data-open={isOpen}
           data-pinned={isPinned}
@@ -338,14 +341,14 @@ export function Dock({
     <footer className="dock-wrap">
       <nav
         className="dock"
-        aria-label="应用切换"
+        aria-label={t("应用切换")}
         onPointerMove={(event) => {
           if (useMagnify) setPointerX(event.clientX);
         }}
         onPointerLeave={() => setPointerX(null)}
       >
         {prefs.showStartPanel ? (
-          <Tooltip content="启动台">
+          <Tooltip content={t("启动台")}>
             <button
               ref={(node) => {
                 if (node) itemRefs.current.set("__start__", node);
@@ -355,7 +358,7 @@ export function Dock({
               type="button"
               className="dock-item dock-start"
               style={startMotion.itemStyle}
-              aria-label="启动台"
+              aria-label={t("启动台")}
               aria-expanded={startPanelOpen}
               aria-current={startPanelOpen ? "true" : undefined}
               onClick={onToggleStartPanel}
@@ -369,7 +372,7 @@ export function Dock({
         ) : null}
 
         {prefs.showDesktopButton ? (
-          <Tooltip content="显示桌面">
+          <Tooltip content={t("显示桌面")}>
             <button
               ref={(node) => {
                 if (node) itemRefs.current.set("__desktop__", node);
@@ -378,7 +381,7 @@ export function Dock({
               type="button"
               className="dock-item dock-desktop"
               style={desktopMotion.itemStyle}
-              aria-label="桌面"
+              aria-label={t("桌面")}
               aria-current={!active && !startPanelOpen ? "true" : undefined}
               onClick={onShowDesktop}
             >

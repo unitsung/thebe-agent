@@ -179,6 +179,8 @@ export function loadThebeUserConfig(): {
   autoCompact?: boolean;
   autoSummary?: boolean;
   autoSummaryDelayMs?: number;
+  /** "dsh" or "pi"; THEBE_RUNTIME wins when set. */
+  runtime?: string;
   /** As written in config.json. */
   permissionMode?: string;
   maxSubagentConcurrency?: number;
@@ -200,6 +202,7 @@ export function loadThebeUserConfig(): {
       autoCompact?: boolean;
       autoSummary?: boolean;
       autoSummaryDelayMs?: number;
+      runtime?: string;
       permissionMode?: string;
       maxSubagentConcurrency?: number;
       maxSubagentsPerParent?: number;

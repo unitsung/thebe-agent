@@ -19,18 +19,6 @@ export function formatRate(bytesPerSec) {
   return `${(bytesPerSec / (1024 * 1024)).toFixed(1)} MB/s`;
 }
 
-export function formatUptime(totalSeconds) {
-  if (!Number.isFinite(totalSeconds) || totalSeconds < 0) return "—";
-  const days = Math.floor(totalSeconds / 86400);
-  const hours = Math.floor((totalSeconds % 86400) / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const parts = [];
-  if (days > 0) parts.push(`${days}天`);
-  if (hours > 0 || days > 0) parts.push(`${hours}小时`);
-  parts.push(`${minutes}分`);
-  return parts.join(" ");
-}
-
 export function useHostTelemetry(client) {
   const [metrics, setMetrics] = useState(null);
   const [history, setHistory] = useState([]);

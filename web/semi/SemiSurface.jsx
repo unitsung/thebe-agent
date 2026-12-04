@@ -1,9 +1,11 @@
 import React from "react";
-import { ConfigProvider, zh_CN } from "./index.js";
+import { ConfigProvider, en_US, zh_CN } from "./index.js";
+import { useI18n } from "../i18n/index.js";
 import "./semi-surface.css";
 import "../settings/settings.css";
 
 export function SemiSurface({ bodyProps, className = "", children, ...rest }) {
+  const { locale } = useI18n();
   const mergedClass = [
     "window-body",
     "semi-surface",
@@ -15,7 +17,9 @@ export function SemiSurface({ bodyProps, className = "", children, ...rest }) {
 
   return (
     <div {...bodyProps} {...rest} className={mergedClass}>
-      <ConfigProvider locale={zh_CN}>{children}</ConfigProvider>
+      <ConfigProvider locale={locale === "en" ? en_US : zh_CN}>
+        {children}
+      </ConfigProvider>
     </div>
   );
 }

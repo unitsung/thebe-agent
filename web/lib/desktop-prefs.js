@@ -1,4 +1,6 @@
 const TOKEN_KEY = "thebe.agent.token";
+const LOCALE_KEY = "thebe.agent.locale";
+export const DEFAULT_LOCALE = "zh";
 const DOCK_PREFS_KEY = "thebe.desktop.dockPrefs.v1";
 const RECENT_APPS_KEY = "thebe.desktop.recentApps.v1";
 const CHAT_PREFS_KEY = "thebe.agent.chat";
@@ -12,6 +14,25 @@ export const DEFAULT_DOCK_PREFS = {
   magnification: true,
   minimizeEffect: "genie",
 };
+
+/** UI language: `zh` (default) or `en`. */
+export function loadLocale() {
+  try {
+    const value = localStorage.getItem(LOCALE_KEY);
+    return value === "en" || value === "zh" ? value : DEFAULT_LOCALE;
+  } catch {
+    return DEFAULT_LOCALE;
+  }
+}
+
+export function saveLocale(locale) {
+  try {
+    if (locale === "zh" || locale === "en")
+      localStorage.setItem(LOCALE_KEY, locale);
+  } catch {
+    // Ignore storage failures in restricted contexts.
+  }
+}
 
 export function loadSavedToken() {
   try {

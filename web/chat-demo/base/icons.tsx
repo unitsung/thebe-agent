@@ -328,6 +328,33 @@ export const IconMicFill16 = () => (
   </svg>
 );
 
+export const IconLockOutline16 = () => (
+  <svg
+    width={16}
+    height={16}
+    viewBox="0 0 16 16"
+    fill="none"
+    xmlns="http://www.w3.org/2000/svg"
+    aria-hidden="true"
+  >
+    <rect
+      x="3.6"
+      y="7.1"
+      width="8.8"
+      height="6.4"
+      rx="1.6"
+      stroke="currentColor"
+      strokeWidth="1.2"
+    />
+    <path
+      d="M5.6 7.1V5.5a2.4 2.4 0 0 1 4.8 0v1.6"
+      stroke="currentColor"
+      strokeWidth="1.2"
+      strokeLinecap="round"
+    />
+  </svg>
+);
+
 export const IconFileOutline16 = () => (
   <svg
     width={16}

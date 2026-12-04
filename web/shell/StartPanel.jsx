@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Input } from "./semi/index.js";
+import { IconBookmark, Input } from "../semi/index.js";
+import { useI18n } from "../i18n/index.js";
 
 const APP_DESCRIPTIONS = {
   chat: "与助手实时对话、语音与文件协作",
@@ -23,6 +24,7 @@ export function StartPanel({
   onOpenDockSettings,
   onClose,
 }) {
+  const { locale, t } = useI18n();
   const [query, setQuery] = useState("");
   const panelRef = useRef(null);
   const inputRef = useRef(null);
@@ -47,14 +49,15 @@ export function StartPanel({
     const q = query.trim().toLowerCase();
     if (!q) return apps;
     return apps.filter((app) => {
-      const desc = APP_DESCRIPTIONS[app.id] ?? "";
+      const desc = t(APP_DESCRIPTIONS[app.id] ?? "");
       return (
+        t(app.name).toLowerCase().includes(q) ||
         app.name.toLowerCase().includes(q) ||
         app.id.toLowerCase().includes(q) ||
         desc.toLowerCase().includes(q)
       );
     });
-  }, [apps, query]);
+  }, [apps, query, locale, t]);
 
   if (!open) return null;
 
@@ -65,7 +68,7 @@ export function StartPanel({
       className="start-panel-backdrop"
       role="dialog"
       aria-modal="true"
-      aria-label="启动台"
+      aria-label={t("启动台")}
       onPointerDown={(event) => {
         if (panelRef.current && !panelRef.current.contains(event.target)) {
           onClose();
@@ -73,14 +76,14 @@ export function StartPanel({
       }}
     >
       <div ref={panelRef} className="start-panel">
-        <div className="start-panel-search semi-always-light">
+        <div className="start-panel-search">
           <Input
             ref={inputRef}
             size="large"
             showClear
             value={query}
-            placeholder="搜索应用…"
-            aria-label="搜索应用"
+            placeholder={t("搜索应用…")}
+            aria-label={t("搜索应用")}
             onChange={(next) => setQuery(next)}
             onEnterPress={() => {
               if (filtered.length > 0) {
@@ -92,14 +95,18 @@ export function StartPanel({
         </div>
 
         {filtered.length === 0 ? (
-          <div className="start-panel-empty">未找到匹配的应用</div>
+          <div className="start-panel-empty">{t("未找到匹配的应用")}</div>
         ) : (
           <div className="start-panel-grid" role="list">
             {filtered.map((app) => {
               const isOpen = opened.includes(app.id);
               const isPinned = pinnedSet.has(app.id);
               return (
-                <div key={app.id} className="start-app-card" role="listitem">
+                <div
+                  key={app.id}
+                  className={`start-app-card${isPinned ? " is-pinned" : ""}`}
+                  role="listitem"
+                >
                   <button
                     type="button"
                     className="start-app-launch"
@@ -113,30 +120,38 @@ export function StartPanel({
                       {isOpen ? (
                         <span
                           className="start-app-running"
-                          title="运行中"
+                          title={t("运行中")}
                           aria-hidden="true"
                         />
                       ) : null}
                     </span>
-                    <span className="start-app-name">{app.name}</span>
+                    <span className="start-app-name">{t(app.name)}</span>
                     <span className="start-app-desc">
-                      {APP_DESCRIPTIONS[app.id] ?? ""}
+                      {t(APP_DESCRIPTIONS[app.id] ?? "")}
                     </span>
                   </button>
                   <button
                     type="button"
                     className={`start-app-pin${isPinned ? " is-pinned" : ""}`}
+                    title={
+                      isPinned
+                        ? t("从程序坞取消固定{name}", { name: t(app.name) })
+                        : t("将{name}固定到程序坞", { name: t(app.name) })
+                    }
                     aria-label={
                       isPinned
-                        ? `从程序坞取消固定${app.name}`
-                        : `将${app.name}固定到程序坞`
+                        ? t("从程序坞取消固定{name}", { name: t(app.name) })
+                        : t("将{name}固定到程序坞", { name: t(app.name) })
                     }
                     onClick={(event) => {
                       event.stopPropagation();
                       onTogglePin(app.id);
                     }}
                   >
-                    {isPinned ? "已固定" : "固定到 Dock"}
+                    <IconBookmark
+                      size="small"
+                      style={{ transform: "rotate(45deg)" }}
+                    />
                   </button>
                 </div>
               );
@@ -153,7 +168,7 @@ export function StartPanel({
               onClose();
             }}
           >
-            显示桌面
+            {t("显示桌面")}
           </button>
           <button
             type="button"
@@ -163,7 +178,7 @@ export function StartPanel({
               onOpenDockSettings();
             }}
           >
-            自定义程序坞…
+            {t("自定义程序坞…")}
           </button>
         </footer>
       </div>

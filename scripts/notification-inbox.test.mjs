@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { notificationInbox } from "../web/notification-inbox.js";
+import { notificationInbox } from "../web/lib/notification-inbox.js";
 
 describe("notification inbox", () => {
   it("lists both approval types and a single actionable alert for each ticket after replay", () => {

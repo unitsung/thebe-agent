@@ -2,9 +2,9 @@ import React, { useState } from "react";
 import {
   Banner,
   Button,
-  Descriptions,
   IconRefresh,
   Input,
+  Progress,
   Tag,
   Typography,
 } from "../semi/index.js";
@@ -16,14 +16,11 @@ import {
   useAction,
   useLoader,
 } from "./ui.jsx";
+import { formatNumber, useI18n } from "../i18n/index.js";
 import { localizePausedNotice, parseDailyTokens } from "./model.js";
 
-const number = (value) =>
-  typeof value === "number" && Number.isFinite(value)
-    ? value.toLocaleString()
-    : "—";
-
 function BudgetForm({ client, summary, onSaved }) {
+  const { t } = useI18n();
   const current = summary.budget?.dailyTokens;
   const [input, setInput] = useState(
     typeof current === "number" ? String(current) : ""
@@ -34,7 +31,7 @@ function BudgetForm({ client, summary, onSaved }) {
   async function save(value) {
     const result = await action.run(
       () => client.putUsageBudget(value),
-      "已保存"
+      t("已保存")
     );
     if (result.ok) {
       setWarn(false);
@@ -54,13 +51,16 @@ function BudgetForm({ client, summary, onSaved }) {
   }
 
   return (
-    <form className="st-form" onSubmit={submit}>
+    <form className="st-form usage-form" onSubmit={submit}>
       <Field
-        label="每日后台额度上限"
-        hint="单位为 Token；设为 0 将暂停后台自主任务，不影响正常聊天。"
+        label={t("每日上限")}
+        hint={t(
+          "达到上限后，后台任务会暂停到次日 00:00（UTC），正常聊天不受影响。设为 0 可完全暂停后台任务。"
+        )}
       >
         <Input
           inputMode="numeric"
+          suffix={t("Token")}
           value={input}
           onChange={(next) => {
             setInput(next);
@@ -74,7 +74,9 @@ function BudgetForm({ client, summary, onSaved }) {
           bordered
           closeIcon={null}
           type="warning"
-          description="上限设为 0 将暂停所有后台自主任务，直到调高额度。再次点击「确认保存」以继续。"
+          description={t(
+            "上限设为 0 将暂停所有后台自主任务，直到调高额度。再次点击「确认保存」以继续。"
+          )}
         />
       ) : null}
       <div className="st-actions">
@@ -84,7 +86,7 @@ function BudgetForm({ client, summary, onSaved }) {
           type={warn ? "warning" : "primary"}
           disabled={action.busy}
         >
-          {warn ? "确认保存" : "保存"}
+          {warn ? t("确认保存") : t("保存")}
         </Button>
       </div>
       <Feedback message={action.message} error={action.error} />
@@ -92,66 +94,122 @@ function BudgetForm({ client, summary, onSaved }) {
   );
 }
 
+function UsageHistory({ history }) {
+  const { t } = useI18n();
+  const days = (history ?? []).slice(-14);
+  if (days.length === 0) return null;
+  const peak = Math.max(1, ...days.map((day) => day.counted ?? 0));
+  return (
+    <div className="usage-history">
+      <div className="usage-history-head">
+        <strong>{t("近 14 天")}</strong>
+        <Typography.Text type="tertiary" size="small">
+          {t("每天的后台 Token 消耗")}
+        </Typography.Text>
+      </div>
+      <div className="usage-bars" role="img" aria-label={t("近 14 天用量")}>
+        {days.map((day) => (
+          <span
+            key={day.day}
+            className="usage-bar"
+            title={`${day.day} · ${formatNumber(day.counted ?? 0)} Token`}
+          >
+            <i
+              style={{
+                height: `${Math.max(3, ((day.counted ?? 0) / peak) * 100)}%`,
+              }}
+            />
+          </span>
+        ))}
+      </div>
+      <div className="usage-bars-axis">
+        <span>{days[0]?.day}</span>
+        <span>{days.at(-1)?.day}</span>
+      </div>
+    </div>
+  );
+}
+
 export function UsageTab({ client }) {
+  const { t } = useI18n();
   const loader = useLoader(() => client.getUsageSummary());
   return (
     <div className="st-stack">
       <Section
-        title="后台用量"
-        hint="统计后台定时任务与自主跟进消耗的 Token 额度。"
+        title={t("后台任务额度")}
+        hint={t("只统计定时任务和自主跟进消耗的 Token，不占用你的正常聊天。")}
         actions={
           <Button
             size="small"
             icon={<IconRefresh />}
             onClick={() => void loader.reload()}
           >
-            刷新
+            {t("刷新")}
           </Button>
         }
       >
-        <Loaded loader={loader} label="用量">
+        <Loaded loader={loader} label={t("用量")}>
           {(data) => {
-            const notice = localizePausedNotice(data.budget?.pausedNotice);
+            const budget = data.budget ?? {};
+            const used = data.usage?.counted ?? 0;
+            const limit = budget.dailyTokens ?? 0;
+            const remaining = budget.remainingTokens ?? 0;
+            const paused = Boolean(budget.paused);
+            const percent =
+              limit > 0 ? Math.min(100, Math.round((used / limit) * 100)) : 100;
+            const notice = localizePausedNotice(budget.pausedNotice);
             return (
               <>
-                <Descriptions
-                  align="left"
-                  data={[
-                    { key: "日期", value: data.day ?? "—" },
-                    { key: "今日已用", value: number(data.usage?.counted) },
-                    {
-                      key: "每日预算",
-                      value: number(data.budget?.dailyTokens),
-                    },
-                    {
-                      key: "剩余额度",
-                      value: number(data.budget?.remainingTokens),
-                    },
-                    {
-                      key: "运行状态",
-                      value: (
-                        <Tag
-                          color={data.budget?.paused ? "amber" : "green"}
-                          type="light"
-                          size="small"
-                        >
-                          {data.budget?.paused ? "已暂停" : "运行中"}
-                        </Tag>
-                      ),
-                    },
-                  ]}
-                />
+                <div className="usage-hero">
+                  <div className="usage-hero-head">
+                    <div className="usage-hero-numbers">
+                      <span className="usage-label">{t("今日已用")}</span>
+                      <strong className="usage-value">
+                        {formatNumber(used)}
+                      </strong>
+                      <span className="usage-limit">
+                        / {formatNumber(limit)} Token
+                      </span>
+                    </div>
+                    <Tag
+                      color={paused ? "amber" : "green"}
+                      type="light"
+                      size="small"
+                    >
+                      {paused ? t("已暂停") : t("运行中")}
+                    </Tag>
+                  </div>
+                  <Progress
+                    percent={percent}
+                    showInfo={false}
+                    stroke={paused ? "var(--semi-color-warning)" : undefined}
+                    aria-label={t("今日后台额度使用进度")}
+                  />
+                  <div className="usage-hero-meta">
+                    <span>
+                      {t("剩余 {count} Token", {
+                        count: formatNumber(remaining),
+                      })}
+                    </span>
+                    <span>{t("每日 00:00（UTC）重置")}</span>
+                  </div>
+                </div>
                 {notice ? (
-                  <Typography.Text type="tertiary" size="small">
-                    {notice}
-                  </Typography.Text>
+                  <Banner
+                    fullMode={false}
+                    bordered
+                    closeIcon={null}
+                    type="warning"
+                    description={notice}
+                  />
                 ) : null}
                 <BudgetForm
-                  key={data.budget?.dailyTokens}
+                  key={budget.dailyTokens}
                   client={client}
                   summary={data}
                   onSaved={() => void loader.reload()}
                 />
+                <UsageHistory history={data.history} />
               </>
             );
           }}

@@ -4,22 +4,12 @@ import {
   IconArrowUp,
   IconChevronDown,
   Popover,
-} from "./semi/index.js";
+} from "../semi/index.js";
 import { NotificationCenter } from "./NotificationCenter.jsx";
 import { SystemMonitorContent } from "./SystemWidget.jsx";
-import { formatRate } from "./telemetry-hook.js";
-import thebeIconUrl from "./thebe-icon.svg";
-
-const WEEKDAYS = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
-
-function formatDateTime(date) {
-  const month = date.getMonth() + 1;
-  const day = date.getDate();
-  const weekday = WEEKDAYS[date.getDay()];
-  const hours = String(date.getHours()).padStart(2, "0");
-  const minutes = String(date.getMinutes()).padStart(2, "0");
-  return `${month}月${day}日 ${weekday} ${hours}:${minutes}`;
-}
+import { formatRate } from "../lib/telemetry-hook.js";
+import { formatClock, useI18n } from "../i18n/index.js";
+import thebeIconUrl from "../thebe-icon.svg";
 
 export function StatusBar({
   client,
@@ -32,19 +22,18 @@ export function StatusBar({
   onOpenTicket,
   onDisconnect,
 }) {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [brandOpen, setBrandOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
-  const [dateTime, setDateTime] = useState(() => formatDateTime(new Date()));
+  const [now, setNow] = useState(() => new Date());
+  const dateTime = formatClock(now);
   const monitorBtnRef = useRef(null);
   const brandBtnRef = useRef(null);
   const clockBtnRef = useRef(null);
 
   useEffect(() => {
-    const timer = setInterval(
-      () => setDateTime(formatDateTime(new Date())),
-      15_000
-    );
+    const timer = setInterval(() => setNow(new Date()), 15_000);
     return () => clearInterval(timer);
   }, []);
 
@@ -68,7 +57,7 @@ export function StatusBar({
           onShowDesktop?.();
         }}
       >
-        显示桌面
+        {t("显示桌面")}
       </button>
       <button
         type="button"
@@ -79,7 +68,7 @@ export function StatusBar({
           onOpenDockSettings?.();
         }}
       >
-        桌面与程序坞设置…
+        {t("桌面与程序坞设置…")}
       </button>
       <div className="dock-ctx-sep" />
       <button
@@ -91,14 +80,14 @@ export function StatusBar({
           onDisconnect?.();
         }}
       >
-        退出登录
+        {t("退出登录")}
       </button>
     </div>
   );
 
   return (
     <>
-      <header className="status-bar" aria-label="系统状态栏">
+      <header className="status-bar" aria-label={t("系统状态栏")}>
         <div className="status-left">
           <Popover
             trigger="custom"
@@ -119,7 +108,7 @@ export function StatusBar({
               ref={brandBtnRef}
               type="button"
               className={`status-brand-btn${brandOpen ? " is-open" : ""}`}
-              aria-label="Thebe 系统菜单"
+              aria-label={t("Thebe 系统菜单")}
               aria-expanded={brandOpen}
               onClick={() => {
                 setOpen(false);
@@ -168,7 +157,7 @@ export function StatusBar({
               ref={monitorBtnRef}
               type="button"
               className={`status-monitor-trigger${open ? " is-open" : ""}`}
-              aria-label={open ? "收起系统监控" : "展开系统监控"}
+              aria-label={open ? t("收起系统监控") : t("展开系统监控")}
               aria-expanded={open}
               onClick={() => {
                 setBrandOpen(false);
@@ -176,20 +165,20 @@ export function StatusBar({
                 setOpen((prev) => !prev);
               }}
             >
-              <span className="status-mini-stat" aria-label="CPU 使用率">
+              <span className="status-mini-stat" aria-label={t("CPU 使用率")}>
                 <span className="status-metric-label">CPU</span>
                 <span className="status-metric-val">{cpuText}</span>
               </span>
               <span
                 className="status-mini-stat status-metric-mem"
-                aria-label="内存使用率"
+                aria-label={t("内存使用率")}
               >
-                <span className="status-metric-label">内存</span>
+                <span className="status-metric-label">{t("内存")}</span>
                 <span className="status-metric-val">{memText}</span>
               </span>
               <span
                 className="status-mini-stat status-metric-net"
-                aria-label="网络速率"
+                aria-label={t("网络速率")}
               >
                 <IconArrowUp size="extra-small" />
                 <span className="status-metric-val">
@@ -213,7 +202,7 @@ export function StatusBar({
             ref={clockBtnRef}
             type="button"
             className={`status-clock-btn${notifOpen ? " is-open" : ""}`}
-            aria-label={notifOpen ? "收起通知中心" : "展开通知中心"}
+            aria-label={notifOpen ? t("收起通知中心") : t("展开通知中心")}
             aria-expanded={notifOpen}
             onClick={() => {
               setOpen(false);
@@ -221,7 +210,7 @@ export function StatusBar({
               setNotifOpen((prev) => !prev);
             }}
           >
-            <span className="status-clock" aria-label="当前日期与时间">
+            <span className="status-clock" aria-label={t("当前日期与时间")}>
               {dateTime}
             </span>
           </button>

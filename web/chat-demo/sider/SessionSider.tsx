@@ -11,12 +11,14 @@ import { copyText } from "../base/clipboard.ts";
 import {
   IconCopyOutline16,
   IconEditOutline16,
+  IconLockOutline16,
   IconPanelLeftOutline16,
   IconRefreshOutline16,
   IconTrashOutline16,
   NewChatIcon,
 } from "../base/icons.tsx";
 import { showToast } from "../base/toastState.ts";
+import { useI18n } from "../../i18n/index.js";
 import styles from "./SessionSider.module.css";
 
 export type ChatTarget =
@@ -31,6 +33,7 @@ export interface SessionListItem {
   updatedAt?: string;
   lastActiveAt?: string;
   parentThebeSessionId?: string;
+  runtimeId?: string;
   status?: "idle" | "running" | "awaiting_permission";
   streaming?: boolean;
 }
@@ -62,47 +65,50 @@ export const ChatTopBar = ({
   streaming: boolean;
   loadingHistory: boolean;
   controls?: ReactNode;
-}) => (
-  <div className={styles.topBar}>
-    <div className={styles.topLeft}>
-      <button
-        type="button"
-        className={styles.iconBtn}
-        aria-label="切换会话列表"
-        aria-expanded={siderOpen}
-        onClick={onToggleSider}
-      >
-        <IconPanelLeftOutline16 />
-      </button>
-      {!siderOpen ? (
+}) => {
+  const { t } = useI18n();
+  return (
+    <div className={styles.topBar}>
+      <div className={styles.topLeft}>
         <button
           type="button"
           className={styles.iconBtn}
-          aria-label="新建对话"
-          disabled={streaming}
-          onClick={onNewChat}
+          aria-label={t("切换会话列表")}
+          aria-expanded={siderOpen}
+          onClick={onToggleSider}
         >
-          <NewChatIcon />
+          <IconPanelLeftOutline16 />
         </button>
-      ) : null}
-      <span className={styles.topTitle} title={title}>
-        {title}
-      </span>
+        {!siderOpen ? (
+          <button
+            type="button"
+            className={styles.iconBtn}
+            aria-label={t("新建对话")}
+            disabled={streaming}
+            onClick={onNewChat}
+          >
+            <NewChatIcon />
+          </button>
+        ) : null}
+        <span className={styles.topTitle} title={title}>
+          {title}
+        </span>
+      </div>
+      <div className={styles.topRight}>
+        {controls}
+        <button
+          type="button"
+          className={styles.refreshBtn}
+          disabled={streaming || loadingHistory}
+          onClick={onRefresh}
+        >
+          <IconRefreshOutline16 />
+          <span>{t("刷新历史")}</span>
+        </button>
+      </div>
     </div>
-    <div className={styles.topRight}>
-      {controls}
-      <button
-        type="button"
-        className={styles.refreshBtn}
-        disabled={streaming || loadingHistory}
-        onClick={onRefresh}
-      >
-        <IconRefreshOutline16 />
-        <span>刷新历史</span>
-      </button>
-    </div>
-  </div>
-);
+  );
+};
 
 function sessionSortTime(session: SessionListItem): number {
   const value = session.lastActiveAt || session.updatedAt || session.createdAt;
@@ -114,6 +120,7 @@ function sessionSortTime(session: SessionListItem): number {
 const SessionRow = ({
   session,
   active,
+  readOnly,
   disabled,
   editing,
   confirmingDelete,
@@ -127,6 +134,7 @@ const SessionRow = ({
 }: {
   session: SessionListItem;
   active: boolean;
+  readOnly: boolean;
   disabled: boolean;
   editing: boolean;
   confirmingDelete: boolean;
@@ -138,7 +146,8 @@ const SessionRow = ({
   onDelete: () => Promise<void> | void;
   onContextMenu: (event: React.MouseEvent, displayTitle: string) => void;
 }) => {
-  const displayTitle = session.title?.trim() || "未命名对话";
+  const { t } = useI18n();
+  const displayTitle = session.title?.trim() || t("未命名对话");
   const [draftTitle, setDraftTitle] = useState(displayTitle);
   const [busy, setBusy] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -180,7 +189,7 @@ const SessionRow = ({
           ref={inputRef}
           type="text"
           className={styles.renameInput}
-          aria-label="对话标题"
+          aria-label={t("对话标题")}
           value={draftTitle}
           disabled={busy}
           onChange={(event) => setDraftTitle(event.target.value)}
@@ -202,7 +211,7 @@ const SessionRow = ({
   if (confirmingDelete) {
     return (
       <div className={clsx(styles.item, styles.confirmRow)}>
-        <span className={styles.confirmLabel}>删除对话？</span>
+        <span className={styles.confirmLabel}>{t("删除对话？")}</span>
         <div className={styles.confirmActions}>
           <button
             type="button"
@@ -218,7 +227,7 @@ const SessionRow = ({
               }
             }}
           >
-            确认删除
+            {t("确认删除")}
           </button>
           <button
             type="button"
@@ -226,7 +235,7 @@ const SessionRow = ({
             disabled={busy}
             onClick={onCancelMode}
           >
-            取消
+            {t("取消")}
           </button>
         </div>
       </div>
@@ -244,17 +253,22 @@ const SessionRow = ({
         disabled={disabled}
         aria-current={active ? "page" : undefined}
         onClick={onSelect}
-        title={displayTitle}
+        title={readOnly ? `${displayTitle} · ${t("只读")}` : displayTitle}
       >
         {isRunning ? <span className={styles.runningDot} /> : null}
         <span className={styles.itemTitle}>{displayTitle}</span>
+        {readOnly ? (
+          <span className={styles.readOnlyBadge} aria-hidden="true">
+            <IconLockOutline16 />
+          </span>
+        ) : null}
       </button>
       <div className={styles.itemActions}>
         <button
           type="button"
           className={styles.itemActionBtn}
-          aria-label="重命名"
-          title="重命名"
+          aria-label={t("重命名")}
+          title={t("重命名")}
           disabled={disabled}
           onClick={(event) => {
             event.stopPropagation();
@@ -266,8 +280,8 @@ const SessionRow = ({
         <button
           type="button"
           className={clsx(styles.itemActionBtn, styles.itemActionDanger)}
-          aria-label="删除"
-          title="删除"
+          aria-label={t("删除")}
+          title={t("删除")}
           disabled={disabled}
           onClick={(event) => {
             event.stopPropagation();
@@ -304,6 +318,7 @@ const ContextMenu = ({
   onFork?: (sessionId: string) => void;
   onStartDelete: (sessionId: string) => void;
 }) => {
+  const { t } = useI18n();
   const menuRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ left: menu.x, top: menu.y });
 
@@ -358,7 +373,7 @@ const ContextMenu = ({
     <div
       ref={menuRef}
       role="menu"
-      aria-label="对话操作"
+      aria-label={t("对话操作")}
       className={styles.contextMenu}
       style={{ left: pos.left, top: pos.top }}
       onContextMenu={(event) => event.preventDefault()}
@@ -376,7 +391,7 @@ const ContextMenu = ({
                 onSelect({ kind: "main" });
               }}
             >
-              <span>打开主会话</span>
+              <span>{t("打开主会话")}</span>
             </button>
           ) : null}
           {onRefresh ? (
@@ -391,7 +406,7 @@ const ContextMenu = ({
               }}
             >
               <IconRefreshOutline16 />
-              <span>刷新历史</span>
+              <span>{t("刷新历史")}</span>
             </button>
           ) : null}
           <button
@@ -405,7 +420,7 @@ const ContextMenu = ({
             }}
           >
             <NewChatIcon />
-            <span>新建对话</span>
+            <span>{t("新建对话")}</span>
           </button>
         </>
       ) : (
@@ -421,7 +436,7 @@ const ContextMenu = ({
                 onSelect({ kind: "session", id: menu.sessionId });
               }}
             >
-              <span>打开对话</span>
+              <span>{t("打开对话")}</span>
             </button>
           ) : null}
           <button
@@ -435,20 +450,20 @@ const ContextMenu = ({
             }}
           >
             <IconEditOutline16 />
-            <span>重命名</span>
+            <span>{t("重命名")}</span>
           </button>
           <button
             type="button"
             role="menuitem"
             className={styles.contextMenuItem}
             disabled={streaming || !onFork}
-            title={onFork ? undefined : "当前运行时无法分叉会话"}
+            title={onFork ? undefined : t("当前运行时无法分叉会话")}
             onClick={() => {
               onClose();
               onFork?.(menu.sessionId);
             }}
           >
-            <span>分叉对话</span>
+            <span>{t("分叉对话")}</span>
           </button>
           <button
             type="button"
@@ -457,11 +472,14 @@ const ContextMenu = ({
             onClick={async () => {
               onClose();
               const ok = await copyText(menu.title);
-              showToast(ok ? "已复制标题" : "复制失败", ok ? "info" : "error");
+              showToast(
+                ok ? t("已复制标题") : t("复制失败"),
+                ok ? "info" : "error"
+              );
             }}
           >
             <IconCopyOutline16 />
-            <span>复制标题</span>
+            <span>{t("复制标题")}</span>
           </button>
           <div className={styles.contextMenuDivider} role="separator" />
           <button
@@ -478,7 +496,7 @@ const ContextMenu = ({
             }}
           >
             <IconTrashOutline16 />
-            <span>删除对话</span>
+            <span>{t("删除对话")}</span>
           </button>
         </>
       )}
@@ -493,6 +511,7 @@ export const SessionSider = ({
   target,
   mainSessionId,
   sessions,
+  runtimeId,
   streaming,
   onSelect,
   onNewChat,
@@ -507,6 +526,8 @@ export const SessionSider = ({
   target: ChatTarget;
   mainSessionId: string;
   sessions: SessionListItem[];
+  /** The runtime prompts currently run on; sessions from another one are read-only. */
+  runtimeId?: string | null;
   streaming: boolean;
   onSelect: (next: ChatTarget) => void;
   onNewChat: () => void;
@@ -516,6 +537,7 @@ export const SessionSider = ({
   onDelete: (sessionId: string) => Promise<void> | void;
   onClose: () => void;
 }) => {
+  const { t } = useI18n();
   const [contextMenu, setContextMenu] = useState<SiderContextMenuState | null>(
     null
   );
@@ -554,7 +576,7 @@ export const SessionSider = ({
       ) : null}
       <aside
         className={clsx(styles.sider, overlay && styles.drawer)}
-        aria-label="会话列表"
+        aria-label={t("会话列表")}
       >
         <button
           type="button"
@@ -565,7 +587,7 @@ export const SessionSider = ({
           <span className={styles.newChatIcon}>
             <NewChatIcon />
           </span>
-          <span>新建对话</span>
+          <span>{t("新建对话")}</span>
         </button>
         <div className={styles.list}>
           <div className={styles.section}>
@@ -588,14 +610,14 @@ export const SessionSider = ({
                 aria-current={mainActive ? "page" : undefined}
                 onClick={() => onSelect({ kind: "main" })}
               >
-                <span className={styles.itemTitle}>主会话</span>
-                <span className={styles.mainBadge}>主</span>
+                <span className={styles.itemTitle}>{t("主会话")}</span>
+                <span className={styles.mainBadge}>{t("主")}</span>
               </button>
             </div>
           </div>
           {otherSessions.length > 0 ? (
             <div className={styles.section}>
-              <div className={styles.sectionHeader}>历史对话</div>
+              <div className={styles.sectionHeader}>{t("历史对话")}</div>
               {otherSessions.map((session) => (
                 <SessionRow
                   key={session.thebeSessionId}
@@ -604,6 +626,11 @@ export const SessionSider = ({
                     target.kind === "session" &&
                     target.id === session.thebeSessionId
                   }
+                  readOnly={Boolean(
+                    runtimeId &&
+                    session.runtimeId &&
+                    session.runtimeId !== runtimeId
+                  )}
                   disabled={streaming}
                   editing={
                     rowMode?.kind === "rename" &&

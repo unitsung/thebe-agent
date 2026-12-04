@@ -1,13 +1,14 @@
 import React, { useEffect, useState } from "react";
-import { TabPane, Tabs } from "./semi/index.js";
-import { SemiSurface } from "./semi/SemiSurface.jsx";
-import { AppearanceTab } from "./settings/Appearance.jsx";
-import { GeneralTab } from "./settings/General.jsx";
-import { PushTab } from "./settings/Push.jsx";
-import { ImTab } from "./settings/Im.jsx";
-import { UsageTab } from "./settings/Usage.jsx";
-import { OAuthTab } from "./settings/OAuth.jsx";
-import { ProvidersTab } from "./settings/Providers.jsx";
+import { TabPane, Tabs } from "../semi/index.js";
+import { useI18n } from "../i18n/index.js";
+import { SemiSurface } from "../semi/SemiSurface.jsx";
+import { AppearanceTab } from "../settings/Appearance.jsx";
+import { GeneralTab } from "../settings/General.jsx";
+import { PushTab } from "../settings/Push.jsx";
+import { ImTab } from "../settings/Im.jsx";
+import { UsageTab } from "../settings/Usage.jsx";
+import { OAuthTab } from "../settings/OAuth.jsx";
+import { ProvidersTab } from "../settings/Providers.jsx";
 
 const tabs = [
   { id: "general", label: "通用", Panel: GeneralTab },
@@ -29,6 +30,7 @@ export function Settings({
   onClearRecent,
   requestedTab,
 }) {
+  const { t } = useI18n();
   const [active, setActive] = useState("general");
   const [visited, setVisited] = useState(["general"]);
 
@@ -56,7 +58,7 @@ export function Settings({
         className="st-tabs-root"
       >
         {tabs.map(({ id, label, Panel }) => (
-          <TabPane key={id} itemKey={id} tab={label}>
+          <TabPane key={id} itemKey={id} tab={t(label)}>
             {visited.includes(id) ? (
               <Panel
                 client={client}

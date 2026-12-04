@@ -4,22 +4,34 @@ import {
   connectionError,
   sendError,
   trimToolOutput,
-} from "./agent-client.js";
-import { Toast } from "./chat-demo/base/Toast.tsx";
-import { showToast } from "./chat-demo/base/toastState.ts";
+} from "../lib/agent-client.js";
+import { Toast } from "../chat-demo/base/Toast.tsx";
+import { showToast } from "../chat-demo/base/toastState.ts";
 import {
   MAX_ATTACHMENTS,
   prepareDraftAttachment,
-} from "./chat-demo/chatInput/attachments.ts";
-import { ChatInput, decodeModelKey } from "./chat-demo/chatInput/ChatInput.tsx";
-import { DragMask, useFileDrop } from "./chat-demo/chatInput/DragMask.tsx";
-import { ApprovalList } from "./chat-demo/messages/ApprovalCard.tsx";
-import { MessageList } from "./chat-demo/messages/MessageList.tsx";
-import { ChatTopBar, SessionSider } from "./chat-demo/sider/SessionSider.tsx";
-import { Welcome } from "./chat-demo/Welcome.tsx";
-import { loadChatPrefs, saveChatPrefs } from "./desktop-prefs.js";
-import { SessionTools } from "./SessionTools.jsx";
-import "./chat-demo/theme.css";
+} from "../chat-demo/chatInput/attachments.ts";
+import {
+  ChatInput,
+  decodeModelKey,
+} from "../chat-demo/chatInput/ChatInput.tsx";
+import { DragMask, useFileDrop } from "../chat-demo/chatInput/DragMask.tsx";
+import { ApprovalList } from "../chat-demo/messages/ApprovalCard.tsx";
+import { MessageList } from "../chat-demo/messages/MessageList.tsx";
+import { ChatTopBar, SessionSider } from "../chat-demo/sider/SessionSider.tsx";
+import { Welcome } from "../chat-demo/Welcome.tsx";
+import { loadChatPrefs, saveChatPrefs } from "../lib/desktop-prefs.js";
+import { SessionToolsButton, SessionToolsPanel } from "./SessionTools.jsx";
+import { Button, Typography } from "../semi/index.js";
+import { formatTimestamp } from "../settings/model.js";
+import { useI18n } from "../i18n/index.js";
+import "../chat-demo/theme.css";
+
+function runtimeLabel(runtimeId) {
+  if (runtimeId === "pi-coding-agent") return "Pi";
+  if (runtimeId === "deepseek-harness") return "DeepSeek Harness";
+  return runtimeId;
+}
 
 function targetKey(target) {
   if (target.kind === "main") return "main";
@@ -52,11 +64,13 @@ export function Chat({
   requestedSession,
   onOpenProviderSettings,
 }) {
+  const { t } = useI18n();
   const [target, setTarget] = useState(initialChatPrefs.target);
   const [mainSessionId, setMainSessionId] = useState("thebe-main");
   const [runtimeId, setRuntimeId] = useState(null);
   const [sessions, setSessions] = useState([]);
   const [siderOpen, setSiderOpen] = useState(false);
+  const [toolsOpen, setToolsOpen] = useState(false);
   const [isNarrow, setIsNarrow] = useState(false);
   const [drafts, setDrafts] = useState(initialChatPrefs.drafts);
   const [draftAttachments, setDraftAttachments] = useState({});
@@ -88,6 +102,7 @@ export function Chat({
   const mainInitializedRef = useRef(false);
   const skipNextLoadForIdRef = useRef(null);
   const appliedSessionRequest = useRef(null);
+  const foreignSessionRef = useRef(false);
 
   const currentKey = targetKey(target);
   const draft = drafts[currentKey] ?? "";
@@ -572,6 +587,7 @@ export function Chat({
       if (
         (!text && pendingAttachments.length === 0) ||
         activeTurn.current ||
+        foreignSessionRef.current ||
         historyState !== "ready"
       ) {
         return;
@@ -1038,6 +1054,29 @@ export function Chat({
         ? "新对话"
         : activeSession?.title?.trim() || "未命名对话";
 
+  const foreignSession =
+    target.kind === "session" &&
+    Boolean(runtimeId) &&
+    Boolean(activeSession?.runtimeId) &&
+    activeSession.runtimeId !== runtimeId;
+  foreignSessionRef.current = foreignSession;
+
+  const emptySessionHint =
+    target.kind === "session" &&
+    !foreignSession &&
+    historyState === "ready" &&
+    messages.length === 0 &&
+    !turn
+      ? t("这个会话没有可读取的消息。")
+      : "";
+
+  const foreignSessionHint = foreignSession
+    ? t(
+        "这个会话由 {runtime} 运行时创建，当前运行时只能查看历史；切换运行时后才能继续对话。",
+        { runtime: runtimeLabel(activeSession.runtimeId) }
+      )
+    : "";
+
   const noticeNode = notice ? (
     <p
       className={
@@ -1048,6 +1087,14 @@ export function Chat({
       role={notice.tone === "error" ? "alert" : "status"}
     >
       {notice.text}
+    </p>
+  ) : foreignSessionHint ? (
+    <p className="chat-notice chat-notice-info" role="status">
+      {foreignSessionHint}
+    </p>
+  ) : emptySessionHint ? (
+    <p className="chat-notice chat-notice-info" role="status">
+      {emptySessionHint}
     </p>
   ) : null;
 
@@ -1064,7 +1111,8 @@ export function Chat({
   const showWelcome =
     historyState === "ready" && messages.length === 0 && !turn;
 
-  const controlsDisabled = Boolean(turn) || historyState === "loading";
+  const controlsDisabled =
+    Boolean(turn) || historyState === "loading" || foreignSession;
   const sessionId =
     target.kind === "session"
       ? target.id
@@ -1076,6 +1124,58 @@ export function Chat({
     ? messages.findIndex((item) => item.id === clearedThrough) + 1
     : 0;
   const visibleMessages = messages.slice(firstVisible);
+
+  const recentSessions = sessions
+    .filter((session) => session.thebeSessionId !== mainSessionId)
+    .sort((left, right) =>
+      (right.lastActiveAt ?? right.updatedAt ?? "").localeCompare(
+        left.lastActiveAt ?? left.updatedAt ?? ""
+      )
+    )
+    .slice(0, 4);
+
+  const recentNode =
+    showWelcome && recentSessions.length > 0 ? (
+      <div className="chat-recent">
+        <div className="chat-recent-head">
+          <Typography.Text type="tertiary" size="small">
+            {t("最近的会话")}
+          </Typography.Text>
+          <Button
+            size="small"
+            theme="borderless"
+            onClick={() => setSiderOpen(true)}
+          >
+            {t("全部会话")}
+          </Button>
+        </div>
+        <div className="chat-recent-list">
+          {recentSessions.map((session) => (
+            <Button
+              key={session.thebeSessionId}
+              className="chat-recent-item"
+              theme="borderless"
+              onClick={() =>
+                selectTarget({
+                  kind: "session",
+                  id: session.thebeSessionId,
+                })
+              }
+            >
+              <span className="chat-recent-title">
+                {session.title || session.thebeSessionId}
+              </span>
+              <span className="chat-recent-meta">
+                {runtimeId && session.runtimeId !== runtimeId ? (
+                  <span className="chat-recent-badge">{t("只读")}</span>
+                ) : null}
+                {formatTimestamp(session.lastActiveAt ?? session.updatedAt)}
+              </span>
+            </Button>
+          ))}
+        </div>
+      </div>
+    ) : null;
 
   return (
     <div {...bodyProps} className="window-body chat-demo-root">
@@ -1089,44 +1189,12 @@ export function Chat({
         streaming={Boolean(turn)}
         loadingHistory={historyState === "loading"}
         controls={
-          <SessionTools
-            client={client}
-            sessions={sessions}
-            sessionId={sessionId}
-            runtimeId={sessionRuntime}
-            busy={Boolean(turn) || activeSession?.streaming === true}
-            queue={turn?.queue}
-            onSelect={(id) =>
-              selectTarget(
-                id === mainSessionId
-                  ? { kind: "main" }
-                  : { kind: "session", id }
-              )
-            }
-            onRefresh={refreshHistory}
-            onFork={(entryId) => void handleForkSession(sessionId, entryId)}
-            onQueue={async (text, mode) => {
-              const latest = await client.getSession(sessionId);
-              if (latest.streaming !== true)
-                throw new Error("回复已结束。请在聊天中发送下一条消息。");
-              return client.sendMessage(target, text, { mode });
-            }}
-            onThinkingChanged={(level) => setThinkingEnabled(level !== "off")}
-            hideThinking={hideThinking}
-            onHideThinking={setHideThinking}
-            onClearHistory={
-              !turn && messages.length && !clearedThrough
-                ? () => setClearedThrough(messages.at(-1).id)
-                : undefined
-            }
-            onShowHistory={
-              clearedThrough ? () => setClearedThrough(null) : undefined
-            }
-            latestAnswer={
-              messages.findLast((message) => message.role === "assistant")?.text
-            }
-            onOpenProviderSettings={onOpenProviderSettings}
-          />
+          foreignSession ? null : (
+            <SessionToolsButton
+              open={toolsOpen}
+              onToggle={() => setToolsOpen((value) => !value)}
+            />
+          )
         }
       />
       <div ref={rootRef} className="chat-layout">
@@ -1136,6 +1204,7 @@ export function Chat({
           target={target}
           mainSessionId={mainSessionId}
           sessions={sessions}
+          runtimeId={runtimeId}
           streaming={Boolean(turn)}
           onSelect={selectTarget}
           onNewChat={startNewChat}
@@ -1157,9 +1226,10 @@ export function Chat({
               onDraftChange={setDraft}
               onSend={send}
               onStop={stop}
-              disabled={historyState !== "ready"}
+              disabled={historyState !== "ready" || foreignSession}
               notice={noticeNode}
               approvals={approvalNode}
+              recent={recentNode}
               thinkingEnabled={thinkingEnabled}
               onToggleThinking={
                 sessionRuntime === "deepseek-harness"
@@ -1203,7 +1273,7 @@ export function Chat({
                     onStop={stop}
                     streaming={Boolean(turn)}
                     stopping={turn?.phase === "stopping"}
-                    disabled={historyState !== "ready"}
+                    disabled={historyState !== "ready" || foreignSession}
                     thinkingEnabled={thinkingEnabled}
                     onToggleThinking={
                       sessionRuntime === "deepseek-harness"
@@ -1223,6 +1293,49 @@ export function Chat({
             />
           )}
         </div>
+        {!foreignSession ? (
+          <SessionToolsPanel
+            open={toolsOpen}
+            onClose={() => setToolsOpen(false)}
+            overlay={isNarrow}
+            client={client}
+            sessions={sessions}
+            sessionId={sessionId}
+            runtimeId={sessionRuntime}
+            busy={Boolean(turn) || activeSession?.streaming === true}
+            queue={turn?.queue}
+            onSelect={(id) =>
+              selectTarget(
+                id === mainSessionId
+                  ? { kind: "main" }
+                  : { kind: "session", id }
+              )
+            }
+            onRefresh={refreshHistory}
+            onFork={(entryId) => void handleForkSession(sessionId, entryId)}
+            onQueue={async (text, mode) => {
+              const latest = await client.getSession(sessionId);
+              if (latest.streaming !== true)
+                throw new Error("回复已结束。请在聊天中发送下一条消息。");
+              return client.sendMessage(target, text, { mode });
+            }}
+            onThinkingChanged={(level) => setThinkingEnabled(level !== "off")}
+            hideThinking={hideThinking}
+            onHideThinking={setHideThinking}
+            onClearHistory={
+              !turn && messages.length && !clearedThrough
+                ? () => setClearedThrough(messages.at(-1).id)
+                : undefined
+            }
+            onShowHistory={
+              clearedThrough ? () => setClearedThrough(null) : undefined
+            }
+            latestAnswer={
+              messages.findLast((message) => message.role === "assistant")?.text
+            }
+            onOpenProviderSettings={onOpenProviderSettings}
+          />
+        ) : null}
       </div>
       {draggingFiles ? <DragMask /> : null}
     </div>

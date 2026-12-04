@@ -18,6 +18,66 @@
   box-sizing: border-box;
 }
 
+/*
+ * One quiet scrollbar across the desktop: floating windows, settings tabs,
+ * modals and long lists share the same thin thumb instead of the browser
+ * default.
+ */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(94, 72, 117, 0.32) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+*::-webkit-scrollbar-track,
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background: rgba(94, 72, 117, 0.32);
+  background-clip: content-box;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: rgba(94, 72, 117, 0.52);
+  background-clip: content-box;
+}
+
+/*
+ * Light surfaces (settings windows and their modals and popups) keep a
+ * neutral thumb; the desktop's plum scrollbar would tint every dialog.
+ */
+.semi-always-light,
+.semi-always-light *,
+.semi-modal-body,
+.semi-modal-content,
+.semi-select-dropdown * {
+  scrollbar-color: rgba(15, 17, 21, 0.2) transparent;
+}
+
+.semi-always-light *::-webkit-scrollbar-thumb,
+.semi-modal-body::-webkit-scrollbar-thumb,
+.semi-modal-content::-webkit-scrollbar-thumb,
+.semi-select-dropdown *::-webkit-scrollbar-thumb {
+  background: rgba(15, 17, 21, 0.2);
+  background-clip: content-box;
+}
+
+.semi-always-light *::-webkit-scrollbar-thumb:hover,
+.semi-modal-body::-webkit-scrollbar-thumb:hover,
+.semi-modal-content::-webkit-scrollbar-thumb:hover,
+.semi-select-dropdown *::-webkit-scrollbar-thumb:hover {
+  background: rgba(15, 17, 21, 0.36);
+  background-clip: content-box;
+}
+
 body {
   margin: 0;
   min-height: 100dvh;
@@ -296,20 +356,22 @@ body {
   align-items: center;
   gap: 7px;
   height: 24px;
-  padding: 0 4px;
+  padding: 0 6px;
   border: 0;
-  border-radius: 5px;
+  border-radius: 6px;
   background: transparent;
   color: inherit;
   font: inherit;
   cursor: pointer;
   opacity: 0.92;
-  transition: opacity 140ms ease;
+  transition:
+    opacity 140ms ease,
+    background-color 140ms ease;
 }
 
 .status-brand-btn:hover,
 .status-brand-btn.is-open {
-  background: transparent;
+  background: rgba(255, 255, 255, 0.12);
   opacity: 1;
 }
 
@@ -378,9 +440,9 @@ body {
   align-items: center;
   gap: 8px;
   height: 24px;
-  padding: 0 4px;
+  padding: 0 6px;
   border: 0;
-  border-radius: 5px;
+  border-radius: 6px;
   background: transparent;
   color: inherit;
   font: inherit;
@@ -388,12 +450,14 @@ body {
   font-variant-numeric: tabular-nums;
   cursor: pointer;
   opacity: 0.92;
-  transition: opacity 140ms ease;
+  transition:
+    opacity 140ms ease,
+    background-color 140ms ease;
 }
 
 .status-monitor-trigger:hover,
 .status-monitor-trigger.is-open {
-  background: transparent;
+  background: rgba(255, 255, 255, 0.12);
   opacity: 1;
 }
 
@@ -446,20 +510,22 @@ body {
   display: inline-flex;
   align-items: center;
   height: 24px;
-  padding: 0 2px;
+  padding: 0 6px;
   border: 0;
-  border-radius: 5px;
+  border-radius: 6px;
   background: transparent;
   color: inherit;
   font: inherit;
   cursor: pointer;
   opacity: 0.92;
-  transition: opacity 140ms ease;
+  transition:
+    opacity 140ms ease,
+    background-color 140ms ease;
 }
 
 .status-clock-btn:hover,
 .status-clock-btn.is-open {
-  background: transparent;
+  background: rgba(255, 255, 255, 0.12);
   opacity: 1;
 }
 
@@ -620,14 +686,22 @@ body {
   right: 12px;
   bottom: calc(var(--dock-wrap-h) + 6px);
   z-index: 1040;
-  width: min(352px, calc(100vw - 24px));
+  width: min(364px, calc(100vw - 24px));
   display: flex;
   flex-direction: column;
-  border-radius: 16px;
-  border: 1px solid rgba(255, 255, 255, 0.5);
-  background: rgba(244, 246, 250, 0.92);
-  backdrop-filter: blur(24px);
-  box-shadow: 0 18px 48px rgba(15, 10, 42, 0.3);
+  border-radius: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.68);
+  background:
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.9),
+      rgba(247, 243, 252, 0.86)
+    ),
+    rgba(250, 247, 253, 0.88);
+  backdrop-filter: blur(28px) saturate(1.15);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 24px 60px rgba(15, 10, 42, 0.38);
   color: var(--semi-color-text-0);
   overflow: hidden;
   transform: translateX(calc(100% + 20px));
@@ -649,25 +723,31 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 14px 14px 12px 16px;
-  background: rgba(255, 255, 255, 0.72);
-  border-bottom: 1px solid rgba(28, 31, 35, 0.06);
+  padding: 16px 14px 14px 18px;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.92),
+    rgba(255, 255, 255, 0.58)
+  );
+  border-bottom: 1px solid rgba(28, 31, 35, 0.07);
 }
 
 .notif-date-block {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
 }
 
 .notif-title {
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 700;
+  letter-spacing: 0.01em;
   color: var(--semi-color-text-0);
 }
 
 .notif-date {
-  font-size: 12px;
+  font-size: 11.5px;
+  font-weight: 500;
   color: var(--semi-color-text-2);
 }
 
@@ -675,48 +755,79 @@ body {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 12px;
+  padding: 14px 12px 16px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
 }
 
 .notif-group {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 9px;
+}
+
+.notif-body > .notif-group:last-child {
+  flex: 1;
+  min-height: 0;
 }
 
 .notif-group-title {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 2px;
-  font-size: 12px;
+  gap: 8px;
+  padding: 0 4px;
+  font-size: 11.5px;
   font-weight: 600;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
   color: var(--semi-color-text-2);
 }
 
 .notif-queue-pill {
-  font-size: 11px;
-  font-weight: 500;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(94, 72, 117, 0.08);
+  font-size: 10.5px;
+  font-weight: 600;
   color: var(--semi-color-text-2);
+  white-space: nowrap;
 }
 
 .notif-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 9px;
 }
 
 .notif-card {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 10px 12px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.94);
-  border: 1px solid rgba(28, 31, 35, 0.06);
+  gap: 7px;
+  padding: 12px 13px;
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.97);
+  border: 1px solid rgba(28, 31, 35, 0.065);
+  box-shadow:
+    0 1px 2px rgba(20, 10, 40, 0.04),
+    0 6px 16px rgba(20, 10, 40, 0.045);
+  transition:
+    transform 140ms ease,
+    box-shadow 140ms ease,
+    border-color 140ms ease;
+}
+
+.notif-card:hover {
+  transform: translateY(-1px);
+  border-color: rgba(100, 65, 162, 0.18);
+  box-shadow:
+    0 2px 4px rgba(20, 10, 40, 0.05),
+    0 10px 24px rgba(20, 10, 40, 0.08);
+}
+
+.notif-card > .semi-button {
+  align-self: flex-start;
 }
 
 .notif-card-head {
@@ -736,7 +847,7 @@ body {
 .notif-card-desc {
   margin: 0;
   font-size: 12px;
-  line-height: 1.45;
+  line-height: 1.5;
   color: var(--semi-color-text-2);
   overflow-wrap: anywhere;
 }
@@ -744,8 +855,13 @@ body {
 .notif-loading,
 .notif-empty {
   display: flex;
+  flex: 1;
+  min-height: 180px;
+  flex-direction: column;
+  align-items: center;
   justify-content: center;
-  padding: 32px 0;
+  padding: 24px 8px;
+  color: var(--semi-color-text-2);
 }
 
 .desktop-stage {
@@ -766,16 +882,16 @@ body {
   z-index: 2;
   display: grid;
   grid-auto-flow: column;
-  grid-template-rows: repeat(auto-fill, 102px);
+  grid-template-rows: repeat(auto-fill, 112px);
   align-content: start;
   justify-content: start;
-  gap: 14px 18px;
+  gap: 14px 22px;
   height: 100%;
   padding: 22px 24px;
 }
 
 .desktop-icon {
-  width: 84px;
+  width: 96px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -808,12 +924,17 @@ body {
 }
 
 .desktop-icon-label {
+  display: -webkit-box;
+  max-width: 100%;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   font-size: 12px;
   font-weight: 600;
   line-height: 1.25;
+  overflow-wrap: anywhere;
   text-align: center;
   text-shadow: 0 1px 6px rgba(14, 8, 32, 0.82);
-  white-space: nowrap;
 }
 
 .app-icon {
@@ -834,6 +955,21 @@ body {
 .app-icon[data-app="tickets"] {
   background: linear-gradient(145deg, #c9f7e4, #68cfa7);
   color: #14533c;
+}
+
+.app-icon[data-app="notifications"] {
+  background: linear-gradient(145deg, #ffd6d1, #f18585);
+  color: #6b1f1a;
+}
+
+.app-icon[data-app="machines"] {
+  background: linear-gradient(145deg, #c6f2ea, #5dc4b0);
+  color: #0d4a3e;
+}
+
+.app-icon[data-app="subagents"] {
+  background: linear-gradient(145deg, #f9d2f0, #e07ac8);
+  color: #5c1a4a;
 }
 
 .app-icon[data-app="skills"] {
@@ -998,31 +1134,80 @@ body {
 }
 
 .start-panel {
-  width: min(740px, 100%);
+  width: min(880px, 100%);
   max-height: 100%;
   display: flex;
   flex-direction: column;
-  gap: 20px;
-  padding: 24px 26px 18px;
-  border-radius: 24px;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  background: rgba(32, 23, 56, 0.72);
-  box-shadow: 0 24px 72px rgba(10, 6, 28, 0.52);
+  gap: 22px;
+  padding: 28px 30px 20px;
+  border-radius: 28px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background:
+    radial-gradient(
+      ellipse at 18% 0%,
+      rgba(255, 255, 255, 0.16),
+      transparent 55%
+    ),
+    rgba(30, 22, 54, 0.76);
+  backdrop-filter: blur(32px) saturate(1.2);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 28px 80px rgba(10, 6, 28, 0.58);
   color: #fff6ff;
   overflow: auto;
 }
 
 .start-panel-search {
-  max-width: 360px;
+  max-width: 420px;
   width: 100%;
   margin: 0 auto;
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.94);
-  box-shadow: 0 4px 16px rgba(10, 6, 28, 0.22);
+}
+
+.start-panel-search .semi-input-wrapper {
+  height: 44px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: 0 6px 20px rgba(10, 6, 28, 0.24);
+  backdrop-filter: blur(10px);
+  transition:
+    border-color 160ms ease,
+    box-shadow 160ms ease,
+    background 160ms ease;
+}
+
+.start-panel-search .semi-input-wrapper:hover {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.24);
+}
+
+.start-panel-search .semi-input-wrapper-focus,
+.start-panel-search .semi-input-wrapper:focus-within {
+  border-color: rgba(231, 198, 255, 0.6);
+  background: rgba(255, 255, 255, 0.12);
+  box-shadow:
+    0 0 0 3px rgba(231, 198, 255, 0.16),
+    0 6px 20px rgba(10, 6, 28, 0.24);
+}
+
+.start-panel-search .semi-input {
+  color: #fff6ff;
+  background: transparent;
+  font-size: 14px;
+}
+
+.start-panel-search .semi-input::placeholder {
+  color: rgba(255, 246, 255, 0.42);
+}
+
+.start-panel-search .semi-input-clearbtn,
+.start-panel-search .semi-input-prefix,
+.start-panel-search .semi-input-suffix {
+  color: rgba(255, 246, 255, 0.55);
 }
 
 .start-panel-empty {
-  padding: 40px 0;
+  padding: 48px 0;
   text-align: center;
   font-size: 14px;
   color: rgba(255, 240, 255, 0.72);
@@ -1030,29 +1215,45 @@ body {
 
 .start-panel-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: 16px;
 }
 
 .start-app-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 8px;
-  padding: 14px 10px 10px;
-  border-radius: 16px;
+  padding: 20px 12px 15px;
+  border-radius: 19px;
   border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(255, 255, 255, 0.06);
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.09),
+    rgba(255, 255, 255, 0.045)
+  );
   transition:
-    background 140ms ease,
-    border-color 140ms ease,
-    transform 140ms ease;
+    background 150ms ease,
+    border-color 150ms ease,
+    box-shadow 150ms ease,
+    transform 150ms ease;
 }
 
-.start-app-card:hover {
-  background: rgba(255, 255, 255, 0.13);
-  border-color: rgba(255, 255, 255, 0.22);
-  transform: translateY(-2px);
+.start-app-card:hover,
+.start-app-card:focus-within {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.17),
+    rgba(255, 255, 255, 0.08)
+  );
+  border-color: rgba(255, 255, 255, 0.26);
+  box-shadow: 0 14px 32px rgba(8, 4, 24, 0.32);
+  transform: translateY(-3px);
+}
+
+.start-app-card.is-pinned {
+  border-color: rgba(255, 182, 228, 0.32);
 }
 
 .start-app-launch {
@@ -1060,7 +1261,7 @@ body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
   padding: 0;
   border: 0;
   background: transparent;
@@ -1069,20 +1270,47 @@ body {
   cursor: pointer;
 }
 
+.start-app-launch:focus-visible {
+  outline: none;
+}
+
 .start-app-icon-wrap {
   position: relative;
   display: inline-flex;
 }
 
+.start-app-icon-wrap .app-icon {
+  width: 64px;
+  height: 64px;
+  border-radius: 18px;
+  font-size: 30px;
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.7),
+    0 10px 24px rgba(10, 6, 32, 0.4);
+}
+
 .start-app-running {
   position: absolute;
-  right: -3px;
-  bottom: -3px;
-  width: 10px;
-  height: 10px;
+  right: -2px;
+  bottom: -2px;
+  width: 11px;
+  height: 11px;
   border-radius: 50%;
   background: #34d399;
   border: 2px solid #231840;
+  box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.6);
+  animation: start-running-pulse 2.4s ease-out infinite;
+}
+
+@keyframes start-running-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.55);
+  }
+
+  70%,
+  100% {
+    box-shadow: 0 0 0 7px rgba(52, 211, 153, 0);
+  }
 }
 
 .start-app-name {
@@ -1094,31 +1322,52 @@ body {
 .start-app-desc {
   font-size: 11px;
   line-height: 1.4;
-  color: rgba(244, 230, 255, 0.72);
+  color: rgba(244, 230, 255, 0.66);
   text-align: center;
 }
 
 .start-app-pin {
-  padding: 3px 10px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  background: transparent;
-  color: rgba(255, 240, 255, 0.85);
+  position: absolute;
+  top: 9px;
+  right: 9px;
+  display: grid;
+  place-items: center;
+  width: 27px;
+  height: 27px;
+  padding: 0;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(20, 14, 40, 0.28);
+  color: rgba(255, 240, 255, 0.75);
   font: inherit;
-  font-size: 11px;
   cursor: pointer;
+  opacity: 0;
+  transform: scale(0.9);
   transition:
+    opacity 140ms ease,
+    transform 140ms ease,
     background 140ms ease,
-    border-color 140ms ease;
+    border-color 140ms ease,
+    color 140ms ease;
+}
+
+.start-app-card:hover .start-app-pin,
+.start-app-card:focus-within .start-app-pin,
+.start-app-pin:focus-visible,
+.start-app-pin.is-pinned {
+  opacity: 1;
+  transform: scale(1);
 }
 
 .start-app-pin:hover {
-  background: rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.18);
+  border-color: rgba(255, 255, 255, 0.3);
+  color: #fff;
 }
 
 .start-app-pin.is-pinned {
-  border-color: rgba(255, 182, 228, 0.45);
-  background: rgba(255, 182, 228, 0.18);
+  border-color: rgba(255, 182, 228, 0.5);
+  background: rgba(255, 182, 228, 0.2);
   color: #ffd9f0;
 }
 
@@ -1126,7 +1375,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding-top: 10px;
+  padding-top: 14px;
   border-top: 1px solid rgba(255, 255, 255, 0.12);
 }
 
@@ -1286,16 +1535,20 @@ body {
   pointer-events: none;
 }
 
-/* macOS-like open, close, and maximize/restore motion */
+/*
+ * macOS-like open, close, and zoom motion. AppKit windows scale up from
+ * ~90% while fading in with a spring-like ease-out, and settle back down
+ * on close; zoom (maximize/restore) animates the frame with the same curve.
+ */
 @keyframes window-open-in {
   from {
     opacity: 0;
-    transform: scale(0.94) translateY(6px);
+    transform: scale(0.9);
   }
 
   to {
     opacity: 1;
-    transform: scale(1) translateY(0);
+    transform: scale(1);
   }
 }
 
@@ -1307,38 +1560,58 @@ body {
 
   to {
     opacity: 0;
-    transform: scale(0.92);
+    transform: scale(0.94);
   }
 }
 
 .window.is-opening {
-  animation: window-open-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: window-open-in 260ms cubic-bezier(0.32, 0.72, 0, 1) both;
+  transform-origin: center;
 }
 
 .window.is-exiting {
-  animation: window-close-out 160ms cubic-bezier(0.4, 0, 1, 1) both;
+  animation: window-close-out 180ms cubic-bezier(0.4, 0, 1, 1) both;
   pointer-events: none;
+  transform-origin: center;
 }
 
 .window-frame.is-staging {
   transition:
-    top 220ms cubic-bezier(0.32, 0, 0.18, 1),
-    left 220ms cubic-bezier(0.32, 0, 0.18, 1),
-    right 220ms cubic-bezier(0.32, 0, 0.18, 1),
-    bottom 220ms cubic-bezier(0.32, 0, 0.18, 1);
+    top 260ms cubic-bezier(0.32, 0.72, 0, 1),
+    left 260ms cubic-bezier(0.32, 0.72, 0, 1),
+    right 260ms cubic-bezier(0.32, 0.72, 0, 1),
+    bottom 260ms cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 .window.is-staging {
   transition:
-    width 220ms cubic-bezier(0.32, 0, 0.18, 1),
-    height 220ms cubic-bezier(0.32, 0, 0.18, 1),
-    transform 220ms cubic-bezier(0.32, 0, 0.18, 1),
+    width 260ms cubic-bezier(0.32, 0.72, 0, 1),
+    height 260ms cubic-bezier(0.32, 0.72, 0, 1),
+    transform 260ms cubic-bezier(0.32, 0.72, 0, 1),
     opacity 200ms ease;
   will-change: width, height;
 }
 
 .semi-modal {
   max-width: calc(100vw - 32px);
+}
+
+/*
+ * Keep tall modals inside the viewport and scroll their body instead of
+ * clipping the form (for example, adding a notification delivery target).
+ */
+.semi-modal-content {
+  /* Semi gives the dialog 80px top and bottom margins. */
+  max-height: calc(100dvh - 160px);
+}
+
+.semi-modal-body,
+.semi-modal-body-wrapper {
+  min-height: 0;
+}
+
+.semi-modal-body {
+  overflow-y: auto;
 }
 
 .window[data-front="true"] {

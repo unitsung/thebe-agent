@@ -7,6 +7,8 @@ import {
   TextArea,
   Typography,
 } from "../semi/index.js";
+import { useI18n } from "../i18n/index.js";
+import { confirmDialog } from "../semi/confirm.tsx";
 import {
   Feedback,
   Field,
@@ -41,6 +43,7 @@ const PERMISSION_OPTIONS = [
 ];
 
 export function GeneralTab({ client }) {
+  const { locale, setLocale, t } = useI18n();
   const settingsLoader = useLoader(() => client.getAgentSettings());
   const permLoader = useLoader(() => client.getPermissionSettings());
   const health = useLoader(() => client.health());
@@ -55,7 +58,7 @@ export function GeneralTab({ client }) {
     }
   }, [settingsLoader.status, settingsLoader.data, dirtyInstructions]);
 
-  async function patchAgent(patch, okMessage = "已保存") {
+  async function patchAgent(patch, okMessage = t("已保存")) {
     const result = await action.run(
       () => client.patchAgentSettings(patch),
       okMessage
@@ -69,12 +72,16 @@ export function GeneralTab({ client }) {
   async function changePermission(mode) {
     if (
       mode === "bypassPermissions" &&
-      !window.confirm("允许此 Core 跳过工具审批和沙箱？")
+      !(await confirmDialog({
+        title: t("允许此 Core 跳过工具审批和沙箱？"),
+        okText: t("确认允许"),
+        cancelText: t("取消"),
+      }))
     )
       return;
     const result = await action.run(
       () => client.patchPermissionSettings(mode),
-      "权限策略已更新"
+      t("权限策略已更新")
     );
     if (result.ok && result.result) {
       permLoader.setData(result.result);
@@ -85,27 +92,43 @@ export function GeneralTab({ client }) {
     event.preventDefault();
     const seconds = Number(summaryDelay);
     if (!Number.isInteger(seconds) || seconds < 60 || seconds > 900) {
-      action.fail("摘要等待时间应为 60 到 900 秒之间的整数。");
+      action.fail(t("摘要等待时间应为 60 到 900 秒之间的整数。"));
       return;
     }
     const result = await patchAgent(
       { autoSummaryDelayMs: seconds * 1000 },
-      "已更新摘要等待时间"
+      t("已更新摘要等待时间")
     );
     if (result.ok) setSummaryDelay(null);
   }
 
   async function saveInstructions(event) {
     event.preventDefault();
-    const result = await patchAgent({ instructions }, "常驻指令已保存");
+    const result = await patchAgent({ instructions }, t("常驻指令已保存"));
     if (result.ok) setDirtyInstructions(false);
   }
 
   return (
     <div className="st-stack">
       <Feedback message={action.message} error={action.error} />
-      <Section title="助手行为" hint="调整对话压缩、会话摘要与运行隔离选项。">
-        <Loaded loader={settingsLoader} label="助手设置">
+      <Section
+        title={t("界面语言")}
+        hint={t("选择管理界面的显示语言，选择会保存在此浏览器。")}
+      >
+        <RadioGroup
+          type="button"
+          value={locale}
+          onChange={(event) => setLocale(event.target.value)}
+        >
+          <Radio value="zh">{t("中文")}</Radio>
+          <Radio value="en">English</Radio>
+        </RadioGroup>
+      </Section>
+      <Section
+        title={t("助手行为")}
+        hint={t("调整对话压缩、会话摘要与运行隔离选项。")}
+      >
+        <Loaded loader={settingsLoader} label={t("助手设置")}>
           {(data) => {
             const mutable = new Set(data.mutable ?? []);
             const dsh = health.data?.runtimeId === "deepseek-harness";
@@ -113,29 +136,36 @@ export function GeneralTab({ client }) {
               <>
                 <div className="st-switch-row">
                   <div className="st-switch-copy">
-                    <Typography.Text strong>自动压缩上下文</Typography.Text>
+                    <Typography.Text strong>
+                      {t("自动压缩上下文")}
+                    </Typography.Text>
                     <Typography.Text type="tertiary" size="small">
                       {dsh
-                        ? "DeepSeek Harness 管理自己的上下文。此设置由 Pi 使用。"
-                        : "对话较长时自动整理早期内容，节省上下文窗口。"}
+                        ? t(
+                            "DeepSeek Harness 管理自己的上下文。此设置由 Pi 使用。"
+                          )
+                        : t("对话较长时自动整理早期内容，节省上下文窗口。")}
                     </Typography.Text>
                   </div>
                   <Switch
                     checked={Boolean(data.autoCompact)}
-                    label="自动压缩上下文"
+                    label={t("自动压缩上下文")}
                     disabled={dsh || action.busy || !mutable.has("autoCompact")}
                     onChange={(next) =>
-                      void patchAgent({ autoCompact: next }, "已更新上下文设置")
+                      void patchAgent(
+                        { autoCompact: next },
+                        t("已更新上下文设置")
+                      )
                     }
                   />
                 </div>
                 <form className="st-form" onSubmit={saveDelay}>
                   <Field
-                    label="摘要等待时间（秒）"
-                    hint="会话空闲后等待 60 到 900 秒再生成摘要。"
+                    label={t("摘要等待时间（秒）")}
+                    hint={t("会话空闲后等待 60 到 900 秒再生成摘要。")}
                   >
                     <Input
-                      aria-label="摘要等待时间（秒）"
+                      aria-label={t("摘要等待时间（秒）")}
                       inputMode="numeric"
                       value={
                         summaryDelay ?? String(data.autoSummaryDelayMs / 1000)
@@ -154,54 +184,65 @@ export function GeneralTab({ client }) {
                       !mutable.has("autoSummaryDelayMs")
                     }
                   >
-                    保存等待时间
+                    {t("保存等待时间")}
                   </Button>
                 </form>
                 <div className="st-switch-row">
                   <div className="st-switch-copy">
-                    <Typography.Text strong>自动生成会话摘要</Typography.Text>
+                    <Typography.Text strong>
+                      {t("自动生成会话摘要")}
+                    </Typography.Text>
                     <Typography.Text type="tertiary" size="small">
-                      对话静置后自动提炼摘要，方便日后回顾。
+                      {t("对话静置后自动提炼摘要，方便日后回顾。")}
                     </Typography.Text>
                   </div>
                   <Switch
                     checked={Boolean(data.autoSummary)}
-                    label="自动生成会话摘要"
+                    label={t("自动生成会话摘要")}
                     disabled={action.busy || !mutable.has("autoSummary")}
                     onChange={(next) =>
-                      void patchAgent({ autoSummary: next }, "已更新摘要设置")
+                      void patchAgent(
+                        { autoSummary: next },
+                        t("已更新摘要设置")
+                      )
                     }
                   />
                 </div>
                 <div className="st-switch-row">
                   <div className="st-switch-copy">
-                    <Typography.Text strong>系统沙箱隔离</Typography.Text>
+                    <Typography.Text strong>
+                      {t("系统沙箱隔离")}
+                    </Typography.Text>
                     <Typography.Text type="tertiary" size="small">
-                      限制命令执行时的文件系统与网络访问边界。
+                      {t("限制命令执行时的文件系统与网络访问边界。")}
                     </Typography.Text>
                   </div>
                   <Switch
                     checked={Boolean(data.sandboxEnabled)}
-                    label="系统沙箱隔离"
+                    label={t("系统沙箱隔离")}
                     disabled={action.busy || !mutable.has("sandboxEnabled")}
                     onChange={(next) =>
                       void patchAgent(
                         { sandboxEnabled: next },
-                        "已更新沙箱设置"
+                        t("已更新沙箱设置")
                       )
                     }
                   />
                 </div>
                 <form className="st-form" onSubmit={saveInstructions}>
                   <Field
-                    label="常驻指令"
-                    hint="附加到每次对话中的偏好说明，如回复风格或工作习惯。"
+                    label={t("常驻指令")}
+                    hint={t(
+                      "附加到每次对话中的偏好说明，如回复风格或工作习惯。"
+                    )}
                   >
                     <TextArea
                       autosize={{ minRows: 3, maxRows: 8 }}
                       value={instructions}
                       disabled={action.busy || !mutable.has("instructions")}
-                      placeholder="例如：优先用简洁中文回复，涉及系统修改前先列出方案…"
+                      placeholder={t(
+                        "例如：优先用简洁中文回复，涉及系统修改前先列出方案…"
+                      )}
                       onChange={(next) => {
                         setInstructions(next);
                         setDirtyInstructions(true);
@@ -219,7 +260,7 @@ export function GeneralTab({ client }) {
                         !mutable.has("instructions")
                       }
                     >
-                      保存指令
+                      {t("保存指令")}
                     </Button>
                   </div>
                 </form>
@@ -230,10 +271,10 @@ export function GeneralTab({ client }) {
       </Section>
 
       <Section
-        title="工具审批策略"
-        hint="控制助手在调用修改文件或运行命令等工具时的确认级别。"
+        title={t("工具审批策略")}
+        hint={t("控制助手在调用修改文件或运行命令等工具时的确认级别。")}
       >
-        <Loaded loader={permLoader} label="审批策略">
+        <Loaded loader={permLoader} label={t("审批策略")}>
           {(data) => (
             <RadioGroup
               direction="vertical"
@@ -245,9 +286,9 @@ export function GeneralTab({ client }) {
                 <Radio
                   key={option.value}
                   value={option.value}
-                  extra={option.extra}
+                  extra={t(option.extra)}
                 >
-                  {option.label}
+                  {t(option.label)}
                 </Radio>
               ))}
             </RadioGroup>

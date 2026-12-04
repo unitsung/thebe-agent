@@ -1,6 +1,7 @@
 import React from "react";
-import { IconArrowDown, IconArrowUp, Progress } from "./semi/index.js";
-import { formatBytes, formatRate, formatUptime } from "./telemetry-hook.js";
+import { IconArrowDown, IconArrowUp, Progress } from "../semi/index.js";
+import { formatBytes, formatRate } from "../lib/telemetry-hook.js";
+import { formatUptime, useI18n } from "../i18n/index.js";
 
 function smoothLine(coords) {
   if (coords.length < 2) return "";
@@ -110,7 +111,8 @@ function RingStat({ label, percent, detail, stroke }) {
 }
 
 export function SystemMonitorContent({ metrics, history }) {
-  const hostname = metrics?.hostname || "本机";
+  const { t } = useI18n();
+  const hostname = metrics?.hostname || t("本机");
   const cpuPercent = metrics?.cpuPercent ?? 0;
   const memPercent = metrics?.memoryPercent ?? 0;
   const memUsed = metrics?.memoryUsedBytes;
@@ -132,24 +134,28 @@ export function SystemMonitorContent({ metrics, history }) {
     <div
       className="sys-popover semi-always-light"
       role="region"
-      aria-label="系统监控详情"
+      aria-label={t("系统监控详情")}
     >
       <section className="sys-card">
         <div className="sys-host-header">
           <strong className="sys-pop-hostname">{hostname}</strong>
           <span className="sys-pop-uptime">
-            已运行 {formatUptime(metrics?.uptimeSeconds)}
+            {t("已运行 {time}", {
+              time: formatUptime(metrics?.uptimeSeconds),
+            })}
           </span>
         </div>
-        <div className="sys-rings-row" aria-label="资源占用">
+        <div className="sys-rings-row" aria-label={t("资源占用")}>
           <RingStat
             label="CPU"
             percent={cpuPercent}
-            detail={`占用 ${Math.round(cpuPercent)}%`}
+            detail={t("占用 {percent}%", {
+              percent: Math.round(cpuPercent),
+            })}
             stroke="#2563eb"
           />
           <RingStat
-            label="内存"
+            label={t("内存")}
             percent={memPercent}
             detail={memDetail}
             stroke="#0ea5e9"
@@ -158,7 +164,9 @@ export function SystemMonitorContent({ metrics, history }) {
             <RingStat
               label="GPU"
               percent={gpuPercent}
-              detail={`负载 ${Math.round(gpuPercent)}%`}
+              detail={t("负载 {percent}%", {
+                percent: Math.round(gpuPercent),
+              })}
               stroke="#7c3aed"
             />
           ) : null}
@@ -167,7 +175,7 @@ export function SystemMonitorContent({ metrics, history }) {
 
       <section className="sys-card">
         <div className="sys-section-row">
-          <span className="sys-section-title">实时网络</span>
+          <span className="sys-section-title">{t("实时网络")}</span>
           <div className="sys-net-inline">
             <span className="sys-rate-tx">
               <IconArrowUp size="extra-small" />
@@ -185,11 +193,13 @@ export function SystemMonitorContent({ metrics, history }) {
       {hasDisk ? (
         <section className="sys-card">
           <div className="sys-section-row">
-            <span className="sys-section-title">存储空间</span>
+            <span className="sys-section-title">{t("存储空间")}</span>
             <span className="sys-disk-meta">
-              可用 {formatBytes(diskAvail)} / 共{" "}
-              {formatBytes(metrics.diskTotalBytes)}（{Math.round(diskPercent)}
-              %）
+              {t("可用 {available} / 共 {total}（{percent}%）", {
+                available: formatBytes(diskAvail),
+                total: formatBytes(metrics.diskTotalBytes),
+                percent: Math.round(diskPercent),
+              })}
             </span>
           </div>
           <Progress

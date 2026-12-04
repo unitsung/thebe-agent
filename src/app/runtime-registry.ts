@@ -14,15 +14,25 @@ export type RuntimeBootstrapSelection = {
  * startup instead of silently selecting a different reasoning loop.
  */
 export function selectRuntimeName(
-  env: NodeJS.ProcessEnv = process.env
+  env: NodeJS.ProcessEnv = process.env,
+  configured?: string
 ): AgentRuntimeName {
-  const value = env.THEBE_RUNTIME?.trim().toLowerCase();
-  if (!value) return "dsh";
-  if ((AGENT_RUNTIME_NAMES as readonly string[]).includes(value)) {
-    return value as AgentRuntimeName;
+  const envValue = env.THEBE_RUNTIME?.trim().toLowerCase();
+  if (envValue) {
+    if ((AGENT_RUNTIME_NAMES as readonly string[]).includes(envValue)) {
+      return envValue as AgentRuntimeName;
+    }
+    throw new Error(
+      `Unsupported THEBE_RUNTIME "${env.THEBE_RUNTIME}". Use "dsh" or "pi".`
+    );
+  }
+  const configValue = configured?.trim().toLowerCase();
+  if (!configValue) return "dsh";
+  if ((AGENT_RUNTIME_NAMES as readonly string[]).includes(configValue)) {
+    return configValue as AgentRuntimeName;
   }
   throw new Error(
-    `Unsupported THEBE_RUNTIME "${env.THEBE_RUNTIME}". Use "dsh" or "pi".`
+    `Unsupported runtime "${configured}" in config.json. Use "dsh" or "pi".`
   );
 }
 

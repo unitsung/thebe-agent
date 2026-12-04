@@ -8,10 +8,11 @@ import {
   Spin,
   Tag,
   Typography,
-} from "./semi/index.js";
-import { formatTimestamp } from "./settings/model.js";
-import { loadNotificationInbox } from "./notification-inbox.js";
-import { connectionError } from "./agent-client.js";
+} from "../semi/index.js";
+import { formatTimestamp } from "../settings/model.js";
+import { loadNotificationInbox } from "../lib/notification-inbox.js";
+import { connectionError } from "../lib/agent-client.js";
+import { formatHeaderDate, translate, useI18n } from "../i18n/index.js";
 
 const TYPE_META = {
   approval: { label: "待审批", color: "amber" },
@@ -23,23 +24,31 @@ const TYPE_META = {
   background_task: { label: "后台任务", color: "grey" },
 };
 
-const WEEKDAYS_FULL = [
-  "星期日",
-  "星期一",
-  "星期二",
-  "星期三",
-  "星期四",
-  "星期五",
-  "星期六",
-];
+/**
+ * The drawer only surfaces notifications that arrived since it was last
+ * opened. Older activity lives in the notification-management history tabs.
+ */
+const LAST_SEEN_KEY = "thebe.agent.notifications.lastSeen";
 
-function formatHeaderDate(date) {
-  return `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日 ${WEEKDAYS_FULL[date.getDay()]}`;
+function readLastSeen() {
+  try {
+    return localStorage.getItem(LAST_SEEN_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function writeLastSeen(value) {
+  try {
+    localStorage.setItem(LAST_SEEN_KEY, value);
+  } catch {
+    // Ignore storage failures in restricted contexts.
+  }
 }
 
 function summarizeActivityItem(item) {
   if (!item || typeof item !== "object")
-    return { title: "系统动态", detail: "" };
+    return { title: translate("系统动态"), detail: "" };
   const payload =
     item.approval ??
     item.receipt ??
@@ -55,7 +64,7 @@ function summarizeActivityItem(item) {
     payload.action ||
     payload.summary ||
     item.type ||
-    "系统通知";
+    translate("系统通知");
   const detail =
     payload.reason ||
     payload.detail ||
@@ -77,6 +86,7 @@ export function NotificationCenter({
   onOpenNotificationSettings,
   onOpenTicket,
 }) {
+  const { t } = useI18n();
   const panelRef = useRef(null);
   const [loading, setLoading] = useState(false);
   const [permissions, setPermissions] = useState([]);
@@ -85,6 +95,7 @@ export function NotificationCenter({
   const [resolving, setResolving] = useState("");
   const [alerts, setAlerts] = useState([]);
   const [error, setError] = useState("");
+  const [cutoff, setCutoff] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -116,6 +127,9 @@ export function NotificationCenter({
 
   useEffect(() => {
     if (!open) return;
+    const openedAt = new Date().toISOString();
+    setCutoff(readLastSeen() || openedAt);
+    writeLastSeen(openedAt);
     void load();
     const timer = setInterval(load, 5_000);
     window.addEventListener("online", load);
@@ -124,6 +138,10 @@ export function NotificationCenter({
       window.removeEventListener("online", load);
     };
   }, [open, load]);
+
+  const timelyItems = cutoff
+    ? items.filter((item) => (item.updatedAt ?? "") > cutoff)
+    : items;
 
   useEffect(() => {
     if (!open) return undefined;
@@ -160,12 +178,12 @@ export function NotificationCenter({
     <aside
       ref={panelRef}
       className={`notif-drawer semi-always-light${open ? " is-open" : ""}`}
-      aria-label="通知中心"
+      aria-label={t("通知中心")}
       aria-hidden={!open}
     >
       <header className="notif-head">
         <div className="notif-date-block">
-          <strong className="notif-title">通知中心</strong>
+          <strong className="notif-title">{t("通知中心")}</strong>
           <span className="notif-date">{formatHeaderDate(new Date())}</span>
         </div>
         <Space spacing={4}>
@@ -175,7 +193,7 @@ export function NotificationCenter({
             type="tertiary"
             icon={<IconRefresh />}
             loading={loading}
-            aria-label="刷新通知"
+            aria-label={t("刷新通知")}
             onClick={() => void load()}
           />
           <Button
@@ -183,7 +201,7 @@ export function NotificationCenter({
             theme="borderless"
             type="tertiary"
             icon={<IconSetting />}
-            aria-label="打开通知管理"
+            aria-label={t("打开通知管理")}
             onClick={() => {
               onClose();
               onOpenNotificationSettings?.();
@@ -196,7 +214,7 @@ export function NotificationCenter({
         {error && <p role="alert">{error}</p>}
         {alerts.length > 0 && (
           <section className="notif-group">
-            <div className="notif-group-title">待办与工单告警</div>
+            <div className="notif-group-title">{t("待办与工单告警")}</div>
             {alerts.map((row) => (
               <div key={row.key} className="notif-card">
                 <strong>{row.title}</strong>
@@ -208,7 +226,9 @@ export function NotificationCenter({
                     else onOpenTicket(row.linkId);
                   }}
                 >
-                  {row.kind === "activity" ? "查看待审批操作" : "打开工单"}
+                  {row.kind === "activity"
+                    ? t("查看待审批操作")
+                    : t("打开工单")}
                 </Button>
               </div>
             ))}
@@ -217,7 +237,7 @@ export function NotificationCenter({
         {permissions.length > 0 ? (
           <section className="notif-group">
             <div className="notif-group-title">
-              <span>待审批请求</span>
+              <span>{t("待审批请求")}</span>
               <Tag color="amber" type="light" size="small">
                 {permissions.length}
               </Tag>
@@ -231,7 +251,7 @@ export function NotificationCenter({
                     type="light"
                     size="small"
                   >
-                    {perm.risk === "high" ? "高风险" : "待确认"}
+                    {perm.risk === "high" ? t("高风险") : t("待确认")}
                   </Tag>
                 </div>
                 {perm.argsSummary ? (
@@ -245,7 +265,7 @@ export function NotificationCenter({
                     loading={resolving === perm.id}
                     onClick={() => void resolvePermission(perm.id, "allow")}
                   >
-                    允许一次
+                    {t("允许一次")}
                   </Button>
                   <Button
                     size="small"
@@ -253,7 +273,7 @@ export function NotificationCenter({
                     disabled={resolving === perm.id}
                     onClick={() => void resolvePermission(perm.id, "deny")}
                   >
-                    拒绝
+                    {t("拒绝")}
                   </Button>
                 </Space>
               </div>
@@ -263,24 +283,39 @@ export function NotificationCenter({
 
         <section className="notif-group">
           <div className="notif-group-title">
-            <span>最近动态</span>
-            {queueStatus ? (
-              <span className="notif-queue-pill">
-                待发送 {queueStatus.pending ?? 0}
-              </span>
-            ) : null}
+            <span>{t("新通知")}</span>
+            <Space spacing={4} align="center">
+              {queueStatus && (queueStatus.pending ?? 0) > 0 ? (
+                <span className="notif-queue-pill">
+                  {t("待发送 {count}", { count: queueStatus.pending })}
+                </span>
+              ) : null}
+              <Button
+                size="small"
+                theme="borderless"
+                type="tertiary"
+                onClick={() => {
+                  onClose();
+                  onOpenNotificationSettings?.("history");
+                }}
+              >
+                {t("历史通知")}
+              </Button>
+            </Space>
           </div>
-          {loading && items.length === 0 ? (
+          {loading && timelyItems.length === 0 ? (
             <div className="notif-loading">
               <Spin />
             </div>
-          ) : items.length === 0 ? (
+          ) : timelyItems.length === 0 ? (
             <div className="notif-empty">
-              <Empty description="暂无新通知" />
+              <Empty
+                description={t("暂无新通知，历史通知可在通知管理中查看。")}
+              />
             </div>
           ) : (
             <div className="notif-list">
-              {items.map((item) => {
+              {timelyItems.map((item) => {
                 const meta = TYPE_META[item.type] ?? {
                   label: "通知",
                   color: "grey",
@@ -290,7 +325,7 @@ export function NotificationCenter({
                   <div key={item.id} className="notif-card">
                     <div className="notif-card-head">
                       <Tag color={meta.color} type="light" size="small">
-                        {meta.label}
+                        {t(meta.label)}
                       </Tag>
                       {item.updatedAt ? (
                         <Typography.Text type="tertiary" size="small">

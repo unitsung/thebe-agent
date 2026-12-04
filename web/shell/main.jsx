@@ -8,20 +8,20 @@ import React, {
 import { createRoot } from "react-dom/client";
 import * as floatingPanel from "@zag-js/floating-panel";
 import { normalizeProps, useMachine } from "@zag-js/react";
-import { createAgentClient, connectionError } from "./agent-client.js";
-import { Chat } from "./Chat.jsx";
+import { createAgentClient, connectionError } from "../lib/agent-client.js";
+import { Chat } from "../apps/Chat.jsx";
 import { Dock } from "./Dock.jsx";
-import { Doctor } from "./Doctor.jsx";
-import { Memory } from "./Memory.jsx";
-import { Schedules } from "./Schedules.jsx";
-import { Settings } from "./Settings.jsx";
-import { Skills } from "./Skills.jsx";
+import { Doctor } from "../apps/Doctor.jsx";
+import { Memory } from "../apps/Memory.jsx";
+import { Schedules } from "../apps/Schedules.jsx";
+import { Settings } from "../apps/Settings.jsx";
+import { Skills } from "../apps/Skills.jsx";
 import { StartPanel } from "./StartPanel.jsx";
 import { StatusBar } from "./StatusBar.jsx";
-import { Tickets } from "./Tickets.jsx";
-import { Machines } from "./Machines.jsx";
-import { Subagents } from "./Subagents.jsx";
-import { NotificationManagement } from "./NotificationManagement.jsx";
+import { Tickets } from "../apps/Tickets.jsx";
+import { Machines } from "../apps/Machines.jsx";
+import { Subagents } from "../apps/Subagents.jsx";
+import { NotificationManagement } from "../apps/NotificationManagement.jsx";
 import {
   clearSavedToken,
   loadDockPrefs,
@@ -30,15 +30,17 @@ import {
   saveDockPrefs,
   saveRecentApps,
   saveToken,
-} from "./desktop-prefs.js";
-import { useHostTelemetry } from "./telemetry-hook.js";
-import thebeIconUrl from "./thebe-icon.svg";
+} from "../lib/desktop-prefs.js";
+import { useHostTelemetry } from "../lib/telemetry-hook.js";
+import { useI18n } from "../i18n/index.js";
+import thebeIconUrl from "../thebe-icon.svg";
 import {
   Banner,
   Button,
   Card,
   Checkbox,
   ConfigProvider,
+  en_US,
   IconActivity,
   IconApps,
   IconCalendar,
@@ -54,7 +56,7 @@ import {
   Spin,
   Typography,
   zh_CN,
-} from "./semi/index.js";
+} from "../semi/index.js";
 
 const apps = [
   { id: "notifications", name: "通知中心", width: 880, height: 640 },
@@ -223,6 +225,7 @@ function TopBar() {
 }
 
 function Connect({ onConnect, initialError = "" }) {
+  const { t } = useI18n();
   const [token, setToken] = useState("");
   const [remember, setRemember] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -270,7 +273,7 @@ function Connect({ onConnect, initialError = "" }) {
                 component="h1"
                 className="connect-title"
               >
-                连接你的 Thebe
+                {t("连接你的 Thebe")}
               </Typography.Title>
               <Typography.Text type="tertiary" size="small">
                 {location.host}
@@ -278,11 +281,12 @@ function Connect({ onConnect, initialError = "" }) {
             </div>
           </div>
           <Typography.Text type="secondary" className="connect-desc">
-            输入 Core 的访问令牌（环境变量 THEBE_TOKEN 或数据目录中的 token
-            文件）进入桌面工作区。
+            {t(
+              "输入 Core 的访问令牌（环境变量 THEBE_TOKEN 或数据目录中的 token 文件）进入桌面工作区。"
+            )}
           </Typography.Text>
           <label className="connect-label" htmlFor="core-token">
-            访问令牌
+            {t("访问令牌")}
           </label>
           <Input
             id="core-token"
@@ -299,10 +303,10 @@ function Connect({ onConnect, initialError = "" }) {
               checked={remember}
               onChange={(event) => setRemember(event.target.checked)}
             >
-              记住登录状态
+              {t("记住登录状态")}
             </Checkbox>
             <Typography.Text type="tertiary" size="small">
-              令牌只保存在此浏览器，下次打开自动连接。
+              {t("令牌只保存在此浏览器，下次打开自动连接。")}
             </Typography.Text>
           </div>
           {error ? (
@@ -323,7 +327,7 @@ function Connect({ onConnect, initialError = "" }) {
             loading={busy}
             disabled={busy || !token.trim()}
           >
-            {busy ? "正在连接…" : "连接"}
+            {busy ? t("正在连接…") : t("连接")}
           </Button>
         </form>
       </Card>
@@ -345,6 +349,7 @@ function Window({
   close,
   children,
 }) {
+  const { t } = useI18n();
   const content = useRef(null);
   const activeRef = useRef(active);
   activeRef.current = active;
@@ -365,7 +370,8 @@ function Window({
     if (open) {
       suppressExit.current = false;
       setPhase("opening");
-      const timer = window.setTimeout(() => setPhase("open"), 220);
+      // Keep in sync with the window-open-in animation duration.
+      const timer = window.setTimeout(() => setPhase("open"), 280);
       return () => window.clearTimeout(timer);
     }
     if (suppressExit.current) {
@@ -389,7 +395,8 @@ function Window({
       setMaximized(stage === "maximized");
       setStaging(true);
       window.clearTimeout(stagingTimer.current);
-      stagingTimer.current = window.setTimeout(() => setStaging(false), 260);
+      // Keep in sync with the staging transitions in style.css.
+      stagingTimer.current = window.setTimeout(() => setStaging(false), 300);
     },
     onPositionChangeEnd: ({ position }) => {
       const size = service.context.get("size");
@@ -532,7 +539,7 @@ function Window({
           <header {...api.getHeaderProps()} className="window-title">
             <div className="window-name">
               <AppIcon id={app.id} />
-              <strong {...api.getTitleProps()}>{app.name}</strong>
+              <strong {...api.getTitleProps()}>{t(app.name)}</strong>
             </div>
             <div
               {...api.getControlProps()}
@@ -546,7 +553,7 @@ function Window({
                 size="small"
                 className="window-ctrl"
                 icon={<IconMinus />}
-                aria-label={`最小化${app.name}`}
+                aria-label={t("最小化{name}", { name: t(app.name) })}
                 onClick={handleMinimize}
               />
               <Button
@@ -557,7 +564,11 @@ function Window({
                 size="small"
                 className="window-ctrl size-control"
                 icon={maximized ? <IconMinimize /> : <IconMaximize />}
-                aria-label={`${maximized ? "还原" : "最大化"}${app.name}`}
+                aria-label={
+                  maximized
+                    ? t("还原{name}", { name: t(app.name) })
+                    : t("最大化{name}", { name: t(app.name) })
+                }
               />
               <Button
                 {...closeTriggerProps}
@@ -567,7 +578,7 @@ function Window({
                 size="small"
                 className="window-ctrl window-ctrl-close"
                 icon={<IconClose />}
-                aria-label={`关闭${app.name}`}
+                aria-label={t("关闭{name}", { name: t(app.name) })}
               />
             </div>
           </header>
@@ -586,6 +597,7 @@ function Window({
 }
 
 function Desktop({ connection, onDisconnect }) {
+  const { t } = useI18n();
   const { client } = connection;
   const mobile = useSyncExternalStore(
     subscribeScreenSize,
@@ -598,6 +610,7 @@ function Desktop({ connection, onDisconnect }) {
   const [startPanelOpen, setStartPanelOpen] = useState(false);
   const [focusRequest, setFocusRequest] = useState(null);
   const [settingsTabReq, setSettingsTabReq] = useState(null);
+  const [notificationTabReq, setNotificationTabReq] = useState(null);
   const [requestedSession, setRequestedSession] = useState(null);
   const [requestedTicket, setRequestedTicket] = useState(null);
   const [dockPrefs, setDockPrefs] = useState(() => loadDockPrefs(APP_IDS));
@@ -691,7 +704,8 @@ function Desktop({ connection, onDisconnect }) {
     show("settings");
   }
 
-  function openNotificationSettings() {
+  function openNotificationSettings(tab) {
+    if (tab) setNotificationTabReq({ tab, seq: Date.now() });
     show("notifications");
   }
 
@@ -726,6 +740,7 @@ function Desktop({ connection, onDisconnect }) {
           client={client}
           bodyProps={bodyProps}
           visible={active === appId}
+          requestedTab={notificationTabReq}
           openTicket={openTicket}
           openSession={openSession}
         />
@@ -787,7 +802,13 @@ function Desktop({ connection, onDisconnect }) {
     <div className="desktop-shell">
       <StatusBar
         client={client}
-        activeTitle={startPanelOpen ? "启动台" : (activeApp?.name ?? "桌面")}
+        activeTitle={
+          startPanelOpen
+            ? t("启动台")
+            : activeApp
+              ? t(activeApp.name)
+              : t("桌面")
+        }
         metrics={metrics}
         history={history}
         onShowDesktop={() => {
@@ -800,7 +821,7 @@ function Desktop({ connection, onDisconnect }) {
         onDisconnect={onDisconnect}
       />
       <main className="desktop-stage">
-        <div className="desktop-icons" role="region" aria-label="桌面图标">
+        <div className="desktop-icons" role="region" aria-label={t("桌面图标")}>
           {apps.map((app) => (
             <button
               key={app.id}
@@ -809,7 +830,7 @@ function Desktop({ connection, onDisconnect }) {
               onClick={() => show(app.id)}
             >
               <AppIcon id={app.id} />
-              <span className="desktop-icon-label">{app.name}</span>
+              <span className="desktop-icon-label">{t(app.name)}</span>
             </button>
           ))}
         </div>
@@ -874,6 +895,7 @@ function Desktop({ connection, onDisconnect }) {
 }
 
 function App() {
+  const { locale, t } = useI18n();
   const [connection, setConnection] = useState(null);
   const [loginNotice, setLoginNotice] = useState("");
   const [restoring, setRestoring] = useState(() => Boolean(loadSavedToken()));
@@ -916,7 +938,7 @@ function App() {
   }
 
   return (
-    <ConfigProvider locale={zh_CN}>
+    <ConfigProvider locale={locale === "en" ? en_US : zh_CN}>
       <Wallpaper />
       {restoring ? (
         <main className="restore-splash">
@@ -928,7 +950,7 @@ function App() {
               aria-hidden="true"
             />
             <Spin />
-            <span>正在恢复会话…</span>
+            <span>{t("正在恢复会话…")}</span>
           </div>
         </main>
       ) : connection ? (
@@ -941,7 +963,7 @@ function App() {
               setLoginNotice("");
               setConnection(next);
             }}
-            initialError={loginNotice}
+            initialError={loginNotice ? t(loginNotice) : ""}
           />
         </>
       )}

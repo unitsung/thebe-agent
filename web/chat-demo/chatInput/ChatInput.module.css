@@ -256,37 +256,55 @@
   line-height: 20px;
 }
 
-.modelSelect {
-  flex: 0 1 190px;
-  min-width: 88px;
-  max-width: 190px;
+.modelSelect.semi-select {
+  flex: 0 1 auto;
+  min-width: 96px;
+  max-width: 220px;
   height: 32px;
-  padding: 0 10px;
   border-radius: 18px;
   border: 1px solid var(--dsw-alias-border-l2);
   background-color: transparent;
   color: var(--dsw-alias-label-secondary);
-  font: inherit;
   font-size: 12px;
-  line-height: 20px;
   font-weight: 500;
   cursor: pointer;
-  overflow: hidden;
-  text-overflow: ellipsis;
   transition:
     background-color 0.2s,
     border-color 0.2s,
     color 0.2s;
 
-  &:hover:not(:disabled) {
+  &:hover:not(.semi-select-disabled) {
     background-color: var(--dsw-alias-interactive-bg-hover);
     color: var(--dsw-alias-label-primary);
   }
 
-  &:disabled {
+  &.semi-select-open,
+  &.semi-select-focus {
+    border-color: var(--dsw-alias-brand-primary);
+    background-color: transparent;
+  }
+
+  &.semi-select-disabled {
     opacity: 0.45;
     cursor: not-allowed;
   }
+}
+
+.modelSelect .semi-select-selection {
+  height: 100%;
+  padding: 0 8px 0 12px;
+}
+
+.modelSelect .semi-select-selection-text {
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 30px;
+  color: inherit;
+}
+
+.modelSelect .semi-select-arrow {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
 }
 
 .right {
