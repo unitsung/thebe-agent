@@ -104,6 +104,11 @@ export function createNotificationOutbox(options: {
     notificationId: string;
     reason: string;
   }): Promise<void>;
+  recordTest(
+    target: NotificationTarget,
+    notificationId: string,
+    attempt: NotificationDeliveryAttempt
+  ): Promise<void>;
   status(targetId?: string): NotificationOutboxStatus;
   start(): void;
   stop(): Promise<void>;
@@ -322,6 +327,31 @@ export function createNotificationOutbox(options: {
     notificationId: string;
     reason: string;
   }): Promise<void> {
+    return recordFinished({ ...input, outcome: "dropped", skipped: true });
+  }
+
+  function recordTest(
+    target: NotificationTarget,
+    notificationId: string,
+    attempt: NotificationDeliveryAttempt
+  ) {
+    return recordFinished({
+      targetId: target.id,
+      channel: target.channel.source,
+      notificationId,
+      outcome:
+        attempt.status === "sent"
+          ? "delivered"
+          : attempt.status === "unknown"
+            ? "unknown"
+            : "dropped",
+      ...(attempt.status !== "sent" ? { reason: attempt.reason } : {}),
+    });
+  }
+
+  async function recordFinished(
+    input: Omit<FinishedNotification, "id" | "at">
+  ): Promise<void> {
     await serial(async () => {
       const id = key(
         "notification-outbox",
@@ -334,12 +364,9 @@ export function createNotificationOutbox(options: {
       )
         return;
       state!.finished.push({
+        ...input,
         id,
-        targetId: input.targetId,
-        notificationId: input.notificationId,
-        outcome: "dropped",
-        skipped: true,
-        reason: safeReason(input.reason),
+        ...(input.reason ? { reason: safeReason(input.reason) } : {}),
         at: now().toISOString(),
       });
       pruneFinished(state!);
@@ -484,6 +511,7 @@ export function createNotificationOutbox(options: {
     pending,
     has,
     recordDropped,
+    recordTest,
     status,
     start,
     stop,

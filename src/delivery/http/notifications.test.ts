@@ -321,6 +321,10 @@ describe("notification HTTP routes", () => {
       targetId: "ops",
       status: "sent",
     });
+    const history = await call("/v1/notifications/history");
+    expect(history.body).toMatchObject({
+      items: [{ targetId: "ops", transport: "channel", status: "accepted" }],
+    });
 
     const missing = await call("/v1/notifications/test", {
       method: "POST",

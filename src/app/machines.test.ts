@@ -2,10 +2,10 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { ArcaneAdapter } from "../../adapters/arcane/adapter.ts";
-import { OpenAPIService } from "../../adapters/service-api/openapi.ts";
-import { createThebeApp } from "../../app/create.ts";
-import { createFakeRuntime } from "../../testing/runtime/index.ts";
+import { ArcaneAdapter } from "../adapters/arcane/adapter.ts";
+import { OpenAPIService } from "../adapters/service-api/openapi.ts";
+import { createThebeApp } from "./create.ts";
+import { createFakeRuntime } from "../testing/runtime/index.ts";
 
 describe("Machine services HTTP", () => {
   let dir: string;
