@@ -53,9 +53,13 @@ export type ProductBackgroundTask = {
 
 export function toProductBackgroundTask(
   sessionId: string,
-  task: BackgroundTask,
+  task: BackgroundTask
 ): ProductBackgroundTask {
-  const updatedAt = task.updatedAt ?? task.finishedAt ?? task.startedAt ?? "1970-01-01T00:00:00.000Z";
+  const updatedAt =
+    task.updatedAt ??
+    task.finishedAt ??
+    task.startedAt ??
+    "1970-01-01T00:00:00.000Z";
   return {
     id: task.id,
     sessionId,
@@ -71,15 +75,20 @@ export function toProductBackgroundTask(
 
 export function providerBackgroundTaskSessionId(service: string): string {
   const normalized = service.trim().toLowerCase();
-  if (!normalized) throw new Error("background task provider service is required");
+  if (!normalized)
+    throw new Error("background task provider service is required");
   return `provider-${normalized}`;
 }
 
 export function toProductProviderBackgroundTask(
   service: string,
-  task: ProviderBackgroundTask,
+  task: ProviderBackgroundTask
 ): ProductBackgroundTask {
-  const updatedAt = task.updatedAt ?? task.finishedAt ?? task.startedAt ?? "1970-01-01T00:00:00.000Z";
+  const updatedAt =
+    task.updatedAt ??
+    task.finishedAt ??
+    task.startedAt ??
+    "1970-01-01T00:00:00.000Z";
   return {
     id: task.id,
     sessionId: providerBackgroundTaskSessionId(service),
@@ -103,6 +112,9 @@ export function toProductProviderBackgroundTask(
   };
 }
 
-export function backgroundTaskActivityId(sessionId: string, taskId: string): string {
+export function backgroundTaskActivityId(
+  sessionId: string,
+  taskId: string
+): string {
   return `${sessionId}:${taskId}`;
 }

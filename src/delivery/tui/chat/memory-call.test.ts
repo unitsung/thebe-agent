@@ -3,7 +3,7 @@ import {
   describeMemoryOperations,
   formatMemoryArgs,
   memoryApprovalNotice,
-} from "./memory-call.ts";
+} from "./state.ts";
 import { createToolRenderers } from "./tool-renderer.ts";
 
 const call = {
@@ -28,9 +28,14 @@ describe("memory calls in the terminal", () => {
     expect(formatMemoryArgs(call)).toBe(
       "user: add: Call me Li reply in Chinese; change: likes tea → likes coffee; remove: old address"
     );
-    const theme = { fg: (_: string, text: string) => text, bold: (text: string) => text };
+    const theme = {
+      fg: (_: string, text: string) => text,
+      bold: (text: string) => text,
+    };
     const row = createToolRenderers("memory").renderCall(call, theme as never);
-    expect(row.render(400).join("")).toContain("add: Call me Li reply in Chinese");
+    expect(row.render(400).join("")).toContain(
+      "add: Call me Li reply in Chinese"
+    );
   });
 
   it("gives the approval prompt the text that would be saved", () => {

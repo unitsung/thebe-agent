@@ -118,15 +118,17 @@ describe("listenThebeHttp", () => {
         restartContainer: async () => {},
       },
     });
-    const pending = Array.from({ length: 3_000 }, (_, index) => ({
-      id: `stalled-${index}-${"x".repeat(1_000)}`,
+    // Exceed Linux/macOS loopback TCP send+receive buffers so a paused client reliably triggers backpressure.
+    const padding = "x".repeat(16_384);
+    const pending = Array.from({ length: 2_000 }, (_, index) => ({
+      id: `stalled-${index}-${padding}`,
     })) as ActivityRecord[];
     vi.spyOn(app.agent, "listActivity").mockResolvedValue(pending);
 
     const { server, url } = await listenThebeHttp(app.handler, {
       host: "127.0.0.1",
       port: 0,
-      drainTimeoutMs: 60,
+      drainTimeoutMs: 120,
     });
     let stalledReq: ReturnType<typeof httpGet> | undefined;
     try {
@@ -153,7 +155,7 @@ describe("listenThebeHttp", () => {
           await replacement.body?.cancel().catch(() => {});
           expect(status).toBe(200);
         },
-        { timeout: 2_000, interval: 30 }
+        { timeout: 3_000, interval: 30 }
       );
     } finally {
       stalledReq?.destroy();

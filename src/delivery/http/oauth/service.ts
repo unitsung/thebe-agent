@@ -20,10 +20,10 @@ import {
 } from "./metadata.ts";
 import { PairingCodeStore, type IssuedPairingCode } from "./pairing.ts";
 import { renderAuthorizationPage, renderOAuthMessage } from "./page.ts";
-import { createRateLimiter } from "../rate-limit.ts";
+import { createRateLimiter } from "../http-helpers.ts";
 import { requestHostAllowed, validateRequestSecurity } from "../security.ts";
 import type { TokenCaller, TokenScope } from "../token-store.ts";
-import { json } from "../json.ts";
+import { json } from "../http-helpers.ts";
 
 const OWNER_ACCOUNT_ID = "thebe-owner";
 const PAIRING_ACR = "urn:thebe:oauth:pairing";

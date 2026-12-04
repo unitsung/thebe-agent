@@ -13,8 +13,8 @@ import type {
   SubagentUpdate,
 } from "../../../agent/index.ts";
 import { chalk } from "../theme.ts";
-import { activityGlyph } from "../display/activity.ts";
-import { wrapTerminalLinks } from "../display/markdown/links.ts";
+import { activityGlyph } from "../display/display.ts";
+import { wrapTerminalLinks } from "../display/markdown/markdown.ts";
 import {
   currentPhase,
   latestActivity,

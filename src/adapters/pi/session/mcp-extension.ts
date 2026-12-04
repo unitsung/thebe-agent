@@ -10,8 +10,8 @@ import {
   summarizeArgs,
 } from "../../../agent/security/redaction.ts";
 import { StdioTransport } from "@earendil-works/pi-mcp";
-import { mcpServerEnv } from "../../mcp/env.ts";
-import { fenceToolOutput } from "../../../agent/security/untrusted-fence.ts";
+import { mcpServerEnv } from "../../mcp/support.ts";
+import { fenceToolOutput } from "../../../agent/security/session-policies.ts";
 import type { PiSdk } from "../sdk/load-pi.ts";
 
 type ResultBlock = { type: string; text?: string };

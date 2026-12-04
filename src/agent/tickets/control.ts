@@ -1,6 +1,6 @@
 import type { McpCaller } from "../interface.ts";
-import { fenceToolOutput } from "../security/untrusted-fence.ts";
-import type { ProductPendingPermission } from "../security/pending-permission.ts";
+import { fenceToolOutput } from "../security/session-policies.ts";
+import type { ProductPendingPermission } from "../security/permissions.ts";
 import type { TriggerStore } from "../sources/store.ts";
 import type { Trigger } from "../sources/types.ts";
 import { toProductGoal, type ProductGoal } from "../goals/product.ts";
@@ -8,7 +8,7 @@ import { httpError } from "../types.ts";
 import type { GoalRun } from "../types.ts";
 import type { Placement } from "../pipeline/job-runner.ts";
 import { redactToolOutput } from "../security/redaction.ts";
-import { directTicketId, key } from "./ids.ts";
+import { directTicketId, key } from "./helpers.ts";
 import type { TicketStore } from "./store.ts";
 import {
   TICKET_DELEGATE_TOOL_NAME,

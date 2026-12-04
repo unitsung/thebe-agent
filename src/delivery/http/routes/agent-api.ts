@@ -1,11 +1,11 @@
 import { agentUnavailable, type ThebeHttpContext } from "../context.ts";
-import { agentError } from "../parsing/errors.ts";
+import { agentError } from "../parsing/parsing.ts";
 import { handleProviderModelAuth } from "./provider.ts";
 import { handleSessionCommands } from "./session-commands.ts";
 import { handleSessionRead } from "./session-read.ts";
 
 export async function handleAgentRoutes(
-  context: ThebeHttpContext,
+  context: ThebeHttpContext
 ): Promise<Response | undefined> {
   if (!context.agent) {
     return agentUnavailable();

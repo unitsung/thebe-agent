@@ -2,7 +2,7 @@ import type {
   GoalCompletedNotice,
   GoalNeedsPersonNotice,
 } from "../goals/service.ts";
-import { key } from "../tickets/ids.ts";
+import { key } from "../tickets/helpers.ts";
 import type { TicketStore } from "../tickets/store.ts";
 import type { ChannelRef } from "../sources/types.ts";
 import type {

@@ -3,11 +3,11 @@ import {
   quiescedWrite,
   type ThebeHttpContext,
 } from "../context.ts";
-import { json, readJson } from "../json.ts";
-import { agentError } from "../parsing/errors.ts";
-import { PRODUCT_HTTP_PATH } from "../product-paths.ts";
-import { PRODUCT_HTTP_SEGMENT } from "../product-paths.ts";
-import { parseLogCursor } from "../parsing/query.ts";
+import { json, readJson } from "../http-helpers.ts";
+import { agentError } from "../parsing/parsing.ts";
+import { PRODUCT_HTTP_PATH } from "../http-helpers.ts";
+import { PRODUCT_HTTP_SEGMENT } from "../http-helpers.ts";
+import { parseLogCursor } from "../parsing/parsing.ts";
 import { ticketEventStream } from "../protocol/sse.ts";
 
 /**

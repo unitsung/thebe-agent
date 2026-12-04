@@ -6,7 +6,7 @@ import type {
 import {
   openListCredentialsFromEnv,
   type OpenListCredentials,
-} from "../openlist/credentials.ts";
+} from "../openlist/index.ts";
 
 type Json = Record<string, unknown>;
 

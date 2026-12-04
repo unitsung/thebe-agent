@@ -6,7 +6,7 @@ import type {
 import {
   rememberedDecision,
   rememberedPermissionKey,
-} from "../security/remembered-permissions.ts";
+} from "../security/permissions.ts";
 import type { AgentSessionMeta } from "../store.ts";
 import type { OpenedSession } from "./session-state.ts";
 import { httpError, type MandateDenial } from "../types.ts";

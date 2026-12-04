@@ -1,7 +1,7 @@
 import type { ThebeAgent } from "../../../agent/index.ts";
 import type { SlashHost } from "./context.ts";
-import { handleMcpCommand } from "./extensions/mcp.ts";
-import { handleSkillsCommand } from "./extensions/skills.ts";
+import { handleMcpCommand } from "./extensions/extensions.ts";
+import { handleSkillsCommand } from "./extensions/extensions.ts";
 import { handleNotificationsCommand } from "./notifications.ts";
 import { handleSubagentCommand } from "./subagents.ts";
 import type { ThebeOAuthConnection } from "../types.ts";

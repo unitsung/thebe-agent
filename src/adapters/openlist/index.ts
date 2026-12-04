@@ -1,18 +1,34 @@
-import {
-  openListCredentialsFromEnv,
-  type OpenListCredentials,
-} from "./credentials.ts";
 import { OpenListStrmRepairProvider } from "./strm-repair.ts";
 import { OpenListBackgroundTaskProvider } from "./tasks.ts";
+
+// --- credentials.ts ---
+
+export type OpenListCredentials = { baseUrl: string; token: string };
+
+/** OpenList's address and token, from the first variable that is set. */
+export function openListCredentialsFromEnv(
+  env: Record<string, string | undefined>
+): OpenListCredentials | undefined {
+  const baseUrl = pick(env.THEBE_OPENLIST_BASE_URL, env.OPENLIST_BASE_URL);
+  const token = pick(env.THEBE_OPENLIST_TOKEN, env.OPENLIST_TOKEN);
+  if (!baseUrl || !token) return undefined;
+  return { baseUrl, token };
+}
+
+function pick(...values: Array<string | undefined>): string {
+  return (
+    values
+      .map((value) => value?.trim() ?? "")
+      .find((value) => value.length > 0) ?? ""
+  );
+}
+
+// --- index.ts ---
 
 export { OpenListStrmRepairProvider } from "./strm-repair.ts";
 export type { OpenListStrmRepairProviderOptions } from "./strm-repair.ts";
 export { OpenListBackgroundTaskProvider } from "./tasks.ts";
 export type { OpenListBackgroundTaskProviderOptions } from "./tasks.ts";
-export {
-  openListCredentialsFromEnv,
-  type OpenListCredentials,
-} from "./credentials.ts";
 
 /** Build the optional provider owned by the Core composition root. */
 export function createOpenListStrmRepairProvider(

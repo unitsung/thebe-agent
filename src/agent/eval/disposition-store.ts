@@ -8,7 +8,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { join } from "node:path";
-import { key } from "../tickets/ids.ts";
+import { key } from "../tickets/helpers.ts";
 
 export const DEFAULT_EVAL_DISPOSITION_RETENTION = 1000;
 

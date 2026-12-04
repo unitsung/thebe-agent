@@ -3,7 +3,7 @@ import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { writeFileAtomic } from "../../atomic-write.ts";
 import { redactToolOutput } from "../security/redaction.ts";
-import { key } from "../tickets/ids.ts";
+import { key } from "../tickets/helpers.ts";
 import type { ChannelRef } from "../sources/types.ts";
 import { channelIdentity } from "./delivery.ts";
 import type {

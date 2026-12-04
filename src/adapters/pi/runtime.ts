@@ -11,22 +11,22 @@ import {
   toRuntimeModel,
   withoutPlaceholderLimits,
   type PiModelShape,
-} from "./config/model-shape.ts";
-import { syncAgentModelsFile } from "./config/agent-dir.ts";
-import { createProviderConfigurationStore } from "./config/provider-store.ts";
-import { thebeUserConfigPath } from "./config/user-config.ts";
-import { discoverProviderModels } from "./config/provider-discovery.ts";
+} from "./config/model-config.ts";
+import { syncAgentModelsFile } from "./config/provider-config.ts";
+import { createProviderConfigurationStore } from "./config/provider-config.ts";
+import { thebeUserConfigPath } from "./config/provider-config.ts";
+import { discoverProviderModels } from "./config/model-config.ts";
 import { loadPiSdk, type PiSdk } from "./sdk/load-pi.ts";
 import { openPiSession, toolControllersFor } from "./session/open-session.ts";
 import { wrapSession as wrapPiSession } from "./session/wrap-session.ts";
-import type { PiSession } from "./session/pi-session.ts";
+import type { PiSession } from "./session/pi-tools.ts";
 import {
   createBackgroundTaskRegistry,
   type BackgroundTaskRegistry,
 } from "./session/background-tasks.ts";
 import { httpError } from "../../agent/types.ts";
 
-export { sanitizeBashEnv } from "../../agent/security/process-env.ts";
+export { sanitizeBashEnv } from "../../agent/security/session-policies.ts";
 
 export type PiCodingAgentRuntimeOptions = {
   cwd?: string;

@@ -1,5 +1,15 @@
-import type { ActionReceipt, ActionResult, ApprovalRecord, VerificationResult } from "../action/types.ts";
-import type { DiagnosisResult, Observation, Recommendation, ResourceRef } from "../diagnosis/types.ts";
+import type {
+  ActionReceipt,
+  ActionResult,
+  ApprovalRecord,
+  VerificationResult,
+} from "../action/types.ts";
+import type {
+  DiagnosisResult,
+  Observation,
+  Recommendation,
+  ResourceRef,
+} from "../diagnosis/types.ts";
 import { DIAGNOSIS_ACTION_ID } from "../diagnosis/types.ts";
 import {
   CONTAINER_RESTART_ACTION_ID,
@@ -9,7 +19,9 @@ import {
 export const ACTIVITY_KIND_RESTART = CONTAINER_RESTART_ACTION_ID;
 export const ACTIVITY_KIND_DIAGNOSE = DIAGNOSIS_ACTION_ID;
 
-export type ActivityKind = typeof ACTIVITY_KIND_RESTART | typeof ACTIVITY_KIND_DIAGNOSE;
+export type ActivityKind =
+  | typeof ACTIVITY_KIND_RESTART
+  | typeof ACTIVITY_KIND_DIAGNOSE;
 
 export type ActivityGroup = "needs_approval" | "running" | "recent";
 
@@ -53,9 +65,12 @@ export type ActivityRecord = {
   recommendations?: Recommendation[];
 };
 
-export function activityStatusFromReceipt(receipt: ActionReceipt): ActivityStatus {
+export function activityStatusFromReceipt(
+  receipt: ActionReceipt
+): ActivityStatus {
   if (receipt.action.status === "rejected") return "rejected";
-  if (receipt.action.status === "provider_unavailable") return "provider_unavailable";
+  if (receipt.action.status === "provider_unavailable")
+    return "provider_unavailable";
   if (receipt.action.status === "failed") return "failed";
   if (receipt.verification.status === "failed") return "verification_failed";
   return "succeeded";
@@ -64,7 +79,7 @@ export function activityStatusFromReceipt(receipt: ActionReceipt): ActivityStatu
 export function activityFromReceipt(
   receipt: ActionReceipt,
   timestamps: { createdAt: string; updatedAt: string },
-  prior?: ActivityRecord,
+  prior?: ActivityRecord
 ): ActivityRecord {
   return {
     id: receipt.receiptId,
@@ -93,22 +108,27 @@ export function hasRestartRecommendation(item: {
   recommendations?: Recommendation[];
 }): boolean {
   return (item.recommendations ?? []).some(
-    (rec) => rec.actionId === CONTAINER_RESTART_ACTION_ID && rec.requiresApproval,
+    (rec) =>
+      rec.actionId === CONTAINER_RESTART_ACTION_ID && rec.requiresApproval
   );
 }
 
 export function isPendingApproval(record: ActivityRecord): boolean {
-  if (record.kind === ACTIVITY_KIND_RESTART && record.status === "pending") return true;
-  return record.kind === ACTIVITY_KIND_DIAGNOSE && hasRestartRecommendation(record);
+  if (record.kind === ACTIVITY_KIND_RESTART && record.status === "pending")
+    return true;
+  return (
+    record.kind === ACTIVITY_KIND_DIAGNOSE && hasRestartRecommendation(record)
+  );
 }
 
 export function activityApprovalFromDiagnosis(
   result: DiagnosisResult,
   timestamps: { createdAt: string; updatedAt: string },
-  id: string,
+  id: string
 ): ActivityRecord {
   const rec = (result.recommendations ?? []).find(
-    (item) => item.actionId === CONTAINER_RESTART_ACTION_ID && item.requiresApproval,
+    (item) =>
+      item.actionId === CONTAINER_RESTART_ACTION_ID && item.requiresApproval
   );
   return {
     id,
@@ -117,7 +137,8 @@ export function activityApprovalFromDiagnosis(
     resource: result.resource,
     status: "pending",
     group: "needs_approval",
-    summary: rec?.title ?? `Restart ${result.resource.name ?? result.resource.id}`,
+    summary:
+      rec?.title ?? `Restart ${result.resource.name ?? result.resource.id}`,
     createdAt: timestamps.createdAt,
     updatedAt: timestamps.updatedAt,
     diagnosisRunId: result.runId,
@@ -146,7 +167,7 @@ export function activityApprovalFromDiagnosis(
 
 export function activityFromDiagnosis(
   result: DiagnosisResult,
-  timestamps: { createdAt: string; updatedAt: string },
+  timestamps: { createdAt: string; updatedAt: string }
 ): ActivityRecord {
   const status: ActivityStatus =
     result.status === "completed"
@@ -181,16 +202,18 @@ export function activityFromDiagnosis(
   };
 }
 
-export function assignActivityGroups(records: ActivityRecord[]): ActivityRecord[] {
+export function assignActivityGroups(
+  records: ActivityRecord[]
+): ActivityRecord[] {
   const restartedDiagnosisIds = new Set(
     records
       .filter(
         (item) =>
           item.kind === ACTIVITY_KIND_RESTART &&
           item.diagnosisRunId &&
-          item.status !== "pending",
+          item.status !== "pending"
       )
-      .map((item) => item.diagnosisRunId as string),
+      .map((item) => item.diagnosisRunId as string)
   );
   return records.map((item) => {
     if (item.kind === ACTIVITY_KIND_DIAGNOSE) {

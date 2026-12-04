@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fullAccessPresetAllowed } from "./full-access.ts";
+import { fullAccessPresetAllowed } from "./session-policies.ts";
 
 describe("full-access preset", () => {
   it("is selectable whether or not THEBE_FULL_ACCESS is set", () => {

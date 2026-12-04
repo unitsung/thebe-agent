@@ -23,7 +23,7 @@ import {
   renderStartScreen,
   resolveSlashName,
   SLASH_COMMANDS,
-} from "./app.ts";
+} from "./types.ts";
 import { SearchableModelPicker } from "./overlays/model-picker.ts";
 import {
   defaultMarkdownTheme,

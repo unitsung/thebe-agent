@@ -1,5 +1,5 @@
 import { describeProviderFailure } from "../provider-failure.ts";
-import { fenceToolOutput } from "../security/untrusted-fence.ts";
+import { fenceToolOutput } from "../security/session-policies.ts";
 import { newAttentionId, type GoalReportInbox } from "./report.ts";
 import {
   buildGoalVerifierPrompt,

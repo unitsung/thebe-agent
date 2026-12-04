@@ -13,7 +13,7 @@ import { handleThebeCommand } from "./thebe.ts";
 
 export async function dispatchSlash(
   host: SlashHost,
-  raw: string,
+  raw: string
 ): Promise<boolean> {
   if (!raw.startsWith("/")) {
     return false;

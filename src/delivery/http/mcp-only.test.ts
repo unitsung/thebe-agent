@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createThebeHttpHandler } from "./handler.ts";
-import { createMcpOnlyHandler } from "./mcp-only.ts";
+import { createMcpOnlyHandler } from "./http-helpers.ts";
 import type { OAuthHttpIntegration } from "./oauth/service.ts";
 
 const gateway = createMcpOnlyHandler(

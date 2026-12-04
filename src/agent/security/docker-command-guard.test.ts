@@ -31,11 +31,15 @@ describe("Docker Security Guard (Container Isolation Protection)", () => {
     expect(res.allowed).toBe(false);
     expect(res.risk).toBe("dangerous");
     expect(res.requiresConfirmation).toBe(true);
-    expect(res.reason).toContain("--privileged grants all Linux kernel capabilities");
+    expect(res.reason).toContain(
+      "--privileged grants all Linux kernel capabilities"
+    );
   });
 
   it("downgrades docker.sock mounting inside container to human confirmation", () => {
-    const res = inspectDockerCommandSafety("docker run -v /var/run/docker.sock:/var/run/docker.sock traefik");
+    const res = inspectDockerCommandSafety(
+      "docker run -v /var/run/docker.sock:/var/run/docker.sock traefik"
+    );
     expect(res.allowed).toBe(false);
     expect(res.risk).toBe("dangerous");
     expect(res.requiresConfirmation).toBe(true);

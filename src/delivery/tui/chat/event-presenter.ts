@@ -14,18 +14,15 @@ import {
   attachSelectList,
   dismissOverlay,
 } from "../overlays/index.ts";
-import { FooterDock } from "../display/footer.ts";
-import {
-  readMarkdownSource,
-  stashMarkdownSource,
-} from "../display/markdown-source.ts";
+import { FooterDock } from "../display/display.ts";
+import { readMarkdownSource, stashMarkdownSource } from "../display/display.ts";
 import {
   ElapsedWorking,
   ThinkingBlock,
   createToolComponent,
   toolResultPayload,
 } from "./transcript.ts";
-import { memoryApprovalNotice } from "./memory-call.ts";
+import { memoryApprovalNotice } from "./state.ts";
 import { ChatState } from "./state.ts";
 
 export type EventPresenterDeps = {

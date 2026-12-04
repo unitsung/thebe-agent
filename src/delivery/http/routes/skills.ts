@@ -1,11 +1,15 @@
 import { toProductSkill } from "../../../agent/extensions/product.ts";
-import { agentUnavailable, quiescedWrite, type ThebeHttpContext } from "../context.ts";
-import { json, readJson } from "../json.ts";
-import { agentError, invalidBody, notFound } from "../parsing/errors.ts";
-import { PRODUCT_HTTP_PATH } from "../product-paths.ts";
+import {
+  agentUnavailable,
+  quiescedWrite,
+  type ThebeHttpContext,
+} from "../context.ts";
+import { json, readJson } from "../http-helpers.ts";
+import { agentError, invalidBody, notFound } from "../parsing/parsing.ts";
+import { PRODUCT_HTTP_PATH } from "../http-helpers.ts";
 
 export async function handleSkillRoutes(
-  context: ThebeHttpContext,
+  context: ThebeHttpContext
 ): Promise<Response | undefined> {
   if (!context.path.startsWith(PRODUCT_HTTP_PATH.skills)) {
     return undefined;
@@ -17,11 +21,22 @@ export async function handleSkillRoutes(
       const blocked = quiescedWrite(context);
       if (blocked) return blocked;
       const body = await readJson(request);
-      if (typeof body.content !== "string" || !body.content.trim() || Buffer.byteLength(body.content, "utf8") > 1_048_576) {
-        return invalidBody("content must be non-empty SKILL.md text of at most 1 MB");
+      if (
+        typeof body.content !== "string" ||
+        !body.content.trim() ||
+        Buffer.byteLength(body.content, "utf8") > 1_048_576
+      ) {
+        return invalidBody(
+          "content must be non-empty SKILL.md text of at most 1 MB"
+        );
       }
-      try { return json(toProductSkill(await agent.importSkill(body.content)), 201); }
-      catch (error) { return invalidBody(error instanceof Error ? error.message : "Skill import failed"); }
+      try {
+        return json(toProductSkill(await agent.importSkill(body.content)), 201);
+      } catch (error) {
+        return invalidBody(
+          error instanceof Error ? error.message : "Skill import failed"
+        );
+      }
     }
     if (request.method === "GET" && parts.length === 2) {
       const skills = (await agent.listSkills()).map(toProductSkill);
@@ -29,11 +44,19 @@ export async function handleSkillRoutes(
     }
     const name = parts[2] ? decodeURIComponent(parts[2]) : "";
     if (!name) return undefined;
-    if (request.method === "GET" && parts.length === 4 && parts[3] === "content") {
+    if (
+      request.method === "GET" &&
+      parts.length === 4 &&
+      parts[3] === "content"
+    ) {
       const skill = await agent.getSkill(name);
       if (!skill?.content) return notFound("skill content not found");
-      return json({ name: skill.name, description: skill.description,
-        content: skill.content, contentHash: skill.contentHash });
+      return json({
+        name: skill.name,
+        description: skill.description,
+        content: skill.content,
+        contentHash: skill.contentHash,
+      });
     }
     if (request.method === "GET" && parts.length === 3) {
       const skill = await agent.getSkill(name);

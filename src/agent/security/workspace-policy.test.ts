@@ -2,7 +2,7 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { createWorkspaceAccessPolicy } from "./workspace-policy.ts";
+import { createWorkspaceAccessPolicy } from "./permissions.ts";
 
 function request(toolName: string, path?: string) {
   return {
@@ -20,24 +20,28 @@ describe("workspace access policy", () => {
     const policy = createWorkspaceAccessPolicy(workspace);
 
     await expect(policy.preflight(request("read", "README.md"))).resolves.toBe(
-      "allow",
+      "allow"
     );
     await expect(policy.preflight(request("ls"))).resolves.toBe("allow");
   });
 
   it("allows instruction files in the workspace but asks before reading outside", async () => {
     const workspace = await mkdtemp(join(tmpdir(), "thebe-workspace-policy-"));
-    await writeFile(join(workspace, "AGENTS.md"), "workspace guidance\n", "utf8");
+    await writeFile(
+      join(workspace, "AGENTS.md"),
+      "workspace guidance\n",
+      "utf8"
+    );
     const policy = createWorkspaceAccessPolicy(workspace);
 
+    await expect(policy.preflight(request("read", "AGENTS.md"))).resolves.toBe(
+      "allow"
+    );
     await expect(
-      policy.preflight(request("read", "AGENTS.md")),
-    ).resolves.toBe("allow");
-    await expect(
-      policy.preflight(request("read", "../outside.txt")),
+      policy.preflight(request("read", "../outside.txt"))
     ).resolves.toBe("ask");
     await expect(
-      policy.preflight(request("grep", "/tmp/outside")),
+      policy.preflight(request("grep", "/tmp/outside"))
     ).resolves.toBe("ask");
   });
 
@@ -46,7 +50,7 @@ describe("workspace access policy", () => {
     const policy = createWorkspaceAccessPolicy(workspace);
 
     await expect(policy.preflight(request("write", "README.md"))).resolves.toBe(
-      "ask",
+      "ask"
     );
     await expect(policy.preflight(request("bash"))).resolves.toBe("ask");
   });

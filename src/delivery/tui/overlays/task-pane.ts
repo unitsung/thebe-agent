@@ -16,8 +16,11 @@ import {
   progressBar,
   progressPercent,
   subagentStatusGlyph,
-} from "../display/activity.ts";
-import { showSubagentDetail, summarizeSubagentTask } from "./subagent-detail.ts";
+} from "../display/display.ts";
+import {
+  showSubagentDetail,
+  summarizeSubagentTask,
+} from "./subagent-detail.ts";
 
 type TaskPaneOptions = {
   goal?: GoalRun;
@@ -54,9 +57,10 @@ export class TaskPaneOverlay implements Component {
     const retainedIndex = selectedId
       ? this.runs.findIndex((run) => run.runId === selectedId)
       : -1;
-    this.selected = retainedIndex >= 0
-      ? retainedIndex
-      : Math.min(this.selected, Math.max(0, this.runs.length - 1));
+    this.selected =
+      retainedIndex >= 0
+        ? retainedIndex
+        : Math.min(this.selected, Math.max(0, this.runs.length - 1));
   }
 
   render(width: number): string[] {
@@ -67,16 +71,24 @@ export class TaskPaneOverlay implements Component {
       headerLine(" Tasks", taskCountLabel(this.runs), "[x]", innerWidth),
       contentLine(goalLabel(this.goal), innerWidth, chalk.dim),
       contentLine(goalProgressLabel(this.goal), innerWidth, chalk.cyan),
-      contentLine(" ↑/↓ or j/k select · Enter/click open · Ctrl+G/Esc close", innerWidth, chalk.dim),
+      contentLine(
+        " ↑/↓ or j/k select · Enter/click open · Ctrl+G/Esc close",
+        innerWidth,
+        chalk.dim
+      ),
       border("├", "┤", innerWidth),
       contentLine(` Subagents (${this.runs.length})`, innerWidth, chalk.bold),
     ];
 
     const maxListRows = Math.max(1, Math.min(5, targetHeight - 17));
-    this.visibleStart = listWindowStart(this.selected, this.runs.length, maxListRows);
+    this.visibleStart = listWindowStart(
+      this.selected,
+      this.runs.length,
+      maxListRows
+    );
     const visibleRuns = this.runs.slice(
       this.visibleStart,
-      this.visibleStart + maxListRows,
+      this.visibleStart + maxListRows
     );
     this.visibleCount = visibleRuns.length;
 
@@ -92,8 +104,8 @@ export class TaskPaneOverlay implements Component {
           contentLine(
             row,
             innerWidth,
-            selected ? chalk.bold.cyan : statusStyle(run.status),
-          ),
+            selected ? chalk.bold.cyan : statusStyle(run.status)
+          )
         );
       });
     }
@@ -105,17 +117,24 @@ export class TaskPaneOverlay implements Component {
         contentLine(
           ` Task prompt · P ${this.promptExpanded ? "collapse" : "expand"}`,
           innerWidth,
-          chalk.bold,
-        ),
+          chalk.bold
+        )
       );
       if (this.promptExpanded) {
-        const promptLines = wrapTextWithAnsi(selectedRun.task, Math.max(1, innerWidth - 2));
+        const promptLines = wrapTextWithAnsi(
+          selectedRun.task,
+          Math.max(1, innerWidth - 2)
+        );
         for (const line of promptLines) {
           lines.push(contentLine(`  ${line}`, innerWidth, chalk.dim));
         }
       } else {
         lines.push(
-          contentLine(`  ${summarizeSubagentTask(selectedRun.task)}`, innerWidth, chalk.dim),
+          contentLine(
+            `  ${summarizeSubagentTask(selectedRun.task)}`,
+            innerWidth,
+            chalk.dim
+          )
         );
       }
       const latest = selectedRun.activity?.at(-1);
@@ -123,8 +142,8 @@ export class TaskPaneOverlay implements Component {
         contentLine(
           ` ${activityGlyph.goal} Current activity · ${latest ? activitySummary(latest) : selectedRun.status}`,
           innerWidth,
-          chalk.dim,
-        ),
+          chalk.dim
+        )
       );
       const response = selectedRun.responseText || selectedRun.result;
       lines.push(
@@ -133,27 +152,33 @@ export class TaskPaneOverlay implements Component {
             ? ` ${activityGlyph.result} Result · ${summarizeSubagentTask(response)}`
             : ` ${waitingGlyph(selectedRun.status)} Result · waiting for child output`,
           innerWidth,
-          response ? chalk.green : chalk.dim,
-        ),
+          response ? chalk.green : chalk.dim
+        )
       );
       if (this.goal?.summary || this.goal?.finalReport) {
         lines.push(
           contentLine(
             ` ${activityGlyph.result} Goal result · ${summarizeSubagentTask(this.goal.summary ?? this.goal.finalReport ?? "")}`,
             innerWidth,
-            chalk.green,
-          ),
+            chalk.green
+          )
         );
       }
     } else {
-      lines.push(contentLine(" Start a Goal or subagent to inspect its work here.", innerWidth, chalk.dim));
+      lines.push(
+        contentLine(
+          " Start a Goal or subagent to inspect its work here.",
+          innerWidth,
+          chalk.dim
+        )
+      );
       if (this.goal?.summary || this.goal?.finalReport) {
         lines.push(
           contentLine(
             ` ${activityGlyph.result} Goal result · ${summarizeSubagentTask(this.goal.summary ?? this.goal.finalReport ?? "")}`,
             innerWidth,
-            chalk.green,
-          ),
+            chalk.green
+          )
         );
       }
     }
@@ -162,7 +187,11 @@ export class TaskPaneOverlay implements Component {
       lines.push(contentLine("", innerWidth, chalk.dim));
     }
     lines.push(
-      contentLine(" Enter/click open transcript · P prompt · q/Esc close · Ctrl+G toggle", innerWidth, chalk.dim),
+      contentLine(
+        " Enter/click open transcript · P prompt · q/Esc close · Ctrl+G toggle",
+        innerWidth,
+        chalk.dim
+      )
     );
     lines.push(border("╰", "╯", innerWidth));
     return lines.slice(0, targetHeight);
@@ -171,7 +200,11 @@ export class TaskPaneOverlay implements Component {
   invalidate(): void {}
 
   handleInput(data: string): void {
-    if (matchesKey(data, "ctrl+g") || matchesKey(data, "escape") || data === "q") {
+    if (
+      matchesKey(data, "ctrl+g") ||
+      matchesKey(data, "escape") ||
+      data === "q"
+    ) {
       this.onClose();
       return;
     }
@@ -181,7 +214,10 @@ export class TaskPaneOverlay implements Component {
       return;
     }
     if (matchesKey(data, "down") || data === "j") {
-      this.selected = Math.min(Math.max(0, this.runs.length - 1), this.selected + 1);
+      this.selected = Math.min(
+        Math.max(0, this.runs.length - 1),
+        this.selected + 1
+      );
       this.promptExpanded = false;
       return;
     }
@@ -229,7 +265,7 @@ export function showTaskPane(
   parentSessionId: string,
   onDismiss?: () => void,
   onOpenRun?: (run: SubagentRun) => void,
-  initialRuns: SubagentRun[] = [],
+  initialRuns: SubagentRun[] = []
 ): () => void {
   let close = (): void => {};
   let closed = false;
@@ -290,10 +326,19 @@ function sortRuns(runs: SubagentRun[]): SubagentRun[] {
 }
 
 function isTerminal(run: SubagentRun): boolean {
-  return run.status === "completed" || run.status === "failed" || run.status === "cancelled" || run.status === "interrupted";
+  return (
+    run.status === "completed" ||
+    run.status === "failed" ||
+    run.status === "cancelled" ||
+    run.status === "interrupted"
+  );
 }
 
-function listWindowStart(selected: number, total: number, size: number): number {
+function listWindowStart(
+  selected: number,
+  total: number,
+  size: number
+): number {
   if (total <= size) return 0;
   return Math.max(0, Math.min(selected - Math.floor(size / 2), total - size));
 }
@@ -322,7 +367,8 @@ function statusStyle(status: SubagentRun["status"]): (text: string) => string {
 
 function waitingGlyph(status: SubagentRun["status"]): string {
   if (status === "queued") return activityGlyph.queued;
-  if (status === "failed" || status === "interrupted") return activityGlyph.error;
+  if (status === "failed" || status === "interrupted")
+    return activityGlyph.error;
   if (status === "cancelled") return activityGlyph.cancelled;
   return activityGlyph.running;
 }
@@ -335,17 +381,20 @@ function headerLine(
   title: string,
   status: string,
   close: string,
-  innerWidth: number,
+  innerWidth: number
 ): string {
   const left = `${chalk.bold.cyan(title)} ${chalk.dim(`· ${status}`)}`;
-  const gap = Math.max(1, innerWidth - visibleWidth(left) - visibleWidth(close));
+  const gap = Math.max(
+    1,
+    innerWidth - visibleWidth(left) - visibleWidth(close)
+  );
   return `${chalk.dim("│")}${padAnsi(`${left}${" ".repeat(gap)}${chalk.bold.yellow(close)}`, innerWidth)}${chalk.dim("│")}`;
 }
 
 function contentLine(
   value: string,
   innerWidth: number,
-  style: (text: string) => string,
+  style: (text: string) => string
 ): string {
   return `${chalk.dim("│")}${padAnsi(style(value), innerWidth)}${chalk.dim("│")}`;
 }

@@ -19,7 +19,7 @@ describe("mapPiEvent", () => {
         started,
         mapPiEvent({ type: "turn_end" }),
         mapPiEvent({ type: "agent_end" }),
-      ]),
+      ])
     ).not.toContain("message_update");
   });
 
@@ -31,10 +31,10 @@ describe("mapPiEvent", () => {
           type: "thinking_delta",
           delta: "inspect the repository",
         },
-      }),
+      })
     ).toEqual({ type: "thinking_delta", text: "inspect the repository" });
     expect(
-      mapPiEvent({ type: "thinking_level_changed", level: "high" }),
+      mapPiEvent({ type: "thinking_level_changed", level: "high" })
     ).toEqual({ type: "thinking_level_changed", level: "high" });
   });
 
@@ -43,7 +43,7 @@ describe("mapPiEvent", () => {
       mapPiEvent({
         type: "compaction_start",
         reason: "threshold",
-      }),
+      })
     ).toEqual({ type: "compaction_start", reason: "threshold" });
     expect(
       mapPiEvent({
@@ -51,7 +51,7 @@ describe("mapPiEvent", () => {
         reason: "threshold",
         aborted: false,
         result: { tokensBefore: 90000, estimatedTokensAfter: 21000 },
-      } as unknown as { type: string }),
+      } as unknown as { type: string })
     ).toEqual({
       type: "compaction_end",
       aborted: false,
@@ -78,7 +78,14 @@ describe("mapPiEvent", () => {
 
 describe("mapPiMessages", () => {
   it("preserves the SDK image MIME type without exposing its base64 data", () => {
-    const messages = mapPiMessages([{ role: "user", content: [{ type: "image", mimeType: "image/png", data: "private-image-bytes" }] }]);
+    const messages = mapPiMessages([
+      {
+        role: "user",
+        content: [
+          { type: "image", mimeType: "image/png", data: "private-image-bytes" },
+        ],
+      },
+    ]);
     expect(messages[0]?.attachments).toEqual([{ mediaType: "image/png" }]);
     expect(JSON.stringify(messages)).not.toContain("private-image-bytes");
   });

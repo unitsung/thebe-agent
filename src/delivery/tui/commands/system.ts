@@ -270,7 +270,8 @@ export async function handleSystemCommand(
               host.updateFooter();
               host.updateEditorBorderColor();
             }
-            if (!(await persistSetting({ defaultThinkingLevel: value }))) return;
+            if (!(await persistSetting({ defaultThinkingLevel: value })))
+              return;
           } else if (id === "tui") {
             if (!(await persistSetting({ tuiMode: value as TuiMode }))) return;
             if (host.tui.mode !== value && host.options.onTuiModeChange) {
@@ -344,7 +345,8 @@ export async function handleSystemCommand(
           } else if (id === "autoSummaryDelay") {
             const seconds = Number(value.replace(/s$/, ""));
             const delayMs = seconds * 1000;
-            if (!(await persistSetting({ autoSummaryDelayMs: delayMs }))) return;
+            if (!(await persistSetting({ autoSummaryDelayMs: delayMs })))
+              return;
             await agent.setAutoSummaryDelayMs(delayMs);
             host.notice(`auto-summary delay set to ${seconds}s`);
           } else if (id === "steeringMode") {

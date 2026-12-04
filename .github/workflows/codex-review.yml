@@ -2,6 +2,7 @@ name: Codex review gate
 
 on:
   pull_request:
+    branches: [main]
     types: [opened, reopened, synchronize, ready_for_review]
   pull_request_review:
     types: [submitted, edited, dismissed]
@@ -34,6 +35,11 @@ jobs:
           set -euo pipefail
 
           gh api "repos/${REPOSITORY}/pulls/${PR_NUMBER}" > /tmp/codex-pr.json
+          base_ref="$(jq -r .base.ref /tmp/codex-pr.json)"
+          if [ "$base_ref" != "main" ]; then
+            echo "Skipping Codex review gate for PR #${PR_NUMBER} targeting ${base_ref} (only enforced for main)."
+            exit 0
+          fi
           gh api --paginate --slurp \
             "repos/${REPOSITORY}/issues/${PR_NUMBER}/comments" \
             > /tmp/codex-comments.json

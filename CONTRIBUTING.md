@@ -1,6 +1,6 @@
-# Contributing to Thebe Core
+# Contributing to Thebe Agent
 
-Thanks for helping improve Thebe Core. This repository is the server. The Apple
+Thanks for helping improve Thebe Agent (formerly Thebe Core). This repository is the server. The Apple
 app is a separate project and is not part of the work accepted here.
 
 This guide covers the local workflow for a change. The architecture and coding

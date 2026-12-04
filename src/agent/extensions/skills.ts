@@ -1,4 +1,10 @@
-import { mkdir, readdir, readFile, realpath, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  readdir,
+  readFile,
+  realpath,
+  writeFile,
+} from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, relative } from "node:path";
 import { createHash } from "node:crypto";
@@ -15,13 +21,20 @@ export type SkillInfo = {
 };
 
 /** Import a new, disabled project skill; never replace an existing file. */
-export async function importProjectSkill(cwd: string, content: string): Promise<SkillInfo> {
-  if (Buffer.byteLength(content, "utf8") > 1_048_576) throw new Error("Skill exceeds 1 MB");
+export async function importProjectSkill(
+  cwd: string,
+  content: string
+): Promise<SkillInfo> {
+  if (Buffer.byteLength(content, "utf8") > 1_048_576)
+    throw new Error("Skill exceeds 1 MB");
   const parsed = parseSkillFrontmatter(content);
   if (!parsed.name || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(parsed.name)) {
-    throw new Error("Skill name must contain 1–64 letters, numbers, underscores or hyphens");
+    throw new Error(
+      "Skill name must contain 1–64 letters, numbers, underscores or hyphens"
+    );
   }
-  if (!parsed.description || !parsed.body.trim()) throw new Error("Skill requires a description and instructions");
+  if (!parsed.description || !parsed.body.trim())
+    throw new Error("Skill requires a description and instructions");
   const root = await realpath(cwd);
   const directory = join(root, ".thebe", "skills");
   await mkdir(directory, { recursive: true });
@@ -30,7 +43,13 @@ export async function importProjectSkill(cwd: string, content: string): Promise<
   }
   const filePath = join(directory, `${parsed.name}.md`);
   await writeFile(filePath, content, { flag: "wx", mode: 0o600 });
-  return { name: parsed.name, description: parsed.description, filePath, scope: "project", enabled: false };
+  return {
+    name: parsed.name,
+    description: parsed.description,
+    filePath,
+    scope: "project",
+    enabled: false,
+  };
 }
 
 export function parseSkillFrontmatter(content: string): {
@@ -63,7 +82,7 @@ export function parseSkillFrontmatter(content: string): {
 
 async function collectSkillsFromDir(
   dir: string,
-  scope: "project" | "global",
+  scope: "project" | "global"
 ): Promise<SkillInfo[]> {
   const results: SkillInfo[] = [];
   try {
@@ -108,30 +127,38 @@ export async function discoverSkills(options?: {
   cwd?: string;
   homeDir?: string;
   enabledResources?: EnabledResource[];
-  loadDirectory?: (directory: string) => Promise<Array<Pick<SkillInfo, "name" | "description" | "filePath">>>;
+  loadDirectory?: (
+    directory: string
+  ) => Promise<Array<Pick<SkillInfo, "name" | "description" | "filePath">>>;
 }): Promise<SkillInfo[]> {
   const cwd = options && "cwd" in options ? options.cwd : process.cwd();
   const home = options?.homeDir ?? homedir();
   const enabledResources = options?.enabledResources ?? [];
   const collect = options?.loadDirectory
-    ? async (directory: string, scope: "project" | "global"): Promise<SkillInfo[]> =>
-        (await options.loadDirectory!(directory)).map((skill) => ({ ...skill, scope, enabled: false }))
+    ? async (
+        directory: string,
+        scope: "project" | "global"
+      ): Promise<SkillInfo[]> =>
+        (await options.loadDirectory!(directory)).map((skill) => ({
+          ...skill,
+          scope,
+          enabled: false,
+        }))
     : collectSkillsFromDir;
 
   const [projectSkills, globalSkills] = await Promise.all([
     cwd
       ? Promise.all(
-          [
-            join(cwd, ".thebe", "skills"),
-            join(cwd, ".pi", "skills"),
-          ].map((dir) => collect(dir, "project")),
+          [join(cwd, ".thebe", "skills"), join(cwd, ".pi", "skills")].map(
+            (dir) => collect(dir, "project")
+          )
         ).then((groups) => groups.flat())
       : Promise.resolve([]),
     Promise.all(
       [
         join(home, ".thebe", "skills"),
         join(home, ".pi", "agent", "skills"),
-      ].map((dir) => collect(dir, "global")),
+      ].map((dir) => collect(dir, "global"))
     ).then((groups) => groups.flat()),
   ]);
 
@@ -160,7 +187,7 @@ export async function discoverSkills(options?: {
   }
 
   return Array.from(skillMap.values()).sort((a, b) =>
-    a.name.localeCompare(b.name),
+    a.name.localeCompare(b.name)
   );
 }
 

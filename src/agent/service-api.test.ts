@@ -4,7 +4,7 @@ import { createFakeRuntime } from "../testing/runtime/index.ts";
 import {
   rememberedDecision,
   rememberedPermissionKey,
-} from "./security/remembered-permissions.ts";
+} from "./security/permissions.ts";
 
 describe("service API session integration", () => {
   it("pauses an API write, resumes after approval, and observes the resulting task in the same conversation", async () => {

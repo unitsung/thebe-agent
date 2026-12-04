@@ -11,7 +11,7 @@ describe("createNavidromeProviderFromEnv", () => {
       createNavidromeProviderFromEnv({
         NAVIDROME_BASE_URL: "http://navidrome:4533",
         NAVIDROME_USERNAME: "listener",
-      }),
+      })
     ).toBeUndefined();
   });
 
@@ -22,7 +22,7 @@ describe("createNavidromeProviderFromEnv", () => {
         THEBE_NAVIDROME_USERNAME: "listener",
         THEBE_NAVIDROME_PASSWORD: "secret",
         NAVIDROME_FALLBACK_URL: "https://music.example.com",
-      }),
+      })
     ).toEqual({
       baseUrl: "http://navidrome:4533",
       username: "listener",
@@ -35,7 +35,7 @@ describe("createNavidromeProviderFromEnv", () => {
         NAVIDROME_BASE_URL: "http://navidrome:4533",
         NAVIDROME_USERNAME: "listener",
         NAVIDROME_PASSWORD: "secret",
-      }),
+      })
     ).toMatchObject({ service: "navidrome" });
   });
 });

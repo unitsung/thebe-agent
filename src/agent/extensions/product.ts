@@ -19,7 +19,9 @@ export function toProductSkill(skill: SkillInfo): ProductSkill {
   };
 }
 
-export function toProductCapability(capability: HomelabCapability): HomelabCapability {
+export function toProductCapability(
+  capability: HomelabCapability
+): HomelabCapability {
   return withProductMetadata(capability);
 }
 
@@ -36,7 +38,9 @@ export function toProductMcpServer(server: McpServerInfo): McpServerInfo {
   };
 }
 
-export function toProductEnabledResource(resource: EnabledResource): EnabledResource {
+export function toProductEnabledResource(
+  resource: EnabledResource
+): EnabledResource {
   return {
     identity: resource.identity,
     version: resource.version,

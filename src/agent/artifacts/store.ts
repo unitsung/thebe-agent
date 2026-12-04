@@ -27,7 +27,10 @@ const ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
 
 export type ArtifactStore = {
   create(input: ArtifactCreateInput): Promise<AgentArtifact>;
-  update?(artifactId: string, input: ArtifactUpdateInput): Promise<AgentArtifact | undefined>;
+  update?(
+    artifactId: string,
+    input: ArtifactUpdateInput
+  ): Promise<AgentArtifact | undefined>;
   get(artifactId: string): Promise<AgentArtifact | undefined>;
   getContent(artifactId: string): Promise<ArtifactContent | undefined>;
   list(query?: ArtifactQuery): Promise<AgentArtifact[]>;
@@ -63,7 +66,7 @@ export function createArtifactStore(options: {
     let names: string[] = [];
     try {
       names = (await readdir(options.dir)).filter(
-        (name) => name.endsWith(".json") && !name.endsWith(".tmp.json"),
+        (name) => name.endsWith(".json") && !name.endsWith(".tmp.json")
       );
     } catch {
       return;
@@ -75,7 +78,10 @@ export function createArtifactStore(options: {
     await prune();
   }
 
-  async function persist(artifact: AgentArtifact, content: string): Promise<void> {
+  async function persist(
+    artifact: AgentArtifact,
+    content: string
+  ): Promise<void> {
     if (!options.dir) return;
     await mkdir(options.dir, { recursive: true });
     const contentPath = contentFile(options.dir, artifact.artifactId);
@@ -205,7 +211,9 @@ export function createArtifactStore(options: {
       const limit = normalizeLimit(query.limit);
       return [...memory.values()]
         .filter((artifact) => matches(artifact, query))
-        .sort((left, right) => compareTimestamp(right.createdAt, left.createdAt))
+        .sort((left, right) =>
+          compareTimestamp(right.createdAt, left.createdAt)
+        )
         .slice(0, limit)
         .map(cloneArtifact);
     },
@@ -307,14 +315,19 @@ function matches(artifact: AgentArtifact, query: ArtifactQuery): boolean {
     (query.kind === undefined || artifact.kind === query.kind) &&
     (query.sessionId === undefined || artifact.sessionId === query.sessionId) &&
     (query.runId === undefined || artifact.runId === query.runId) &&
-    (query.createdAfter === undefined || artifact.createdAt > query.createdAfter) &&
-    (query.createdBefore === undefined || artifact.createdAt < query.createdBefore)
+    (query.createdAfter === undefined ||
+      artifact.createdAt > query.createdAfter) &&
+    (query.createdBefore === undefined ||
+      artifact.createdAt < query.createdBefore)
   );
 }
 
 function normalizeLimit(value: number | undefined): number {
   if (!Number.isFinite(value)) return MAX_ARTIFACT_LIST_LIMIT;
-  return Math.max(1, Math.min(MAX_ARTIFACT_LIST_LIMIT, Math.floor(value as number)));
+  return Math.max(
+    1,
+    Math.min(MAX_ARTIFACT_LIST_LIMIT, Math.floor(value as number))
+  );
 }
 
 function compareTimestamp(left: string, right: string): number {

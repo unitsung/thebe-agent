@@ -40,7 +40,9 @@ describe("TaskPaneOverlay", () => {
     expect(rendered).toContain("Goal running · checkpoint 1/8");
     expect(rendered).toContain("goal-worker · running · 2/8 turns");
     expect(rendered).toContain("Task prompt");
-    expect(rendered).toContain("Read the repository and implement the requested interaction.");
+    expect(rendered).toContain(
+      "Read the repository and implement the requested interaction."
+    );
     expect(rendered).toContain("Enter/click open");
 
     pane.handleInput("\r");

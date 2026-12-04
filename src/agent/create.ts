@@ -4,9 +4,9 @@ import { join } from "node:path";
 import { createActionApi } from "./action/service.ts";
 import { createTicketStore } from "./tickets/store.ts";
 import { createTicketControlApi } from "./tickets/control.ts";
-import { createTicketExecutionLog } from "./tickets/log.ts";
+import { createTicketExecutionLog } from "./tickets/helpers.ts";
 import { isTerminalGoalStatus } from "./goals/product.ts";
-import { recoverInterruptedTicketGoals } from "./tickets/recovery.ts";
+import { recoverInterruptedTicketGoals } from "./tickets/helpers.ts";
 import type { Ticket } from "./tickets/types.ts";
 import {
   createTicketChannelNotifier,
@@ -30,7 +30,7 @@ import { createCandidateApi } from "./eval/candidates.ts";
 import { createEvalRoutingApi } from "./eval/routing.ts";
 import { executorTask } from "./eval/executor-task.ts";
 import { prepareForEval } from "./eval/preparation.ts";
-import { ticketIdFor } from "./tickets/ids.ts";
+import { ticketIdFor } from "./tickets/helpers.ts";
 import {
   inferScope,
   mandateAllows,

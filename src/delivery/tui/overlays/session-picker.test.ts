@@ -76,7 +76,9 @@ describe("SearchableSessionPicker", () => {
 
     picker.handleInput("\r");
     expect(selectedSession).not.toBeNull();
-    expect((selectedSession as ProductSessionRow | null)?.thebeSessionId).toBe("session-11111111");
+    expect((selectedSession as ProductSessionRow | null)?.thebeSessionId).toBe(
+      "session-11111111"
+    );
   });
 
   it("navigates with Up and Down arrows", () => {
@@ -91,7 +93,9 @@ describe("SearchableSessionPicker", () => {
 
     picker.handleInput("\x1b[B"); // Down arrow
     picker.handleInput("\r"); // Enter
-    expect((selectedSession as ProductSessionRow | null)?.thebeSessionId).toBe("session-22222222");
+    expect((selectedSession as ProductSessionRow | null)?.thebeSessionId).toBe(
+      "session-22222222"
+    );
   });
 
   it("cancels on Escape", () => {
