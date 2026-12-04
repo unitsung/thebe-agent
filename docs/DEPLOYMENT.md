@@ -118,13 +118,15 @@ unset it generates one, persists it under the config dir, and prints it once
 
 ### 2.1 Build the container image on this host
 
-`.github/workflows/publish-image.yml` builds and pushes the multi-arch image and
-is the canonical source. `.github/workflows/ci.yml` builds the image and runs
-the container smoke test on pull requests. To reproduce that locally:
+`.github/workflows/publish-image.yml` runs the container smoke and dependency
+checks on version tags before pushing the multi-arch image. Pull requests and
+branch pushes run the npm build, tests, and Core smoke check. To reproduce the
+container checks locally, run:
 
 ```bash
 docker build -t thebe-core:local .
 docker run --rm --entrypoint node thebe-core:local scripts/smoke.mjs
+docker run --rm --entrypoint node thebe-core:local scripts/check-pi-resolution.mjs
 ```
 
 BuildKit is required (the Dockerfile mounts a cache); Docker 23+ and Compose v2
