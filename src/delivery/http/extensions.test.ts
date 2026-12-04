@@ -85,6 +85,128 @@ describe("skills / MCP / resources / permission-mode product HTTP", () => {
     recreated.agent.closeMcp();
   });
 
+  it("edits a project skill in place and refuses a renamed frontmatter or unknown skill", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thebe-skill-edit-"));
+    await mkdir(join(dir, ".thebe", "skills"), { recursive: true });
+    const filePath = join(dir, ".thebe", "skills", "demo.md");
+    await writeFile(
+      filePath,
+      "---\nname: demo\ndescription: Demo skill\n---\nold body\n"
+    );
+    const externalDir = await mkdtemp(join(tmpdir(), "thebe-skill-external-"));
+    const externalFile = join(externalDir, "linked", "SKILL.md");
+    await mkdir(join(externalDir, "linked"));
+    await writeFile(
+      externalFile,
+      "---\nname: linked\ndescription: Linked skill\n---\nbody\n"
+    );
+    const settingsPath = join(dir, "config.json");
+    await writeFile(
+      settingsPath,
+      JSON.stringify({
+        enabledResources: [
+          {
+            identity: "linked",
+            version: "1",
+            source: externalFile,
+            kind: "skill",
+          },
+        ],
+      })
+    );
+    const app = createThebeApp({
+      runtime: createFakeRuntime().runtime,
+      provider: provider(),
+      workspacePath: dir,
+      settingsStore: createJsonAgentSettingsStore(settingsPath),
+    });
+    const put = (name: string, content: string) =>
+      app.handler.handle(
+        new Request(
+          `http://127.0.0.1:8787/v1/skills/${encodeURIComponent(name)}/content`,
+          {
+            method: "PUT",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ content }),
+          }
+        )
+      );
+    const updated = await json(
+      await put(
+        "demo",
+        "---\nname: demo\ndescription: Demo skill v2\n---\nnew body\n"
+      )
+    );
+    expect(updated).toMatchObject({
+      name: "demo",
+      description: "Demo skill v2",
+      scope: "project",
+      editable: true,
+    });
+    expect(await readFile(filePath, "utf8")).toContain("new body");
+    const listed = await json(
+      await app.handler.handle(
+        new Request("http://127.0.0.1:8787/v1/skills", { method: "GET" })
+      )
+    );
+    expect(
+      (listed.skills as Array<Record<string, unknown>>).find(
+        (skill) => skill.name === "demo"
+      )
+    ).toMatchObject({ editable: true });
+    const listedLinked = await json(
+      await app.handler.handle(
+        new Request("http://127.0.0.1:8787/v1/skills", { method: "GET" })
+      )
+    );
+    expect(
+      (listedLinked.skills as Array<Record<string, unknown>>).find(
+        (skill) => skill.name === "linked"
+      )
+    ).toMatchObject({ editable: false });
+    expect(
+      (
+        await put(
+          "linked",
+          "---\nname: linked\ndescription: Linked skill\n---\nchanged\n"
+        )
+      ).status
+    ).toBe(403);
+    expect(await readFile(externalFile, "utf8")).toContain("body");
+    expect(await readFile(externalFile, "utf8")).not.toContain("changed");
+    expect(
+      (
+        await put(
+          "demo",
+          "---\nname: other\ndescription: Demo skill\n---\nnew body\n"
+        )
+      ).status
+    ).toBe(400);
+    expect(
+      (await put("demo", "---\nname: demo\ndescription: Demo skill\n---\n"))
+        .status
+    ).toBe(400);
+    expect(
+      (
+        await put(
+          "missing",
+          "---\nname: missing\ndescription: Demo skill\n---\nbody\n"
+        )
+      ).status
+    ).toBe(404);
+    await app.agent.quiesce();
+    expect(
+      (
+        await put(
+          "demo",
+          "---\nname: demo\ndescription: Demo skill\n---\nblocked body\n"
+        )
+      ).status
+    ).toBe(503);
+    expect(await readFile(filePath, "utf8")).not.toContain("blocked body");
+    app.agent.closeMcp();
+  });
+
   it("adds durable disabled MCP servers without leaking credentials or replacing existing configuration", async () => {
     const dir = await mkdtemp(join(tmpdir(), "thebe-mcp-add-"));
     await mkdir(join(dir, ".thebe"));

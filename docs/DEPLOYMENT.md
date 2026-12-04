@@ -118,13 +118,15 @@ unset it generates one, persists it under the config dir, and prints it once
 
 ### 2.1 Build the container image on this host
 
-`.github/workflows/publish-image.yml` builds and pushes the multi-arch image and
-is the canonical source. `.github/workflows/ci.yml` builds the image and runs
-the container smoke test on pull requests. To reproduce that locally:
+`.github/workflows/publish-image.yml` runs the container smoke and dependency
+checks on version tags before pushing the multi-arch image. Pull requests and
+branch pushes run the npm build, tests, and Core smoke check. To reproduce the
+container checks locally, run:
 
 ```bash
 docker build -t thebe-core:local .
 docker run --rm --entrypoint node thebe-core:local scripts/smoke.mjs
+docker run --rm --entrypoint node thebe-core:local scripts/check-pi-resolution.mjs
 ```
 
 BuildKit is required (the Dockerfile mounts a cache); Docker 23+ and Compose v2
@@ -155,9 +157,15 @@ Request contract (verified by `scripts/smoke.mjs`):
 
 ```text
 /docs, /openapi.json, /swagger   readable without the token
+/admin/ and its static assets   readable on the main listener, on an allowed host
 every other route                401 without X-Thebe-Token (or Authorization: Bearer)
 mutating routes                  403 when the Host header is not allowlisted
 ```
+
+Open `/admin/` on the main Agent listener and enter the Agent token. The
+browser keeps it in memory until you disconnect or reload. Chat opens the same
+Main Session used by other Thebe clients. Doctor reads the instance status and
+isolation report. Use an HTTPS origin when connecting from another device.
 
 Secret handling:
 
@@ -186,10 +194,23 @@ sends nothing and behaves as before. A relay that is down never fails a request.
 For the official approval relay, also set `THEBE_PUSH_RELAY_PAIRING=required`.
 The app reads the pairing requirement from Core, requests a relay challenge,
 and obtains Core's proof using a full-access Core token. In this mode Core
-sends only Activity approval pushes. The `thebe-push-v3` signature covers the
+sends Activity approvals and can send device tests and opted-in Ticket alerts
+with an updated Relay. The `thebe-push-v3` signature covers the
 original approval creation time as epoch seconds; retries sign with a fresh
 `ts` and preserve `createdAt` and the event id. Leave this setting unset for
 legacy registration and signing with `thebe-push-v2`.
+
+In the HTTPS admin desktop, open **通知中心 → App 设备** to display a five-minute
+pairing QR code. Preserve the public browser Host header at the reverse proxy.
+Core discards outstanding invitations at restart. The App still needs an
+authenticated connection to that Core and must confirm its Ed25519 fingerprint.
+Deploy the updated Relay before enabling new device categories in Core. Roll
+out the updated App last. Keep existing in-App pairing available during rollout.
+
+The delivery history reports provider acceptance, failures, uncertain results,
+skips, and queued work. A provider acceptance does not confirm receipt on the
+device. Device revocation stops Core queueing immediately and retries Relay
+synchronization after restart until the Relay confirms it.
 
 When migrating to the official relay, preserve Core's device state and signing
 key. Update Core and the iOS app before switching the relay URL and enabling

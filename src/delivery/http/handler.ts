@@ -9,6 +9,7 @@ import { validateRequestSecurity } from "./security.ts";
 import { bearerChallenge } from "./oauth/metadata.ts";
 import type { OAuthHttpIntegration } from "./oauth/service.ts";
 import type { NotificationChannelConfigService } from "../../agent/notifications/channel-config-service.ts";
+import type { MachineServices } from "../../app/machines.ts";
 import type {
   AsyncTokenVerifier,
   TokenCaller,
@@ -35,6 +36,7 @@ export type ThebeHttpHandlerOptions = {
   notificationConfig?: NotificationChannelConfigService;
   im?: import("./context.ts").ThebeHttpContext["im"];
   workspacePath?: string;
+  machines?: MachineServices;
   /** Calls a minute a scoped token may make over `/mcp`; 0 is no limit. Default: `THEBE_MCP_RATE_LIMIT`, else 120. */
   mcpRateLimit?: number;
   /** OAuth access-token verification and the public resource metadata for the gateway. */
@@ -88,6 +90,7 @@ export function createThebeHttpHandler(options: ThebeHttpHandlerOptions) {
     notificationConfig: options.notificationConfig,
     im: options.im,
     workspacePath: options.workspacePath,
+    machines: options.machines,
     mcpRateLimit: options.mcpRateLimit,
     oauth: options.oauth,
   });

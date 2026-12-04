@@ -7,6 +7,55 @@ All notable changes to Thebe Core are documented here. The format is based on
 
 ### Added
 
+- Open approval and delivery history, notification channels, and App devices
+  from the Web notification center. Manage HTTPS pairing invitations, device
+  tests, ticket subscriptions, and Relay revocation there.
+- Group container, MCP, OpenAPI, and storage services by machine and check them
+  in the Web desktop.
+- Open subagent runs, Ticket details, and session tools in the Web desktop.
+
+- Serve the Thebe Agent desktop at `/admin/` in a macOS-style desktop shell (top system status bar with live host CPU/GPU/memory/network telemetry via `GET /v1/system/telemetry`, desktop app icons, non-fixed icon dock, and floating windows), including `deepseek-ai/chat-demo`-based AI Chat (multi-session sidebar with context menus, voice input, image/file uploads, follow-up suggestion chips, live SSE streaming, thinking and tool timelines, inline tool approvals), Tickets, Skills & MCP extensions, Health Check, and fully localized Semi Design Settings (general agent behavior and permission policy, notification delivery, shared push quiet hours and devices, modal-based IM channels and bindings, background token budget).
+
+- Animate floating windows like macOS. Opening scales a window in from 94%
+  with a small rise, closing scales it out, maximize and restore glide between
+  sizes, and minimize keeps its genie or scale effect into the dock icon.
+
+- Add a notification center drawer to the status bar clock. It lists pending
+  approvals with allow-once/deny actions, recent activity from `GET /v1/activity`
+  grouped by type, and the delivery queue count, with shortcuts to refresh and to
+  the push settings tab. The status bar also gains a compact memory meter and
+  tighter system monitor popover with ring gauges.
+- Edit an installed workspace or user skill in place from the Skills app with
+  `PUT /v1/skills/{name}/content`. The frontmatter name is locked, built-in and
+  virtual skill entries stay read-only, and an enabled skill's content hash is
+  refreshed before idle sessions reload. Skill responses now include an
+  `editable` flag so the web console only offers editing for files inside the
+  workspace or home skill folders.
+
+- Add Schedules and Memory apps to the desktop shell, bringing `/goal` schedules
+  and `/v1/memory` to the web console. Schedules list next and last runs, toggle
+  enablement, run on demand, and edit goals, acceptance criteria, timing
+  (once/interval/cron), execution mode, and iteration limits with Semi Design
+  inputs. Memory shows per-target byte budgets with inline add, edit, and delete.
+
+- Add a "配对与连接" Settings tab for MCP OAuth. It issues one-time pairing
+  codes with expiry, issuer, and resource details plus a copy button, lists
+  authorized connections with scopes and expiry, and revokes them. When the Core
+  has no `THEBE_OAUTH_ISSUER`, the tab explains how to enable pairing instead of
+  failing.
+
+- Fork a conversation from the chat session list with 分叉对话, matching the
+  terminal `/fork`. Forked sessions appear in the list and open their copied
+  transcript.
+
+- Chat now resumes the last open conversation, per-conversation drafts, and
+  model choice after a page reload. A remembered conversation that was deleted
+  falls back to the main session.
+
+- Polish the `/admin/` login screen with a brand mark, the Core host, token
+  guidance, autofocus, a note on where the token is kept, and an explanation
+  when a saved session expires.
+
 - Report the last accepted approval push so clients can distinguish recovered delivery from an old failure.
 
 - `GET /v1/approval-events` streams minimal pending Activity approval IDs over

@@ -79,7 +79,7 @@ async function setup() {
       body: (await response.json()) as Record<string, unknown>,
     };
   }
-  return { notifications, notificationConfig, sent, call };
+  return { notifications, notificationConfig, sent, call, dir };
 }
 
 const target = {
@@ -95,6 +95,56 @@ const target = {
 };
 
 describe("notification HTTP routes", () => {
+  it("retains a public delivery outcome across Core restarts and deduplicates replay", async () => {
+    const { notifications, sent, call, dir } = await setup();
+    await call("/v1/notifications/settings", {
+      method: "PUT",
+      body: JSON.stringify({ targets: [target] }),
+    });
+    const notice = {
+      id: "ticket-alert",
+      category: "failed",
+      priority: "normal",
+      title: "Failed",
+      body: "Check the ticket",
+    };
+    for (let index = 0; index < 2; index++) {
+      expect(
+        (
+          await call("/v1/notifications/send", {
+            method: "POST",
+            body: JSON.stringify(notice),
+          })
+        ).status
+      ).toBe(202);
+      await notifications.flush();
+    }
+    expect(sent).toHaveLength(1);
+    const restarted = createThebeHttpHandler({
+      version: "test",
+      token: "secret",
+      notifications: createNotificationService({ dir }),
+    });
+    const history = await restarted.handle(
+      new Request("http://127.0.0.1/v1/notifications/history", {
+        headers: { "X-Thebe-Token": "secret" },
+      })
+    );
+    expect(history.status).toBe(200);
+    const result = await history.json();
+    expect(result).toMatchObject({
+      items: [
+        expect.objectContaining({
+          eventId: "ticket-alert",
+          targetId: "ops",
+          transport: "channel",
+          channel: "webhook",
+          status: "accepted",
+        }),
+      ],
+    });
+    expect(JSON.stringify(result)).not.toContain("example.test");
+  });
   it("lists every channel and marks the ones this host can deliver through", async () => {
     const { call } = await setup();
     const response = await call("/v1/notifications/channels");
@@ -270,6 +320,10 @@ describe("notification HTTP routes", () => {
       ok: true,
       targetId: "ops",
       status: "sent",
+    });
+    const history = await call("/v1/notifications/history");
+    expect(history.body).toMatchObject({
+      items: [{ targetId: "ops", transport: "channel", status: "accepted" }],
     });
 
     const missing = await call("/v1/notifications/test", {

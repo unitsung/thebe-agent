@@ -37,6 +37,8 @@ import { createRateLimiter, mcpRateLimitFromEnv } from "./http-helpers.ts";
 import type { TokenCaller } from "./token-store.ts";
 import type { OAuthHttpIntegration } from "./oauth/service.ts";
 import { handleOAuthRoutes } from "./routes/oauth.ts";
+import { handleMachineRoutes } from "./routes/machines.ts";
+import type { MachineServices } from "../../app/machines.ts";
 
 export type ThebeHttpRouterOptions = {
   version: string;
@@ -50,6 +52,7 @@ export type ThebeHttpRouterOptions = {
   notificationConfig?: ThebeHttpContext["notificationConfig"];
   im?: ThebeHttpContext["im"];
   workspacePath?: string;
+  machines?: MachineServices;
   /** Calls a minute an external agent (a scoped token) may make over `/mcp`; 0 is no limit. */
   mcpRateLimit?: number;
   oauth?: OAuthHttpIntegration;
@@ -168,6 +171,11 @@ export function createThebeHttpRouter(options: ThebeHttpRouterOptions) {
       if (imResponse) return imResponse;
       const storageResponse = await handleStorageRoutes(context);
       if (storageResponse) return storageResponse;
+      const machinesResponse = await handleMachineRoutes(
+        context,
+        options.machines
+      );
+      if (machinesResponse) return machinesResponse;
       const settingsResponse = await handleSettingsRoutes(context);
       if (settingsResponse) {
         return settingsResponse;

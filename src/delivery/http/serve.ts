@@ -1,4 +1,4 @@
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadEnvLocal } from "../../app/config/env.ts";
 import { bootstrapThebe } from "../../app/bootstrap.ts";
@@ -7,6 +7,7 @@ import { resolveThebeListen } from "./bind.ts";
 import { drainThebeHttpServer } from "./http-helpers.ts";
 import { listenThebeHttp } from "./index.ts";
 import { createMcpOnlyHandler } from "./http-helpers.ts";
+import { withAdminWeb } from "./admin-web.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 loadEnvLocal(here);
@@ -40,7 +41,8 @@ if (isolation.sandbox.reason) {
   console.warn(`SECURITY: ${isolation.sandbox.reason}`);
 }
 
-const { server, url, bind } = await listenThebeHttp(app, {
+const main = withAdminWeb(app, join(here, "admin"), listen.allowedHosts);
+const { server, url, bind } = await listenThebeHttp(main, {
   host: listen.host,
   port: listen.port,
   ...(oauth
@@ -52,6 +54,7 @@ const { server, url, bind } = await listenThebeHttp(app, {
 });
 console.log(`THEBE_LISTEN ${url} (${version}) bind=${bind}`);
 console.log(`THEBE_DOCS ${url}/docs`);
+console.log(`THEBE_WEB ${url}/admin/`);
 const gateway = listen.mcpPort
   ? await listenThebeHttp(createMcpOnlyHandler(app), {
       host: listen.mcpHost,

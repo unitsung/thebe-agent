@@ -44,6 +44,22 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
 
+      - name: Build the release smoke image
+        uses: docker/build-push-action@263435318d21b8e681c14492fe198d362a7d2c83 # v6.18.0
+        with:
+          context: .
+          file: ./Dockerfile
+          load: true
+          push: false
+          tags: thebe-core:release-smoke
+          cache-from: type=gha
+
+      - name: Smoke the image
+        run: docker run --rm --entrypoint node thebe-core:release-smoke scripts/smoke.mjs
+
+      - name: Check pi-ai resolves in the pruned production install
+        run: docker run --rm --entrypoint node thebe-core:release-smoke scripts/check-pi-resolution.mjs
+
       - name: Log in to the container registry
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:

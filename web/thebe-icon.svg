@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>Thebe</title>
+  <rect width="1024" height="1024" rx="224" fill="#F4F1EA"/>
+  <g transform="matrix(2.76 0 0 2.76 -1034 -1137)" fill="#0B0F17">
+    <path transform="translate(54.8 59.8) scale(.9)" d="M414 614c0 65 53 116 121 116 73 0 127-52 127-123 0-70-54-122-127-122-68 0-121 51-121 117v12Z"/>
+    <path d="M414 497c29-28 70-44 117-44 85 0 150 59 150 142 0 84-65 144-150 144-47 0-88-16-117-45 21 11 44 16 69 16 70 0 120-45 120-114 0-68-50-113-120-113-25 0-48 6-69 16Z"/>
+    <circle transform="translate(54.8 59.8) scale(.9)" cx="598" cy="556" r="14" fill="#F4F1EA"/>
+  </g>
+</svg>

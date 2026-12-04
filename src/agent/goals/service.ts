@@ -49,6 +49,7 @@ export type GoalNeedsPersonNotice = {
 };
 
 export type GoalCompletedNotice = {
+  failed?: true;
   id: string;
   goalId: string;
   ticketId?: string;
@@ -186,6 +187,7 @@ export function createGoalApi(
     if (!notice || run.completedNoticeId === notice.id) return;
     try {
       const ticketId = await options.getTicketIdForGoal?.(run.thebeSessionId);
+      if (notice.failed && !ticketId) return;
       await options.onCompleted({
         ...notice,
         ...(ticketId ? { ticketId } : {}),
@@ -1502,7 +1504,16 @@ function personNotice(
 function completionNotice(
   run: ManagedGoal
 ): Omit<GoalCompletedNotice, "ticketId"> | undefined {
-  if (run.status !== "completed") return undefined;
+  if (run.status !== "completed" && run.status !== "failed") return undefined;
+  if (run.status === "failed") {
+    if (personNotice(run)) return undefined;
+    return {
+      id: `${run.thebeSessionId}:failed:${run.finishedAt ?? run.createdAt}`,
+      goalId: run.thebeSessionId,
+      message: "A ticket execution failed.",
+      failed: true,
+    };
+  }
   const report = run.finalReport?.trim() || run.summary?.trim();
   const clean = report
     ? shortenToWords(redactToolOutput(stripToolLogs(report)), 50)

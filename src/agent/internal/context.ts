@@ -520,6 +520,23 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
 
   const permissions = createPermissionControl({
     initialMode: options.permissionMode,
+    async recordDecision(pending, result) {
+      const { permissionId, toolName } = pending.request;
+      await audit
+        ?.append({
+          method: "runtime.approval_resolved",
+          subjectId: permissionId,
+          sessionId: pending.thebeSessionId,
+          parameterHash: hashParameters({ permissionId }),
+          summary: toolName,
+          source: result,
+          responseBytes: 0,
+          budgetConsumed: 0,
+          redactionFired: false,
+          result: result === "allow" ? "ok" : "denied",
+        })
+        .catch(() => {});
+    },
     sessionMode: sessionModeOf,
     autoApprove: (request) =>
       acceptEditsApproves(request, {

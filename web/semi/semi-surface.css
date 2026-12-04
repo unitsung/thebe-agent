@@ -1,0 +1,96 @@
+.semi-surface {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--semi-color-bg-0);
+  color: var(--semi-color-text-0);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.semi-surface .semi-descriptions table {
+  width: 100%;
+  table-layout: fixed;
+}
+
+.semi-surface .semi-descriptions-key {
+  width: 104px;
+  white-space: nowrap;
+}
+
+.semi-surface .semi-descriptions-value {
+  overflow-wrap: anywhere;
+}
+
+.semi-surface.panel-scroll {
+  gap: 14px;
+  overflow: auto;
+  padding: 18px 20px 28px;
+}
+
+.semi-surface .panel-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.semi-surface .doctor-checks {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.semi-surface .doctor-check-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--semi-color-border);
+}
+
+.semi-surface .doctor-check-row:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.semi-surface .doctor-check-row:last-child {
+  padding-bottom: 0;
+}
+
+.semi-surface .doctor-check-row dt {
+  color: var(--semi-color-text-1);
+  font-weight: 500;
+}
+
+.semi-surface .doctor-check-row dd {
+  margin: 0;
+  text-align: end;
+}
+
+.semi-surface .doctor-details-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--semi-color-text-2);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.semi-surface .doctor-details-body p {
+  margin: 0;
+}
+
+.semi-surface .doctor-details-body ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+
+@media (max-width: 540px) {
+  .semi-surface.panel-scroll {
+    padding: 14px 12px 24px;
+  }
+}

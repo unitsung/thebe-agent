@@ -1,0 +1,1230 @@
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import {
+  AgentResponseError,
+  connectionError,
+  sendError,
+  trimToolOutput,
+} from "./agent-client.js";
+import { Toast } from "./chat-demo/base/Toast.tsx";
+import { showToast } from "./chat-demo/base/toastState.ts";
+import {
+  MAX_ATTACHMENTS,
+  prepareDraftAttachment,
+} from "./chat-demo/chatInput/attachments.ts";
+import { ChatInput, decodeModelKey } from "./chat-demo/chatInput/ChatInput.tsx";
+import { DragMask, useFileDrop } from "./chat-demo/chatInput/DragMask.tsx";
+import { ApprovalList } from "./chat-demo/messages/ApprovalCard.tsx";
+import { MessageList } from "./chat-demo/messages/MessageList.tsx";
+import { ChatTopBar, SessionSider } from "./chat-demo/sider/SessionSider.tsx";
+import { Welcome } from "./chat-demo/Welcome.tsx";
+import { loadChatPrefs, saveChatPrefs } from "./desktop-prefs.js";
+import { SessionTools } from "./SessionTools.jsx";
+import "./chat-demo/theme.css";
+
+function targetKey(target) {
+  if (target.kind === "main") return "main";
+  if (target.kind === "new") return "new";
+  return target.id;
+}
+
+function mapPermissionsForSession(permissions, sessionId) {
+  if (!sessionId || !Array.isArray(permissions)) return [];
+  return permissions
+    .filter((item) => item && item.sessionId === sessionId)
+    .map((item) => ({
+      id: item.id,
+      sessionId: item.sessionId,
+      toolName: item.toolName,
+      argsSummary:
+        typeof item.argsSummary === "string" && item.argsSummary.trim()
+          ? item.argsSummary
+          : undefined,
+      risk: item.risk === "high" ? "high" : "standard",
+      state: "pending",
+    }));
+}
+
+const initialChatPrefs = loadChatPrefs();
+
+export function Chat({
+  client,
+  bodyProps,
+  requestedSession,
+  onOpenProviderSettings,
+}) {
+  const [target, setTarget] = useState(initialChatPrefs.target);
+  const [mainSessionId, setMainSessionId] = useState("thebe-main");
+  const [runtimeId, setRuntimeId] = useState(null);
+  const [sessions, setSessions] = useState([]);
+  const [siderOpen, setSiderOpen] = useState(false);
+  const [isNarrow, setIsNarrow] = useState(false);
+  const [drafts, setDrafts] = useState(initialChatPrefs.drafts);
+  const [draftAttachments, setDraftAttachments] = useState({});
+  const [messages, setMessages] = useState([]);
+  const [historyState, setHistoryState] = useState("loading");
+  const [turn, setTurn] = useState(null);
+  const [notice, setNotice] = useState(null);
+  const [models, setModels] = useState([]);
+  const [selectedModelKey, setSelectedModelKey] = useState(
+    initialChatPrefs.modelKey
+  );
+  const [thinkingEnabled, setThinkingEnabled] = useState(false);
+  const [hideThinking, setHideThinking] = useState(
+    initialChatPrefs.hideThinking
+  );
+  const [clearedThrough, setClearedThrough] = useState(null);
+  const [approvals, setApprovals] = useState([]);
+
+  const rootRef = useRef(null);
+  const historyRead = useRef(null);
+  const activeTurn = useRef(null);
+  const activeTargetRef = useRef({ kind: "main" });
+  const latestTurnRef = useRef(null);
+  const stoppedTurnId = useRef(null);
+  const streamAbort = useRef(null);
+  const sequence = useRef(0);
+  const mounted = useRef(true);
+  const mainSessionIdRef = useRef("thebe-main");
+  const mainInitializedRef = useRef(false);
+  const skipNextLoadForIdRef = useRef(null);
+  const appliedSessionRequest = useRef(null);
+
+  const currentKey = targetKey(target);
+  const draft = drafts[currentKey] ?? "";
+  const attachments = draftAttachments[currentKey] ?? [];
+  const attachmentsRef = useRef(draftAttachments);
+  attachmentsRef.current = draftAttachments;
+
+  const setDraftForKey = useCallback((key, valueOrUpdater) => {
+    setDrafts((current) => {
+      const prev = current[key] ?? "";
+      const next =
+        typeof valueOrUpdater === "function"
+          ? valueOrUpdater(prev)
+          : valueOrUpdater;
+      if (next === prev) return current;
+      return { ...current, [key]: next };
+    });
+  }, []);
+
+  const setAttachmentsForKey = useCallback((key, updater) => {
+    setDraftAttachments((current) => {
+      const prev = current[key] ?? [];
+      const next = typeof updater === "function" ? updater(prev) : updater;
+      if (next === prev) return current;
+      if (next.length === 0) {
+        if (!(key in current)) return current;
+        const copy = { ...current };
+        delete copy[key];
+        return copy;
+      }
+      return { ...current, [key]: next };
+    });
+  }, []);
+
+  const setDraft = useCallback(
+    (value) => setDraftForKey(currentKey, value),
+    [currentKey, setDraftForKey]
+  );
+
+  const handleAddFiles = useCallback(
+    async (incomingFiles) => {
+      if (!Array.isArray(incomingFiles) || incomingFiles.length === 0) return;
+      const key = currentKey;
+      const existingCount = (attachmentsRef.current[key] ?? []).length;
+      const remaining = MAX_ATTACHMENTS - existingCount;
+      if (remaining <= 0) {
+        showToast(`单条消息最多添加 ${MAX_ATTACHMENTS} 个附件`, "error");
+        return;
+      }
+      const slice = incomingFiles.slice(0, remaining);
+      if (incomingFiles.length > remaining) {
+        showToast(`单条消息最多添加 ${MAX_ATTACHMENTS} 个附件`, "error");
+      }
+      const added = [];
+      for (const file of slice) {
+        const result = await prepareDraftAttachment(file);
+        if (!mounted.current) return;
+        if (result.ok) {
+          added.push(result.attachment);
+        } else {
+          showToast(result.error, "error");
+        }
+      }
+      if (added.length > 0) {
+        setAttachmentsForKey(key, (prev) =>
+          [...prev, ...added].slice(0, MAX_ATTACHMENTS)
+        );
+      }
+    },
+    [currentKey, setAttachmentsForKey]
+  );
+
+  const handleRemoveAttachment = useCallback(
+    (attachmentId) => {
+      setAttachmentsForKey(currentKey, (prev) =>
+        prev.filter((item) => item.id !== attachmentId)
+      );
+    },
+    [currentKey, setAttachmentsForKey]
+  );
+
+  const draggingFiles = useFileDrop(
+    rootRef,
+    (files) => void handleAddFiles(files),
+    Boolean(turn) || historyState !== "ready"
+  );
+
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el) return;
+    const updateWidth = () => {
+      setIsNarrow(el.clientWidth > 0 && el.clientWidth < 580);
+    };
+    updateWidth();
+    const observer = new ResizeObserver(updateWidth);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  const refreshSessions = useCallback(
+    async (signal) => {
+      try {
+        const list = await client.listSessions(signal);
+        if (signal?.aborted || !mounted.current) return;
+        setSessions(list);
+      } catch {
+        // Best-effort session list refresh.
+      }
+    },
+    [client]
+  );
+
+  const refreshModels = useCallback(
+    async (signal) => {
+      try {
+        const list = await client.listModels(signal);
+        if (signal?.aborted || !mounted.current) return;
+        setModels(list);
+      } catch {
+        // Best-effort model list refresh.
+      }
+    },
+    [client]
+  );
+
+  const loadTarget = useCallback(
+    async (nextTarget) => {
+      historyRead.current?.abort();
+      const controller = new AbortController();
+      historyRead.current = controller;
+      setNotice(null);
+      setClearedThrough(null);
+
+      if (nextTarget.kind === "new") {
+        setMessages([]);
+        setApprovals([]);
+        setHistoryState("ready");
+        void refreshSessions(controller.signal);
+        return;
+      }
+
+      setHistoryState("loading");
+      try {
+        const [historyResult, pendingPermissions] = await Promise.all([
+          client.sessionHistory(nextTarget, controller.signal),
+          client.listPermissions(controller.signal),
+        ]);
+        if (controller.signal.aborted || !mounted.current) return;
+
+        if (nextTarget.kind === "main") {
+          if (historyResult.sessionId) {
+            mainSessionIdRef.current = historyResult.sessionId;
+            setMainSessionId(historyResult.sessionId);
+          }
+          mainInitializedRef.current = Boolean(historyResult.initialized);
+        }
+
+        setMessages(historyResult.messages);
+        setApprovals(
+          mapPermissionsForSession(pendingPermissions, historyResult.sessionId)
+        );
+        setHistoryState("ready");
+        void refreshSessions(controller.signal);
+      } catch (failure) {
+        if (controller.signal.aborted || !mounted.current) return;
+        if (nextTarget.kind === "session" && failure?.status === 404) {
+          setTarget({ kind: "main" });
+          return;
+        }
+        setNotice({ tone: "error", text: connectionError(failure) });
+        setHistoryState("failed");
+      }
+    },
+    [client, refreshSessions]
+  );
+
+  useEffect(() => {
+    mounted.current = true;
+    const controller = new AbortController();
+    void refreshModels(controller.signal);
+    void client
+      .health()
+      .then((health) => {
+        if (!controller.signal.aborted) setRuntimeId(health.runtimeId ?? null);
+      })
+      .catch(() => {});
+    return () => {
+      mounted.current = false;
+      controller.abort();
+      historyRead.current?.abort();
+      streamAbort.current?.abort();
+    };
+  }, [client, refreshModels]);
+
+  useEffect(() => {
+    if (
+      target.kind === "session" &&
+      skipNextLoadForIdRef.current === target.id
+    ) {
+      skipNextLoadForIdRef.current = null;
+      return;
+    }
+    void loadTarget(target);
+  }, [target, loadTarget]);
+
+  const chatPrefsRef = useRef(null);
+  chatPrefsRef.current = {
+    target,
+    drafts,
+    modelKey: selectedModelKey,
+    hideThinking,
+  };
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const current = chatPrefsRef.current;
+      if (!current) return;
+      saveChatPrefs({
+        target:
+          current.target.kind === "new" ? { kind: "main" } : current.target,
+        drafts: current.drafts,
+        modelKey: current.modelKey,
+        hideThinking: current.hideThinking,
+      });
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [target, drafts, selectedModelKey, hideThinking]);
+
+  const refreshHistory = useCallback(async () => {
+    if (activeTurn.current) return;
+    void refreshModels();
+    await loadTarget(target);
+  }, [loadTarget, refreshModels, target]);
+
+  const reconcileStoppedTurn = useCallback(
+    async (sendTarget) => {
+      try {
+        const [historyResult, pendingPermissions] = await Promise.all([
+          client.sessionHistory(sendTarget),
+          client.listPermissions(),
+        ]);
+        if (!mounted.current) return;
+        if (sendTarget.kind === "main") {
+          mainInitializedRef.current = Boolean(historyResult.initialized);
+        }
+        setMessages(historyResult.messages);
+        setApprovals(
+          mapPermissionsForSession(pendingPermissions, historyResult.sessionId)
+        );
+        setHistoryState("ready");
+        setNotice({ tone: "info", text: "已停止回复。" });
+        void refreshSessions();
+      } catch (refreshFailure) {
+        if (!mounted.current) return;
+        setHistoryState("failed");
+        setNotice({ tone: "error", text: connectionError(refreshFailure) });
+      }
+    },
+    [client, refreshSessions]
+  );
+
+  const selectTarget = useCallback(
+    (nextTarget) => {
+      if (activeTurn.current) {
+        showToast("请先等待或停止当前回复");
+        return;
+      }
+      setTarget(nextTarget);
+      if (isNarrow) {
+        setSiderOpen(false);
+      }
+    },
+    [isNarrow]
+  );
+
+  const startNewChat = useCallback(() => {
+    selectTarget({ kind: "new" });
+  }, [selectTarget]);
+
+  useEffect(() => {
+    if (
+      !requestedSession?.id ||
+      turn ||
+      appliedSessionRequest.current === requestedSession
+    )
+      return;
+    appliedSessionRequest.current = requestedSession;
+    const id = requestedSession.id;
+    selectTarget(
+      id === mainSessionIdRef.current
+        ? { kind: "main" }
+        : { kind: "session", id }
+    );
+  }, [requestedSession, selectTarget, turn]);
+
+  const handleRenameSession = useCallback(
+    async (sessionId, newTitle) => {
+      try {
+        const updated = await client.renameSession(sessionId, newTitle);
+        if (!mounted.current) return;
+        setSessions((current) =>
+          current.map((item) =>
+            item.thebeSessionId === sessionId
+              ? { ...item, ...updated, title: updated?.title ?? newTitle }
+              : item
+          )
+        );
+        showToast("已重命名对话");
+      } catch (failure) {
+        if (!mounted.current) return;
+        showToast(connectionError(failure), "error");
+      }
+    },
+    [client]
+  );
+
+  const handleForkSession = useCallback(
+    async (sessionId, entryId) => {
+      try {
+        const created = await client.forkSession(sessionId, entryId);
+        if (!mounted.current) return;
+        setSessions((current) => [
+          created,
+          ...current.filter(
+            (item) => item.thebeSessionId !== created.thebeSessionId
+          ),
+        ]);
+        setTarget({ kind: "session", id: created.thebeSessionId });
+        showToast("已分叉为新对话");
+        void refreshSessions();
+      } catch (failure) {
+        if (!mounted.current) return;
+        showToast(connectionError(failure), "error");
+      }
+    },
+    [client, refreshSessions]
+  );
+
+  const handleDeleteSession = useCallback(
+    async (sessionId) => {
+      try {
+        await client.deleteSession(sessionId);
+        if (!mounted.current) return;
+        setSessions((current) =>
+          current.filter((item) => item.thebeSessionId !== sessionId)
+        );
+        setDrafts((current) => {
+          if (!(sessionId in current)) return current;
+          const next = { ...current };
+          delete next[sessionId];
+          return next;
+        });
+        setAttachmentsForKey(sessionId, []);
+        if (target.kind === "session" && target.id === sessionId) {
+          setTarget({ kind: "main" });
+        }
+        showToast("已删除对话");
+      } catch (failure) {
+        if (!mounted.current) return;
+        showToast(connectionError(failure), "error");
+      }
+    },
+    [client, target]
+  );
+
+  const handleToggleThinking = useCallback(async () => {
+    if (activeTurn.current) return;
+    const next = !thinkingEnabled;
+    setThinkingEnabled(next);
+
+    const initializedSessionId =
+      target.kind === "session"
+        ? target.id
+        : target.kind === "main" && mainInitializedRef.current
+          ? mainSessionIdRef.current
+          : null;
+
+    if (!initializedSessionId) {
+      showToast(next ? "已开启深度思考" : "已关闭深度思考");
+      return;
+    }
+
+    try {
+      await client.setSessionThinking(
+        initializedSessionId,
+        next ? "medium" : "off"
+      );
+      if (!mounted.current) return;
+      showToast(next ? "已开启深度思考" : "已关闭深度思考");
+    } catch (failure) {
+      if (!mounted.current) return;
+      setThinkingEnabled(!next);
+      showToast(connectionError(failure), "error");
+    }
+  }, [client, target, thinkingEnabled]);
+
+  const handleSelectModel = useCallback(
+    async (nextKey) => {
+      if (activeTurn.current) return;
+      const prevKey = selectedModelKey;
+      setSelectedModelKey(nextKey);
+
+      if (!nextKey) {
+        showToast("已恢复默认模型");
+        return;
+      }
+
+      const model = decodeModelKey(nextKey);
+      if (!model) return;
+
+      const initializedSessionId =
+        target.kind === "session"
+          ? target.id
+          : target.kind === "main" && mainInitializedRef.current
+            ? mainSessionIdRef.current
+            : null;
+
+      if (!initializedSessionId) {
+        showToast("已选择模型");
+        return;
+      }
+
+      try {
+        await client.setSessionModel(initializedSessionId, model);
+        if (!mounted.current) return;
+        showToast("已切换模型");
+      } catch (failure) {
+        if (!mounted.current) return;
+        setSelectedModelKey(prevKey);
+        showToast(connectionError(failure), "error");
+      }
+    },
+    [client, selectedModelKey, target]
+  );
+
+  const handleResolveApproval = useCallback(
+    async (approvalId, decision) => {
+      setApprovals((current) =>
+        current.map((item) =>
+          item.id === approvalId
+            ? { ...item, state: "resolving", error: undefined }
+            : item
+        )
+      );
+      try {
+        await client.resolvePermission(approvalId, decision);
+        if (!mounted.current) return;
+        setApprovals((current) =>
+          current.map((item) =>
+            item.id === approvalId
+              ? {
+                  ...item,
+                  state: decision.response === "allow" ? "allowed" : "denied",
+                  error: undefined,
+                }
+              : item
+          )
+        );
+      } catch (failure) {
+        if (!mounted.current) return;
+        setApprovals((current) =>
+          current.map((item) =>
+            item.id === approvalId
+              ? {
+                  ...item,
+                  state: "pending",
+                  error: connectionError(failure),
+                }
+              : item
+          )
+        );
+      }
+    },
+    [client]
+  );
+
+  const send = useCallback(
+    async (overrideText) => {
+      const fromOverride = typeof overrideText === "string";
+      const text = (fromOverride ? overrideText : draft).trim();
+      const pendingAttachments = fromOverride ? [] : attachments;
+      if (
+        (!text && pendingAttachments.length === 0) ||
+        activeTurn.current ||
+        historyState !== "ready"
+      ) {
+        return;
+      }
+      const id = ++sequence.current;
+      activeTurn.current = id;
+      stoppedTurnId.current = null;
+      const userAttachments = pendingAttachments.map((item) => ({
+        name: item.name,
+        mediaType: item.mediaType,
+        previewUrl: item.previewUrl,
+      }));
+      const initialTurn = {
+        id,
+        phase: "sending",
+        userText: text,
+        userAttachments,
+        thinkingText: "",
+        streamingText: "",
+        tools: [],
+        queue: { steering: 0, followUp: 0 },
+      };
+      latestTurnRef.current = initialTurn;
+      setTurn(initialTurn);
+      if (!fromOverride) {
+        setDraftForKey(currentKey, "");
+        if (pendingAttachments.length > 0) {
+          setAttachmentsForKey(currentKey, []);
+        }
+      }
+      setNotice(null);
+
+      const modelObj = decodeModelKey(selectedModelKey);
+      const thinkingLevel = thinkingEnabled ? "medium" : undefined;
+
+      streamAbort.current?.abort();
+      const controller = new AbortController();
+      streamAbort.current = controller;
+      let streamTask = null;
+      let sendTarget = target;
+      let restoreKey = currentKey;
+
+      try {
+        let streamSessionId =
+          target.kind === "session" ? target.id : mainSessionIdRef.current;
+
+        if (target.kind === "new") {
+          const titleSource = text || pendingAttachments[0]?.name || "新对话";
+          const created = await client.createSession(
+            {
+              title: titleSource.slice(0, 48),
+              ...(modelObj ? { model: modelObj } : {}),
+            },
+            controller.signal
+          );
+          if (controller.signal.aborted || !mounted.current) return;
+          const newSessionId = created.thebeSessionId;
+          if (thinkingLevel) {
+            await client
+              .setSessionThinking(newSessionId, thinkingLevel)
+              .catch(() => {});
+          }
+          sendTarget = { kind: "session", id: newSessionId };
+          streamSessionId = newSessionId;
+          restoreKey = newSessionId;
+          skipNextLoadForIdRef.current = newSessionId;
+          setSessions((current) => [
+            created,
+            ...current.filter((item) => item.thebeSessionId !== newSessionId),
+          ]);
+          setTarget(sendTarget);
+        }
+
+        activeTargetRef.current = sendTarget;
+
+        const after = await client
+          .logCursorFor(streamSessionId, controller.signal)
+          .catch(() => 0);
+        if (controller.signal.aborted || !mounted.current) return;
+
+        const updateTurn = (updater) => {
+          setTurn((current) => {
+            if (!current || current.id !== id) return current;
+            const next = updater(current);
+            latestTurnRef.current = next;
+            return next;
+          });
+        };
+
+        streamTask = client.streamSessionLogFor(
+          streamSessionId,
+          after,
+          (event) => {
+            if (activeTurn.current !== id || !mounted.current) return;
+            if (event.type === "queue_update") {
+              updateTurn((current) => ({
+                ...current,
+                queue: { steering: event.steering, followUp: event.followUp },
+              }));
+            } else if (
+              event.type === "text_delta" &&
+              typeof event.text === "string"
+            ) {
+              updateTurn((current) => ({
+                ...current,
+                streamingText: current.streamingText + event.text,
+              }));
+            } else if (
+              event.type === "thinking_delta" &&
+              typeof event.text === "string"
+            ) {
+              updateTurn((current) => ({
+                ...current,
+                thinkingText: current.thinkingText + event.text,
+              }));
+            } else if (
+              event.type === "tool_start" &&
+              typeof event.toolCallId === "string" &&
+              typeof event.toolName === "string"
+            ) {
+              updateTurn((current) => {
+                const exists = current.tools.some(
+                  (tool) => tool.id === event.toolCallId
+                );
+                const tools = exists
+                  ? current.tools.map((tool) =>
+                      tool.id === event.toolCallId
+                        ? { ...tool, name: event.toolName, status: "running" }
+                        : tool
+                    )
+                  : [
+                      ...current.tools,
+                      {
+                        id: event.toolCallId,
+                        name: event.toolName,
+                        status: "running",
+                      },
+                    ];
+                return { ...current, tools };
+              });
+            } else if (
+              event.type === "tool_update" &&
+              typeof event.toolCallId === "string"
+            ) {
+              const output = trimToolOutput(event.text);
+              if (!output) return;
+              updateTurn((current) => {
+                const exists = current.tools.some(
+                  (tool) => tool.id === event.toolCallId
+                );
+                const tools = exists
+                  ? current.tools.map((tool) =>
+                      tool.id === event.toolCallId ? { ...tool, output } : tool
+                    )
+                  : [
+                      ...current.tools,
+                      {
+                        id: event.toolCallId,
+                        name:
+                          typeof event.toolName === "string"
+                            ? event.toolName
+                            : "tool",
+                        status: "running",
+                        output,
+                      },
+                    ];
+                return { ...current, tools };
+              });
+            } else if (
+              event.type === "tool_end" &&
+              typeof event.toolCallId === "string"
+            ) {
+              const output = trimToolOutput(event.text);
+              updateTurn((current) => {
+                const status = event.isError ? "error" : "done";
+                const exists = current.tools.some(
+                  (tool) => tool.id === event.toolCallId
+                );
+                const tools = exists
+                  ? current.tools.map((tool) =>
+                      tool.id === event.toolCallId
+                        ? { ...tool, status, ...(output ? { output } : {}) }
+                        : tool
+                    )
+                  : [
+                      ...current.tools,
+                      {
+                        id: event.toolCallId,
+                        name:
+                          typeof event.toolName === "string"
+                            ? event.toolName
+                            : "tool",
+                        status,
+                        ...(output ? { output } : {}),
+                      },
+                    ];
+                return { ...current, tools };
+              });
+            } else if (
+              event.type === "permission_requested" &&
+              typeof event.permissionId === "string" &&
+              typeof event.toolName === "string"
+            ) {
+              const approvalId = event.permissionId;
+              setApprovals((current) => {
+                if (current.some((item) => item.id === approvalId)) {
+                  return current;
+                }
+                return [
+                  ...current,
+                  {
+                    id: approvalId,
+                    sessionId: streamSessionId,
+                    toolName: event.toolName,
+                    argsSummary:
+                      typeof event.argsSummary === "string" &&
+                      event.argsSummary.trim()
+                        ? event.argsSummary
+                        : undefined,
+                    risk: event.risk === "high" ? "high" : "standard",
+                    state: "pending",
+                  },
+                ];
+              });
+            }
+          },
+          controller.signal
+        );
+
+        const filesPayload =
+          pendingAttachments.length > 0
+            ? pendingAttachments.map((item) => item.payload)
+            : undefined;
+        const sendOptions =
+          sendTarget.kind === "main"
+            ? {
+                ...(modelObj ? { model: modelObj } : {}),
+                ...(thinkingLevel ? { thinking: thinkingLevel } : {}),
+                ...(filesPayload ? { files: filesPayload } : {}),
+              }
+            : filesPayload
+              ? { files: filesPayload }
+              : {};
+        const result = await client.sendMessage(sendTarget, text, sendOptions);
+        if (!mounted.current) return;
+
+        if (sendTarget.kind === "main") {
+          mainInitializedRef.current = true;
+        }
+
+        if (stoppedTurnId.current === id) {
+          await reconcileStoppedTurn(sendTarget);
+          return;
+        }
+
+        try {
+          const [historyResult, pendingPermissions] = await Promise.all([
+            client.sessionHistory(sendTarget),
+            client.listPermissions(),
+          ]);
+          if (!mounted.current) return;
+          const snapshot = latestTurnRef.current;
+          const nextMessages = historyResult.messages.slice();
+          if (snapshot?.userAttachments?.length) {
+            for (let idx = nextMessages.length - 1; idx >= 0; idx -= 1) {
+              if (nextMessages[idx]?.role === "user") {
+                nextMessages[idx] = {
+                  ...nextMessages[idx],
+                  attachments: snapshot.userAttachments,
+                };
+                break;
+              }
+            }
+          }
+          const lastIndex = nextMessages.length - 1;
+          const lastMessage = lastIndex >= 0 ? nextMessages[lastIndex] : null;
+          if (lastMessage && lastMessage.role === "assistant" && snapshot) {
+            const liveThinking = snapshot.thinkingText?.trim();
+            const liveTools =
+              snapshot.tools && snapshot.tools.length > 0
+                ? snapshot.tools
+                : null;
+            if (
+              (!lastMessage.thinking && liveThinking) ||
+              ((!lastMessage.tools || lastMessage.tools.length === 0) &&
+                liveTools)
+            ) {
+              nextMessages[lastIndex] = {
+                ...lastMessage,
+                ...(!lastMessage.thinking && liveThinking
+                  ? { thinking: liveThinking }
+                  : {}),
+                ...((!lastMessage.tools || lastMessage.tools.length === 0) &&
+                liveTools
+                  ? { tools: liveTools }
+                  : {}),
+              };
+            }
+          }
+          setMessages(nextMessages);
+          setApprovals(
+            mapPermissionsForSession(
+              pendingPermissions,
+              historyResult.sessionId
+            )
+          );
+          void refreshSessions();
+        } catch (refreshFailure) {
+          if (!mounted.current) return;
+          const snapshot = latestTurnRef.current;
+          const completed = [{ id: `local-${id}-user`, role: "user", text }];
+          const replyText = result?.text?.trim()
+            ? result.text
+            : snapshot?.streamingText || "";
+          if (
+            replyText ||
+            snapshot?.thinkingText?.trim() ||
+            (snapshot?.tools && snapshot.tools.length > 0)
+          ) {
+            completed.push({
+              id: `local-${id}-reply`,
+              role: "assistant",
+              text: replyText,
+              ...(snapshot?.thinkingText?.trim()
+                ? { thinking: snapshot.thinkingText.trim() }
+                : {}),
+              ...(snapshot?.tools && snapshot.tools.length > 0
+                ? { tools: snapshot.tools }
+                : {}),
+            });
+          }
+          setMessages((items) => [...items, ...completed]);
+          setApprovals((current) =>
+            current.filter((item) => item.state === "pending")
+          );
+          setNotice({
+            tone: "error",
+            text: `回复已收到，但无法刷新历史。${connectionError(refreshFailure)}`,
+          });
+        }
+      } catch (failure) {
+        if (!mounted.current) return;
+        if (stoppedTurnId.current === id) {
+          await reconcileStoppedTurn(sendTarget);
+        } else if (
+          failure instanceof AgentResponseError &&
+          failure.status < 500
+        ) {
+          setDraftForKey(restoreKey, (current) => current || text);
+          if (pendingAttachments.length > 0) {
+            setAttachmentsForKey(restoreKey, (current) =>
+              current.length > 0 ? current : pendingAttachments
+            );
+          }
+          setNotice({ tone: "error", text: sendError(failure) });
+          setHistoryState("ready");
+        } else if (sendTarget.kind === "new") {
+          setDraftForKey(restoreKey, (current) => current || text);
+          if (pendingAttachments.length > 0) {
+            setAttachmentsForKey(restoreKey, (current) =>
+              current.length > 0 ? current : pendingAttachments
+            );
+          }
+          setNotice({ tone: "error", text: sendError(failure) });
+          setHistoryState("ready");
+        } else {
+          try {
+            const [historyResult, pendingPermissions] = await Promise.all([
+              client.sessionHistory(sendTarget),
+              client.listPermissions(),
+            ]);
+            if (!mounted.current) return;
+            setMessages(historyResult.messages);
+            setApprovals(
+              mapPermissionsForSession(
+                pendingPermissions,
+                historyResult.sessionId
+              )
+            );
+            setHistoryState("ready");
+            const lastUser = [...historyResult.messages]
+              .reverse()
+              .find((item) => item.role === "user");
+            if (!lastUser || lastUser.text.trim() !== text) {
+              setDraftForKey(restoreKey, (current) => current || text);
+            }
+            setNotice({ tone: "error", text: sendError(failure) });
+          } catch {
+            if (!mounted.current) return;
+            setDraftForKey(restoreKey, (current) => current || text);
+            setNotice({ tone: "error", text: sendError(failure) });
+            setHistoryState("failed");
+          }
+        }
+      } finally {
+        controller.abort();
+        void streamTask;
+        if (streamAbort.current === controller) {
+          streamAbort.current = null;
+        }
+        if (activeTurn.current === id) {
+          activeTurn.current = null;
+        }
+        if (stoppedTurnId.current === id) {
+          stoppedTurnId.current = null;
+        }
+        latestTurnRef.current = null;
+        if (mounted.current) {
+          setTurn(null);
+        }
+      }
+    },
+    [
+      attachments,
+      client,
+      currentKey,
+      draft,
+      historyState,
+      reconcileStoppedTurn,
+      refreshSessions,
+      selectedModelKey,
+      setAttachmentsForKey,
+      setDraftForKey,
+      target,
+      thinkingEnabled,
+    ]
+  );
+
+  const stop = useCallback(async () => {
+    const id = activeTurn.current;
+    if (!id || turn?.phase === "stopping") return;
+    stoppedTurnId.current = id;
+    setTurn((current) =>
+      current && current.id === id ? { ...current, phase: "stopping" } : current
+    );
+    try {
+      const activeTarget = activeTargetRef.current;
+      if (activeTarget && activeTarget.kind !== "new") {
+        await client.interruptSession(activeTarget);
+      } else {
+        streamAbort.current?.abort();
+      }
+    } catch (failure) {
+      if (activeTurn.current !== id || !mounted.current) return;
+      stoppedTurnId.current = null;
+      setNotice({ tone: "error", text: connectionError(failure) });
+      setTurn((current) =>
+        current && current.id === id
+          ? { ...current, phase: "sending" }
+          : current
+      );
+    }
+  }, [client, turn?.phase]);
+
+  const activeSession =
+    target.kind === "session"
+      ? sessions.find((item) => item.thebeSessionId === target.id)
+      : null;
+
+  const conversationTitle =
+    target.kind === "main"
+      ? "主会话"
+      : target.kind === "new"
+        ? "新对话"
+        : activeSession?.title?.trim() || "未命名对话";
+
+  const noticeNode = notice ? (
+    <p
+      className={
+        notice.tone === "error"
+          ? "chat-notice chat-notice-error"
+          : "chat-notice chat-notice-info"
+      }
+      role={notice.tone === "error" ? "alert" : "status"}
+    >
+      {notice.text}
+    </p>
+  ) : null;
+
+  const approvalNode =
+    approvals.length > 0 ? (
+      <ApprovalList
+        approvals={approvals}
+        onResolve={(approvalId, decision) =>
+          void handleResolveApproval(approvalId, decision)
+        }
+      />
+    ) : null;
+
+  const showWelcome =
+    historyState === "ready" && messages.length === 0 && !turn;
+
+  const controlsDisabled = Boolean(turn) || historyState === "loading";
+  const sessionId =
+    target.kind === "session"
+      ? target.id
+      : target.kind === "main" && (mainInitializedRef.current || turn)
+        ? mainSessionId
+        : null;
+  const sessionRuntime = runtimeId ?? activeSession?.runtimeId;
+  const firstVisible = clearedThrough
+    ? messages.findIndex((item) => item.id === clearedThrough) + 1
+    : 0;
+  const visibleMessages = messages.slice(firstVisible);
+
+  return (
+    <div {...bodyProps} className="window-body chat-demo-root">
+      <Toast />
+      <ChatTopBar
+        siderOpen={siderOpen}
+        onToggleSider={() => setSiderOpen((value) => !value)}
+        title={conversationTitle}
+        onNewChat={startNewChat}
+        onRefresh={() => void refreshHistory()}
+        streaming={Boolean(turn)}
+        loadingHistory={historyState === "loading"}
+        controls={
+          <SessionTools
+            client={client}
+            sessions={sessions}
+            sessionId={sessionId}
+            runtimeId={sessionRuntime}
+            busy={Boolean(turn) || activeSession?.streaming === true}
+            queue={turn?.queue}
+            onSelect={(id) =>
+              selectTarget(
+                id === mainSessionId
+                  ? { kind: "main" }
+                  : { kind: "session", id }
+              )
+            }
+            onRefresh={refreshHistory}
+            onFork={(entryId) => void handleForkSession(sessionId, entryId)}
+            onQueue={async (text, mode) => {
+              const latest = await client.getSession(sessionId);
+              if (latest.streaming !== true)
+                throw new Error("回复已结束。请在聊天中发送下一条消息。");
+              return client.sendMessage(target, text, { mode });
+            }}
+            onThinkingChanged={(level) => setThinkingEnabled(level !== "off")}
+            hideThinking={hideThinking}
+            onHideThinking={setHideThinking}
+            onClearHistory={
+              !turn && messages.length && !clearedThrough
+                ? () => setClearedThrough(messages.at(-1).id)
+                : undefined
+            }
+            onShowHistory={
+              clearedThrough ? () => setClearedThrough(null) : undefined
+            }
+            latestAnswer={
+              messages.findLast((message) => message.role === "assistant")?.text
+            }
+            onOpenProviderSettings={onOpenProviderSettings}
+          />
+        }
+      />
+      <div ref={rootRef} className="chat-layout">
+        <SessionSider
+          open={siderOpen}
+          overlay={isNarrow}
+          target={target}
+          mainSessionId={mainSessionId}
+          sessions={sessions}
+          streaming={Boolean(turn)}
+          onSelect={selectTarget}
+          onNewChat={startNewChat}
+          onRefresh={() => void refreshHistory()}
+          onRename={handleRenameSession}
+          onFork={
+            sessionRuntime === "deepseek-harness"
+              ? undefined
+              : handleForkSession
+          }
+          onDelete={handleDeleteSession}
+          onClose={() => setSiderOpen(false)}
+        />
+        <div className="chat-main">
+          {showWelcome ? (
+            <Welcome
+              composerKey={currentKey}
+              draft={draft}
+              onDraftChange={setDraft}
+              onSend={send}
+              onStop={stop}
+              disabled={historyState !== "ready"}
+              notice={noticeNode}
+              approvals={approvalNode}
+              thinkingEnabled={thinkingEnabled}
+              onToggleThinking={
+                sessionRuntime === "deepseek-harness"
+                  ? undefined
+                  : () => void handleToggleThinking()
+              }
+              models={models}
+              selectedModelKey={selectedModelKey}
+              onSelectModel={(key) => void handleSelectModel(key)}
+              controlsDisabled={controlsDisabled}
+              attachments={attachments}
+              onAddFiles={(files) => void handleAddFiles(files)}
+              onRemoveAttachment={handleRemoveAttachment}
+            />
+          ) : (
+            <MessageList
+              messages={
+                hideThinking
+                  ? visibleMessages.map((message) =>
+                      message.role === "assistant"
+                        ? { ...message, thinking: undefined }
+                        : message
+                    )
+                  : visibleMessages
+              }
+              turn={hideThinking && turn ? { ...turn, thinkingText: "" } : turn}
+              loadingHistory={
+                historyState === "loading" && messages.length === 0
+              }
+              onSelectSuggestion={(item) => void send(item)}
+              footer={
+                <div className="chat-footer">
+                  {noticeNode}
+                  {approvalNode}
+                  <ChatInput
+                    key={currentKey}
+                    variant="session"
+                    value={draft}
+                    onChange={setDraft}
+                    onSend={send}
+                    onStop={stop}
+                    streaming={Boolean(turn)}
+                    stopping={turn?.phase === "stopping"}
+                    disabled={historyState !== "ready"}
+                    thinkingEnabled={thinkingEnabled}
+                    onToggleThinking={
+                      sessionRuntime === "deepseek-harness"
+                        ? undefined
+                        : () => void handleToggleThinking()
+                    }
+                    models={models}
+                    selectedModelKey={selectedModelKey}
+                    onSelectModel={(key) => void handleSelectModel(key)}
+                    controlsDisabled={controlsDisabled}
+                    attachments={attachments}
+                    onAddFiles={(files) => void handleAddFiles(files)}
+                    onRemoveAttachment={handleRemoveAttachment}
+                  />
+                </div>
+              }
+            />
+          )}
+        </div>
+      </div>
+      {draggingFiles ? <DragMask /> : null}
+    </div>
+  );
+}

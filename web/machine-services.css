@@ -1,0 +1,45 @@
+.machine-services .machine-service {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.machine-services .machine-service + .machine-service {
+  padding-top: 14px;
+  border-top: 1px solid var(--semi-color-border);
+}
+
+.machine-service-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.machine-service-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  margin: 0;
+  font-size: 13px;
+}
+
+.machine-service-meta > div {
+  display: flex;
+  gap: 8px;
+}
+
+.machine-service-meta dt {
+  color: var(--semi-color-text-2);
+}
+
+.machine-service-meta dd {
+  margin: 0;
+}
+
+.machine-service details > ul {
+  margin: 6px 0;
+  padding-inline-start: 22px;
+}
