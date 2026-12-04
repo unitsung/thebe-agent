@@ -3,6 +3,7 @@ import {
   loadStorageConfig,
   parseStorageBackends,
   saveStorageConfig,
+  storageConfigRevision,
   storageConfigView,
 } from "../../../app/storage-config.ts";
 import { json, readJson } from "../http-helpers.ts";
@@ -83,6 +84,19 @@ export async function handleStorageRoutes(
   if (!Array.isArray(body.backends))
     return invalidBody("backends must be an array");
   const previous = loadStorageConfig();
+  if (
+    body.revision !== undefined &&
+    body.revision !== storageConfigRevision(previous)
+  ) {
+    return json(
+      {
+        ok: false,
+        code: "storage_config_changed",
+        error: "Storage configuration changed. Reload before saving.",
+      },
+      409
+    );
+  }
   const parsed = parseStorageBackends(body.backends, {
     previous: previous.backends,
   });

@@ -116,7 +116,7 @@ export interface SseParser {
 }
 
 export function createSseParser(
-  onEvent: (event: Record<string, unknown>) => void
+  onEvent: (event: Record<string, unknown>, eventId?: number) => void
 ): SseParser;
 
 export interface PromptFileInput {
@@ -128,6 +128,7 @@ export interface PromptFileInput {
 }
 
 export interface SendMessageOptions {
+  mode?: "prompt" | "steer" | "followUp";
   model?: ModelRef;
   thinking?: ThinkingLevel;
   files?: PromptFileInput[];
@@ -143,10 +144,25 @@ export interface AgentClient {
   getNotificationConfig(): Json;
   putNotificationConfig(config: unknown): Json;
   getNotificationStatus(): Json;
+  getNotificationHistory(): Json;
+  getApprovalHistory(): Json;
+  listPendingNotificationPermissions(): Json;
+  listActivityApprovals(): Json;
+  getActivity(id: string): Json;
+  denyActivity(id: string): Json;
+  approveActivity(item: Record<string, unknown>): Json;
   testNotificationTarget(targetId: string): Json;
   getQuietHours(): Json;
   putQuietHours(quietHours: unknown | null): Json;
   listDevices(): Json;
+  listManagedPushDevices(): Json;
+  createPushInvitation(): Json;
+  updatePushDevice(
+    id: string,
+    values: { alias?: string; ticketAlerts?: boolean }
+  ): Json;
+  revokePushDevice(id: string): Json;
+  testPushDevice(id: string): Json;
   deleteDevice(id: string): Json;
   getPushIdentity(): Json;
   listImPlatforms(): Json;
@@ -172,6 +188,7 @@ export interface AgentClient {
   getPermissionSettings(): Json;
   patchPermissionSettings(mode: string): Json;
   listTickets(): Json;
+  getTicket(id: string, signal?: AbortSignal): Json;
   createTicket(input: {
     task: string;
     title?: string;
@@ -182,6 +199,52 @@ export interface AgentClient {
     action: "pause" | "resume" | "stop" | "retry"
   ): Json;
   noteTicket(id: string, text: string): Json;
+  replyTicket(
+    id: string,
+    input:
+      | { permissionId: string; permissionDecision: "allow" | "deny" }
+      | { placementId: string; placementDecision: "allow" | "deny" }
+      | { attentionId: string; answer: string }
+      | { attentionId: string; decision: "accept" | "reject" }
+  ): Json;
+  listSubagents(signal?: AbortSignal): Json;
+  listSubagentProfiles(signal?: AbortSignal): Json;
+  getSubagent(id: string, signal?: AbortSignal): Json;
+  startSubagent(input: {
+    parentSessionId: string;
+    profileName: string;
+    task: string;
+  }): Json;
+  cancelSubagent(id: string): Json;
+  streamSubagent(
+    id: string,
+    onEvent: (event: Record<string, unknown>) => void,
+    signal?: AbortSignal
+  ): Promise<void>;
+  getSession(id: string, signal?: AbortSignal): Json;
+  getSessionContext(id: string, signal?: AbortSignal): Json;
+  getSessionForkPoints(
+    id: string,
+    signal?: AbortSignal
+  ): Promise<{ points: { entryId: string; text: string }[] }>;
+  getSessionPermission(id: string, signal?: AbortSignal): Json;
+  setSessionPermission(
+    id: string,
+    mode: "plan" | "manual" | "acceptEdits" | "bypassPermissions" | null
+  ): Json;
+  changeSessionHistory(
+    id: string,
+    operation: "compact" | "revert" | "unrevert"
+  ): Json;
+  exportSession(id: string): Promise<{ html: string; jsonl: string }>;
+  listProviders(): Json;
+  authorizeProvider(id: string): Json;
+  submitProviderCallback(id: string, code: string): Json;
+  saveProviderApiKey(id: string, apiKey: string): Json;
+  logoutProvider(id: string): Json;
+  getProviderConfig(id: string): Json;
+  putProviderConfig(id: string, config: unknown): Json;
+  deleteProviderConfig(id: string): Json;
   listSkills(): Json;
   getSkillContent(name: string): Json;
   setSkillEnabled(name: string, enabled: boolean): Json;
@@ -191,6 +254,11 @@ export interface AgentClient {
   addMcpServer(input: Record<string, unknown>): Json;
   setMcpServerEnabled(name: string, enabled: boolean): Json;
   removeMcpServer(name: string): Json;
+  listMachineServices(): Json;
+  assignMachineService(id: string, machine: string): Json;
+  checkMachineService(id: string): Json;
+  getStorageSettings(): Json;
+  putStorageSettings(input: { backends: unknown[]; revision: string }): Json;
   health(): Promise<unknown>;
   systemStatus(): Promise<unknown>;
   isolation(): Promise<unknown>;
@@ -230,7 +298,7 @@ export interface AgentClient {
     signal?: AbortSignal
   ): Promise<SessionSummary>;
   renameSession(sessionId: string, title: string): Promise<SessionSummary>;
-  forkSession(sessionId: string): Promise<SessionSummary>;
+  forkSession(sessionId: string, entryId?: string): Promise<SessionSummary>;
   deleteSession(sessionId: string): Promise<{ ok: boolean }>;
   sendMessage(
     target: ChatTarget,

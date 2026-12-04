@@ -111,7 +111,12 @@ export function saveRecentApps(ids) {
 
 /** Last open chat target and unsent drafts, so a reload resumes where you were. */
 export function loadChatPrefs() {
-  const fallback = { target: { kind: "main" }, drafts: {}, modelKey: "" };
+  const fallback = {
+    target: { kind: "main" },
+    drafts: {},
+    modelKey: "",
+    hideThinking: false,
+  };
   try {
     const raw = localStorage.getItem(CHAT_PREFS_KEY);
     if (!raw) return fallback;
@@ -132,17 +137,18 @@ export function loadChatPrefs() {
       target,
       drafts,
       modelKey: typeof parsed?.modelKey === "string" ? parsed.modelKey : "",
+      hideThinking: parsed?.hideThinking === true,
     };
   } catch {
     return fallback;
   }
 }
 
-export function saveChatPrefs({ target, drafts, modelKey }) {
+export function saveChatPrefs({ target, drafts, modelKey, hideThinking }) {
   try {
     localStorage.setItem(
       CHAT_PREFS_KEY,
-      JSON.stringify({ target, drafts, modelKey })
+      JSON.stringify({ target, drafts, modelKey, hideThinking })
     );
   } catch {
     // Ignore storage failures.

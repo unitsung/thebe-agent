@@ -217,24 +217,28 @@ export function sendError(error) {
 export function createSseParser(onEvent) {
   let buffer = "";
   let eventType = "";
+  let eventId;
   let dataLines = [];
 
   function dispatch() {
     if (dataLines.length === 0) {
       eventType = "";
+      eventId = undefined;
       return;
     }
     const raw = dataLines.join("\n");
     const fallbackType = eventType;
+    const id = eventId;
     dataLines = [];
     eventType = "";
+    eventId = undefined;
     try {
       const parsed = JSON.parse(raw);
       if (!parsed || typeof parsed !== "object") return;
       if (!("type" in parsed) && fallbackType) {
-        onEvent({ type: fallbackType, ...parsed });
+        onEvent({ type: fallbackType, ...parsed }, id);
       } else {
-        onEvent(parsed);
+        onEvent(parsed, id);
       }
     } catch {
       // Ignore malformed JSON payloads in SSE frames.
@@ -256,6 +260,9 @@ export function createSseParser(onEvent) {
     if (value.startsWith(" ")) value = value.slice(1);
     if (field === "event") {
       eventType = value;
+    } else if (field === "id" && /^\d+$/.test(value)) {
+      const id = Number(value);
+      if (Number.isSafeInteger(id)) eventId = id;
     } else if (field === "data") {
       dataLines.push(value);
     }
@@ -371,10 +378,10 @@ export function createAgentClient(token) {
     return data.sessions.filter(Boolean);
   }
 
-  async function forkSession(sessionId) {
+  async function forkSession(sessionId, entryId) {
     return request(`/v1/session/${encodeURIComponent(sessionId)}/fork`, {
       method: "POST",
-      body: { mode: "new_session" },
+      body: { mode: "new_session", ...(entryId ? { messageId: entryId } : {}) },
     });
   }
 
@@ -411,7 +418,7 @@ export function createAgentClient(token) {
         ? options.files
         : undefined;
     if (!target || target.kind === "main") {
-      const body = { text };
+      const body = { text, mode: options.mode };
       if (files) body.files = files;
       if (options.model && options.model.providerId && options.model.modelId) {
         body.model = {
@@ -428,7 +435,7 @@ export function createAgentClient(token) {
         timeout: null,
       });
     }
-    const body = { text };
+    const body = { text, mode: options.mode };
     if (files) body.files = files;
     return request(`/v1/session/${encodeURIComponent(target.id)}/prompt`, {
       method: "POST",
@@ -463,14 +470,46 @@ export function createAgentClient(token) {
   }
 
   async function streamSessionLogFor(sessionId, after, onEvent, signal) {
-    const signals = [lifetime.signal];
-    if (signal) signals.push(signal);
-    const combined = AbortSignal.any(signals);
-    const cursor =
+    let cursor =
       typeof after === "number" && Number.isFinite(after) && after >= 0
         ? Math.floor(after)
         : 0;
-    const path = `/v1/session/${encodeURIComponent(sessionId)}/log?follow=true&after=${cursor}`;
+    const combined = signal
+      ? AbortSignal.any([signal, lifetime.signal])
+      : lifetime.signal;
+    let backoff = 300;
+    while (!combined.aborted) {
+      const path = `/v1/session/${encodeURIComponent(sessionId)}/log?follow=true&after=${cursor}`;
+      await stream(
+        path,
+        (event, id) => {
+          if (id !== undefined) {
+            if (id < cursor) return;
+            cursor = id + 1;
+          }
+          backoff = 300;
+          onEvent(event);
+        },
+        combined
+      );
+      if (!signal || combined.aborted) return;
+      await new Promise((resolve) => {
+        const done = () => {
+          clearTimeout(timer);
+          combined.removeEventListener("abort", done);
+          resolve();
+        };
+        const timer = setTimeout(done, backoff);
+        combined.addEventListener("abort", done, { once: true });
+      });
+      backoff = Math.min(4000, backoff * 2);
+    }
+  }
+
+  async function stream(path, onEvent, signal) {
+    const signals = [lifetime.signal];
+    if (signal) signals.push(signal);
+    const combined = AbortSignal.any(signals);
     let reader = null;
     try {
       const response = await fetch(path, {
@@ -569,6 +608,9 @@ export function createAgentClient(token) {
   const patch = (path, body) => request(path, { method: "PATCH", body });
   const post = (path, body) => request(path, { method: "POST", body });
   const del = (path) => request(path, { method: "DELETE" });
+  const sessionPath = (id) => `/v1/session/${enc(id)}`;
+  const workerPath = (id) => `/v1/subagents/${enc(id)}`;
+  const providerPath = (id) => `/v1/provider/${enc(id)}`;
 
   return {
     close: () => lifetime.abort(),
@@ -580,6 +622,21 @@ export function createAgentClient(token) {
     putNotificationConfig: (config) =>
       put("/v1/notifications/config", { config }),
     getNotificationStatus: () => request("/v1/notifications/status"),
+    getNotificationHistory: () => request("/v1/notifications/history"),
+    getApprovalHistory: () => request("/v1/notifications/approvals"),
+    listPendingNotificationPermissions: () => request("/v1/permissions"),
+    listActivityApprovals: () =>
+      request("/v1/activity?source=approval&group=needs_approval&limit=100"),
+    getActivity: (id) => request(`/v1/activity/${enc(id)}`),
+    denyActivity: (id) => post(`/v1/activity/${enc(id)}/deny`, {}),
+    approveActivity: (item) =>
+      post("/v1/action", {
+        actionId: item.actionId,
+        resource: item.resource,
+        diagnosisRunId: item.diagnosisRunId,
+        idempotencyKey: item.idempotencyKey,
+        approval: { approved: true, client: "web" },
+      }),
     testNotificationTarget: (targetId) =>
       post("/v1/notifications/test", { targetId }),
     getQuietHours: () => request("/v1/push/quiet-hours"),
@@ -588,6 +645,12 @@ export function createAgentClient(token) {
     listDevices: () => request("/v1/devices"),
     deleteDevice: (id) => del(`/v1/devices/${enc(id)}`),
     getPushIdentity: () => request("/v1/push/identity"),
+    listManagedPushDevices: () => request("/v1/push/devices"),
+    createPushInvitation: () => post("/v1/push/invitations", {}),
+    updatePushDevice: (id, values) =>
+      patch(`/v1/push/devices/${enc(id)}`, values),
+    revokePushDevice: (id) => del(`/v1/push/devices/${enc(id)}`),
+    testPushDevice: (id) => post(`/v1/push/devices/${enc(id)}/test`, {}),
     listImPlatforms: () => request("/v1/im/platforms"),
     listImChannels: () => request("/v1/im/channels"),
     addImChannel: (input) => post("/v1/im/channels", input),
@@ -609,10 +672,43 @@ export function createAgentClient(token) {
     patchPermissionSettings: (mode) =>
       patch("/v1/settings/permissions", { mode }),
     listTickets: () => request("/v1/tickets?view=execution"),
+    getTicket: (id, signal) =>
+      request(`/v1/tickets/${enc(id)}/execution`, { signal }),
     createTicket: (input) => post("/v1/tickets", input),
+    replyTicket: (id, input) => post(`/v1/tickets/${enc(id)}/reply`, input),
     controlTicket: (id, action) =>
       post(`/v1/tickets/${enc(id)}/${enc(action)}`, {}),
-    noteTicket: (id, text) => post(`/v1/tickets/${enc(id)}/note`, { text }),
+    noteTicket: (id, note) => post(`/v1/tickets/${enc(id)}/note`, { note }),
+    listSubagents: (signal) => request("/v1/subagents", { signal }),
+    listSubagentProfiles: (signal) =>
+      request("/v1/subagents/profiles", { signal }),
+    getSubagent: (id, signal) => request(workerPath(id), { signal }),
+    startSubagent: (input) => post("/v1/subagents", input),
+    cancelSubagent: (id) => post(`${workerPath(id)}/cancel`, {}),
+    streamSubagent: (id, onEvent, signal) =>
+      stream(`${workerPath(id)}/log`, onEvent, signal),
+    getSession: (id, signal) => request(sessionPath(id), { signal }),
+    getSessionContext: (id, signal) =>
+      request(`${sessionPath(id)}/context`, { signal }),
+    getSessionForkPoints: (id, signal) =>
+      request(`${sessionPath(id)}/fork-points`, { signal }),
+    getSessionPermission: (id, signal) =>
+      request(`${sessionPath(id)}/permissions`, { signal }),
+    setSessionPermission: (id, mode) =>
+      put(`${sessionPath(id)}/permissions`, { mode }),
+    changeSessionHistory: (id, operation) =>
+      post(`${sessionPath(id)}/${enc(operation)}`, {}),
+    exportSession: (id) => request(`${sessionPath(id)}/export`),
+    listProviders: () => request("/v1/provider?all=true"),
+    authorizeProvider: (id) => post(`${providerPath(id)}/oauth/authorize`, {}),
+    submitProviderCallback: (id, code) =>
+      post(`${providerPath(id)}/oauth/callback`, { code }),
+    saveProviderApiKey: (id, apiKey) => put(`/v1/auth/${enc(id)}`, { apiKey }),
+    logoutProvider: (id) => del(`/v1/auth/${enc(id)}`),
+    getProviderConfig: (id) => request(`${providerPath(id)}/config`),
+    putProviderConfig: (id, config) =>
+      put(`${providerPath(id)}/config`, config),
+    deleteProviderConfig: (id) => del(`${providerPath(id)}/config`),
     listSkills: () => request("/v1/skills"),
     getSkillContent: (name) => request(`/v1/skills/${enc(name)}/content`),
     setSkillEnabled: (name, enabled) =>
@@ -640,6 +736,16 @@ export function createAgentClient(token) {
     setMcpServerEnabled: (name, enabled) =>
       patch(`/v1/extensions/mcp/servers/${enc(name)}`, { enabled }),
     removeMcpServer: (name) => del(`/v1/extensions/mcp/servers/${enc(name)}`),
+    listMachineServices: () => request("/v1/machines/services"),
+    assignMachineService: (id, machine) =>
+      patch(`/v1/machines/services/${enc(id)}`, { machine }),
+    checkMachineService: (id) =>
+      request(`/v1/machines/services/${enc(id)}/check`, {
+        method: "POST",
+        timeout: 25_000,
+      }),
+    getStorageSettings: () => request("/v1/settings/storage"),
+    putStorageSettings: (input) => put("/v1/settings/storage", input),
     health: () => request("/v1/health"),
     systemStatus: () => request("/v1/system/status"),
     isolation: () => request("/v1/system/isolation"),

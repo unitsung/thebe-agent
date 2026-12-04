@@ -610,7 +610,11 @@ function ConfigSection({ client }) {
   );
 }
 
-function DevicesSection({ client }) {
+export function PushQuietHours({ client }) {
+  return <DevicesSection client={client} quietOnly />;
+}
+
+function DevicesSection({ client, quietOnly = false }) {
   const quietLoader = useLoader(() => client.getQuietHours());
   const devices = useLoader(() => client.listDevices());
   const identity = useLoader(() => client.getPushIdentity());
@@ -676,78 +680,90 @@ function DevicesSection({ client }) {
         )}
       </Loaded>
       <Feedback message={action.message} error={action.error} />
-      <Typography.Title heading={6} component="h4" className="st-subhead">
-        已注册设备
-      </Typography.Title>
-      <Loaded loader={devices} label="设备列表">
-        {(data) => {
-          const list = data.devices ?? [];
-          if (list.length === 0) {
-            return <Empty description="没有已注册的设备。" />;
-          }
-          return (
-            <ul className="st-list">
-              {list.map((device) => (
-                <li key={device.registrationId} className="st-item">
-                  <div className="st-item-main">
-                    <div className="st-item-title">
-                      <strong>{devicePlatformLabel(device.platform)}</strong>
-                      <span className="st-muted st-mono">
-                        {device.deviceId ?? device.registrationId}
-                      </span>
-                    </div>
-                    <Typography.Text type="tertiary" size="small" component="p">
-                      {(device.categories ?? []).length
-                        ? `类别：${device.categories.map(categoryLabel).join("、")}`
-                        : "类别：默认"}
-                      {device.updatedAt
-                        ? ` · 更新于 ${formatTimestamp(device.updatedAt)}`
-                        : ""}
-                    </Typography.Text>
-                  </div>
-                  <div className="st-item-actions">
-                    <ConfirmButton
-                      label="移除"
-                      confirmLabel="确认移除"
-                      disabled={action.busy}
-                      onConfirm={() => remove(device.registrationId)}
-                    />
-                  </div>
-                </li>
-              ))}
-            </ul>
-          );
-        }}
-      </Loaded>
-      <Loaded loader={identity} label="推送身份">
-        {(data) => (
-          <div className="st-inline">
-            <Typography.Text type="tertiary" size="small">
-              推送服务：
-            </Typography.Text>
-            <Tag
-              color={data.available ? "green" : "grey"}
-              type="light"
-              size="small"
-            >
-              {data.available ? "可用" : "不可用"}
-              {data.pairingRequired ? "（需要配对）" : ""}
-            </Tag>
-          </div>
-        )}
-      </Loaded>
-      {health.status === "ready" && health.data?.push ? (
-        <Collapse>
-          <Collapse.Panel header="推送服务详情" itemKey="push-status">
-            <Descriptions
-              align="left"
-              data={Object.entries(health.data.push).map(([key, value]) => ({
-                key: pushStatusKeyLabel(key),
-                value: formatPushStatusValue(value),
-              }))}
-            />
-          </Collapse.Panel>
-        </Collapse>
+      {!quietOnly ? (
+        <>
+          <Typography.Title heading={6} component="h4" className="st-subhead">
+            已注册设备
+          </Typography.Title>
+          <Loaded loader={devices} label="设备列表">
+            {(data) => {
+              const list = data.devices ?? [];
+              if (list.length === 0) {
+                return <Empty description="没有已注册的设备。" />;
+              }
+              return (
+                <ul className="st-list">
+                  {list.map((device) => (
+                    <li key={device.registrationId} className="st-item">
+                      <div className="st-item-main">
+                        <div className="st-item-title">
+                          <strong>
+                            {devicePlatformLabel(device.platform)}
+                          </strong>
+                          <span className="st-muted st-mono">
+                            {device.deviceId ?? device.registrationId}
+                          </span>
+                        </div>
+                        <Typography.Text
+                          type="tertiary"
+                          size="small"
+                          component="p"
+                        >
+                          {(device.categories ?? []).length
+                            ? `类别：${device.categories.map(categoryLabel).join("、")}`
+                            : "类别：默认"}
+                          {device.updatedAt
+                            ? ` · 更新于 ${formatTimestamp(device.updatedAt)}`
+                            : ""}
+                        </Typography.Text>
+                      </div>
+                      <div className="st-item-actions">
+                        <ConfirmButton
+                          label="移除"
+                          confirmLabel="确认移除"
+                          disabled={action.busy}
+                          onConfirm={() => remove(device.registrationId)}
+                        />
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              );
+            }}
+          </Loaded>
+          <Loaded loader={identity} label="推送身份">
+            {(data) => (
+              <div className="st-inline">
+                <Typography.Text type="tertiary" size="small">
+                  推送服务：
+                </Typography.Text>
+                <Tag
+                  color={data.available ? "green" : "grey"}
+                  type="light"
+                  size="small"
+                >
+                  {data.available ? "可用" : "不可用"}
+                  {data.pairingRequired ? "（需要配对）" : ""}
+                </Tag>
+              </div>
+            )}
+          </Loaded>
+          {health.status === "ready" && health.data?.push ? (
+            <Collapse>
+              <Collapse.Panel header="推送服务详情" itemKey="push-status">
+                <Descriptions
+                  align="left"
+                  data={Object.entries(health.data.push).map(
+                    ([key, value]) => ({
+                      key: pushStatusKeyLabel(key),
+                      value: formatPushStatusValue(value),
+                    })
+                  )}
+                />
+              </Collapse.Panel>
+            </Collapse>
+          ) : null}
+        </>
       ) : null}
     </Section>
   );
@@ -795,7 +811,7 @@ function QueueSection({ status }) {
   );
 }
 
-export function PushTab({ client }) {
+export function PushTab({ client, channelsOnly = false }) {
   const settings = useLoader(() =>
     client.getNotificationSettings().then((r) => r.settings)
   );
@@ -838,7 +854,7 @@ export function PushTab({ client }) {
           </>
         )}
       </Loaded>
-      <DevicesSection client={client} />
+      {!channelsOnly ? <DevicesSection client={client} /> : null}
       <Collapse>
         <Collapse.Panel header="渠道凭据配置" itemKey="config">
           <ConfigSection client={client} />

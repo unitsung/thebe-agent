@@ -180,7 +180,8 @@ export const ChatInput = memo(function ChatInput({
             type="button"
             className={clsx(styles.toggle, thinkingEnabled && styles.selected)}
             aria-pressed={thinkingEnabled}
-            disabled={controlsDisabled}
+            disabled={controlsDisabled || !onToggleThinking}
+            title={onToggleThinking ? undefined : "当前运行时无法调整推理级别"}
             onClick={onToggleThinking}
           >
             <IconThinkOutline14 />

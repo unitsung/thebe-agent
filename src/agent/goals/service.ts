@@ -49,6 +49,7 @@ export type GoalNeedsPersonNotice = {
 };
 
 export type GoalCompletedNotice = {
+  failed?: true;
   id: string;
   goalId: string;
   ticketId?: string;
@@ -1502,7 +1503,15 @@ function personNotice(
 function completionNotice(
   run: ManagedGoal
 ): Omit<GoalCompletedNotice, "ticketId"> | undefined {
-  if (run.status !== "completed") return undefined;
+  if (run.status !== "completed" && run.status !== "failed") return undefined;
+  if (run.status === "failed") {
+    return {
+      id: `${run.thebeSessionId}:failed:${run.finishedAt ?? run.createdAt}`,
+      goalId: run.thebeSessionId,
+      message: "A ticket execution failed.",
+      failed: true,
+    };
+  }
   const report = run.finalReport?.trim() || run.summary?.trim();
   const clean = report
     ? shortenToWords(redactToolOutput(stripToolLogs(report)), 50)

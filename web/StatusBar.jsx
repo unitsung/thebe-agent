@@ -29,6 +29,7 @@ export function StatusBar({
   onShowDesktop,
   onOpenDockSettings,
   onOpenNotificationSettings,
+  onOpenTicket,
   onDisconnect,
 }) {
   const [open, setOpen] = useState(false);
@@ -232,6 +233,7 @@ export function StatusBar({
         triggerRef={clockBtnRef}
         onClose={() => setNotifOpen(false)}
         onOpenNotificationSettings={onOpenNotificationSettings}
+        onOpenTicket={onOpenTicket}
       />
     </>
   );

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import {
   Button,
+  Input,
   Radio,
   RadioGroup,
   TextArea,
@@ -35,16 +36,18 @@ const PERMISSION_OPTIONS = [
   {
     value: "bypassPermissions",
     label: "完全放行",
-    extra: "跳过所有审批与沙箱限制（需主机环境显式允许）。",
+    extra: "跳过此 Core 的工具审批与沙箱限制。",
   },
 ];
 
 export function GeneralTab({ client }) {
   const settingsLoader = useLoader(() => client.getAgentSettings());
   const permLoader = useLoader(() => client.getPermissionSettings());
+  const health = useLoader(() => client.health());
   const action = useAction();
   const [instructions, setInstructions] = useState("");
   const [dirtyInstructions, setDirtyInstructions] = useState(false);
+  const [summaryDelay, setSummaryDelay] = useState(null);
 
   useEffect(() => {
     if (settingsLoader.status === "ready" && !dirtyInstructions) {
@@ -64,6 +67,11 @@ export function GeneralTab({ client }) {
   }
 
   async function changePermission(mode) {
+    if (
+      mode === "bypassPermissions" &&
+      !window.confirm("允许此 Core 跳过工具审批和沙箱？")
+    )
+      return;
     const result = await action.run(
       () => client.patchPermissionSettings(mode),
       "权限策略已更新"
@@ -71,6 +79,20 @@ export function GeneralTab({ client }) {
     if (result.ok && result.result) {
       permLoader.setData(result.result);
     }
+  }
+
+  async function saveDelay(event) {
+    event.preventDefault();
+    const seconds = Number(summaryDelay);
+    if (!Number.isInteger(seconds) || seconds < 60 || seconds > 900) {
+      action.fail("摘要等待时间应为 60 到 900 秒之间的整数。");
+      return;
+    }
+    const result = await patchAgent(
+      { autoSummaryDelayMs: seconds * 1000 },
+      "已更新摘要等待时间"
+    );
+    if (result.ok) setSummaryDelay(null);
   }
 
   async function saveInstructions(event) {
@@ -86,24 +108,55 @@ export function GeneralTab({ client }) {
         <Loaded loader={settingsLoader} label="助手设置">
           {(data) => {
             const mutable = new Set(data.mutable ?? []);
+            const dsh = health.data?.runtimeId === "deepseek-harness";
             return (
               <>
                 <div className="st-switch-row">
                   <div className="st-switch-copy">
                     <Typography.Text strong>自动压缩上下文</Typography.Text>
                     <Typography.Text type="tertiary" size="small">
-                      对话较长时自动整理早期内容，节省上下文窗口。
+                      {dsh
+                        ? "DeepSeek Harness 管理自己的上下文。此设置由 Pi 使用。"
+                        : "对话较长时自动整理早期内容，节省上下文窗口。"}
                     </Typography.Text>
                   </div>
                   <Switch
                     checked={Boolean(data.autoCompact)}
                     label="自动压缩上下文"
-                    disabled={action.busy || !mutable.has("autoCompact")}
+                    disabled={dsh || action.busy || !mutable.has("autoCompact")}
                     onChange={(next) =>
                       void patchAgent({ autoCompact: next }, "已更新上下文设置")
                     }
                   />
                 </div>
+                <form className="st-form" onSubmit={saveDelay}>
+                  <Field
+                    label="摘要等待时间（秒）"
+                    hint="会话空闲后等待 60 到 900 秒再生成摘要。"
+                  >
+                    <Input
+                      aria-label="摘要等待时间（秒）"
+                      inputMode="numeric"
+                      value={
+                        summaryDelay ?? String(data.autoSummaryDelayMs / 1000)
+                      }
+                      disabled={
+                        action.busy || !mutable.has("autoSummaryDelayMs")
+                      }
+                      onChange={setSummaryDelay}
+                    />
+                  </Field>
+                  <Button
+                    htmlType="submit"
+                    disabled={
+                      action.busy ||
+                      summaryDelay === null ||
+                      !mutable.has("autoSummaryDelayMs")
+                    }
+                  >
+                    保存等待时间
+                  </Button>
+                </form>
                 <div className="st-switch-row">
                   <div className="st-switch-copy">
                     <Typography.Text strong>自动生成会话摘要</Typography.Text>

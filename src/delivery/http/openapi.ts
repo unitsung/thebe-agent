@@ -191,6 +191,55 @@ const operations: Operation[] = [
     ],
   },
   {
+    method: "post",
+    path: "/v1/push/invitations",
+    summary: "Create a five-minute, single-use HTTPS device pairing invitation",
+    tag: "compatibility",
+    response: 201,
+  },
+  {
+    method: "get",
+    path: "/v1/push/devices",
+    summary: "List device subscriptions and Relay revocation status",
+    tag: "compatibility",
+  },
+  {
+    method: "patch",
+    path: "/v1/push/devices/{registrationId}",
+    summary: "Update the device alias or Ticket alerts subscription",
+    tag: "compatibility",
+    parameters: [idParameter("registrationId")],
+    requestBody: { required: true },
+  },
+  {
+    method: "delete",
+    path: "/v1/push/devices/{registrationId}",
+    summary: "Revoke the device locally and synchronize with the Relay",
+    tag: "compatibility",
+    parameters: [idParameter("registrationId")],
+  },
+  {
+    method: "post",
+    path: "/v1/push/devices/{registrationId}/test",
+    summary: "Queue a push test for one paired device",
+    tag: "compatibility",
+    parameters: [idParameter("registrationId")],
+    response: 202,
+  },
+  {
+    method: "get",
+    path: "/v1/notifications/approvals",
+    summary: "List recent Activity and runtime approval outcomes",
+    tag: "system",
+  },
+  {
+    method: "get",
+    path: "/v1/notifications/history",
+    summary:
+      "Read bounded delivery history for notification channels and App push",
+    tag: "system",
+  },
+  {
     method: "get",
     path: "/v1/push/quiet-hours",
     summary: "Read the daily window in which Core holds its pushes",
@@ -840,6 +889,31 @@ const operations: Operation[] = [
   },
   {
     method: "get",
+    path: "/v1/machines/services",
+    summary: "List configured services and their last check",
+    tag: "settings",
+    responseSchema: "MachineServiceList",
+  },
+  {
+    method: "patch",
+    path: "/v1/machines/services/{id}",
+    summary: "Set or clear the machine assignment of one service",
+    tag: "settings",
+    parameters: [idParameter()],
+    requestBody: { required: true },
+    requestSchema: "MachineServiceAssignment",
+    responseSchema: "Ok",
+  },
+  {
+    method: "post",
+    path: "/v1/machines/services/{id}/check",
+    summary: "Run a read-only check for one configured service",
+    tag: "settings",
+    parameters: [idParameter()],
+    responseSchema: "MachineServiceCheck",
+  },
+  {
+    method: "get",
     path: PRODUCT_HTTP_PATH.storageSettings,
     summary: "Read file storage backends (secrets redacted)",
     tag: "settings",
@@ -853,6 +927,13 @@ const operations: Operation[] = [
     requestBody: { required: true },
     requestSchema: "StorageSettingsWrite",
     responseSchema: "StorageSettings",
+    extraStatuses: [
+      {
+        status: 409,
+        description:
+          "Storage configuration changed since the supplied revision",
+      },
+    ],
   },
   {
     method: "post",
@@ -1441,6 +1522,13 @@ const operations: Operation[] = [
     requestBody: { required: false },
   },
   {
+    method: "get",
+    path: "/v1/session/{id}/fork-points",
+    summary: "List user turns that can anchor a session fork",
+    tag: "session",
+    parameters: [idParameter()],
+  },
+  {
     method: "post",
     path: "/v1/session/{id}/revert",
     summary: "Revert the current branch",
@@ -1994,6 +2082,7 @@ export function createOpenApiDocument(version: string): OpenApiDocument {
             publicKey: { type: "string", nullable: true },
             relayUrl: { type: "string", nullable: true },
             pairingRequired: { type: "boolean", enum: [true] },
+            invitationsAvailable: { type: "boolean", enum: [true] },
           },
         },
         PushPairingChallenge: {
@@ -2006,6 +2095,8 @@ export function createOpenApiDocument(version: string): OpenApiDocument {
               description:
                 "32 challenge bytes encoded as canonical unpadded base64url",
             },
+            invitationId: { type: "string", pattern: "^[A-Za-z0-9_-]{43}$" },
+            fingerprint: { type: "string", pattern: "^[a-f0-9]{64}$" },
           },
         },
         PushPairingProof: {
@@ -4009,6 +4100,90 @@ export function createOpenApiDocument(version: string): OpenApiDocument {
             hasPassword: { type: "boolean" },
           },
         },
+        MachineService: {
+          type: "object",
+          required: [
+            "id",
+            "integrationId",
+            "kind",
+            "source",
+            "via",
+            "restartRequired",
+            "machine",
+            "canCheck",
+            "check",
+          ],
+          properties: {
+            id: { type: "string" },
+            integrationId: { type: "string" },
+            kind: {
+              type: "string",
+              enum: ["containers", "mcp", "openapi", "storage"],
+            },
+            source: { type: "string", enum: ["env", "config", "unknown"] },
+            via: { type: "string" },
+            restartRequired: { type: "boolean" },
+            machine: { type: "string", nullable: true },
+            canCheck: { type: "boolean" },
+            disabled: { type: "boolean" },
+            check: {
+              type: "object",
+              nullable: true,
+              required: ["status", "checkedAt"],
+              properties: {
+                status: {
+                  type: "string",
+                  enum: [
+                    "online",
+                    "unauthorized",
+                    "offline",
+                    "error",
+                    "no_schema",
+                  ],
+                },
+                checkedAt: { type: "string", format: "date-time" },
+                capabilities: { type: "array", items: { type: "string" } },
+                containers: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    required: ["id", "name", "state"],
+                    properties: {
+                      id: { type: "string" },
+                      name: { type: "string" },
+                      state: { type: "string" },
+                      health: { type: "string" },
+                    },
+                  },
+                },
+                entryCount: { type: "number" },
+                operationCount: { type: "number" },
+              },
+            },
+          },
+        },
+        MachineServiceList: {
+          type: "object",
+          required: ["services"],
+          properties: {
+            services: {
+              type: "array",
+              items: { $ref: "#/components/schemas/MachineService" },
+            },
+          },
+        },
+        MachineServiceAssignment: {
+          type: "object",
+          required: ["machine"],
+          properties: { machine: { type: "string", maxLength: 80 } },
+        },
+        MachineServiceCheck: {
+          type: "object",
+          required: ["service"],
+          properties: {
+            service: { $ref: "#/components/schemas/MachineService" },
+          },
+        },
         StorageSettings: {
           type: "object",
           required: ["path", "source", "backends", "issues"],
@@ -4024,6 +4199,10 @@ export function createOpenApiDocument(version: string): OpenApiDocument {
               items: { $ref: "#/components/schemas/StorageBackend" },
             },
             issues: { type: "array", items: { type: "string" } },
+            revision: {
+              type: "string",
+              description: "Opaque revision for conditional writes.",
+            },
           },
         },
         StorageSettingsWrite: {
@@ -4031,6 +4210,11 @@ export function createOpenApiDocument(version: string): OpenApiDocument {
           required: ["backends"],
           additionalProperties: false,
           properties: {
+            revision: {
+              type: "string",
+              description:
+                "Optional revision returned by GET. A stale revision yields 409.",
+            },
             default: {
               type: "string",
               nullable: true,

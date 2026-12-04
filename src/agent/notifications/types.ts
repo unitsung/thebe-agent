@@ -115,6 +115,15 @@ export type NotificationOutboxStatus = {
   lastDrop?: { id: string; reason: string; at: string };
 };
 
+export type NotificationDeliveryRecord = {
+  id: string;
+  eventId: string;
+  targetId: string;
+  at: string;
+  status: "queued" | "accepted" | "failed" | "unknown" | "skipped";
+  reason?: string;
+} & ({ transport: "channel"; channel?: string } | { transport: "app" });
+
 export type NotificationTargetStatus = NotificationOutboxStatus & {
   targetId: string;
   label?: string;

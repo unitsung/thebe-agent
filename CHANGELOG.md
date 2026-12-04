@@ -7,6 +7,13 @@ All notable changes to Thebe Core are documented here. The format is based on
 
 ### Added
 
+- Open approval and delivery history, notification channels, and App devices
+  from the Web notification center. Manage HTTPS pairing invitations, device
+  tests, ticket subscriptions, and Relay revocation there.
+- Group container, MCP, OpenAPI, and storage services by machine and check them
+  in the Web desktop.
+- Open subagent runs, Ticket details, and session tools in the Web desktop.
+
 - Serve the Thebe Agent desktop at `/admin/` in a macOS-style desktop shell (top system status bar with live host CPU/GPU/memory/network telemetry via `GET /v1/system/telemetry`, desktop app icons, non-fixed icon dock, and floating windows), including `deepseek-ai/chat-demo`-based AI Chat (multi-session sidebar with context menus, voice input, image/file uploads, follow-up suggestion chips, live SSE streaming, thinking and tool timelines, inline tool approvals), Tickets, Skills & MCP extensions, Health Check, and fully localized Semi Design Settings (general agent behavior and permission policy, notification delivery, shared push quiet hours and devices, modal-based IM channels and bindings, background token budget).
 
 - Animate floating windows like macOS. Opening scales a window in from 94%

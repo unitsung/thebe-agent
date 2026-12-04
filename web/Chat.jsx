@@ -18,6 +18,7 @@ import { MessageList } from "./chat-demo/messages/MessageList.tsx";
 import { ChatTopBar, SessionSider } from "./chat-demo/sider/SessionSider.tsx";
 import { Welcome } from "./chat-demo/Welcome.tsx";
 import { loadChatPrefs, saveChatPrefs } from "./desktop-prefs.js";
+import { SessionTools } from "./SessionTools.jsx";
 import "./chat-demo/theme.css";
 
 function targetKey(target) {
@@ -45,9 +46,15 @@ function mapPermissionsForSession(permissions, sessionId) {
 
 const initialChatPrefs = loadChatPrefs();
 
-export function Chat({ client, bodyProps }) {
+export function Chat({
+  client,
+  bodyProps,
+  requestedSession,
+  onOpenProviderSettings,
+}) {
   const [target, setTarget] = useState(initialChatPrefs.target);
   const [mainSessionId, setMainSessionId] = useState("thebe-main");
+  const [runtimeId, setRuntimeId] = useState(null);
   const [sessions, setSessions] = useState([]);
   const [siderOpen, setSiderOpen] = useState(false);
   const [isNarrow, setIsNarrow] = useState(false);
@@ -62,6 +69,10 @@ export function Chat({ client, bodyProps }) {
     initialChatPrefs.modelKey
   );
   const [thinkingEnabled, setThinkingEnabled] = useState(false);
+  const [hideThinking, setHideThinking] = useState(
+    initialChatPrefs.hideThinking
+  );
+  const [clearedThrough, setClearedThrough] = useState(null);
   const [approvals, setApprovals] = useState([]);
 
   const rootRef = useRef(null);
@@ -76,6 +87,7 @@ export function Chat({ client, bodyProps }) {
   const mainSessionIdRef = useRef("thebe-main");
   const mainInitializedRef = useRef(false);
   const skipNextLoadForIdRef = useRef(null);
+  const appliedSessionRequest = useRef(null);
 
   const currentKey = targetKey(target);
   const draft = drafts[currentKey] ?? "";
@@ -207,6 +219,7 @@ export function Chat({ client, bodyProps }) {
       const controller = new AbortController();
       historyRead.current = controller;
       setNotice(null);
+      setClearedThrough(null);
 
       if (nextTarget.kind === "new") {
         setMessages([]);
@@ -255,13 +268,19 @@ export function Chat({ client, bodyProps }) {
     mounted.current = true;
     const controller = new AbortController();
     void refreshModels(controller.signal);
+    void client
+      .health()
+      .then((health) => {
+        if (!controller.signal.aborted) setRuntimeId(health.runtimeId ?? null);
+      })
+      .catch(() => {});
     return () => {
       mounted.current = false;
       controller.abort();
       historyRead.current?.abort();
       streamAbort.current?.abort();
     };
-  }, [refreshModels]);
+  }, [client, refreshModels]);
 
   useEffect(() => {
     if (
@@ -275,7 +294,12 @@ export function Chat({ client, bodyProps }) {
   }, [target, loadTarget]);
 
   const chatPrefsRef = useRef(null);
-  chatPrefsRef.current = { target, drafts, modelKey: selectedModelKey };
+  chatPrefsRef.current = {
+    target,
+    drafts,
+    modelKey: selectedModelKey,
+    hideThinking,
+  };
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -286,10 +310,11 @@ export function Chat({ client, bodyProps }) {
           current.target.kind === "new" ? { kind: "main" } : current.target,
         drafts: current.drafts,
         modelKey: current.modelKey,
+        hideThinking: current.hideThinking,
       });
     }, 300);
     return () => clearTimeout(timer);
-  }, [target, drafts, selectedModelKey]);
+  }, [target, drafts, selectedModelKey, hideThinking]);
 
   const refreshHistory = useCallback(async () => {
     if (activeTurn.current) return;
@@ -342,6 +367,22 @@ export function Chat({ client, bodyProps }) {
     selectTarget({ kind: "new" });
   }, [selectTarget]);
 
+  useEffect(() => {
+    if (
+      !requestedSession?.id ||
+      turn ||
+      appliedSessionRequest.current === requestedSession
+    )
+      return;
+    appliedSessionRequest.current = requestedSession;
+    const id = requestedSession.id;
+    selectTarget(
+      id === mainSessionIdRef.current
+        ? { kind: "main" }
+        : { kind: "session", id }
+    );
+  }, [requestedSession, selectTarget, turn]);
+
   const handleRenameSession = useCallback(
     async (sessionId, newTitle) => {
       try {
@@ -364,9 +405,9 @@ export function Chat({ client, bodyProps }) {
   );
 
   const handleForkSession = useCallback(
-    async (sessionId) => {
+    async (sessionId, entryId) => {
       try {
-        const created = await client.forkSession(sessionId);
+        const created = await client.forkSession(sessionId, entryId);
         if (!mounted.current) return;
         setSessions((current) => [
           created,
@@ -551,6 +592,7 @@ export function Chat({ client, bodyProps }) {
         thinkingText: "",
         streamingText: "",
         tools: [],
+        queue: { steering: 0, followUp: 0 },
       };
       latestTurnRef.current = initialTurn;
       setTurn(initialTurn);
@@ -624,7 +666,15 @@ export function Chat({ client, bodyProps }) {
           after,
           (event) => {
             if (activeTurn.current !== id || !mounted.current) return;
-            if (event.type === "text_delta" && typeof event.text === "string") {
+            if (event.type === "queue_update") {
+              updateTurn((current) => ({
+                ...current,
+                queue: { steering: event.steering, followUp: event.followUp },
+              }));
+            } else if (
+              event.type === "text_delta" &&
+              typeof event.text === "string"
+            ) {
               updateTurn((current) => ({
                 ...current,
                 streamingText: current.streamingText + event.text,
@@ -1015,6 +1065,17 @@ export function Chat({ client, bodyProps }) {
     historyState === "ready" && messages.length === 0 && !turn;
 
   const controlsDisabled = Boolean(turn) || historyState === "loading";
+  const sessionId =
+    target.kind === "session"
+      ? target.id
+      : target.kind === "main" && (mainInitializedRef.current || turn)
+        ? mainSessionId
+        : null;
+  const sessionRuntime = runtimeId ?? activeSession?.runtimeId;
+  const firstVisible = clearedThrough
+    ? messages.findIndex((item) => item.id === clearedThrough) + 1
+    : 0;
+  const visibleMessages = messages.slice(firstVisible);
 
   return (
     <div {...bodyProps} className="window-body chat-demo-root">
@@ -1027,6 +1088,46 @@ export function Chat({ client, bodyProps }) {
         onRefresh={() => void refreshHistory()}
         streaming={Boolean(turn)}
         loadingHistory={historyState === "loading"}
+        controls={
+          <SessionTools
+            client={client}
+            sessions={sessions}
+            sessionId={sessionId}
+            runtimeId={sessionRuntime}
+            busy={Boolean(turn) || activeSession?.streaming === true}
+            queue={turn?.queue}
+            onSelect={(id) =>
+              selectTarget(
+                id === mainSessionId
+                  ? { kind: "main" }
+                  : { kind: "session", id }
+              )
+            }
+            onRefresh={refreshHistory}
+            onFork={(entryId) => void handleForkSession(sessionId, entryId)}
+            onQueue={async (text, mode) => {
+              const latest = await client.getSession(sessionId);
+              if (latest.streaming !== true)
+                throw new Error("回复已结束。请在聊天中发送下一条消息。");
+              return client.sendMessage(target, text, { mode });
+            }}
+            onThinkingChanged={(level) => setThinkingEnabled(level !== "off")}
+            hideThinking={hideThinking}
+            onHideThinking={setHideThinking}
+            onClearHistory={
+              !turn && messages.length && !clearedThrough
+                ? () => setClearedThrough(messages.at(-1).id)
+                : undefined
+            }
+            onShowHistory={
+              clearedThrough ? () => setClearedThrough(null) : undefined
+            }
+            latestAnswer={
+              messages.findLast((message) => message.role === "assistant")?.text
+            }
+            onOpenProviderSettings={onOpenProviderSettings}
+          />
+        }
       />
       <div ref={rootRef} className="chat-layout">
         <SessionSider
@@ -1040,7 +1141,11 @@ export function Chat({ client, bodyProps }) {
           onNewChat={startNewChat}
           onRefresh={() => void refreshHistory()}
           onRename={handleRenameSession}
-          onFork={handleForkSession}
+          onFork={
+            sessionRuntime === "deepseek-harness"
+              ? undefined
+              : handleForkSession
+          }
           onDelete={handleDeleteSession}
           onClose={() => setSiderOpen(false)}
         />
@@ -1056,7 +1161,11 @@ export function Chat({ client, bodyProps }) {
               notice={noticeNode}
               approvals={approvalNode}
               thinkingEnabled={thinkingEnabled}
-              onToggleThinking={() => void handleToggleThinking()}
+              onToggleThinking={
+                sessionRuntime === "deepseek-harness"
+                  ? undefined
+                  : () => void handleToggleThinking()
+              }
               models={models}
               selectedModelKey={selectedModelKey}
               onSelectModel={(key) => void handleSelectModel(key)}
@@ -1067,8 +1176,16 @@ export function Chat({ client, bodyProps }) {
             />
           ) : (
             <MessageList
-              messages={messages}
-              turn={turn}
+              messages={
+                hideThinking
+                  ? visibleMessages.map((message) =>
+                      message.role === "assistant"
+                        ? { ...message, thinking: undefined }
+                        : message
+                    )
+                  : visibleMessages
+              }
+              turn={hideThinking && turn ? { ...turn, thinkingText: "" } : turn}
               loadingHistory={
                 historyState === "loading" && messages.length === 0
               }
@@ -1088,7 +1205,11 @@ export function Chat({ client, bodyProps }) {
                     stopping={turn?.phase === "stopping"}
                     disabled={historyState !== "ready"}
                     thinkingEnabled={thinkingEnabled}
-                    onToggleThinking={() => void handleToggleThinking()}
+                    onToggleThinking={
+                      sessionRuntime === "deepseek-harness"
+                        ? undefined
+                        : () => void handleToggleThinking()
+                    }
                     models={models}
                     selectedModelKey={selectedModelKey}
                     onSelectModel={(key) => void handleSelectModel(key)}

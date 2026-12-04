@@ -19,6 +19,9 @@ import { Skills } from "./Skills.jsx";
 import { StartPanel } from "./StartPanel.jsx";
 import { StatusBar } from "./StatusBar.jsx";
 import { Tickets } from "./Tickets.jsx";
+import { Machines } from "./Machines.jsx";
+import { Subagents } from "./Subagents.jsx";
+import { NotificationManagement } from "./NotificationManagement.jsx";
 import {
   clearSavedToken,
   loadDockPrefs,
@@ -54,6 +57,9 @@ import {
 } from "./semi/index.js";
 
 const apps = [
+  { id: "notifications", name: "通知中心", width: 880, height: 640 },
+  { id: "machines", name: "机器与服务", width: 900, height: 640 },
+  { id: "subagents", name: "子代理", width: 880, height: 640 },
   {
     id: "chat",
     name: "聊天",
@@ -116,6 +122,9 @@ const APP_IDS = apps.map((item) => item.id);
 const RESIZE_AXES = ["n", "s", "e", "w", "ne", "nw", "se", "sw"];
 
 const APP_ICONS = {
+  notifications: IconActivity,
+  machines: IconApps,
+  subagents: IconUser,
   chat: IconComment,
   tickets: IconCheckList,
   skills: IconApps,
@@ -589,6 +598,8 @@ function Desktop({ connection, onDisconnect }) {
   const [startPanelOpen, setStartPanelOpen] = useState(false);
   const [focusRequest, setFocusRequest] = useState(null);
   const [settingsTabReq, setSettingsTabReq] = useState(null);
+  const [requestedSession, setRequestedSession] = useState(null);
+  const [requestedTicket, setRequestedTicket] = useState(null);
   const [dockPrefs, setDockPrefs] = useState(() => loadDockPrefs(APP_IDS));
   const { metrics, history } = useHostTelemetry(client);
   const stageRef = useRef(null);
@@ -681,19 +692,70 @@ function Desktop({ connection, onDisconnect }) {
   }
 
   function openNotificationSettings() {
-    setSettingsTabReq({ tab: "push", seq: Date.now() });
-    show("settings");
+    show("notifications");
+  }
+
+  function openSession(id = "thebe-main") {
+    setRequestedSession({ id });
+    show("chat");
+  }
+
+  function openTicket(id) {
+    setRequestedTicket({ id });
+    show("tickets");
   }
 
   function renderAppBody(appId, bodyProps) {
     if (appId === "chat") {
       return chatVisited ? (
-        <Chat client={client} bodyProps={bodyProps} />
+        <Chat
+          client={client}
+          bodyProps={bodyProps}
+          requestedSession={requestedSession}
+          onOpenProviderSettings={() => {
+            setSettingsTabReq({ tab: "providers", seq: Date.now() });
+            show("settings");
+          }}
+        />
       ) : null;
     }
     if (!opened.includes(appId)) return null;
+    if (appId === "notifications") {
+      return (
+        <NotificationManagement
+          client={client}
+          bodyProps={bodyProps}
+          visible={active === appId}
+          openTicket={openTicket}
+          openSession={openSession}
+        />
+      );
+    }
+    if (appId === "machines")
+      return (
+        <Machines
+          client={client}
+          bodyProps={bodyProps}
+          onOpenMcp={() => show("skills")}
+        />
+      );
+    if (appId === "subagents")
+      return (
+        <Subagents
+          client={client}
+          bodyProps={bodyProps}
+          onOpenSession={openSession}
+        />
+      );
     if (appId === "tickets") {
-      return <Tickets client={client} bodyProps={bodyProps} />;
+      return (
+        <Tickets
+          client={client}
+          bodyProps={bodyProps}
+          requestedTicket={requestedTicket}
+          onOpenMainSession={() => openSession()}
+        />
+      );
     }
     if (appId === "skills") {
       return <Skills client={client} bodyProps={bodyProps} />;
@@ -734,6 +796,7 @@ function Desktop({ connection, onDisconnect }) {
         }}
         onOpenDockSettings={openDockSettings}
         onOpenNotificationSettings={openNotificationSettings}
+        onOpenTicket={openTicket}
         onDisconnect={onDisconnect}
       />
       <main className="desktop-stage">

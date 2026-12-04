@@ -285,6 +285,15 @@ export async function bootstrapThebe(
     runtime,
     provider,
     version,
+    machines: {
+      configDir,
+      containerConnection:
+        baseUrl && arcaneKey
+          ? "arcane"
+          : dockerEngineProvider
+            ? "docker_proxy"
+            : undefined,
+    },
     // The token file, `THEBE_TOKEN` and the per-device tokens are read as they change, so
     // `thebe token` commands apply without a restart.
     token: createTokenVerifier({ configDir, fallback: tokenResolution.token }),

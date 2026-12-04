@@ -1,5 +1,11 @@
 import clsx from "clsx";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 import { copyText } from "../base/clipboard.ts";
 import {
@@ -46,6 +52,7 @@ export const ChatTopBar = ({
   onRefresh,
   streaming,
   loadingHistory,
+  controls,
 }: {
   siderOpen: boolean;
   onToggleSider: () => void;
@@ -54,6 +61,7 @@ export const ChatTopBar = ({
   onRefresh: () => void;
   streaming: boolean;
   loadingHistory: boolean;
+  controls?: ReactNode;
 }) => (
   <div className={styles.topBar}>
     <div className={styles.topLeft}>
@@ -82,6 +90,7 @@ export const ChatTopBar = ({
       </span>
     </div>
     <div className={styles.topRight}>
+      {controls}
       <button
         type="button"
         className={styles.refreshBtn}
@@ -292,7 +301,7 @@ const ContextMenu = ({
   onNewChat: () => void;
   onRefresh?: () => void;
   onStartRename: (sessionId: string) => void;
-  onFork: (sessionId: string) => void;
+  onFork?: (sessionId: string) => void;
   onStartDelete: (sessionId: string) => void;
 }) => {
   const menuRef = useRef<HTMLDivElement>(null);
@@ -432,10 +441,11 @@ const ContextMenu = ({
             type="button"
             role="menuitem"
             className={styles.contextMenuItem}
-            disabled={streaming}
+            disabled={streaming || !onFork}
+            title={onFork ? undefined : "当前运行时无法分叉会话"}
             onClick={() => {
               onClose();
-              onFork(menu.sessionId);
+              onFork?.(menu.sessionId);
             }}
           >
             <span>分叉对话</span>
@@ -502,7 +512,7 @@ export const SessionSider = ({
   onNewChat: () => void;
   onRefresh?: () => void;
   onRename: (sessionId: string, title: string) => Promise<void> | void;
-  onFork: (sessionId: string) => void;
+  onFork?: (sessionId: string) => void;
   onDelete: (sessionId: string) => Promise<void> | void;
   onClose: () => void;
 }) => {

@@ -7,12 +7,14 @@ import { PushTab } from "./settings/Push.jsx";
 import { ImTab } from "./settings/Im.jsx";
 import { UsageTab } from "./settings/Usage.jsx";
 import { OAuthTab } from "./settings/OAuth.jsx";
+import { ProvidersTab } from "./settings/Providers.jsx";
 
 const tabs = [
   { id: "general", label: "通用", Panel: GeneralTab },
   { id: "appearance", label: "桌面与程序坞", Panel: AppearanceTab },
   { id: "push", label: "推送通知", Panel: PushTab },
   { id: "oauth", label: "配对与连接", Panel: OAuthTab },
+  { id: "providers", label: "模型提供商", Panel: ProvidersTab },
   { id: "im", label: "即时通讯", Panel: ImTab },
   { id: "usage", label: "用量", Panel: UsageTab },
 ];

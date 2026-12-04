@@ -7,6 +7,8 @@ import type { DeviceRegistry } from "./devices.ts";
 import type { PushOutboxStatus } from "./http-helpers.ts";
 import type { QuietHoursStore } from "../../agent/notifications/quiet-hours.ts";
 import type { TokenCaller } from "./token-store.ts";
+import type { PushInvitations } from "../../app/push/invitations.ts";
+import type { NotificationDeliveryRecord } from "../../agent/notifications/types.ts";
 
 /** The shared seam between HTTP dispatch and focused route modules. */
 export type ThebeHttpContext = {
@@ -25,9 +27,15 @@ export type ThebeHttpContext = {
     publicKey: string;
     relayUrl: string;
     signPairingChallenge?: (challenge: string) => string;
+    invitations?: PushInvitations;
   };
   /** Push delivery state for the health response; absent when push is off. */
-  pushOutbox?: { status(): PushOutboxStatus };
+  pushOutbox?: {
+    status(): PushOutboxStatus;
+    history?(limit: number): NotificationDeliveryRecord[];
+    sendTest?(relayDeviceId: string): Promise<string>;
+    syncRevocations?(): Promise<void>;
+  };
   /** The daily window in which Core holds its pushes. */
   quietHours?: QuietHoursStore;
   /** Multi-channel notifications: settings, routing, and the durable outbox. */

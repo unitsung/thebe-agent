@@ -10,6 +10,8 @@ import {
   Typography,
 } from "./semi/index.js";
 import { formatTimestamp } from "./settings/model.js";
+import { loadNotificationInbox } from "./notification-inbox.js";
+import { connectionError } from "./agent-client.js";
 
 const TYPE_META = {
   approval: { label: "待审批", color: "amber" },
@@ -73,6 +75,7 @@ export function NotificationCenter({
   triggerRef,
   onClose,
   onOpenNotificationSettings,
+  onOpenTicket,
 }) {
   const panelRef = useRef(null);
   const [loading, setLoading] = useState(false);
@@ -80,19 +83,30 @@ export function NotificationCenter({
   const [items, setItems] = useState([]);
   const [queueStatus, setQueueStatus] = useState(null);
   const [resolving, setResolving] = useState("");
+  const [alerts, setAlerts] = useState([]);
+  const [error, setError] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
-    const [permRes, actRes, statusRes] = await Promise.allSettled([
-      client.listPermissions(),
+    const [inboxRes, actRes, statusRes] = await Promise.allSettled([
+      loadNotificationInbox(client),
       client.listActivity(25),
       client.getNotificationStatus(),
     ]);
-    if (permRes.status === "fulfilled") {
-      setPermissions(Array.isArray(permRes.value) ? permRes.value : []);
+    if (inboxRes.status === "fulfilled") {
+      setPermissions(
+        inboxRes.value
+          .filter((row) => row.kind === "runtime")
+          .map((row) => row.item)
+      );
+      setAlerts(inboxRes.value.filter((row) => row.kind !== "runtime"));
     }
     if (actRes.status === "fulfilled") {
-      setItems(Array.isArray(actRes.value?.items) ? actRes.value.items : []);
+      setItems([
+        ...new Map(
+          (actRes.value?.items ?? []).map((item) => [item.id, item])
+        ).values(),
+      ]);
     }
     if (statusRes.status === "fulfilled") {
       setQueueStatus(statusRes.value ?? null);
@@ -101,7 +115,14 @@ export function NotificationCenter({
   }, [client]);
 
   useEffect(() => {
-    if (open) void load();
+    if (!open) return;
+    void load();
+    const timer = setInterval(load, 5_000);
+    window.addEventListener("online", load);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("online", load);
+    };
   }, [open, load]);
 
   useEffect(() => {
@@ -124,9 +145,12 @@ export function NotificationCenter({
 
   async function resolvePermission(permissionId, response) {
     setResolving(permissionId);
+    setError("");
     try {
       await client.resolvePermission(permissionId, { response });
       await load();
+    } catch (failure) {
+      setError(connectionError(failure));
     } finally {
       setResolving("");
     }
@@ -159,7 +183,7 @@ export function NotificationCenter({
             theme="borderless"
             type="tertiary"
             icon={<IconSetting />}
-            aria-label="通知设置"
+            aria-label="打开通知管理"
             onClick={() => {
               onClose();
               onOpenNotificationSettings?.();
@@ -169,6 +193,27 @@ export function NotificationCenter({
       </header>
 
       <div className="notif-body">
+        {error && <p role="alert">{error}</p>}
+        {alerts.length > 0 && (
+          <section className="notif-group">
+            <div className="notif-group-title">待办与工单告警</div>
+            {alerts.map((row) => (
+              <div key={row.key} className="notif-card">
+                <strong>{row.title}</strong>
+                <Button
+                  size="small"
+                  onClick={() => {
+                    onClose();
+                    if (row.kind === "activity") onOpenNotificationSettings();
+                    else onOpenTicket(row.linkId);
+                  }}
+                >
+                  {row.kind === "activity" ? "查看待审批操作" : "打开工单"}
+                </Button>
+              </div>
+            ))}
+          </section>
+        )}
         {permissions.length > 0 ? (
           <section className="notif-group">
             <div className="notif-group-title">
@@ -178,7 +223,7 @@ export function NotificationCenter({
               </Tag>
             </div>
             {permissions.map((perm) => (
-              <div key={perm.permissionId} className="notif-card">
+              <div key={perm.id} className="notif-card">
                 <div className="notif-card-head">
                   <strong>{perm.toolName}</strong>
                   <Tag
@@ -197,20 +242,16 @@ export function NotificationCenter({
                     size="small"
                     theme="solid"
                     type="primary"
-                    loading={resolving === perm.permissionId}
-                    onClick={() =>
-                      void resolvePermission(perm.permissionId, "allow")
-                    }
+                    loading={resolving === perm.id}
+                    onClick={() => void resolvePermission(perm.id, "allow")}
                   >
                     允许一次
                   </Button>
                   <Button
                     size="small"
                     type="danger"
-                    disabled={resolving === perm.permissionId}
-                    onClick={() =>
-                      void resolvePermission(perm.permissionId, "deny")
-                    }
+                    disabled={resolving === perm.id}
+                    onClick={() => void resolvePermission(perm.id, "deny")}
                   >
                     拒绝
                   </Button>

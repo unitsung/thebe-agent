@@ -9,6 +9,7 @@ import { channelIdentity } from "./delivery.ts";
 import type {
   Notification,
   NotificationDeliveryAttempt,
+  NotificationDeliveryRecord,
   NotificationOutboxStatus,
   NotificationTarget,
 } from "./types.ts";
@@ -49,6 +50,8 @@ export type FinishedNotification = {
   outcome: "delivered" | "dropped" | "unknown";
   reason?: string;
   at: string;
+  channel?: string;
+  skipped?: boolean;
 };
 
 type StoredEntry = NotificationOutboxEntry;
@@ -93,6 +96,7 @@ export function createNotificationOutbox(options: {
   ): Promise<void>;
   flush(): Promise<Map<string, NotificationDeliveryAttempt>>;
   pending(): Promise<NotificationOutboxEntry[]>;
+  history(limit: number): Promise<NotificationDeliveryRecord[]>;
   /** Whether this exact notice is already queued or has finished for this target. */
   has(targetId: string, notificationId: string): Promise<boolean>;
   recordDropped(input: {
@@ -171,6 +175,7 @@ export function createNotificationOutbox(options: {
       id: entry.id,
       targetId: entry.targetId,
       notificationId: entry.notification.id,
+      channel: entry.channel.source,
       outcome,
       ...(reason ? { reason: safeReason(reason) } : {}),
       at: now().toISOString(),
@@ -318,16 +323,81 @@ export function createNotificationOutbox(options: {
     reason: string;
   }): Promise<void> {
     await serial(async () => {
+      const id = key(
+        "notification-outbox",
+        input.targetId,
+        input.notificationId
+      );
+      if (
+        state!.finished.some((row) => row.id === id) ||
+        state!.entries.some((row) => row.id === id)
+      )
+        return;
       state!.finished.push({
-        id: key("notification-outbox", input.targetId, input.notificationId),
+        id,
         targetId: input.targetId,
         notificationId: input.notificationId,
         outcome: "dropped",
+        skipped: true,
         reason: safeReason(input.reason),
         at: now().toISOString(),
       });
       pruneFinished(state!);
       await persist();
+    });
+  }
+
+  async function history(limit: number): Promise<NotificationDeliveryRecord[]> {
+    return serial(async () => {
+      pruneFinished(state!);
+      const records: NotificationDeliveryRecord[] = state!.entries.map(
+        (entry) => ({
+          id: entry.id,
+          transport: "channel",
+          targetId: entry.targetId,
+          channel: entry.channel.source,
+          eventId: entry.notification.id,
+          at: entry.lastFailureAt ?? entry.createdAt,
+          status: "queued",
+          ...(entry.lastError ? { reason: "retry_pending" } : {}),
+        })
+      );
+      for (const entry of state!.finished) {
+        const skipReason =
+          entry.reason === "rate_limited" ||
+          entry.reason?.startsWith("adapter_missing:");
+        records.push({
+          id: entry.id,
+          transport: "channel",
+          targetId: entry.targetId,
+          channel: entry.channel,
+          eventId: entry.notificationId,
+          at: entry.at,
+          status:
+            entry.outcome === "delivered"
+              ? "accepted"
+              : entry.outcome === "unknown"
+                ? "unknown"
+                : entry.skipped || skipReason
+                  ? "skipped"
+                  : "failed",
+          ...(entry.reason
+            ? {
+                reason: skipReason
+                  ? "routing_skipped"
+                  : entry.outcome === "unknown"
+                    ? "provider_result_unknown"
+                    : "provider_rejected",
+              }
+            : {}),
+        });
+      }
+      return records
+        .sort(
+          (left, right) =>
+            right.at.localeCompare(left.at) || left.id.localeCompare(right.id)
+        )
+        .slice(0, limit);
     });
   }
 
@@ -408,6 +478,7 @@ export function createNotificationOutbox(options: {
   }
 
   return {
+    history,
     enqueue,
     flush,
     pending,
