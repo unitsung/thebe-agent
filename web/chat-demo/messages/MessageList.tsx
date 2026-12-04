@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, type ReactNode } from "react";
 import { AssistantMessage, type ToolStep } from "./AssistantMessage.tsx";
 import { ScrollToBottomContext } from "./scrollContext.ts";
+import { useI18n } from "../../i18n/index.js";
 import { UserMessage, type MessageAttachment } from "./UserMessage.tsx";
 import styles from "./MessageList.module.css";
 
@@ -38,6 +39,7 @@ export const MessageList = ({
   footer: ReactNode;
   onSelectSuggestion?: (item: string) => void;
 }) => {
+  const { t } = useI18n();
   const scrollRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const stickyRef = useRef(true);
@@ -103,12 +105,12 @@ export const MessageList = ({
           ref={scrollRef}
           className={styles.scroll}
           role="log"
-          aria-label="聊天记录"
+          aria-label={t("聊天记录")}
           aria-live="polite"
         >
           <div ref={contentRef} className={styles.column}>
             {loadingHistory ? (
-              <p className={styles.emptyState}>正在读取聊天记录…</p>
+              <p className={styles.emptyState}>{t("正在读取聊天记录…")}</p>
             ) : null}
             {messages.map((message, index) =>
               message.role === "user" ? (

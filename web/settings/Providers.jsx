@@ -1,5 +1,16 @@
 import React, { useEffect, useState } from "react";
-import { Button, Input, Space, Tag, TextArea } from "../semi/index.js";
+import {
+  Banner,
+  Button,
+  Input,
+  Select,
+  Space,
+  Tag,
+  TextArea,
+  Typography,
+} from "../semi/index.js";
+import { useI18n } from "../i18n/index.js";
+import { confirmDialog } from "../semi/confirm.tsx";
 import {
   Feedback,
   Field,
@@ -33,6 +44,7 @@ function safeAuthLink(value) {
 }
 
 function ProviderAuth({ client, provider, onChanged }) {
+  const { t } = useI18n();
   const action = useAction();
   const [key, setKey] = useState("");
   const [code, setCode] = useState("");
@@ -51,7 +63,7 @@ function ProviderAuth({ client, provider, onChanged }) {
     const result = await run(
       () => client.authorizeProvider(id),
       (response) =>
-        response.connected ? "提供商已连接" : "请在提供商网页完成授权"
+        response.connected ? t("提供商已连接") : t("请在提供商网页完成授权")
     );
     if (result.ok) setPending(result.result.pending ? result.result : null);
   }
@@ -60,7 +72,7 @@ function ProviderAuth({ client, provider, onChanged }) {
     event.preventDefault();
     const result = await run(
       () => client.saveProviderApiKey(id, key.trim()),
-      "API 密钥已保存到 Core"
+      t("API 密钥已保存到 Core")
     );
     if (result.ok) setKey("");
   }
@@ -69,7 +81,7 @@ function ProviderAuth({ client, provider, onChanged }) {
     event.preventDefault();
     const result = await run(
       () => client.submitProviderCallback(id, code.trim()),
-      "授权信息已提交"
+      t("授权信息已提交")
     );
     if (result.ok) {
       setPending(null);
@@ -80,18 +92,18 @@ function ProviderAuth({ client, provider, onChanged }) {
   return (
     <Section
       title={provider.displayName || id}
-      actions={<Tag>{providerStatus[authStatus] ?? "状态未知"}</Tag>}
+      actions={<Tag>{t(providerStatus[authStatus] ?? "状态未知")}</Tag>}
     >
       <Feedback message={action.message} error={action.error} />
       {authMethods.includes("apiKey") ? (
         <form className="st-form" onSubmit={saveKey}>
-          <Field label="API 密钥">
+          <Field label={t("API 密钥")}>
             <Input
               mode="password"
               autoComplete="off"
               value={key}
               onChange={setKey}
-              aria-label="API 密钥"
+              aria-label={t("API 密钥")}
             />
           </Field>
           <Button
@@ -99,7 +111,7 @@ function ProviderAuth({ client, provider, onChanged }) {
             loading={action.busy}
             disabled={!key.trim()}
           >
-            保存 API 密钥
+            {t("保存 API 密钥")}
           </Button>
         </form>
       ) : null}
@@ -107,32 +119,32 @@ function ProviderAuth({ client, provider, onChanged }) {
         <div className="st-stack">
           <Space wrap>
             <Button onClick={() => void authorize()} loading={action.busy}>
-              开始 OAuth 登录
+              {t("开始 OAuth 登录")}
             </Button>
             {browserLink ? (
               <a href={browserLink} target="_blank" rel="noopener noreferrer">
-                打开授权页面
+                {t("打开授权页面")}
               </a>
             ) : null}
             {deviceLink ? (
               <a href={deviceLink} target="_blank" rel="noopener noreferrer">
-                打开设备验证页面
+                {t("打开设备验证页面")}
               </a>
             ) : null}
           </Space>
           {deviceLink && pending.deviceCode.userCode ? (
             <p>
-              设备验证码 <code>{pending.deviceCode.userCode}</code>
+              {t("设备验证码")} <code>{pending.deviceCode.userCode}</code>
             </p>
           ) : null}
           {pending?.instructions ? <p>{pending.instructions}</p> : null}
           {authStatus !== "connected" && (pending || oauthPending) ? (
             <form className="st-form" onSubmit={complete}>
-              <Field label="授权回调 URL 或验证码">
+              <Field label={t("授权回调 URL 或验证码")}>
                 <Input
                   value={code}
                   onChange={setCode}
-                  aria-label="授权回调 URL 或验证码"
+                  aria-label={t("授权回调 URL 或验证码")}
                   autoComplete="off"
                 />
               </Field>
@@ -142,35 +154,41 @@ function ProviderAuth({ client, provider, onChanged }) {
                   disabled={!code.trim()}
                   loading={action.busy}
                 >
-                  提交授权信息
+                  {t("提交授权信息")}
                 </Button>
-                <Button onClick={() => void onChanged()}>检查连接</Button>
+                <Button onClick={() => void onChanged()}>
+                  {t("检查连接")}
+                </Button>
               </Space>
             </form>
           ) : null}
         </div>
       ) : (
-        <p>当前运行时的此提供商未开放 OAuth 登录。</p>
+        <p>{t("当前运行时的此提供商未开放 OAuth 登录。")}</p>
       )}
       {authStatus === "connected" || oauthPending ? (
         <Button
           type="danger"
           disabled={action.busy}
           onClick={() => {
-            if (
-              window.confirm(
-                `退出 ${provider.displayName || id} 并移除 Core 保存的凭据？`
-              )
-            ) {
-              void run(() => client.logoutProvider(id), "已退出提供商").then(
-                (result) => {
-                  if (result.ok) setPending(null);
-                }
+            void (async () => {
+              const ok = await confirmDialog({
+                title: t("退出 {name} 并移除 Core 保存的凭据？", {
+                  name: provider.displayName || id,
+                }),
+                okText: t("退出登录"),
+                cancelText: t("取消"),
+              });
+              if (!ok) return;
+              const result = await run(
+                () => client.logoutProvider(id),
+                t("已退出提供商")
               );
-            }
+              if (result.ok) setPending(null);
+            })();
           }}
         >
-          退出登录
+          {t("退出登录")}
         </Button>
       ) : null}
     </Section>
@@ -178,6 +196,7 @@ function ProviderAuth({ client, provider, onChanged }) {
 }
 
 function ProviderEndpoint({ client, id, onChanged }) {
+  const { t } = useI18n();
   const loader = useLoader(async () => {
     if (!id)
       return { providerId: "", baseUrl: "", api: productApis[0], models: [] };
@@ -216,7 +235,7 @@ function ProviderEndpoint({ client, id, onChanged }) {
           models,
           ...(config.name ? { name: config.name } : {}),
         }),
-      "提供商配置已保存"
+      t("提供商配置已保存")
     );
     if (result.ok) {
       setChanges({});
@@ -227,23 +246,23 @@ function ProviderEndpoint({ client, id, onChanged }) {
 
   return (
     <Section
-      title="自定义端点"
+      title={t("自定义端点")}
       actions={
         <Button onClick={() => setExpanded((current) => !current)}>
-          {expanded ? "收起" : "编辑配置"}
+          {expanded ? t("收起") : t("编辑配置")}
         </Button>
       }
     >
       {expanded ? (
         <>
           <Feedback message={action.message} error={action.error} />
-          <Loaded loader={loader} label="提供商配置">
+          <Loaded loader={loader} label={t("提供商配置")}>
             {(config) => (
               <form
                 className="st-form"
                 onSubmit={(event) => void save(event, config)}
               >
-                <Field label="提供商 ID" required>
+                <Field label={t("提供商 ID")} required>
                   <Input
                     value={changes.providerId ?? config.providerId}
                     disabled={Boolean(id)}
@@ -252,27 +271,27 @@ function ProviderEndpoint({ client, id, onChanged }) {
                     }
                   />
                 </Field>
-                <Field label="基本 URL" required>
+                <Field label={t("基本 URL")} required>
                   <Input
                     value={changes.baseUrl ?? config.baseUrl}
                     onChange={(baseUrl) => setChanges({ ...changes, baseUrl })}
                   />
                 </Field>
                 <label className="st-stack">
-                  API 协议
-                  <select
-                    className="workflow-select"
+                  {t("API 协议")}
+                  <Select
+                    style={{ width: "100%" }}
                     value={changes.api ?? config.api}
-                    onChange={(event) =>
-                      setChanges({ ...changes, api: event.target.value })
+                    optionList={productApis.map((api) => ({
+                      value: api,
+                      label: api,
+                    }))}
+                    onChange={(api) =>
+                      setChanges({ ...changes, api: String(api) })
                     }
-                  >
-                    {productApis.map((api) => (
-                      <option key={api}>{api}</option>
-                    ))}
-                  </select>
+                  />
                 </label>
-                <Field label="模型 ID（每行一个）" required>
+                <Field label={t("模型 ID（每行一个）")} required>
                   <TextArea
                     value={
                       changes.modelText ??
@@ -285,26 +304,31 @@ function ProviderEndpoint({ client, id, onChanged }) {
                 </Field>
                 <Space wrap>
                   <Button htmlType="submit" loading={action.busy}>
-                    保存配置
+                    {t("保存配置")}
                   </Button>
                   {id && config.baseUrl ? (
                     <Button
                       type="danger"
                       disabled={action.busy}
                       onClick={() => {
-                        if (!window.confirm(`移除 ${id} 的自定义配置和凭据？`))
-                          return;
-                        void action
-                          .run(
-                            () => client.deleteProviderConfig(id),
-                            "已移除自定义配置"
-                          )
-                          .then((result) => {
-                            if (result.ok) void onChanged("");
+                        void (async () => {
+                          const ok = await confirmDialog({
+                            title: t("移除 {name} 的自定义配置和凭据？", {
+                              name: id,
+                            }),
+                            okText: t("移除配置"),
+                            cancelText: t("取消"),
                           });
+                          if (!ok) return;
+                          const result = await action.run(
+                            () => client.deleteProviderConfig(id),
+                            t("已移除自定义配置")
+                          );
+                          if (result.ok) void onChanged("");
+                        })();
                       }}
                     >
-                      移除配置
+                      {t("移除配置")}
                     </Button>
                   ) : null}
                 </Space>
@@ -317,7 +341,99 @@ function ProviderEndpoint({ client, id, onChanged }) {
   );
 }
 
+const runtimeLabels = {
+  dsh: "DeepSeek Harness",
+  pi: "Pi",
+};
+
+function RuntimeSection({ client }) {
+  const { t } = useI18n();
+  const loader = useLoader(() => client.getRuntime());
+  const action = useAction();
+  const [choice, setChoice] = useState("");
+
+  useEffect(() => {
+    if (loader.data) setChoice(loader.data.configured ?? "default");
+  }, [loader.data]);
+
+  async function save() {
+    const next = choice === "default" ? null : choice;
+    const result = await action.run(async () => {
+      try {
+        await client.setRuntime(next);
+      } catch (error) {
+        // The value is persisted; only the running process keeps the old runtime.
+        if (error?.code !== "restart_required") throw error;
+      }
+    }, t("已保存，重启 Core 后生效"));
+    if (result.ok) await loader.reload();
+  }
+
+  return (
+    <Section
+      title={t("运行时")}
+      hint={t("决定对话由哪个推理循环执行")}
+      actions={
+        <Button onClick={() => void loader.reload()}>{t("刷新")}</Button>
+      }
+    >
+      <Loaded loader={loader} label={t("运行时")}>
+        {(data) => (
+          <div className="st-stack">
+            <p>
+              {t("当前运行时")}：{" "}
+              <Tag color="blue">
+                {runtimeLabels[data.active] ?? data.active}
+              </Tag>
+            </p>
+            {data.source === "env" ? (
+              <Banner
+                fullMode={false}
+                bordered
+                closeIcon={null}
+                type="warning"
+                description={t(
+                  "环境变量 THEBE_RUNTIME 已固定运行时，下面保存的选择不会生效。"
+                )}
+              />
+            ) : null}
+            <label className="st-stack">
+              {t("下次启动使用")}
+              <Select
+                style={{ width: "100%" }}
+                value={choice}
+                optionList={[
+                  { value: "default", label: t("默认（DeepSeek Harness）") },
+                  { value: "dsh", label: "DeepSeek Harness" },
+                  { value: "pi", label: "Pi" },
+                ]}
+                onChange={(next) => setChoice(String(next))}
+              />
+            </label>
+            <div>
+              <Button
+                theme="solid"
+                onClick={() => void save()}
+                loading={action.busy}
+              >
+                {t("保存")}
+              </Button>
+            </div>
+            <Feedback message={action.message} error={action.error} />
+            <Typography.Text type="tertiary" size="small">
+              {t(
+                "DeepSeek Harness 只连接 DeepSeek 官方模型；Pi 支持多家提供商、OAuth 和自定义端点。切换后需要重启 Core，旧会话的历史仍可查看。"
+              )}
+            </Typography.Text>
+          </div>
+        )}
+      </Loaded>
+    </Section>
+  );
+}
+
 export function ProvidersTab({ client }) {
+  const { t } = useI18n();
   const loader = useLoader(async () => {
     const [catalog, health] = await Promise.all([
       client.listProviders(),
@@ -336,37 +452,43 @@ export function ProvidersTab({ client }) {
 
   return (
     <div className="st-stack">
+      <RuntimeSection client={client} />
       <Section
-        title="模型提供商"
-        actions={<Button onClick={() => void loader.reload()}>刷新</Button>}
+        title={t("模型提供商")}
+        actions={
+          <Button onClick={() => void loader.reload()}>{t("刷新")}</Button>
+        }
       >
-        <Loaded loader={loader} label="提供商">
-          {({ runtimeId }) => (
+        <Loaded loader={loader} label={t("提供商")}>
+          {() => (
             <>
-              <p>当前运行时 {runtimeId}</p>
               <label className="st-stack">
-                提供商
-                <select
-                  className="workflow-select"
-                  value={selection}
-                  onChange={(event) => {
-                    setSelection(event.target.value);
+                {t("提供商")}
+                <Select
+                  style={{ width: "100%" }}
+                  placeholder={t("没有可用提供商")}
+                  value={selection || undefined}
+                  disabled={!providers.length}
+                  optionList={providers.map((item) => ({
+                    value: item.id,
+                    label: item.displayName || item.id,
+                  }))}
+                  onChange={(next) => {
+                    setSelection(String(next));
                     setNewEndpoint(false);
                   }}
-                >
-                  {!providers.length ? (
-                    <option value="">没有可用提供商</option>
-                  ) : null}
-                  {providers.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.displayName || item.id}
-                    </option>
-                  ))}
-                </select>
+                />
               </label>
             </>
           )}
         </Loaded>
+        {loader.data && loader.data.runtimeId !== "pi-coding-agent" ? (
+          <Typography.Text type="tertiary" size="small">
+            {t(
+              "当前运行时只支持内置的 DeepSeek 提供商；需要自定义端点或 OAuth 时，请切换到 Pi 运行时。"
+            )}
+          </Typography.Text>
+        ) : null}
       </Section>
       {provider ? (
         <ProviderAuth
@@ -379,7 +501,7 @@ export function ProvidersTab({ client }) {
       {loader.data?.runtimeId === "pi-coding-agent" ? (
         <>
           <Button onClick={() => setNewEndpoint((current) => !current)}>
-            {newEndpoint ? "返回当前端点" : "添加自定义提供商"}
+            {newEndpoint ? t("返回当前端点") : t("添加自定义提供商")}
           </Button>
           <ProviderEndpoint
             key={newEndpoint ? "new" : (provider?.id ?? "custom")}

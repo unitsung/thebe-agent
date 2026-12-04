@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   AgentResponseError,
   settingsSectionState,
-} from "../../../web/agent-client.js";
+} from "../../../web/lib/agent-client.js";
 import {
   REDACTED,
   applyConfigEdits,

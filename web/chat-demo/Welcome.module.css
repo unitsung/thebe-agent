@@ -31,8 +31,13 @@
 }
 
 .noticeWrap,
-.footerWrap {
+.footerWrap,
+.recentWrap {
   width: 100%;
+}
+
+.recentWrap {
+  margin-top: 18px;
 }
 
 @media (max-width: 700px) {

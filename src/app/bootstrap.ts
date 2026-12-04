@@ -31,6 +31,8 @@ import { envLocalCandidates, loadEnvLocal } from "./config/env.ts";
 import { resolveThebeToken } from "../delivery/http/bind.ts";
 import { createTokenVerifier } from "../delivery/http/token-store.ts";
 import { createThebeApp } from "./create.ts";
+import { createForeignSessionReader } from "./foreign-sessions.ts";
+import { createRuntimeSettings } from "./runtime-settings.ts";
 import { createNotificationAdapters } from "./notifications.ts";
 import { loadNotificationChannelConfig } from "../agent/notifications/channel-config.ts";
 import type { ThebeAgent } from "../agent/interface.ts";
@@ -150,7 +152,7 @@ export async function bootstrapThebe(
     failEnv("Missing ARCANE_BASE_URL or ARCANE_API_KEY", fromDir);
   }
 
-  const runtimeName = selectRuntimeName(process.env);
+  const runtimeName = selectRuntimeName(process.env, userConfig.runtime);
   const runtimeBootstrap = selectRuntimeBootstrap(
     runtimeName,
     options?.model,
@@ -167,15 +169,19 @@ export async function bootstrapThebe(
     process.env.THEBE_SESSION_DIR ??
     join(process.env.HOME ?? ".", ".thebe", "sessions");
 
+  const dshSessionRoot =
+    process.env.THEBE_DSH_HOME?.trim() || join(agentDir, "dsh-sessions");
+  const dshProvider =
+    process.env.THEBE_DSH_PROVIDER?.trim() || "deepseek-official";
+  const dshModel = selectDeepSeekHarnessModel(
+    options?.model?.modelId,
+    process.env
+  );
   let runtime: AgentRuntime;
   let mountDshCoreMcp: DeepSeekHarnessRuntime["mountCoreMcp"] | undefined;
   if (runtimeName === "dsh") {
-    const provider =
-      process.env.THEBE_DSH_PROVIDER?.trim() || "deepseek-official";
-    const model = selectDeepSeekHarnessModel(
-      options?.model?.modelId,
-      process.env
-    );
+    const provider = dshProvider;
+    const model = dshModel;
     if (options?.model && options.model.providerId !== provider) {
       throw new Error(
         `THEBE_RUNTIME=dsh requires a ${provider} model, not ${options.model.providerId}.`
@@ -185,8 +191,7 @@ export async function bootstrapThebe(
       await import("../adapters/dsh/runtime.ts");
     const dshRuntime = createDeepSeekHarnessRuntime({
       cwd: workspacePath,
-      sessionRoot:
-        process.env.THEBE_DSH_HOME?.trim() || join(agentDir, "dsh-sessions"),
+      sessionRoot: dshSessionRoot,
       provider,
       model,
       ...(deepseekKey ? { apiKey: deepseekKey } : {}),
@@ -224,6 +229,16 @@ export async function bootstrapThebe(
         };
     }
   }
+
+  const foreignSessionMessages = createForeignSessionReader({
+    activeRuntimeId: runtime.runtimeId,
+    workspacePath,
+    sessionDir,
+    agentDir,
+    dshSessionRoot,
+    dshProvider,
+    dshModel,
+  });
 
   const arcaneEnvironmentId = arcaneEnvironmentIdFromEnv();
   // Container panel first; the Docker Engine API through a restricted proxy is
@@ -284,6 +299,12 @@ export async function bootstrapThebe(
   const app = createThebeApp({
     runtime,
     provider,
+    foreignSessionMessages,
+    runtimeSettings: createRuntimeSettings({
+      configPath: join(configDir, "config.json"),
+      activeRuntimeId: runtime.runtimeId,
+      env: process.env,
+    }),
     version,
     machines: {
       configDir,

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { showToast } from "../base/toastState.ts";
+import { translate } from "../../i18n/index.js";
 
 export type VoiceInputStatus = "idle" | "recording";
 
@@ -54,15 +55,15 @@ function describeSpeechError(code: string): string | null {
       return null;
     case "not-allowed":
     case "service-not-allowed":
-      return "麦克风权限被拒绝，请在浏览器中允许访问麦克风";
+      return translate("麦克风权限被拒绝，请在浏览器中允许访问麦克风");
     case "audio-capture":
-      return "未检测到可用麦克风设备";
+      return translate("未检测到可用麦克风设备");
     case "no-speech":
-      return "未检测到语音内容";
+      return translate("未检测到语音内容");
     case "network":
-      return "语音识别服务暂时不可用";
+      return translate("语音识别服务暂时不可用");
     default:
-      return "语音输入失败，请重试";
+      return translate("语音输入失败，请重试");
   }
 }
 
@@ -80,9 +81,9 @@ export function useVoiceInput(onText: (transcript: string) => void) {
   const secure = typeof window === "undefined" || window.isSecureContext;
   const available = Boolean(ctor && secure);
   const unavailableReason = !secure
-    ? "语音输入需要在 localhost 或 HTTPS 下使用"
+    ? translate("语音输入需要在 localhost 或 HTTPS 下使用")
     : !ctor
-      ? "当前浏览器不支持语音输入"
+      ? translate("当前浏览器不支持语音输入")
       : undefined;
 
   const cleanup = useCallback((abort = false) => {
@@ -179,7 +180,7 @@ export function useVoiceInput(onText: (transcript: string) => void) {
       if (text) {
         onTextRef.current(text);
       } else if (stoppedManuallyRef.current) {
-        showToast("未识别到语音内容");
+        showToast(translate("未识别到语音内容"));
       }
     };
 
@@ -190,7 +191,7 @@ export function useVoiceInput(onText: (transcript: string) => void) {
     } catch {
       recognitionRef.current = null;
       setStatus("idle");
-      showToast("无法启动语音输入，请重试", "error");
+      showToast(translate("无法启动语音输入，请重试"), "error");
     }
   }, [available, cleanup, finish, status, unavailableReason]);
 
@@ -202,7 +203,7 @@ export function useVoiceInput(onText: (transcript: string) => void) {
       const elapsed = Math.floor((Date.now() - startedAt) / 1000);
       setSeconds(elapsed);
       if (elapsed >= 120) {
-        showToast("已达到单次语音输入上限");
+        showToast(translate("已达到单次语音输入上限"));
         finish();
       }
     }, 500);

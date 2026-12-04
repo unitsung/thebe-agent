@@ -268,6 +268,17 @@
   background: var(--dsw-static-blue-50);
 }
 
+.readOnlyBadge {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  color: var(--dsw-alias-label-tertiary);
+  opacity: 0.75;
+}
+
 .runningDot {
   flex-shrink: 0;
   width: 6px;

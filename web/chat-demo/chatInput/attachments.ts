@@ -1,3 +1,5 @@
+import { translate } from "../../i18n/index.js";
+
 export const MAX_ATTACHMENTS = 8;
 export const MAX_ATTACHMENT_BYTES = 2_000_000;
 export const MAX_INLINE_NAMED_BYTES = 12_288;
@@ -257,7 +259,10 @@ export async function prepareDraftAttachment(
   if (!resolvedType) {
     return {
       ok: false,
-      error: `暂不支持 ${file.name}（仅支持图片、纯文本、代码与 JSON 文件）`,
+      error: translate(
+        "暂不支持 {name}（仅支持图片、纯文本、代码与 JSON 文件）",
+        { name: file.name }
+      ),
     };
   }
   const isImage = SUPPORTED_IMAGE_TYPES.has(resolvedType);
@@ -268,7 +273,7 @@ export async function prepareDraftAttachment(
   if (blob.size > MAX_ATTACHMENT_BYTES) {
     return {
       ok: false,
-      error: `${file.name} 超过 2 MB 上限`,
+      error: translate("{name} 超过 2 MB 上限", { name: file.name }),
     };
   }
 
@@ -288,7 +293,7 @@ export async function prepareDraftAttachment(
     ok: true,
     attachment: {
       id: `att-${Date.now()}-${attachmentSeq}`,
-      name: file.name || "未命名文件",
+      name: file.name || translate("未命名文件"),
       size: buffer.byteLength,
       mediaType,
       isImage,

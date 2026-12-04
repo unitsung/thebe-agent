@@ -28,13 +28,16 @@ import TimePicker from "@douyinfe/semi-ui-19/lib/es/timePicker";
 import Tooltip from "@douyinfe/semi-ui-19/lib/es/tooltip";
 import Typography from "@douyinfe/semi-ui-19/lib/es/typography";
 import zh_CN from "@douyinfe/semi-ui-19/lib/es/locale/source/zh_CN";
+import en_US from "@douyinfe/semi-ui-19/lib/es/locale/source/en_US";
 
 import IconActivity from "@douyinfe/semi-icons/lib/es/icons/IconActivity";
 import IconAlertTriangle from "@douyinfe/semi-icons/lib/es/icons/IconAlertTriangle";
 import IconApps from "@douyinfe/semi-icons/lib/es/icons/IconApps";
 import IconArrowDown from "@douyinfe/semi-icons/lib/es/icons/IconArrowDown";
+import IconArrowLeft from "@douyinfe/semi-icons/lib/es/icons/IconArrowLeft";
 import IconArrowUp from "@douyinfe/semi-icons/lib/es/icons/IconArrowUp";
 import IconBolt from "@douyinfe/semi-icons/lib/es/icons/IconBolt";
+import IconBookmark from "@douyinfe/semi-icons/lib/es/icons/IconBookmark";
 import IconCalendar from "@douyinfe/semi-icons/lib/es/icons/IconCalendar";
 import IconCheckList from "@douyinfe/semi-icons/lib/es/icons/IconCheckList";
 import IconClock from "@douyinfe/semi-icons/lib/es/icons/IconClock";
@@ -77,8 +80,10 @@ export {
   IconAlertTriangle,
   IconApps,
   IconArrowDown,
+  IconArrowLeft,
   IconArrowUp,
   IconBolt,
+  IconBookmark,
   IconCalendar,
   IconCheckList,
   IconChevronDown,
@@ -120,5 +125,6 @@ export {
   TimePicker,
   Tooltip,
   Typography,
+  en_US,
   zh_CN,
 };

@@ -80,6 +80,10 @@ export type ThebeAppSend = ThebeAppPrompt;
 export function createThebeApp(options: {
   runtime: AgentRuntime;
   provider: ContainerInfoProvider;
+  /** Reads history owned by a runtime other than the active one; see `CreateThebeAgentOptions`. */
+  foreignSessionMessages?: import("../agent/interface.ts").CreateThebeAgentOptions["foreignSessionMessages"];
+  /** Next-start runtime preference; absent when the host does not persist one. */
+  runtimeSettings?: import("./runtime-settings.ts").RuntimeSettings;
   version?: string;
   token?:
     | string
@@ -462,6 +466,7 @@ export function createThebeApp(options: {
     },
     runtime: options.runtime,
     provider: options.provider,
+    foreignSessionMessages: options.foreignSessionMessages,
     auditPath: options.auditPath,
     agentStoreDir: options.agentStoreDir,
     sources: options.sources,
@@ -624,6 +629,7 @@ export function createThebeApp(options: {
     version: options.version ?? "0.1.0",
     token: options.token,
     agent,
+    runtimeSettings: options.runtimeSettings,
     allowedHosts: options.allowedHosts ?? resolveAllowedHosts("127.0.0.1"),
     deviceRegistry,
     pushIdentity:

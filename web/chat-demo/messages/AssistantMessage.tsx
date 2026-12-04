@@ -9,6 +9,7 @@ import {
   IconWarningOutline16,
 } from "../base/icons.tsx";
 import { Markdown } from "../markdown/Markdown.tsx";
+import { useI18n } from "../../i18n/index.js";
 import { CopyButton } from "./CopyButton.tsx";
 import { splitFollowUps } from "./followUps.ts";
 import styles from "./AssistantMessage.module.css";
@@ -39,6 +40,7 @@ const ProcessTimeline = ({
   streaming: boolean;
   hasAnswer: boolean;
 }) => {
+  const { t } = useI18n();
   const [open, setOpen] = useState(true);
   const toolList = tools ?? [];
   const hasTools = toolList.length > 0;
@@ -48,17 +50,17 @@ const ProcessTimeline = ({
   const thinkingActive = streaming && hasThinking && !hasAnswer && !runningTool;
   const active = streaming && (Boolean(runningTool) || thinkingActive);
 
-  let title = "思考与工具过程";
+  let title = t("思考与工具过程");
   if (runningTool) {
-    title = `正在调用 ${runningTool.name}`;
+    title = t("正在调用 {name}", { name: runningTool.name });
   } else if (thinkingActive) {
-    title = "正在思考…";
+    title = t("正在思考…");
   } else if (hasThinking && hasTools) {
-    title = "思考与工具过程";
+    title = t("思考与工具过程");
   } else if (hasThinking) {
-    title = "已思考";
+    title = t("已思考");
   } else {
-    title = `已调用 ${toolList.length} 个工具`;
+    title = t("已调用 {count} 个工具", { count: toolList.length });
   }
 
   return (
@@ -146,16 +148,16 @@ const ProcessTimeline = ({
                     </span>
                     <span className={styles.stepMeta}>
                       {tool.status === "running"
-                        ? "运行中…"
+                        ? t("运行中…")
                         : tool.status === "error"
-                          ? "调用失败"
-                          : "已完成"}
+                          ? t("调用失败")
+                          : t("已完成")}
                     </span>
                   </div>
                   {output ? (
                     <details className={styles.toolOutputDetails}>
                       <summary className={styles.toolOutputSummary}>
-                        查看输出
+                        {t("查看输出")}
                       </summary>
                       <pre className={styles.toolOutputPre}>{output}</pre>
                     </details>
@@ -191,6 +193,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   notice?: AssistantNotice | null;
   onSelectSuggestion?: (item: string) => void;
 }) {
+  const { t } = useI18n();
   const { visible, items: suggestions } = splitFollowUps(text, { streaming });
   const hasTools = Boolean(tools && tools.length > 0);
   const hasThinking = Boolean(thinking && thinking.trim());
@@ -221,18 +224,18 @@ export const AssistantMessage = memo(function AssistantMessage({
         <div
           className={styles.waiting}
           role="status"
-          aria-label={stopping ? "正在停止回复" : "Thebe 正在回复"}
+          aria-label={stopping ? t("正在停止回复") : t("Thebe 正在回复")}
         >
           {[0, 1, 2].map((index) => (
             <span key={index} className={styles.waitingDot} />
           ))}
           {stopping ? (
-            <span className={styles.stoppingLabel}>正在停止回复…</span>
+            <span className={styles.stoppingLabel}>{t("正在停止回复…")}</span>
           ) : null}
         </div>
       ) : stopping ? (
         <div className={styles.stoppingHint} role="status">
-          正在停止回复…
+          {t("正在停止回复…")}
         </div>
       ) : null}
       {notice ? (
@@ -255,7 +258,11 @@ export const AssistantMessage = memo(function AssistantMessage({
         </div>
       ) : null}
       {!streaming && isLast && suggestions.length > 0 && onSelectSuggestion ? (
-        <div className={styles.suggestions} role="group" aria-label="推荐追问">
+        <div
+          className={styles.suggestions}
+          role="group"
+          aria-label={t("推荐追问")}
+        >
           {suggestions.map((item) => (
             <button
               key={item}

@@ -3,6 +3,7 @@ import {
   Button,
   Card,
   Empty,
+  IconArrowLeft,
   IconPlus,
   IconRefresh,
   Input,
@@ -13,8 +14,9 @@ import {
   Tag,
   TextArea,
   Typography,
-} from "./semi/index.js";
-import { SemiSurface } from "./semi/SemiSurface.jsx";
+} from "../semi/index.js";
+import { SemiSurface } from "../semi/SemiSurface.jsx";
+import { useI18n } from "../i18n/index.js";
 import {
   Feedback,
   Field,
@@ -22,8 +24,8 @@ import {
   Section,
   useAction,
   useLoader,
-} from "./settings/ui.jsx";
-import { formatTimestamp } from "./settings/model.js";
+} from "../settings/ui.jsx";
+import { formatTimestamp } from "../settings/model.js";
 
 const STAGE_META = {
   queued: { label: "排队中", color: "grey" },
@@ -63,6 +65,7 @@ export function Tickets({
   requestedTicket,
   onOpenMainSession,
 }) {
+  const { t } = useI18n();
   const loader = useLoader(() => client.listTickets());
   const action = useAction();
   const [filter, setFilter] = useState("all");
@@ -80,17 +83,23 @@ export function Tickets({
 
   const items = useMemo(() => {
     const raw = loader.data?.tickets ?? [];
-    return raw.filter((item) => {
-      const stage = item.stage ?? item.receipt?.state ?? "";
-      if (filter === "active") return isActiveStage(stage);
-      if (filter === "done") return !isActiveStage(stage);
-      return true;
-    });
+    return raw
+      .filter((item) => {
+        const stage = item.stage ?? item.receipt?.state ?? "";
+        if (filter === "active") return isActiveStage(stage);
+        if (filter === "done") return !isActiveStage(stage);
+        return true;
+      })
+      .sort((a, b) =>
+        (b.execution?.updatedAt ?? b.ticket?.createdAt ?? "").localeCompare(
+          a.execution?.updatedAt ?? a.ticket?.createdAt ?? ""
+        )
+      );
   }, [filter, loader.data]);
 
   async function submitCreate() {
     if (!task.trim()) {
-      action.fail("请填写任务内容");
+      action.fail(t("请填写任务内容"));
       return;
     }
     const text = task.trim();
@@ -109,7 +118,7 @@ export function Tickets({
     const request = createRequest.current;
     const result = await action.run(
       () => client.createTicket(request),
-      "已创建工单"
+      t("已创建工单")
     );
     if (result.ok) {
       createRequest.current = null;
@@ -133,7 +142,7 @@ export function Tickets({
     if (!noteTarget || !noteText.trim()) return;
     const result = await action.run(
       () => client.noteTicket(noteTarget.id, noteText.trim()),
-      "已补充备注"
+      t("已补充备注")
     );
     if (result.ok) {
       setNoteTarget(null);
@@ -146,40 +155,28 @@ export function Tickets({
     <SemiSurface bodyProps={bodyProps} className="panel-scroll">
       <div className="panel-heading">
         <Typography.Title heading={4} component="h2" style={{ margin: 0 }}>
-          工单
+          {t("工单")}
         </Typography.Title>
-        <Space>
-          <Button
-            icon={<IconRefresh />}
-            loading={loader.status === "loading"}
-            onClick={() => void loader.reload()}
-          >
-            刷新
-          </Button>
-          <Button icon={<IconPlus />} onClick={() => setCreateOpen(true)}>
-            直接创建
-          </Button>
-          {onOpenMainSession ? (
-            <Button theme="solid" type="primary" onClick={onOpenMainSession}>
-              在主会话委派
+        {selectedTicket ? null : (
+          <Space>
+            <Button
+              icon={<IconRefresh />}
+              loading={loader.status === "loading"}
+              onClick={() => void loader.reload()}
+            >
+              {t("刷新")}
             </Button>
-          ) : null}
-        </Space>
+            <Button icon={<IconPlus />} onClick={() => setCreateOpen(true)}>
+              {t("直接创建")}
+            </Button>
+            {onOpenMainSession ? (
+              <Button theme="solid" type="primary" onClick={onOpenMainSession}>
+                {t("在主会话委派")}
+              </Button>
+            ) : null}
+          </Space>
+        )}
       </div>
-
-      <RadioGroup
-        type="button"
-        value={filter}
-        onChange={(event) => setFilter(event.target.value)}
-      >
-        {FILTERS.map((opt) => (
-          <Radio key={opt.value} value={opt.value}>
-            {opt.label}
-          </Radio>
-        ))}
-      </RadioGroup>
-
-      <Feedback message={action.message} error={action.error} />
 
       {selectedTicket ? (
         <TicketDetails
@@ -189,158 +186,190 @@ export function Tickets({
           onClose={() => setSelectedTicket("")}
           onChanged={loader.reload}
         />
-      ) : null}
+      ) : (
+        <>
+          <RadioGroup
+            type="button"
+            value={filter}
+            onChange={(event) => setFilter(event.target.value)}
+          >
+            {FILTERS.map((opt) => (
+              <Radio key={opt.value} value={opt.value}>
+                {t(opt.label)}
+              </Radio>
+            ))}
+          </RadioGroup>
 
-      <Loaded loader={loader} label="工单列表">
-        {() =>
-          items.length === 0 ? (
-            <Empty description="暂无工单任务，可点击右上角新建。" />
-          ) : (
-            <div className="st-stack">
-              {items.map((item) => {
-                const ticket = item.ticket ?? item;
-                const stage = item.stage ?? item.receipt?.state ?? "queued";
-                const meta = STAGE_META[stage] ?? {
-                  label: stage || "处理中",
-                  color: "grey",
-                };
-                const controls = item.execution?.controls ?? {};
-                const summary =
-                  item.receipt?.summary ||
-                  item.execution?.currentStep ||
-                  ticket.mandate?.intent ||
-                  "";
-                return (
-                  <Card
-                    key={ticket.id}
-                    headerStyle={{ padding: "12px 16px" }}
-                    bodyStyle={{ padding: "12px 16px" }}
-                    title={
-                      <Space align="center">
-                        <Typography.Text strong>
-                          {ticket.title || ticket.id}
-                        </Typography.Text>
-                        <Tag color={meta.color} type="light" size="small">
-                          {meta.label}
-                        </Tag>
-                      </Space>
-                    }
-                    headerExtraContent={
-                      <Typography.Text type="tertiary" size="small">
-                        {formatTimestamp(
-                          item.execution?.updatedAt || ticket.createdAt
-                        )}
-                      </Typography.Text>
-                    }
-                  >
-                    <div className="st-section-body">
-                      {summary ? (
-                        <Typography.Text type="secondary">
-                          {summary}
-                        </Typography.Text>
-                      ) : null}
-                      {item.receipt?.error ? (
-                        <Typography.Text type="danger" size="small">
-                          {item.receipt.error}
-                        </Typography.Text>
-                      ) : null}
-                      <Space wrap>
-                        <Button
-                          size="small"
-                          onClick={() => setSelectedTicket(ticket.id)}
-                        >
-                          查看详情
-                        </Button>
-                        {controls.pause ? (
-                          <Button
-                            size="small"
-                            disabled={action.busy}
-                            onClick={() =>
-                              void runControl(ticket.id, "pause", "已暂停")
-                            }
-                          >
-                            暂停
-                          </Button>
-                        ) : null}
-                        {controls.resume ? (
-                          <Button
-                            size="small"
-                            theme="solid"
-                            type="primary"
-                            disabled={action.busy}
-                            onClick={() =>
-                              void runControl(ticket.id, "resume", "已恢复")
-                            }
-                          >
-                            恢复
-                          </Button>
-                        ) : null}
-                        {controls.retry || item.canRetry ? (
-                          <Button
-                            size="small"
-                            disabled={action.busy}
-                            onClick={() =>
-                              void runControl(ticket.id, "retry", "已发起重试")
-                            }
-                          >
-                            重试
-                          </Button>
-                        ) : null}
-                        {controls.stop ? (
-                          <Button
-                            size="small"
-                            type="danger"
-                            disabled={action.busy}
-                            onClick={() =>
-                              void runControl(ticket.id, "stop", "已停止")
-                            }
-                          >
-                            停止
-                          </Button>
-                        ) : null}
-                        <Button
-                          size="small"
-                          theme="borderless"
-                          disabled={action.busy}
-                          onClick={() => {
-                            setNoteTarget(ticket);
-                            setNoteText("");
-                          }}
-                        >
-                          补充备注
-                        </Button>
-                      </Space>
-                    </div>
-                  </Card>
-                );
-              })}
-            </div>
-          )
-        }
-      </Loaded>
+          <Feedback message={action.message} error={action.error} />
+
+          <Loaded loader={loader} label={t("工单列表")}>
+            {() =>
+              items.length === 0 ? (
+                <Empty description={t("暂无工单任务，可点击右上角新建。")} />
+              ) : (
+                <div className="st-stack">
+                  {items.map((item) => {
+                    const ticket = item.ticket ?? item;
+                    const stage = item.stage ?? item.receipt?.state ?? "queued";
+                    const meta = STAGE_META[stage] ?? {
+                      label: stage || "处理中",
+                      color: "grey",
+                    };
+                    const controls = item.execution?.controls ?? {};
+                    const summary =
+                      item.receipt?.summary ||
+                      item.execution?.currentStep ||
+                      ticket.mandate?.intent ||
+                      "";
+                    return (
+                      <Card
+                        key={ticket.id}
+                        headerStyle={{ padding: "12px 16px" }}
+                        bodyStyle={{ padding: "12px 16px" }}
+                        title={
+                          <Space align="center">
+                            <Typography.Text strong>
+                              {ticket.title || ticket.id}
+                            </Typography.Text>
+                            <Tag color={meta.color} type="light" size="small">
+                              {t(meta.label)}
+                            </Tag>
+                          </Space>
+                        }
+                        headerExtraContent={
+                          <Typography.Text type="tertiary" size="small">
+                            {formatTimestamp(
+                              item.execution?.updatedAt || ticket.createdAt
+                            )}
+                          </Typography.Text>
+                        }
+                      >
+                        <div className="st-section-body">
+                          {summary ? (
+                            <Typography.Text type="secondary">
+                              {summary}
+                            </Typography.Text>
+                          ) : null}
+                          {item.receipt?.error ? (
+                            <Typography.Text type="danger" size="small">
+                              {item.receipt.error}
+                            </Typography.Text>
+                          ) : null}
+                          <Space wrap>
+                            <Button
+                              size="small"
+                              onClick={() => setSelectedTicket(ticket.id)}
+                            >
+                              {t("查看详情")}
+                            </Button>
+                            {controls.pause ? (
+                              <Button
+                                size="small"
+                                disabled={action.busy}
+                                onClick={() =>
+                                  void runControl(
+                                    ticket.id,
+                                    "pause",
+                                    t("已暂停")
+                                  )
+                                }
+                              >
+                                {t("暂停")}
+                              </Button>
+                            ) : null}
+                            {controls.resume ? (
+                              <Button
+                                size="small"
+                                theme="solid"
+                                type="primary"
+                                disabled={action.busy}
+                                onClick={() =>
+                                  void runControl(
+                                    ticket.id,
+                                    "resume",
+                                    t("已恢复")
+                                  )
+                                }
+                              >
+                                {t("恢复")}
+                              </Button>
+                            ) : null}
+                            {controls.retry || item.canRetry ? (
+                              <Button
+                                size="small"
+                                disabled={action.busy}
+                                onClick={() =>
+                                  void runControl(
+                                    ticket.id,
+                                    "retry",
+                                    t("已发起重试")
+                                  )
+                                }
+                              >
+                                {t("重试")}
+                              </Button>
+                            ) : null}
+                            {controls.stop ? (
+                              <Button
+                                size="small"
+                                type="danger"
+                                disabled={action.busy}
+                                onClick={() =>
+                                  void runControl(
+                                    ticket.id,
+                                    "stop",
+                                    t("已停止")
+                                  )
+                                }
+                              >
+                                {t("停止")}
+                              </Button>
+                            ) : null}
+                            <Button
+                              size="small"
+                              theme="borderless"
+                              disabled={action.busy}
+                              onClick={() => {
+                                setNoteTarget(ticket);
+                                setNoteText("");
+                              }}
+                            >
+                              {t("补充备注")}
+                            </Button>
+                          </Space>
+                        </div>
+                      </Card>
+                    );
+                  })}
+                </div>
+              )
+            }
+          </Loaded>
+        </>
+      )}
 
       <Modal
-        title="新建后台工单"
+        title={t("新建后台工单")}
         visible={createOpen}
         onOk={() => void submitCreate()}
         onCancel={() => setCreateOpen(false)}
-        okText="创建并执行"
-        cancelText="取消"
+        okText={t("创建并执行")}
+        cancelText={t("取消")}
         confirmLoading={action.busy}
       >
         <div className="st-form">
-          <Field label="标题（可选）">
+          <Field label={t("标题（可选）")}>
             <Input
               value={title}
-              placeholder="例如：巡检容器状态"
+              placeholder={t("例如：巡检容器状态")}
               onChange={(next) => setTitle(next)}
             />
           </Field>
-          <Field label="任务说明" required>
+          <Field label={t("任务说明")} required>
             <TextArea
               autosize={{ minRows: 3, maxRows: 8 }}
               value={task}
-              placeholder="描述希望助手在后台持续跟进完成的任务…"
+              placeholder={t("描述希望助手在后台持续跟进完成的任务…")}
               onChange={(next) => setTask(next)}
             />
           </Field>
@@ -348,19 +377,19 @@ export function Tickets({
       </Modal>
 
       <Modal
-        title={`补充备注 · ${noteTarget?.title ?? ""}`}
+        title={t("补充备注 · {title}", { title: noteTarget?.title ?? "" })}
         visible={Boolean(noteTarget)}
         onOk={() => void submitNote()}
         onCancel={() => setNoteTarget(null)}
-        okText="提交备注"
-        cancelText="取消"
+        okText={t("提交备注")}
+        cancelText={t("取消")}
         confirmLoading={action.busy}
       >
-        <Field label="备注内容" required>
+        <Field label={t("备注内容")} required>
           <TextArea
             autosize={{ minRows: 3, maxRows: 6 }}
             value={noteText}
-            placeholder="补充新的上下文或要求…"
+            placeholder={t("补充新的上下文或要求…")}
             onChange={(next) => setNoteText(next)}
           />
         </Field>
@@ -370,6 +399,7 @@ export function Tickets({
 }
 
 function TicketDetails({ client, ticketId, onClose, onChanged }) {
+  const { t } = useI18n();
   const loader = useLoader(() => client.getTicket(ticketId));
   const { setData } = loader;
   const action = useAction();
@@ -402,7 +432,7 @@ function TicketDetails({ client, ticketId, onClose, onChanged }) {
   async function reply(input) {
     const result = await action.run(
       () => client.replyTicket(ticketId, input),
-      "已提交"
+      t("已提交")
     );
     if (result.ok) {
       setAnswer("");
@@ -413,15 +443,15 @@ function TicketDetails({ client, ticketId, onClose, onChanged }) {
 
   return (
     <Section
-      title={loader.data?.ticket.title || "工单详情"}
+      title={loader.data?.ticket.title || t("工单详情")}
       actions={
-        <Button theme="borderless" onClick={onClose}>
-          关闭详情
+        <Button theme="borderless" icon={<IconArrowLeft />} onClick={onClose}>
+          {t("返回列表")}
         </Button>
       }
     >
       <Feedback message={action.message} error={action.error} />
-      <Loaded loader={loader} label="工单详情">
+      <Loaded loader={loader} label={t("工单详情")}>
         {({
           ticket,
           receipt,
@@ -431,9 +461,11 @@ function TicketDetails({ client, ticketId, onClose, onChanged }) {
           pendingPermissions = [],
         }) => (
           <>
-            {stale ? <p role="status">连接中断，正在刷新工单状态…</p> : null}
+            {stale ? (
+              <p role="status">{t("连接中断，正在刷新工单状态…")}</p>
+            ) : null}
             <div>
-              <strong>目标</strong>
+              <strong>{t("目标")}</strong>
               <p className="worker-text">
                 {ticket.mandate?.intent || ticket.title}
               </p>
@@ -446,11 +478,14 @@ function TicketDetails({ client, ticketId, onClose, onChanged }) {
               ) : null}
             </div>
             <div>
-              <strong>进度</strong>
+              <strong>{t("进度")}</strong>
               <p>
-                {STAGE_META[stage]?.label ?? stage}
+                {t(STAGE_META[stage]?.label ?? stage)}
                 {execution?.iteration !== undefined
-                  ? ` · ${execution.iteration} / ${execution.maxIterations} 轮`
+                  ? ` · ${t("{current} / {total} 轮", {
+                      current: execution.iteration,
+                      total: execution.maxIterations,
+                    })}`
                   : ""}
               </p>
               <p className="worker-text">
@@ -462,7 +497,7 @@ function TicketDetails({ client, ticketId, onClose, onChanged }) {
             </div>
             {receipt?.attention ? (
               <div className="st-stack" key={receipt.attention.id}>
-                <strong>需人工处理</strong>
+                <strong>{t("需人工处理")}</strong>
                 <p className="worker-text">{receipt.attention.question}</p>
                 {receipt.attention.kind === "answer" ? (
                   <>
@@ -480,7 +515,7 @@ function TicketDetails({ client, ticketId, onClose, onChanged }) {
                       </Space>
                     ) : null}
                     <TextArea
-                      aria-label="答复工单"
+                      aria-label={t("答复工单")}
                       value={answer}
                       onChange={setAnswer}
                     />
@@ -493,7 +528,7 @@ function TicketDetails({ client, ticketId, onClose, onChanged }) {
                         })
                       }
                     >
-                      提交答复
+                      {t("提交答复")}
                     </Button>
                   </>
                 ) : (
@@ -507,7 +542,7 @@ function TicketDetails({ client, ticketId, onClose, onChanged }) {
                         })
                       }
                     >
-                      接受结果
+                      {t("接受结果")}
                     </Button>
                     <Button
                       type="danger"
@@ -519,7 +554,7 @@ function TicketDetails({ client, ticketId, onClose, onChanged }) {
                         })
                       }
                     >
-                      拒绝结果
+                      {t("拒绝结果")}
                     </Button>
                   </Space>
                 )}
@@ -527,12 +562,16 @@ function TicketDetails({ client, ticketId, onClose, onChanged }) {
             ) : null}
             {receipt?.placementAttention ? (
               <div className="st-stack">
-                <strong>文件放置审批</strong>
+                <strong>{t("文件放置审批")}</strong>
                 <p className="worker-text">
-                  来源 {receipt.placementAttention.source}
+                  {t("来源 {path}", {
+                    path: receipt.placementAttention.source,
+                  })}
                 </p>
                 <p className="worker-text">
-                  目标 {receipt.placementAttention.destination}
+                  {t("目标 {path}", {
+                    path: receipt.placementAttention.destination,
+                  })}
                 </p>
                 <Space>
                   <Button
@@ -544,7 +583,7 @@ function TicketDetails({ client, ticketId, onClose, onChanged }) {
                       })
                     }
                   >
-                    允许放置
+                    {t("允许放置")}
                   </Button>
                   <Button
                     type="danger"
@@ -556,14 +595,14 @@ function TicketDetails({ client, ticketId, onClose, onChanged }) {
                       })
                     }
                   >
-                    拒绝放置
+                    {t("拒绝放置")}
                   </Button>
                 </Space>
               </div>
             ) : null}
             {pendingPermissions.length > 0 ? (
               <div className="st-stack">
-                <strong>待审批</strong>
+                <strong>{t("待审批")}</strong>
                 {pendingPermissions.map((permission) => (
                   <div key={permission.id}>
                     <p>{permission.title || permission.toolName}</p>
@@ -580,7 +619,7 @@ function TicketDetails({ client, ticketId, onClose, onChanged }) {
                           })
                         }
                       >
-                        允许一次
+                        {t("允许一次")}
                       </Button>
                       <Button
                         type="danger"
@@ -592,7 +631,7 @@ function TicketDetails({ client, ticketId, onClose, onChanged }) {
                           })
                         }
                       >
-                        拒绝
+                        {t("拒绝")}
                       </Button>
                     </Space>
                   </div>
@@ -600,16 +639,20 @@ function TicketDetails({ client, ticketId, onClose, onChanged }) {
               </div>
             ) : null}
             <div>
-              <strong>执行指派</strong>
+              <strong>{t("执行指派")}</strong>
               <ul className="worker-log">
                 {(ticket.assignments ?? []).map((item) => (
                   <li key={item.id}>
                     <div>
                       {formatTimestamp(item.createdAt)} ·{" "}
-                      {STAGE_META[item.state]?.label ?? item.state}
+                      {t(STAGE_META[item.state]?.label ?? item.state)}
                     </div>
                     {item.id === assignment?.id ? (
-                      <div>已启动 {assignment.agentRuns} 次执行</div>
+                      <div>
+                        {t("已启动 {count} 次执行", {
+                          count: assignment.agentRuns,
+                        })}
+                      </div>
                     ) : null}
                     {item.endedReason ? <div>{item.endedReason}</div> : null}
                     {item.report ? (
@@ -624,7 +667,7 @@ function TicketDetails({ client, ticketId, onClose, onChanged }) {
             </div>
             {receipt?.report || receipt?.finalReport ? (
               <div>
-                <strong>最新报告</strong>
+                <strong>{t("最新报告")}</strong>
                 <p className="worker-text">
                   {receipt.finalReport ||
                     receipt.report?.summary ||
@@ -638,7 +681,7 @@ function TicketDetails({ client, ticketId, onClose, onChanged }) {
             ) : null}
             {receipt?.placementReport ? (
               <div>
-                <strong>文件放置报告</strong>
+                <strong>{t("文件放置报告")}</strong>
                 <p className="worker-text">
                   {receipt.placementReport.destination} ·{" "}
                   {receipt.placementReport.state}

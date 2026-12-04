@@ -1,6 +1,7 @@
 import clsx from "clsx";
 import { IconMicFill16, IconMicOutline16 } from "../base/icons.tsx";
 import type { VoiceInputStatus } from "./useVoiceInput.ts";
+import { useI18n } from "../../i18n/index.js";
 import styles from "./VoiceButton.module.css";
 
 export const VoiceButton = ({
@@ -16,18 +17,19 @@ export const VoiceButton = ({
   seconds: number;
   onClick: () => void;
 }) => {
+  const { t } = useI18n();
   const recording = status === "recording";
   const label = disabled
-    ? (unavailableReason ?? "当前环境不支持语音输入")
+    ? (unavailableReason ?? t("当前环境不支持语音输入"))
     : recording
-      ? "停止语音输入"
-      : "语音输入";
+      ? t("停止语音输入")
+      : t("语音输入");
 
   return (
     <>
       {recording ? (
         <span className={styles.timer} role="status">
-          录音中 {seconds}s
+          {t("录音中 {seconds}s", { seconds })}
         </span>
       ) : null}
       <button

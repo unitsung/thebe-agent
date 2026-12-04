@@ -1,3 +1,5 @@
+import { translate } from "../i18n/index.js";
+
 const readTimeout = 12_000;
 const mainSessionPath = "/v1/main-session";
 const maxServerMessageLength = 240;
@@ -174,19 +176,25 @@ export class AgentResponseError extends Error {
 export function connectionError(error) {
   switch (error?.status) {
     case 401:
-      return "Core token 无效，请检查后重试。";
+      return translate("Core token 无效，请检查后重试。");
     case 403:
-      return "此 token 无权访问网页端，请使用 Core 的完整访问 token。";
+      return translate(
+        "此 token 无权访问网页端，请使用 Core 的完整访问 token。"
+      );
     case 503:
-      return "Agent 暂时不可用，稍后再试。";
+      return translate("Agent 暂时不可用，稍后再试。");
     default:
-      if (error?.name === "TimeoutError") return "连接超时，请重试。";
+      if (error?.name === "TimeoutError")
+        return translate("连接超时，请重试。");
       if (error instanceof AgentResponseError) {
         return error.serverMessage
-          ? `Agent 返回错误 ${error.status}：${error.serverMessage}`
-          : `Agent 返回错误 ${error.status}。`;
+          ? translate("Agent 返回错误 {status}：{message}", {
+              status: error.status,
+              message: error.serverMessage,
+            })
+          : translate("Agent 返回错误 {status}。", { status: error.status });
       }
-      return "无法连接 Agent，请检查网络后重试。";
+      return translate("无法连接 Agent，请检查网络后重试。");
   }
 }
 
@@ -211,7 +219,7 @@ export function sendError(error) {
       return connectionError(error);
     }
   }
-  return "无法确认消息是否发出。请先刷新历史，再决定是否重发。";
+  return translate("无法确认消息是否发出。请先刷新历史，再决定是否重发。");
 }
 
 export function createSseParser(onEvent) {
@@ -668,6 +676,8 @@ export function createAgentClient(token) {
     putUsageBudget: (dailyTokens) => put("/v1/usage/budget", { dailyTokens }),
     getAgentSettings: () => request("/v1/settings/agent"),
     patchAgentSettings: (input) => patch("/v1/settings/agent", input),
+    getRuntime: () => request("/v1/runtime"),
+    setRuntime: (runtime) => patch("/v1/runtime", { runtime }),
     getPermissionSettings: () => request("/v1/settings/permissions"),
     patchPermissionSettings: (mode) =>
       patch("/v1/settings/permissions", { mode }),

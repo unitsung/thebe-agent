@@ -1,5 +1,6 @@
 import { memo } from "react";
 import { IconCloseFill14, IconFileOutline16 } from "../base/icons.tsx";
+import { useI18n } from "../../i18n/index.js";
 import {
   formatFileSize,
   getExtension,
@@ -14,12 +15,13 @@ export const DraftAttachments = memo(function DraftAttachments({
   items: DraftAttachment[];
   onRemove: (id: string) => void;
 }) {
+  const { t } = useI18n();
   if (items.length === 0) {
     return null;
   }
 
   return (
-    <div className={styles.attachments} aria-label="待发送附件">
+    <div className={styles.attachments} aria-label={t("待发送附件")}>
       {items.map((item) =>
         item.isImage && item.previewUrl ? (
           <div key={item.id} className={styles.attachment} title={item.name}>
@@ -27,7 +29,7 @@ export const DraftAttachments = memo(function DraftAttachments({
             <button
               type="button"
               className={styles.remove}
-              aria-label={`移除 ${item.name}`}
+              aria-label={t("移除 {name}", { name: item.name })}
               onClick={() => onRemove(item.id)}
             >
               <IconCloseFill14 />
@@ -52,7 +54,7 @@ export const DraftAttachments = memo(function DraftAttachments({
             <button
               type="button"
               className={styles.remove}
-              aria-label={`移除 ${item.name}`}
+              aria-label={t("移除 {name}", { name: item.name })}
               onClick={() => onRemove(item.id)}
             >
               <IconCloseFill14 />

@@ -16,6 +16,12 @@ import {
   Tag,
   Typography,
 } from "../semi/index.js";
+import { useI18n } from "../i18n/index.js";
+import {
+  channelFieldLabel,
+  channelLabel,
+  channelText,
+} from "../lib/notification-channels-i18n.js";
 import {
   ConfirmButton,
   Feedback,
@@ -58,6 +64,7 @@ function TargetForm({
   onCancel,
   busy,
 }) {
+  const { locale, t } = useI18n();
   const [form, setForm] = useState(
     initial ?? emptyTargetForm(channels.find((c) => c.available !== false)?.id)
   );
@@ -79,31 +86,44 @@ function TargetForm({
 
   const channelOptions = channels.some((item) => item.id === form.channel)
     ? channels
-    : [...channels, { id: form.channel, label: platformLabel(form.channel) }];
+    : [
+        ...channels,
+        {
+          id: form.channel,
+          label: channelLabel(
+            form.channel,
+            locale,
+            platformLabel(form.channel)
+          ),
+        },
+      ];
+  const channelInfo = channel ? channelText(channel, locale) : null;
 
   return (
     <form
       className="st-form"
       onSubmit={submit}
-      aria-label={existing ? "编辑目标" : "添加目标"}
+      aria-label={existing ? t("编辑目标") : t("添加目标")}
     >
-      <Field label="渠道" required>
+      <Field label={t("渠道")} required>
         <Select
           style={{ width: "100%" }}
           value={form.channel}
           disabled={Boolean(existing)}
           optionList={channelOptions.map((item) => ({
             value: item.id,
-            label: `${item.label ?? platformLabel(item.id)}${item.available === false ? "（未就绪）" : ""}`,
+            label: `${channelText(item, locale).label || platformLabel(item.id)}${
+              item.available === false ? t("（未就绪）") : ""
+            }`,
           }))}
           onChange={(next) =>
             patch({ channel: String(next ?? ""), address: {} })
           }
         />
       </Field>
-      {channel?.description ? (
+      {channelInfo?.description ? (
         <Typography.Text type="tertiary" size="small">
-          {channel.description}
+          {channelInfo.description}
         </Typography.Text>
       ) : null}
       {unavailable ? (
@@ -112,31 +132,33 @@ function TargetForm({
           bordered
           closeIcon={null}
           type="warning"
-          description={`此渠道尚未就绪。${channel.setup ? channel.setup : "请先完成渠道凭据配置。"}`}
+          description={`${t("此渠道尚未就绪。")}${
+            channel.setup ? channel.setup : t("请先完成渠道凭据配置。")
+          }`}
         />
       ) : (
         <>
-          <Field label="名称">
+          <Field label={t("名称")}>
             <Input
               value={form.label}
               maxLength={80}
-              placeholder="例如：我的通知群"
+              placeholder={t("例如：我的通知群")}
               onChange={(next) => patch({ label: next })}
             />
           </Field>
-          <Field label="会话标识" required>
+          <Field label={t("会话标识")} required>
             <Input
               value={form.thread}
               autoComplete="off"
               spellCheck={false}
-              placeholder="目标会话或频道编号"
+              placeholder={t("目标会话或频道编号")}
               onChange={(next) => patch({ thread: next })}
             />
           </Field>
           {(channel?.addressFields ?? []).map((field) => (
             <Field
               key={field.key}
-              label={field.label ?? field.key}
+              label={channelFieldLabel(form.channel, field, locale)}
               required={field.required}
             >
               <Input
@@ -156,14 +178,14 @@ function TargetForm({
             </Field>
           ))}
           <fieldset className="st-fieldset">
-            <legend>通知类别</legend>
+            <legend>{t("通知类别")}</legend>
             <Checkbox
               checked={form.allCategories}
               onChange={(event) =>
                 patch({ allCategories: event.target.checked })
               }
             >
-              全部
+              {t("全部")}
             </Checkbox>
             {CATEGORIES.map(([id, label]) => (
               <Checkbox
@@ -178,23 +200,23 @@ function TargetForm({
                   })
                 }
               >
-                {label}
+                {t(label)}
               </Checkbox>
             ))}
           </fieldset>
-          <Field label="最低优先级">
+          <Field label={t("最低优先级")}>
             <Select
               style={{ width: "100%" }}
               value={form.minPriority}
               optionList={PRIORITIES.map(([id, label]) => ({
                 value: id,
-                label,
+                label: t(label),
               }))}
               onChange={(next) => patch({ minPriority: String(next ?? "") })}
             />
           </Field>
           <fieldset className="st-fieldset">
-            <legend>单独免打扰（可选，留空沿用默认）</legend>
+            <legend>{t("单独免打扰（可选，留空沿用默认）")}</legend>
             <QuietHoursFields
               idPrefix="target-quiet"
               value={form.quiet}
@@ -219,9 +241,9 @@ function TargetForm({
           type="primary"
           disabled={busy || unavailable}
         >
-          {existing ? "保存" : "添加"}
+          {existing ? t("保存") : t("添加")}
         </Button>
-        <Button onClick={onCancel}>取消</Button>
+        <Button onClick={onCancel}>{t("取消")}</Button>
       </div>
     </form>
   );
@@ -235,6 +257,7 @@ function TargetsSection({
   saveSettings,
   action,
 }) {
+  const { locale, t } = useI18n();
   const [editing, setEditing] = useState(null);
   const [testNote, setTestNote] = useState(null);
   const [testing, setTesting] = useState("");
@@ -268,8 +291,8 @@ function TargetsSection({
 
   return (
     <Section
-      title="投递目标"
-      hint="配置接收重要提醒的外部目标。"
+      title={t("投递目标")}
+      hint={t("配置接收重要提醒的外部目标。")}
       actions={
         <Button
           theme="solid"
@@ -278,25 +301,36 @@ function TargetsSection({
           icon={<IconPlus />}
           onClick={() => setEditing("new")}
         >
-          添加目标
+          {t("添加目标")}
         </Button>
       }
     >
-      {targets.length === 0 ? <Empty description="还没有投递目标。" /> : null}
+      {targets.length === 0 ? (
+        <Empty description={t("还没有投递目标。")} />
+      ) : null}
       {targets.length > 0 ? (
         <ul className="st-list">
           {targets.map((target) => {
             const info = statusById.get(target.id);
-            const channelLabel =
-              catalog.find((c) => c.id === target.channel?.source)?.label ??
-              platformLabel(target.channel?.source);
+            const catalogEntry = catalog.find(
+              (c) => c.id === target.channel?.source
+            );
+            const channelName = catalogEntry
+              ? channelText(catalogEntry, locale).label
+              : channelLabel(
+                  target.channel?.source,
+                  locale,
+                  platformLabel(target.channel?.source)
+                );
             return (
               <li key={target.id} className="st-item">
                 <div className="st-item-main">
                   <div className="st-item-title">
                     <Switch
                       checked={target.enabled !== false}
-                      label={`启用 ${target.label || target.id}`}
+                      label={t("启用 {name}", {
+                        name: target.label || target.id,
+                      })}
                       disabled={action.busy}
                       onChange={(enabled) =>
                         save(
@@ -308,11 +342,11 @@ function TargetsSection({
                     />
                     <strong>{target.label || target.id}</strong>
                     <Tag color="blue" type="light" size="small">
-                      {channelLabel}
+                      {channelName}
                     </Tag>
                     {target.enabled === false ? (
                       <Tag color="grey" type="light" size="small">
-                        已停用
+                        {t("已停用")}
                       </Tag>
                     ) : null}
                   </div>
@@ -320,7 +354,9 @@ function TargetsSection({
                     {categoriesSummary(target.categories)} ·{" "}
                     {priorityLabel(target.minPriority)}
                     {target.quietHours
-                      ? ` · 免打扰 ${formatQuietHours(target.quietHours)}`
+                      ? ` · ${t("免打扰 {hours}", {
+                          hours: formatQuietHours(target.quietHours),
+                        })}`
                       : ""}
                   </Typography.Text>
                   <p className="st-muted st-mono">
@@ -331,7 +367,9 @@ function TargetsSection({
                   </p>
                   {info?.lastSentAt ? (
                     <Typography.Text type="tertiary" size="small" component="p">
-                      上次发送 {formatTimestamp(info.lastSentAt)}
+                      {t("上次发送 {time}", {
+                        time: formatTimestamp(info.lastSentAt),
+                      })}
                     </Typography.Text>
                   ) : null}
                   {info?.lastError ? (
@@ -340,9 +378,13 @@ function TargetsSection({
                       bordered
                       closeIcon={null}
                       type="danger"
-                      description={`上次错误：${info.lastError}${
+                      description={`${t("上次错误：{error}", {
+                        error: info.lastError,
+                      })}${
                         info.lastFailureAt
-                          ? `（${formatTimestamp(info.lastFailureAt)}）`
+                          ? t("（{time}）", {
+                              time: formatTimestamp(info.lastFailureAt),
+                            })
                           : ""
                       }`}
                     />
@@ -367,18 +409,18 @@ function TargetsSection({
                     disabled={action.busy || testing === target.id}
                     onClick={() => test(target)}
                   >
-                    {testing === target.id ? "发送中…" : "测试发送"}
+                    {testing === target.id ? t("发送中…") : t("测试发送")}
                   </Button>
                   <Button
                     size="small"
                     icon={<IconEdit />}
                     onClick={() => setEditing(target.id)}
                   >
-                    编辑
+                    {t("编辑")}
                   </Button>
                   <ConfirmButton
-                    label="删除"
-                    confirmLabel="确认删除"
+                    label={t("删除")}
+                    confirmLabel={t("确认删除")}
                     disabled={action.busy}
                     onConfirm={() =>
                       save(targets.filter((t) => t.id !== target.id))
@@ -392,14 +434,14 @@ function TargetsSection({
       ) : null}
 
       <Modal
-        title={editingTarget ? "编辑投递目标" : "添加投递目标"}
+        title={editingTarget ? t("编辑投递目标") : t("添加投递目标")}
         visible={Boolean(editing)}
         footer={null}
         width={560}
         onCancel={() => setEditing(null)}
       >
         {editing ? (
-          <Loaded loader={channels} label="渠道目录">
+          <Loaded loader={channels} label={t("渠道目录")}>
             {(list) => (
               <TargetForm
                 key={editing}
@@ -428,6 +470,7 @@ function TargetsSection({
 }
 
 function LimitsSection({ settings, saveSettings, action }) {
+  const { t } = useI18n();
   const [quiet, setQuiet] = useState(
     quietHoursToInput(settings.defaultQuietHours)
   );
@@ -438,16 +481,19 @@ function LimitsSection({ settings, saveSettings, action }) {
     if (!parsed.ok) return action.fail(parsed.error);
     const limit = Number(rate);
     if (!/^\d+$/.test(rate.trim()) || !Number.isSafeInteger(limit)) {
-      return action.fail("每小时限流需为非负整数");
+      return action.fail(t("每小时限流需为非负整数"));
     }
     const next = { ...settings, rateLimitPerHour: limit, ...overrides };
     delete next.defaultQuietHours;
     if (parsed.value) next.defaultQuietHours = parsed.value;
-    await saveSettings(next, "已保存");
+    await saveSettings(next, t("已保存"));
   }
 
   return (
-    <Section title="免打扰与限流" hint="默认免打扰时段对未单独设置的目标生效。">
+    <Section
+      title={t("免打扰与限流")}
+      hint={t("默认免打扰时段对未单独设置的目标生效。")}
+    >
       <form
         className="st-form"
         onSubmit={(event) => {
@@ -465,21 +511,21 @@ function LimitsSection({ settings, saveSettings, action }) {
             size="small"
             onClick={() => setQuiet({ start: "", end: "", timeZone: "" })}
           >
-            关闭免打扰
+            {t("关闭免打扰")}
           </Button>
         </div>
         <div className="st-inline">
           <Switch
             checked={settings.criticalBypassesQuietHours !== false}
-            label="紧急通知不受免打扰限制"
+            label={t("紧急通知不受免打扰限制")}
             disabled={action.busy}
             onChange={(value) =>
               void save({ criticalBypassesQuietHours: value })
             }
           />
-          <span>紧急通知不受免打扰限制</span>
+          <span>{t("紧急通知不受免打扰限制")}</span>
         </div>
-        <Field label="每小时限流（每个目标，0 为不限）">
+        <Field label={t("每小时限流（每个目标，0 为不限）")}>
           <Input
             type="number"
             min="0"
@@ -496,7 +542,7 @@ function LimitsSection({ settings, saveSettings, action }) {
             type="primary"
             disabled={action.busy}
           >
-            保存
+            {t("保存")}
           </Button>
         </div>
       </form>
@@ -505,6 +551,7 @@ function LimitsSection({ settings, saveSettings, action }) {
 }
 
 function ConfigSection({ client }) {
+  const { t } = useI18n();
   const loader = useLoader(() => client.getNotificationConfig());
   const action = useAction();
   const [edits, setEdits] = useState({});
@@ -513,7 +560,7 @@ function ConfigSection({ client }) {
     const next = applyConfigEdits(config, edits);
     const result = await action.run(
       () => client.putNotificationConfig(next),
-      "已保存"
+      t("已保存")
     );
     if (result.ok) {
       setEdits({});
@@ -522,7 +569,7 @@ function ConfigSection({ client }) {
   }
 
   return (
-    <Loaded loader={loader} label="渠道凭据">
+    <Loaded loader={loader} label={t("渠道凭据")}>
       {(data) => (
         <form
           className="st-form"
@@ -567,7 +614,7 @@ function ConfigSection({ client }) {
                     extra={
                       configured ? (
                         <Tag color="green" type="light" size="small">
-                          已配置
+                          {t("已配置")}
                         </Tag>
                       ) : null
                     }
@@ -582,7 +629,9 @@ function ConfigSection({ client }) {
                       }
                       value={value}
                       placeholder={
-                        configured ? "已配置，留空则不修改" : field.placeholder
+                        configured
+                          ? t("已配置，留空则不修改")
+                          : field.placeholder
                       }
                       autoComplete="off"
                       spellCheck={false}
@@ -600,7 +649,7 @@ function ConfigSection({ client }) {
               type="primary"
               disabled={action.busy || Object.keys(edits).length === 0}
             >
-              保存凭据
+              {t("保存凭据")}
             </Button>
           </div>
           <Feedback message={action.message} error={action.error} />
@@ -615,6 +664,7 @@ export function PushQuietHours({ client }) {
 }
 
 function DevicesSection({ client, quietOnly = false }) {
+  const { t } = useI18n();
   const quietLoader = useLoader(() => client.getQuietHours());
   const devices = useLoader(() => client.listDevices());
   const identity = useLoader(() => client.getPushIdentity());
@@ -626,7 +676,7 @@ function DevicesSection({ client, quietOnly = false }) {
   async function saveQuiet(value) {
     const result = await action.run(
       () => client.putQuietHours(value),
-      "已保存"
+      t("已保存")
     );
     if (result.ok) {
       quietLoader.setData(
@@ -646,13 +696,16 @@ function DevicesSection({ client, quietOnly = false }) {
   }
 
   async function remove(id) {
-    const result = await action.run(() => client.deleteDevice(id), "已移除");
+    const result = await action.run(() => client.deleteDevice(id), t("已移除"));
     if (result.ok) void devices.reload();
   }
 
   return (
-    <Section title="设备推送" hint="管理已绑定设备的共享推送免打扰策略。">
-      <Loaded loader={quietLoader} label="推送免打扰">
+    <Section
+      title={t("设备推送")}
+      hint={t("管理已绑定设备的共享推送免打扰策略。")}
+    >
+      <Loaded loader={quietLoader} label={t("推送免打扰")}>
         {() => (
           <form className="st-form" onSubmit={submitQuiet}>
             <QuietHoursFields
@@ -667,13 +720,13 @@ function DevicesSection({ client, quietOnly = false }) {
                 type="primary"
                 disabled={action.busy}
               >
-                保存
+                {t("保存")}
               </Button>
               <Button
                 disabled={action.busy}
                 onClick={() => void saveQuiet(null)}
               >
-                关闭
+                {t("关闭")}
               </Button>
             </div>
           </form>
@@ -683,13 +736,13 @@ function DevicesSection({ client, quietOnly = false }) {
       {!quietOnly ? (
         <>
           <Typography.Title heading={6} component="h4" className="st-subhead">
-            已注册设备
+            {t("已注册设备")}
           </Typography.Title>
-          <Loaded loader={devices} label="设备列表">
+          <Loaded loader={devices} label={t("设备列表")}>
             {(data) => {
               const list = data.devices ?? [];
               if (list.length === 0) {
-                return <Empty description="没有已注册的设备。" />;
+                return <Empty description={t("没有已注册的设备。")} />;
               }
               return (
                 <ul className="st-list">
@@ -710,17 +763,23 @@ function DevicesSection({ client, quietOnly = false }) {
                           component="p"
                         >
                           {(device.categories ?? []).length
-                            ? `类别：${device.categories.map(categoryLabel).join("、")}`
-                            : "类别：默认"}
+                            ? t("类别：{categories}", {
+                                categories: device.categories
+                                  .map(categoryLabel)
+                                  .join(t("、")),
+                              })
+                            : t("类别：默认")}
                           {device.updatedAt
-                            ? ` · 更新于 ${formatTimestamp(device.updatedAt)}`
+                            ? ` · ${t("更新于 {time}", {
+                                time: formatTimestamp(device.updatedAt),
+                              })}`
                             : ""}
                         </Typography.Text>
                       </div>
                       <div className="st-item-actions">
                         <ConfirmButton
-                          label="移除"
-                          confirmLabel="确认移除"
+                          label={t("移除")}
+                          confirmLabel={t("确认移除")}
                           disabled={action.busy}
                           onConfirm={() => remove(device.registrationId)}
                         />
@@ -731,26 +790,26 @@ function DevicesSection({ client, quietOnly = false }) {
               );
             }}
           </Loaded>
-          <Loaded loader={identity} label="推送身份">
+          <Loaded loader={identity} label={t("推送身份")}>
             {(data) => (
               <div className="st-inline">
                 <Typography.Text type="tertiary" size="small">
-                  推送服务：
+                  {t("推送服务：")}
                 </Typography.Text>
                 <Tag
                   color={data.available ? "green" : "grey"}
                   type="light"
                   size="small"
                 >
-                  {data.available ? "可用" : "不可用"}
-                  {data.pairingRequired ? "（需要配对）" : ""}
+                  {data.available ? t("可用") : t("不可用")}
+                  {data.pairingRequired ? t("（需要配对）") : ""}
                 </Tag>
               </div>
             )}
           </Loaded>
           {health.status === "ready" && health.data?.push ? (
             <Collapse>
-              <Collapse.Panel header="推送服务详情" itemKey="push-status">
+              <Collapse.Panel header={t("推送服务详情")} itemKey="push-status">
                 <Descriptions
                   align="left"
                   data={Object.entries(health.data.push).map(
@@ -770,8 +829,9 @@ function DevicesSection({ client, quietOnly = false }) {
 }
 
 function QueueSection({ status }) {
+  const { t } = useI18n();
   return (
-    <Loaded loader={status} label="队列状态">
+    <Loaded loader={status} label={t("队列状态")}>
       {(data) => (
         <div className="st-section-body">
           <div className="st-actions">
@@ -780,16 +840,16 @@ function QueueSection({ status }) {
               icon={<IconRefresh />}
               onClick={() => void status.reload()}
             >
-              刷新队列
+              {t("刷新队列")}
             </Button>
           </div>
           <Descriptions
             row
             size="small"
             data={[
-              { key: "待发送", value: data.pending ?? 0 },
-              { key: "已丢弃", value: data.dropped ?? 0 },
-              { key: "结果未知", value: data.unknown ?? 0 },
+              { key: t("待发送"), value: data.pending ?? 0 },
+              { key: t("已丢弃"), value: data.dropped ?? 0 },
+              { key: t("结果未知"), value: data.unknown ?? 0 },
             ]}
           />
           {data.lastError ? (
@@ -798,9 +858,13 @@ function QueueSection({ status }) {
               bordered
               closeIcon={null}
               type="danger"
-              description={`最近错误：${data.lastError}${
+              description={`${t("最近错误：{error}", {
+                error: data.lastError,
+              })}${
                 data.lastFailureAt
-                  ? `（${formatTimestamp(data.lastFailureAt)}）`
+                  ? t("（{time}）", {
+                      time: formatTimestamp(data.lastFailureAt),
+                    })
                   : ""
               }`}
             />
@@ -812,6 +876,7 @@ function QueueSection({ status }) {
 }
 
 export function PushTab({ client, channelsOnly = false }) {
+  const { t } = useI18n();
   const settings = useLoader(() =>
     client.getNotificationSettings().then((r) => r.settings)
   );
@@ -834,7 +899,7 @@ export function PushTab({ client, channelsOnly = false }) {
   return (
     <div className="st-stack">
       <Feedback message={action.message} error={action.error} />
-      <Loaded loader={settings} label="通知设置">
+      <Loaded loader={settings} label={t("通知设置")}>
         {(data) => (
           <>
             <TargetsSection
@@ -856,10 +921,10 @@ export function PushTab({ client, channelsOnly = false }) {
       </Loaded>
       {!channelsOnly ? <DevicesSection client={client} /> : null}
       <Collapse>
-        <Collapse.Panel header="渠道凭据配置" itemKey="config">
+        <Collapse.Panel header={t("渠道凭据配置")} itemKey="config">
           <ConfigSection client={client} />
         </Collapse.Panel>
-        <Collapse.Panel header="投递队列状态" itemKey="queue">
+        <Collapse.Panel header={t("投递队列状态")} itemKey="queue">
           <QueueSection status={status} />
         </Collapse.Panel>
       </Collapse>

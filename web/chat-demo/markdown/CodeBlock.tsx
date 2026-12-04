@@ -3,6 +3,7 @@ import Prism from "prismjs";
 import { copyText } from "../base/clipboard.ts";
 import { IconCheckOutline16, IconCopyOutline16 } from "../base/icons.tsx";
 import { showToast } from "../base/toastState.ts";
+import { useI18n } from "../../i18n/index.js";
 import {
   getHighlightLang,
   isHighlightLoaded,
@@ -17,6 +18,7 @@ const CodeInfoRow = ({
   code: string;
   infostring: string;
 }) => {
+  const { t } = useI18n();
   const [copied, setCopied] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
@@ -30,7 +32,7 @@ const CodeInfoRow = ({
         className={styles.button}
         onClick={async () => {
           if (!(await copyText(code))) {
-            showToast("复制失败", "error");
+            showToast(t("复制失败"), "error");
             return;
           }
           setCopied(true);
@@ -39,7 +41,7 @@ const CodeInfoRow = ({
         }}
       >
         {copied ? <IconCheckOutline16 /> : <IconCopyOutline16 />}
-        <span>{copied ? "已复制" : "复制"}</span>
+        <span>{copied ? t("已复制") : t("复制")}</span>
       </button>
     </div>
   );

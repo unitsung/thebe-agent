@@ -10,9 +10,10 @@ import {
   Tag,
   TextArea,
   Typography,
-} from "./semi/index.js";
-import { SemiSurface } from "./semi/SemiSurface.jsx";
-import { formatTimestamp } from "./settings/model.js";
+} from "../semi/index.js";
+import { SemiSurface } from "../semi/SemiSurface.jsx";
+import { useI18n } from "../i18n/index.js";
+import { formatTimestamp } from "../settings/model.js";
 import {
   Feedback,
   Field,
@@ -20,8 +21,8 @@ import {
   Section,
   useAction,
   useLoader,
-} from "./settings/ui.jsx";
-import "./machine-services.css";
+} from "../settings/ui.jsx";
+import "../styles/machine-services.css";
 
 const SOURCES = { env: "环境变量", config: "Core 配置", unknown: "来源未知" };
 const KINDS = {
@@ -51,6 +52,7 @@ const STATUSES = {
 };
 
 export function Machines({ client, bodyProps, onOpenMcp }) {
+  const { t } = useI18n();
   const loader = useLoader(() => client.listMachineServices());
   const action = useAction();
   const [assigning, setAssigning] = useState(null);
@@ -81,7 +83,7 @@ export function Machines({ client, bodyProps, onOpenMcp }) {
   async function assign() {
     const result = await action.run(
       () => client.assignMachineService(assigning.id, assigning.name),
-      "已保存机器名称"
+      t("已保存机器名称")
     );
     if (result.ok) {
       setAssigning(null);
@@ -92,7 +94,7 @@ export function Machines({ client, bodyProps, onOpenMcp }) {
   async function toggleMcp(service) {
     const result = await action.run(
       () => client.setMcpServerEnabled(service.integrationId, service.disabled),
-      service.disabled ? "已启用 MCP" : "已停用 MCP"
+      service.disabled ? t("已启用 MCP") : t("已停用 MCP")
     );
     if (result.ok) await loader.reload();
   }
@@ -104,28 +106,30 @@ export function Machines({ client, bodyProps, onOpenMcp }) {
     >
       <div className="panel-heading">
         <Typography.Title heading={4} component="h2" style={{ margin: 0 }}>
-          机器与服务
+          {t("机器与服务")}
         </Typography.Title>
         <Space wrap>
-          <Button onClick={() => setStorageId("")}>添加存储</Button>
-          {onOpenMcp ? <Button onClick={onOpenMcp}>管理 MCP</Button> : null}
+          <Button onClick={() => setStorageId("")}>{t("添加存储")}</Button>
+          {onOpenMcp ? (
+            <Button onClick={onOpenMcp}>{t("管理 MCP")}</Button>
+          ) : null}
           <Button
             icon={<IconRefresh />}
             loading={loader.status === "loading"}
             onClick={() => void loader.reload()}
           >
-            刷新列表
+            {t("刷新列表")}
           </Button>
         </Space>
       </div>
       <Feedback error={action.error} message={action.message} />
-      <Loaded loader={loader} label="机器与服务">
+      <Loaded loader={loader} label={t("机器与服务")}>
         {() =>
           groupNames.length ? (
             groupNames.map((name) => (
               <Section
                 key={name === null ? "unassigned" : `machine:${name}`}
-                title={name ?? "未分组的服务"}
+                title={name ?? t("未分组的服务")}
               >
                 {groups.get(name).map((service) => (
                   <ServiceRow
@@ -147,23 +151,25 @@ export function Machines({ client, bodyProps, onOpenMcp }) {
               </Section>
             ))
           ) : (
-            <Empty description="Core 还没有配置容器、MCP、OpenAPI 或存储连接。" />
+            <Empty
+              description={t("Core 还没有配置容器、MCP、OpenAPI 或存储连接。")}
+            />
           )
         }
       </Loaded>
       {assigning ? (
         <Modal
           visible
-          title="设置机器名称"
-          okText="保存"
-          cancelText="取消"
+          title={t("设置机器名称")}
+          okText={t("保存")}
+          cancelText={t("取消")}
           confirmLoading={action.busy}
           onOk={() => void assign()}
           onCancel={() => setAssigning(null)}
         >
           <Field
-            label="机器名称"
-            hint="同一台机器上的服务可使用相同名称。留空取消分组。"
+            label={t("机器名称")}
+            hint={t("同一台机器上的服务可使用相同名称。留空取消分组。")}
           >
             <Input
               maxLength={80}
@@ -198,33 +204,36 @@ function ServiceRow({
   onToggleMcp,
   onEditStorage,
 }) {
+  const { t } = useI18n();
   const { kind, check } = service;
   const status = service.disabled ? "disabled" : (check?.status ?? "unchecked");
   const [label, color] = STATUSES[status] ?? STATUSES.unchecked;
   const title =
-    kind === "containers" ? CONNECTIONS[service.via] : service.integrationId;
+    kind === "containers" ? t(CONNECTIONS[service.via]) : service.integrationId;
   return (
     <article className="machine-service">
       <div className="machine-service-top">
         <Space wrap>
           <Typography.Text strong>{title}</Typography.Text>
-          <Tag type="light">{KINDS[kind]}</Tag>
+          <Tag type="light">{t(KINDS[kind])}</Tag>
           <Tag type="light" color={color}>
-            {kind === "openapi" && status === "online" ? "API 文档可读" : label}
+            {kind === "openapi" && status === "online"
+              ? t("API 文档可读")
+              : t(label)}
           </Tag>
         </Space>
         <Space wrap>
           <Button size="small" onClick={onAssign} disabled={busy}>
-            设置机器
+            {t("设置机器")}
           </Button>
           {kind === "mcp" ? (
             <Button size="small" onClick={onToggleMcp} disabled={busy}>
-              {service.disabled ? "启用" : "停用"}
+              {service.disabled ? t("启用") : t("停用")}
             </Button>
           ) : null}
           {kind === "storage" && service.source === "config" ? (
             <Button size="small" onClick={onEditStorage} disabled={busy}>
-              编辑
+              {t("编辑")}
             </Button>
           ) : null}
           {service.canCheck ? (
@@ -234,31 +243,33 @@ function ServiceRow({
               loading={checking}
               disabled={busy}
             >
-              检查
+              {t("检查")}
             </Button>
           ) : null}
         </Space>
       </div>
       <dl className="machine-service-meta">
         <div>
-          <dt>连接</dt>
-          <dd>{CONNECTIONS[service.via] ?? service.via}</dd>
+          <dt>{t("连接")}</dt>
+          <dd>{t(CONNECTIONS[service.via] ?? service.via)}</dd>
         </div>
         <div>
-          <dt>配置来源</dt>
+          <dt>{t("配置来源")}</dt>
           <dd>
-            {SOURCES[service.source]}
-            {service.restartRequired ? "（修改后重启 Core）" : ""}
+            {t(SOURCES[service.source])}
+            {service.restartRequired ? t("（修改后重启 Core）") : ""}
           </dd>
         </div>
         <div>
-          <dt>最近检查</dt>
+          <dt>{t("最近检查")}</dt>
           <dd>{check ? formatTimestamp(check.checkedAt) : "—"}</dd>
         </div>
       </dl>
       {Array.isArray(check?.containers) ? (
         <details>
-          <summary>容器（{check.containers.length}）</summary>
+          <summary>
+            {t("容器（{count}）", { count: check.containers.length })}
+          </summary>
           <ul>
             {check.containers.map((container) => (
               <li key={container.id}>
@@ -271,14 +282,18 @@ function ServiceRow({
       ) : null}
       {typeof check?.entryCount === "number" ? (
         <Typography.Text type="tertiary" size="small">
-          根目录 {check.entryCount} 个条目
+          {t("根目录 {count} 个条目", { count: check.entryCount })}
         </Typography.Text>
       ) : null}
       {check?.capabilities?.length ? (
         <details>
           <summary>
-            {kind === "openapi" ? "已发现操作" : "可用能力"}（
-            {check.operationCount ?? check.capabilities.length}）
+            {t(
+              kind === "openapi"
+                ? "已发现操作（{count}）"
+                : "可用能力（{count}）",
+              { count: check.operationCount ?? check.capabilities.length }
+            )}
           </summary>
           <ul>
             {check.capabilities.map((capability) => (
@@ -294,6 +309,7 @@ function ServiceRow({
 }
 
 function StorageEditor({ client, id, onClose, onSaved }) {
+  const { t } = useI18n();
   const loader = useLoader(() => client.getStorageSettings());
   const action = useAction();
   const [draft, setDraft] = useState(null);
@@ -334,7 +350,7 @@ function StorageEditor({ client, id, onClose, onSaved }) {
     }
     const current = loader.data;
     if (!id && current.backends.some((item) => item.id === backend.id)) {
-      action.fail("该存储标识已存在。");
+      action.fail(t("该存储标识已存在。"));
       return;
     }
     const backends = id
@@ -351,47 +367,53 @@ function StorageEditor({ client, id, onClose, onSaved }) {
   return (
     <Modal
       visible
-      title={id ? "编辑存储" : "添加存储"}
-      okText="保存"
-      cancelText="取消"
+      title={id ? t("编辑存储") : t("添加存储")}
+      okText={t("保存")}
+      cancelText={t("取消")}
       confirmLoading={action.busy}
       okButtonProps={{ disabled: !canSave }}
       onCancel={onClose}
       onOk={() => void save()}
     >
-      <Loaded loader={loader} label="存储配置">
+      <Loaded loader={loader} label={t("存储配置")}>
         {(data) => {
           if (data.source === "env")
             return (
               <p>
-                此 Core 使用环境变量提供存储。请在部署配置中修改后重启 Core。
+                {t(
+                  "此 Core 使用环境变量提供存储。请在部署配置中修改后重启 Core。"
+                )}
               </p>
             );
           if (data.issues?.length)
-            return <p>Core 存储配置含有无效项目。请先修复 Core 配置再保存。</p>;
-          if (id && !original) return <p>此存储连接已移除。</p>;
+            return (
+              <p>
+                {t("Core 存储配置含有无效项目。请先修复 Core 配置再保存。")}
+              </p>
+            );
+          if (id && !original) return <p>{t("此存储连接已移除。")}</p>;
           return (
             <div className="st-form">
-              <Field label="标识" required>
+              <Field label={t("标识")} required>
                 <Input
                   value={form.id}
                   disabled={Boolean(id)}
                   onChange={(value) => edit("id", value)}
                 />
               </Field>
-              <Field label="类型">
+              <Field label={t("类型")}>
                 <Select
                   value={form.type}
                   disabled={Boolean(id)}
                   onChange={(value) => edit("type", value)}
                   optionList={["local", "openlist", "webdav"].map((value) => ({
                     value,
-                    label: CONNECTIONS[value],
+                    label: t(CONNECTIONS[value]),
                   }))}
                 />
               </Field>
               {form.type === "local" ? (
-                <Field label="Core 上的绝对目录，每行一个" required>
+                <Field label={t("Core 上的绝对目录，每行一个")} required>
                   <TextArea
                     rows={3}
                     value={form.roots}
@@ -400,7 +422,7 @@ function StorageEditor({ client, id, onClose, onSaved }) {
                 </Field>
               ) : (
                 <>
-                  <Field label="服务 URL" required>
+                  <Field label={t("服务 URL")} required>
                     <Input
                       value={form.address}
                       onChange={(value) => edit("address", value)}
@@ -408,17 +430,17 @@ function StorageEditor({ client, id, onClose, onSaved }) {
                   </Field>
                   {form.type === "webdav" ? (
                     <>
-                      <Field label="用户名">
+                      <Field label={t("用户名")}>
                         <Input
                           value={form.username}
                           onChange={(value) => edit("username", value)}
                         />
                       </Field>
                       <Field
-                        label="密码"
+                        label={t("密码")}
                         hint={
                           original?.hasPassword
-                            ? "留空保留已保存密码。"
+                            ? t("留空保留已保存密码。")
                             : undefined
                         }
                       >
@@ -431,9 +453,9 @@ function StorageEditor({ client, id, onClose, onSaved }) {
                     </>
                   ) : null}
                   <Field
-                    label="令牌"
+                    label={t("令牌")}
                     hint={
-                      original?.hasToken ? "留空保留已保存令牌。" : undefined
+                      original?.hasToken ? t("留空保留已保存令牌。") : undefined
                     }
                   >
                     <Input

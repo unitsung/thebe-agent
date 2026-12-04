@@ -5,7 +5,7 @@ import {
   createSseParser,
   normalizeTranscript,
   sendError,
-} from "../../../web/agent-client.js";
+} from "../../../web/lib/agent-client.js";
 import { sanitizeUrl, toMdAst } from "../../../web/chat-demo/markdown/parse.ts";
 import {
   buildPromptFilePayload,

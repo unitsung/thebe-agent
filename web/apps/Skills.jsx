@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { connectionError } from "./agent-client.js";
+import { connectionError } from "../lib/agent-client.js";
 import {
   Banner,
   Button,
@@ -17,8 +17,9 @@ import {
   Tag,
   TextArea,
   Typography,
-} from "./semi/index.js";
-import { SemiSurface } from "./semi/SemiSurface.jsx";
+} from "../semi/index.js";
+import { SemiSurface } from "../semi/SemiSurface.jsx";
+import { useI18n } from "../i18n/index.js";
 import {
   ConfirmButton,
   Feedback,
@@ -27,7 +28,7 @@ import {
   Switch,
   useAction,
   useLoader,
-} from "./settings/ui.jsx";
+} from "../settings/ui.jsx";
 
 const SCOPE_LABEL = {
   builtin: "内置",
@@ -44,6 +45,7 @@ const SERVER_STATUS_META = {
 };
 
 function SkillsList({ client }) {
+  const { t } = useI18n();
   const loader = useLoader(() => client.listSkills());
   const action = useAction();
   const [importOpen, setImportOpen] = useState(false);
@@ -56,19 +58,21 @@ function SkillsList({ client }) {
   async function toggleSkill(skill, enabled) {
     const result = await action.run(
       () => client.setSkillEnabled(skill.name, enabled),
-      enabled ? `已启用「${skill.name}」` : `已停用「${skill.name}」`
+      enabled
+        ? t("已启用「{name}」", { name: skill.name })
+        : t("已停用「{name}」", { name: skill.name })
     );
     if (result.ok) void loader.reload();
   }
 
   async function submitImport() {
     if (!contentDraft.trim()) {
-      action.fail("请粘贴技能定义内容（SKILL.md）");
+      action.fail(t("请粘贴技能定义内容（SKILL.md）"));
       return;
     }
     const result = await action.run(
       () => client.importSkill(contentDraft.trim()),
-      "技能已导入"
+      t("技能已导入")
     );
     if (result.ok) {
       setContentDraft("");
@@ -96,12 +100,12 @@ function SkillsList({ client }) {
   async function submitEdit() {
     if (!editing) return;
     if (!editDraft.trim()) {
-      setEditError("技能内容不能为空");
+      setEditError(t("技能内容不能为空"));
       return;
     }
     const result = await action.run(
       () => client.updateSkillContent(editing.name, editDraft),
-      `已保存「${editing.name}」`
+      t("已保存「{name}」", { name: editing.name })
     );
     if (result.ok) {
       setEditing(null);
@@ -116,7 +120,7 @@ function SkillsList({ client }) {
     <div className="st-stack">
       <div className="panel-heading">
         <Typography.Text type="tertiary" size="small">
-          管理助手可调用的技能说明书，开关即时生效。
+          {t("管理助手可调用的技能说明书，开关即时生效。")}
         </Typography.Text>
         <Space>
           <Button
@@ -125,7 +129,7 @@ function SkillsList({ client }) {
             loading={loader.status === "loading"}
             onClick={() => void loader.reload()}
           >
-            刷新
+            {t("刷新")}
           </Button>
           <Button
             size="small"
@@ -134,16 +138,16 @@ function SkillsList({ client }) {
             icon={<IconPlus />}
             onClick={() => setImportOpen(true)}
           >
-            导入技能
+            {t("导入技能")}
           </Button>
         </Space>
       </div>
       <Feedback message={action.message} error={action.error} />
-      <Loaded loader={loader} label="技能列表">
+      <Loaded loader={loader} label={t("技能列表")}>
         {(data) => {
           const list = data.skills ?? [];
           if (list.length === 0) {
-            return <Empty description="暂无已安装的技能。" />;
+            return <Empty description={t("暂无已安装的技能。")} />;
           }
           return (
             <div className="st-stack">
@@ -154,13 +158,13 @@ function SkillsList({ client }) {
                       <div className="st-item-title">
                         <Switch
                           checked={skill.enabled !== false}
-                          label={`启用技能 ${skill.name}`}
+                          label={t("启用技能 {name}", { name: skill.name })}
                           disabled={action.busy}
                           onChange={(next) => void toggleSkill(skill, next)}
                         />
                         <Typography.Text strong>{skill.name}</Typography.Text>
                         <Tag color="blue" type="light" size="small">
-                          {SCOPE_LABEL[skill.scope] ?? skill.scope ?? "技能"}
+                          {t(SCOPE_LABEL[skill.scope] ?? skill.scope ?? "技能")}
                         </Tag>
                       </div>
                       {skill.description ? (
@@ -174,7 +178,7 @@ function SkillsList({ client }) {
                         size="small"
                         onClick={() => void openContent(skill)}
                       >
-                        查看内容
+                        {t("查看内容")}
                       </Button>
                       {skill.editable ? (
                         <Button
@@ -182,7 +186,7 @@ function SkillsList({ client }) {
                           icon={<IconEdit />}
                           onClick={() => void openEdit(skill)}
                         >
-                          编辑
+                          {t("编辑")}
                         </Button>
                       ) : null}
                     </div>
@@ -195,28 +199,28 @@ function SkillsList({ client }) {
       </Loaded>
 
       <Modal
-        title="导入技能（SKILL.md）"
+        title={t("导入技能（SKILL.md）")}
         visible={importOpen}
         onOk={() => void submitImport()}
         onCancel={() => setImportOpen(false)}
-        okText="导入"
-        cancelText="取消"
+        okText={t("导入")}
+        cancelText={t("取消")}
         confirmLoading={action.busy}
       >
-        <Field label="技能 Markdown 内容" required>
+        <Field label={t("技能 Markdown 内容")} required>
           <TextArea
             autosize={{ minRows: 6, maxRows: 14 }}
             value={contentDraft}
-            placeholder={
+            placeholder={t(
               "---\nname: my-skill\ndescription: 技能用途\n---\n\n具体指令…"
-            }
+            )}
             onChange={(next) => setContentDraft(next)}
           />
         </Field>
       </Modal>
 
       <Modal
-        title={viewing?.name ?? "技能详情"}
+        title={viewing?.name ?? t("技能详情")}
         visible={Boolean(viewing)}
         footer={null}
         onCancel={() => setViewing(null)}
@@ -228,7 +232,7 @@ function SkillsList({ client }) {
       </Modal>
 
       <Modal
-        title={`编辑技能「${editing?.name ?? ""}」`}
+        title={t("编辑技能「{name}」", { name: editing?.name ?? "" })}
         visible={Boolean(editing)}
         onOk={() => void submitEdit()}
         onCancel={() => {
@@ -236,14 +240,16 @@ function SkillsList({ client }) {
           setEditDraft("");
           setEditError("");
         }}
-        okText="保存"
-        cancelText="取消"
+        okText={t("保存")}
+        cancelText={t("取消")}
         confirmLoading={action.busy}
         width={680}
       >
         <div className="st-form">
           <Typography.Text type="tertiary" size="small">
-            直接编辑 SKILL.md。frontmatter 中的 name 必须保持不变，保存后立即生效。
+            {t(
+              "直接编辑 SKILL.md。frontmatter 中的 name 必须保持不变，保存后立即生效。"
+            )}
           </Typography.Text>
           <TextArea
             autosize={{ minRows: 12, maxRows: 24 }}
@@ -270,6 +276,7 @@ function SkillsList({ client }) {
 }
 
 function McpList({ client }) {
+  const { t } = useI18n();
   const servers = useLoader(() => client.listMcpServers());
   const tools = useLoader(() => client.listMcpTools());
   const action = useAction();
@@ -282,7 +289,7 @@ function McpList({ client }) {
 
   async function submitAdd() {
     if (!name.trim()) {
-      action.fail("请填写服务名称");
+      action.fail(t("请填写服务名称"));
       return;
     }
     const payload =
@@ -295,7 +302,7 @@ function McpList({ client }) {
           };
     const result = await action.run(
       () => client.addMcpServer(payload),
-      "已添加 MCP 服务"
+      t("已添加 MCP 服务")
     );
     if (result.ok) {
       setName("");
@@ -311,7 +318,9 @@ function McpList({ client }) {
   async function toggleServer(server, enabled) {
     const result = await action.run(
       () => client.setMcpServerEnabled(server.name, enabled),
-      enabled ? `已启用「${server.name}」` : `已停用「${server.name}」`
+      enabled
+        ? t("已启用「{name}」", { name: server.name })
+        : t("已停用「{name}」", { name: server.name })
     );
     if (result.ok) {
       void servers.reload();
@@ -322,7 +331,7 @@ function McpList({ client }) {
   async function removeServer(serverName) {
     const result = await action.run(
       () => client.removeMcpServer(serverName),
-      `已移除「${serverName}」`
+      t("已移除「{name}」", { name: serverName })
     );
     if (result.ok) {
       void servers.reload();
@@ -334,7 +343,7 @@ function McpList({ client }) {
     <div className="st-stack">
       <div className="panel-heading">
         <Typography.Text type="tertiary" size="small">
-          连接外部 MCP 工具服务，扩展助手的读写能力。
+          {t("连接外部 MCP 工具服务，扩展助手的读写能力。")}
         </Typography.Text>
         <Space>
           <Button
@@ -345,7 +354,7 @@ function McpList({ client }) {
               void tools.reload();
             }}
           >
-            刷新
+            {t("刷新")}
           </Button>
           <Button
             size="small"
@@ -354,16 +363,16 @@ function McpList({ client }) {
             icon={<IconPlus />}
             onClick={() => setAddOpen(true)}
           >
-            添加服务
+            {t("添加服务")}
           </Button>
         </Space>
       </div>
       <Feedback message={action.message} error={action.error} />
-      <Loaded loader={servers} label="MCP 服务">
+      <Loaded loader={servers} label={t("MCP 服务")}>
         {(data) => {
           const list = data.servers ?? [];
           if (list.length === 0) {
-            return <Empty description="尚未添加外部 MCP 服务。" />;
+            return <Empty description={t("尚未添加外部 MCP 服务。")} />;
           }
           return (
             <div className="st-stack">
@@ -383,7 +392,9 @@ function McpList({ client }) {
                         <div className="st-item-title">
                           <Switch
                             checked={!server.disabled}
-                            label={`启用 MCP 服务 ${server.name}`}
+                            label={t("启用 MCP 服务 {name}", {
+                              name: server.name,
+                            })}
                             disabled={action.busy}
                             onChange={(next) => void toggleServer(server, next)}
                           />
@@ -391,7 +402,7 @@ function McpList({ client }) {
                             {server.name}
                           </Typography.Text>
                           <Tag color={status.color} type="light" size="small">
-                            {status.label}
+                            {t(status.label)}
                           </Tag>
                         </div>
                         <Typography.Text
@@ -399,13 +410,13 @@ function McpList({ client }) {
                           size="small"
                           className="st-mono"
                         >
-                          {server.url || server.command || "本地服务"}
+                          {server.url || server.command || t("本地服务")}
                         </Typography.Text>
                       </div>
                       <div className="st-item-actions">
                         <ConfirmButton
-                          label="移除"
-                          confirmLabel="确认移除"
+                          label={t("移除")}
+                          confirmLabel={t("确认移除")}
                           disabled={action.busy}
                           onConfirm={() => void removeServer(server.name)}
                         />
@@ -419,13 +430,13 @@ function McpList({ client }) {
         }}
       </Loaded>
 
-      <Loaded loader={tools} label="已发现工具">
+      <Loaded loader={tools} label={t("已发现工具")}>
         {(data) => {
           const list = data.tools ?? [];
           if (list.length === 0) return null;
           return (
             <Card
-              title={`已接入工具（${list.length}）`}
+              title={t("已接入工具（{count}）", { count: list.length })}
               headerStyle={{ padding: "10px 16px" }}
               bodyStyle={{ padding: "12px 16px" }}
             >
@@ -442,35 +453,35 @@ function McpList({ client }) {
       </Loaded>
 
       <Modal
-        title="添加 MCP 扩展服务"
+        title={t("添加 MCP 扩展服务")}
         visible={addOpen}
         onOk={() => void submitAdd()}
         onCancel={() => setAddOpen(false)}
-        okText="添加"
-        cancelText="取消"
+        okText={t("添加")}
+        cancelText={t("取消")}
         confirmLoading={action.busy}
       >
         <div className="st-form">
-          <Field label="服务名称" required>
+          <Field label={t("服务名称")} required>
             <Input
               value={name}
-              placeholder="例如：github"
+              placeholder={t("例如：github")}
               onChange={(next) => setName(next)}
             />
           </Field>
-          <Field label="连接方式">
+          <Field label={t("连接方式")}>
             <Select
               style={{ width: "100%" }}
               value={mode}
               optionList={[
-                { value: "stdio", label: "本地命令行（Stdio）" },
-                { value: "http", label: "远程地址（Streamable HTTP）" },
+                { value: "stdio", label: t("本地命令行（Stdio）") },
+                { value: "http", label: t("远程地址（Streamable HTTP）") },
               ]}
               onChange={(next) => setMode(String(next))}
             />
           </Field>
           {mode === "http" ? (
-            <Field label="服务地址" required>
+            <Field label={t("服务地址")} required>
               <Input
                 value={url}
                 placeholder="https://example.com/mcp"
@@ -479,17 +490,23 @@ function McpList({ client }) {
             </Field>
           ) : (
             <>
-              <Field label="启动命令" required>
+              <Field label={t("启动命令")} required>
                 <Input
                   value={command}
-                  placeholder="例如：npx"
+                  placeholder={t("例如：npx")}
                   onChange={(next) => setCommand(next)}
                 />
               </Field>
-              <Field label="命令参数（空格分隔）">
-                <Input
+              <Field
+                label={t("命令参数")}
+                hint={t("每行一个参数，也可以直接用空格分隔。")}
+              >
+                <TextArea
+                  autosize={{ minRows: 2, maxRows: 8 }}
                   value={argsText}
-                  placeholder="例如：-y @modelcontextprotocol/server-memory"
+                  placeholder={t(
+                    "例如：\n-y\n@modelcontextprotocol/server-memory"
+                  )}
                   onChange={(next) => setArgsText(next)}
                 />
               </Field>
@@ -502,6 +519,7 @@ function McpList({ client }) {
 }
 
 export function Skills({ client, bodyProps }) {
+  const { t } = useI18n();
   const [tab, setTab] = useState("skills");
   return (
     <SemiSurface bodyProps={bodyProps} className="settings-root">
@@ -511,10 +529,10 @@ export function Skills({ client, bodyProps }) {
         onChange={(key) => setTab(key)}
         className="st-tabs-root"
       >
-        <TabPane tab="技能" itemKey="skills">
+        <TabPane tab={t("技能")} itemKey="skills">
           <SkillsList client={client} />
         </TabPane>
-        <TabPane tab="MCP 扩展" itemKey="mcp">
+        <TabPane tab={t("MCP 扩展")} itemKey="mcp">
           <McpList client={client} />
         </TabPane>
       </Tabs>

@@ -16,9 +16,10 @@ All notable changes to Thebe Core are documented here. The format is based on
 
 - Serve the Thebe Agent desktop at `/admin/` in a macOS-style desktop shell (top system status bar with live host CPU/GPU/memory/network telemetry via `GET /v1/system/telemetry`, desktop app icons, non-fixed icon dock, and floating windows), including `deepseek-ai/chat-demo`-based AI Chat (multi-session sidebar with context menus, voice input, image/file uploads, follow-up suggestion chips, live SSE streaming, thinking and tool timelines, inline tool approvals), Tickets, Skills & MCP extensions, Health Check, and fully localized Semi Design Settings (general agent behavior and permission policy, notification delivery, shared push quiet hours and devices, modal-based IM channels and bindings, background token budget).
 
-- Animate floating windows like macOS. Opening scales a window in from 94%
-  with a small rise, closing scales it out, maximize and restore glide between
-  sizes, and minimize keeps its genie or scale effect into the dock icon.
+- Animate floating windows like macOS. Opening scales a window in from 90%
+  with a spring-like ease-out and no slide, closing scales it back out, and
+  maximize and restore glide between sizes with the same curve; minimize keeps
+  its genie or scale effect into the dock icon.
 
 - Add a notification center drawer to the status bar clock. It lists pending
   approvals with allow-once/deny actions, recent activity from `GET /v1/activity`
@@ -105,6 +106,31 @@ All notable changes to Thebe Core are documented here. The format is based on
 - Trigger fan-out now delivers matching events to every live subscribed Ticket
   with frozen recipient sets and fan-out retention aligned to Trigger retention.
 
+- View sessions created by the other runtime. History from Pi sessions stays
+  readable after switching to DeepSeek Harness (and vice versa); those sessions
+  open read-only, and prompting one returns `session_runtime_mismatch` instead
+  of resuming an empty transcript.
+- Choose the next-start runtime in Settings → 模型提供商. The choice persists as
+  `runtime` in `~/.thebe/config.json`, `THEBE_RUNTIME` still takes precedence,
+  and a Core restart applies it.
+- The Chat welcome screen lists recent conversations, marking sessions from
+  another runtime as 只读, and empty sessions explain why nothing was read.
+- Redesign the Web usage panel around one daily background-token limit, a
+  used/remaining hero, and a 14-day history, with copy that explains normal chat
+  is not counted.
+- Redesign the notification drawer and launchpad, and apply consistent thin
+  scrollbars across Web windows, modals, and panes.
+- MCP extension arguments use a multi-line text area, and Ticket details replace
+  the list in place with a back action instead of a separate 关闭详情 link.
+- Turn Chat's session tools into a resizable in-window inspector panel beside
+  the conversation. Drag, arrow-key, or double-click its left edge to resize;
+  the width and collapsed sections are remembered, and the session tree scrolls
+  and filters by title or ID.
+- Shorten English app names (Notifications, Machines, Skills, Schedules,
+  Diagnostics) so desktop labels stay inside their icons, use a compact
+  menu-bar clock, localize list separators, and style the launchpad search as
+  dark glass instead of a default white input.
+
 ### Changed
 
 - Consolidate over-fragmented helper modules across `adapters/`, `agent/security/`, `agent/tools/`, `agent/capabilities/`, `agent/tickets/`, `delivery/http/`, and `delivery/tui/` into cohesive module files while preserving `agent/runtime/interface.ts` zero-dependency isolation and notification adapter separation.
@@ -146,6 +172,15 @@ All notable changes to Thebe Core are documented here. The format is based on
 
 ### Fixed
 
+- Web confirmations use Semi dialogs instead of the browser's native prompt,
+  the schedule editor keeps Save and Cancel in a fixed modal footer with a
+  neutral scrollbar, remaining native selects in session tools, providers, and
+  subagents use Semi selects, Memory edits use an autosizing textarea, the
+  notification drawer keeps its New and History row on one line, and app icons
+  each have a distinct color.
+- Floating Web windows and tall Semi modals keep their content inside the frame:
+  panels scroll instead of clipping, and the modal body is capped to the viewport
+  with its own scroll area.
 - Override transitive `minimatch` to `^11.0.8` (`11.0.10`) to resolve Dependabot security alerts (#36, #37 / CVE-2026-140008).
 - Core drops approval pushes refused by the relay's daily quota, keeps the
   approvals pending, and reports the active reset time in health across restarts.

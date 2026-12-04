@@ -1,5 +1,6 @@
 import clsx from "clsx";
 import { IconWarningOutline16 } from "../base/icons.tsx";
+import { useI18n } from "../../i18n/index.js";
 import styles from "./ApprovalCard.module.css";
 
 export type PendingApproval = {
@@ -22,12 +23,13 @@ export const ApprovalList = ({
     decision: { response: "allow" | "deny"; remember: boolean }
   ) => void;
 }) => {
+  const { t } = useI18n();
   if (approvals.length === 0) {
     return null;
   }
 
   return (
-    <div className={styles.region} role="region" aria-label="工具审批">
+    <div className={styles.region} role="region" aria-label={t("工具审批")}>
       {approvals.map((item) => {
         const busy = item.state === "resolving";
         const resolved = item.state === "allowed" || item.state === "denied";
@@ -46,20 +48,20 @@ export const ApprovalList = ({
                 {item.risk === "high" ? (
                   <span className={styles.riskBadge}>
                     <IconWarningOutline16 />
-                    <span>高风险</span>
+                    <span>{t("高风险")}</span>
                   </span>
                 ) : null}
               </div>
               {item.state === "allowed" ? (
                 <span className={clsx(styles.statusBadge, styles.allowedBadge)}>
-                  已允许
+                  {t("已允许")}
                 </span>
               ) : item.state === "denied" ? (
                 <span className={clsx(styles.statusBadge, styles.deniedBadge)}>
-                  已拒绝
+                  {t("已拒绝")}
                 </span>
               ) : item.state === "resolving" ? (
-                <span className={styles.statusBadge}>处理中…</span>
+                <span className={styles.statusBadge}>{t("处理中…")}</span>
               ) : null}
             </div>
             {item.argsSummary ? (
@@ -80,7 +82,7 @@ export const ApprovalList = ({
                     onResolve(item.id, { response: "allow", remember: false })
                   }
                 >
-                  允许一次
+                  {t("允许一次")}
                 </button>
                 <button
                   type="button"
@@ -90,7 +92,7 @@ export const ApprovalList = ({
                     onResolve(item.id, { response: "allow", remember: true })
                   }
                 >
-                  本会话记住
+                  {t("本会话记住")}
                 </button>
                 <button
                   type="button"
@@ -100,7 +102,7 @@ export const ApprovalList = ({
                     onResolve(item.id, { response: "deny", remember: false })
                   }
                 >
-                  拒绝
+                  {t("拒绝")}
                 </button>
               </div>
             ) : null}

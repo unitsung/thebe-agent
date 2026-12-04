@@ -1090,6 +1090,7 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
     cancelAutoSummary: autoSummary.cancel,
     removeEventLog: eventLog.removeSession,
     hasPending: permissions.hasPendingFor,
+    foreignMessages: options.foreignSessionMessages,
     idleTimeoutMs:
       options.sessionIdleTimeoutMs === undefined
         ? DEFAULT_SESSION_IDLE_TIMEOUT_MS

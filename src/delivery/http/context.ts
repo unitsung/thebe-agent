@@ -9,6 +9,7 @@ import type { QuietHoursStore } from "../../agent/notifications/quiet-hours.ts";
 import type { TokenCaller } from "./token-store.ts";
 import type { PushInvitations } from "../../app/push/invitations.ts";
 import type { NotificationDeliveryRecord } from "../../agent/notifications/types.ts";
+import type { RuntimeSettings } from "../../app/runtime-settings.ts";
 
 /** The shared seam between HTTP dispatch and focused route modules. */
 export type ThebeHttpContext = {
@@ -48,6 +49,8 @@ export type ThebeHttpContext = {
   mcpOAuth?: boolean;
   /** The authorization boundary, used by the isolation report. */
   workspacePath?: string;
+  /** The next-start runtime preference persisted in config.json. */
+  runtimeSettings?: RuntimeSettings;
 };
 
 export type ThebeHttpRoute = (
@@ -75,6 +78,7 @@ export function createThebeHttpContext(
     im?: ThebeHttpContext["im"];
     mcpOAuth?: boolean;
     workspacePath?: string;
+    runtimeSettings?: RuntimeSettings;
   }
 ): ThebeHttpContext {
   const url = new URL(request.url);
@@ -96,6 +100,7 @@ export function createThebeHttpContext(
     im: options.im,
     mcpOAuth: options.mcpOAuth,
     workspacePath: options.workspacePath,
+    runtimeSettings: options.runtimeSettings,
   };
 }
 

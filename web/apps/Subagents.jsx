@@ -2,12 +2,14 @@ import React, { useEffect, useState } from "react";
 import {
   Button,
   Empty,
+  Select,
   Space,
   Tag,
   TextArea,
   Typography,
-} from "./semi/index.js";
-import { SemiSurface } from "./semi/SemiSurface.jsx";
+} from "../semi/index.js";
+import { SemiSurface } from "../semi/SemiSurface.jsx";
+import { useI18n } from "../i18n/index.js";
 import {
   Feedback,
   Field,
@@ -15,8 +17,8 @@ import {
   Section,
   useAction,
   useLoader,
-} from "./settings/ui.jsx";
-import { formatTimestamp } from "./settings/model.js";
+} from "../settings/ui.jsx";
+import { formatTimestamp } from "../settings/model.js";
 
 const statusLabels = {
   queued: "排队中",
@@ -30,6 +32,7 @@ const statusLabels = {
 const isActive = (status) => status === "queued" || status === "running";
 
 function SubagentDetails({ client, runId, onOpenSession, onUpdated }) {
+  const { t } = useI18n();
   const loader = useLoader(() => client.getSubagent(runId));
   const { setData } = loader;
   const action = useAction();
@@ -93,7 +96,7 @@ function SubagentDetails({ client, runId, onOpenSession, onUpdated }) {
   async function cancel() {
     const outcome = await action.run(
       () => client.cancelSubagent(runId),
-      "已停止子代理"
+      t("已停止子代理")
     );
     if (outcome.ok) {
       setData(outcome.result);
@@ -102,7 +105,7 @@ function SubagentDetails({ client, runId, onOpenSession, onUpdated }) {
   }
 
   return (
-    <Loaded loader={loader} label="子代理详情">
+    <Loaded loader={loader} label={t("子代理详情")}>
       {(current) => (
         <Section
           title={current.profileName}
@@ -113,32 +116,35 @@ function SubagentDetails({ client, runId, onOpenSession, onUpdated }) {
                 loading={action.busy}
                 onClick={() => void cancel()}
               >
-                取消运行
+                {t("取消运行")}
               </Button>
             )
           }
         >
           <Feedback message={action.message} error={action.error} />
           <Space wrap>
-            <Tag>{statusLabels[current.status] ?? current.status}</Tag>
+            <Tag>{t(statusLabels[current.status] ?? current.status)}</Tag>
             <span>
-              {current.turns} / {current.maxTurns} 轮
+              {t("{turns} / {maxTurns} 轮", {
+                turns: current.turns,
+                maxTurns: current.maxTurns,
+              })}
             </span>
             <Button
               theme="borderless"
               size="small"
               onClick={() => onOpenSession?.(current.parentSessionId)}
             >
-              打开父会话
+              {t("打开父会话")}
             </Button>
           </Space>
           <p className="worker-text">{current.task}</p>
           {active && reconnecting ? (
-            <p role="status">日志连接中断，正在重连…</p>
+            <p role="status">{t("日志连接中断，正在重连…")}</p>
           ) : null}
           {active && permissions.length > 0 ? (
             <p role="status">
-              父会话有待审批请求。请打开父会话或通知中心处理。
+              {t("父会话有待审批请求。请打开父会话或通知中心处理。")}
             </p>
           ) : null}
           {current.error ? (
@@ -146,14 +152,14 @@ function SubagentDetails({ client, runId, onOpenSession, onUpdated }) {
           ) : null}
           {current.result || current.responseText ? (
             <div>
-              <strong>{active ? "当前输出" : "结果"}</strong>
+              <strong>{active ? t("当前输出") : t("结果")}</strong>
               <p className="worker-text">
                 {current.result || current.responseText}
               </p>
             </div>
           ) : null}
           <div>
-            <strong>运行日志</strong>
+            <strong>{t("运行日志")}</strong>
             {current.activity?.length ? (
               <ul className="worker-log">
                 {current.activity.map((item) => (
@@ -177,7 +183,7 @@ function SubagentDetails({ client, runId, onOpenSession, onUpdated }) {
                 ))}
               </ul>
             ) : (
-              <p>暂无日志。</p>
+              <p>{t("暂无日志。")}</p>
             )}
           </div>
         </Section>
@@ -187,6 +193,7 @@ function SubagentDetails({ client, runId, onOpenSession, onUpdated }) {
 }
 
 export function Subagents({ client, bodyProps, requestedRun, onOpenSession }) {
+  const { t } = useI18n();
   const runs = useLoader(() => client.listSubagents());
   const { reload } = runs;
   const options = useLoader(async () => {
@@ -215,7 +222,7 @@ export function Subagents({ client, bodyProps, requestedRun, onOpenSession }) {
           profileName,
           task: task.trim(),
         }),
-      "已启动子代理"
+      t("已启动子代理")
     );
     if (result.ok) {
       setSelected(result.result.runId);
@@ -237,7 +244,7 @@ export function Subagents({ client, bodyProps, requestedRun, onOpenSession }) {
     <SemiSurface bodyProps={bodyProps} className="panel-scroll">
       <div className="panel-heading">
         <Typography.Title heading={4} component="h2">
-          子代理
+          {t("子代理")}
         </Typography.Title>
         <Button
           loading={runs.status === "loading"}
@@ -246,63 +253,62 @@ export function Subagents({ client, bodyProps, requestedRun, onOpenSession }) {
             void options.reload();
           }}
         >
-          刷新
+          {t("刷新")}
         </Button>
       </div>
       <Feedback message={action.message} error={action.error} />
-      <Section title="启动子代理">
-        <Loaded loader={options} label="父会话与配置">
+      <Section title={t("启动子代理")}>
+        <Loaded loader={options} label={t("父会话与配置")}>
           {() => (
             <form className="st-form" onSubmit={start}>
               <label className="st-stack">
-                父会话
-                <select
-                  className="workflow-select"
-                  value={parentSessionId}
-                  onChange={(event) => setParentSessionId(event.target.value)}
-                >
-                  <option value="">选择父会话</option>
-                  {sessions.map((item) => (
-                    <option
-                      key={item.thebeSessionId}
-                      value={item.thebeSessionId}
-                    >
-                      {item.title || item.thebeSessionId}
-                    </option>
-                  ))}
-                </select>
+                {t("父会话")}
+                <Select
+                  style={{ width: "100%" }}
+                  placeholder={t("选择父会话")}
+                  value={parentSessionId || undefined}
+                  optionList={sessions.map((item) => ({
+                    value: item.thebeSessionId,
+                    label: item.title || item.thebeSessionId,
+                  }))}
+                  onChange={(next) => setParentSessionId(String(next))}
+                />
               </label>
               <label className="st-stack">
-                子代理配置
-                <select
-                  className="workflow-select"
-                  value={profileName}
-                  onChange={(event) => setProfileName(event.target.value)}
-                >
-                  <option value="">选择配置</option>
-                  {profiles.map((item) => (
-                    <option key={item.name} value={item.name}>
-                      {item.name}
-                    </option>
-                  ))}
-                </select>
+                {t("子代理配置")}
+                <Select
+                  style={{ width: "100%" }}
+                  placeholder={t("选择配置")}
+                  value={profileName || undefined}
+                  optionList={profiles.map((item) => ({
+                    value: item.name,
+                    label: item.name,
+                  }))}
+                  onChange={(next) => setProfileName(String(next))}
+                />
               </label>
               {profile ? (
                 <p>
                   {profile.description} · {profile.scope}
-                  {profile.maxTurns ? ` · 最多 ${profile.maxTurns} 轮` : ""}
+                  {profile.maxTurns
+                    ? ` · ${t("最多 {count} 轮", {
+                        count: profile.maxTurns,
+                      })}`
+                    : ""}
                   {profile.tools?.length
                     ? ` · ${profile.tools.join(", ")}`
                     : ""}
                 </p>
               ) : null}
-              {sessions.length === 0 ? <p>先在聊天中创建一个会话。</p> : null}
-              <Field label="任务" required>
+              {sessions.length === 0 ? (
+                <p>{t("先在聊天中创建一个会话。")}</p>
+              ) : null}
+              <Field label={t("任务")} required>
                 <TextArea
                   value={task}
                   rows={3}
                   onChange={setTask}
-                  aria-label="子代理任务"
+                  aria-label={t("子代理任务")}
                 />
               </Field>
               <Button
@@ -312,14 +318,14 @@ export function Subagents({ client, bodyProps, requestedRun, onOpenSession }) {
                 disabled={!canStart}
                 loading={action.busy}
               >
-                启动
+                {t("启动")}
               </Button>
             </form>
           )}
         </Loaded>
       </Section>
-      <Section title="运行记录">
-        <Loaded loader={runs} label="运行记录">
+      <Section title={t("运行记录")}>
+        <Loaded loader={runs} label={t("运行记录")}>
           {({ subagents = [] }) =>
             subagents.length ? (
               <ul className="worker-log">
@@ -330,7 +336,7 @@ export function Subagents({ client, bodyProps, requestedRun, onOpenSession }) {
                       onClick={() => setSelected(run.runId)}
                     >
                       {run.profileName} ·{" "}
-                      {statusLabels[run.status] ?? run.status} ·{" "}
+                      {t(statusLabels[run.status] ?? run.status)} ·{" "}
                       {formatTimestamp(run.createdAt)}
                     </Button>
                     <p className="worker-text">{run.task}</p>
@@ -338,7 +344,7 @@ export function Subagents({ client, bodyProps, requestedRun, onOpenSession }) {
                 ))}
               </ul>
             ) : (
-              <Empty description="暂无子代理运行记录。" />
+              <Empty description={t("暂无子代理运行记录。")} />
             )
           }
         </Loaded>

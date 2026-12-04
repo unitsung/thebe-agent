@@ -10,7 +10,7 @@ export function createPromptApi(ctx: AgentContext) {
     sessionLog,
     streaming,
     runPrompt,
-    openSession,
+    readMessages,
   } = ctx;
 
   return {
@@ -56,12 +56,12 @@ export function createPromptApi(ctx: AgentContext) {
       return ctx.active?.session.messages() ?? [];
     },
     async loadMessages(thebeSessionId: string) {
-      const opened = await openSession(thebeSessionId);
-      return opened.session.messages();
+      return readMessages(thebeSessionId);
     },
     async message(thebeSessionId: string, messageId: string) {
-      const opened = await openSession(thebeSessionId);
-      return opened.session.messages().find((row) => row.id === messageId);
+      return (await readMessages(thebeSessionId)).find(
+        (row) => row.id === messageId
+      );
     },
     isStreaming(thebeSessionId: string): boolean {
       return streaming.has(thebeSessionId);

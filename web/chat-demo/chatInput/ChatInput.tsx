@@ -7,6 +7,8 @@ import {
   IconThinkOutline14,
 } from "../base/icons.tsx";
 import { useIsMobile } from "../base/viewport.ts";
+import { Select } from "../../semi/index.js";
+import { useI18n } from "../../i18n/index.js";
 import { FILE_ACCEPT, type DraftAttachment } from "./attachments.ts";
 import { DraftAttachments } from "./DraftAttachments.tsx";
 import { useVoiceInput } from "./useVoiceInput.ts";
@@ -75,6 +77,7 @@ export const ChatInput = memo(function ChatInput({
   onAddFiles?: (files: File[]) => void;
   onRemoveAttachment?: (id: string) => void;
 }) {
+  const { t } = useI18n();
   const isMobile = useIsMobile();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -102,6 +105,14 @@ export const ChatInput = memo(function ChatInput({
     voice.status === "idle" &&
     (value.trim().length > 0 || attachments.length > 0);
   const availableModels = models.filter((model) => model.available !== false);
+  const defaultModelValue = "__default__";
+  const modelOptions = [
+    { value: defaultModelValue, label: t("默认模型") },
+    ...availableModels.map((model) => ({
+      value: encodeModelKey(model),
+      label: `${model.providerId} / ${model.displayName || model.modelId}`,
+    })),
+  ];
 
   const submit = () => {
     if (!canSend) {
@@ -134,8 +145,8 @@ export const ChatInput = memo(function ChatInput({
         <textarea
           ref={textareaRef}
           className={styles.textarea}
-          aria-label="消息草稿"
-          placeholder="问问 Thebe…"
+          aria-label={t("消息草稿")}
+          placeholder={t("问问 Thebe…")}
           rows={2}
           value={value}
           onChange={(event) => onChange(event.target.value)}
@@ -181,31 +192,34 @@ export const ChatInput = memo(function ChatInput({
             className={clsx(styles.toggle, thinkingEnabled && styles.selected)}
             aria-pressed={thinkingEnabled}
             disabled={controlsDisabled || !onToggleThinking}
-            title={onToggleThinking ? undefined : "当前运行时无法调整推理级别"}
+            title={
+              onToggleThinking ? undefined : t("当前运行时无法调整推理级别")
+            }
             onClick={onToggleThinking}
           >
             <IconThinkOutline14 />
-            <span className={styles.toggleLabel}>深度思考</span>
+            <span className={styles.toggleLabel}>{t("深度思考")}</span>
           </button>
-          <select
+          <Select
             className={styles.modelSelect}
-            aria-label="选择模型"
-            value={selectedModelKey}
+            borderless
+            size="small"
+            aria-label={t("选择模型")}
+            value={selectedModelKey || defaultModelValue}
             disabled={controlsDisabled}
-            onChange={(event) => onSelectModel?.(event.target.value)}
-          >
-            <option value="">默认模型</option>
-            {availableModels.map((model) => {
-              const key = encodeModelKey(model);
-              const name = model.displayName || model.modelId;
-              const label = `${model.providerId} / ${name}`;
-              return (
-                <option key={key} value={key}>
-                  {label}
-                </option>
-              );
-            })}
-          </select>
+            optionList={modelOptions}
+            showArrow
+            ellipsisTrigger
+            dropdownMatchSelectWidth={false}
+            dropdownClassName={styles.modelDropdown}
+            onChange={(value) =>
+              onSelectModel?.(
+                value === defaultModelValue || value == null
+                  ? ""
+                  : String(value)
+              )
+            }
+          />
         </div>
         <div className={styles.right}>
           <VoiceButton
@@ -220,8 +234,8 @@ export const ChatInput = memo(function ChatInput({
               <button
                 type="button"
                 className={styles.toolButton}
-                aria-label="上传文件"
-                title="上传文件（图片、文本、代码、JSON）"
+                aria-label={t("上传文件")}
+                title={t("上传文件（图片、文本、代码、JSON）")}
                 disabled={disabled || streaming}
                 onClick={() => fileInputRef.current?.click()}
               >
@@ -233,7 +247,7 @@ export const ChatInput = memo(function ChatInput({
                 multiple
                 hidden
                 accept={FILE_ACCEPT}
-                aria-label="选择附件"
+                aria-label={t("选择附件")}
                 onChange={(event) => {
                   const files = Array.from(event.target.files ?? []);
                   if (files.length > 0) {
@@ -248,7 +262,7 @@ export const ChatInput = memo(function ChatInput({
             <button
               type="button"
               className={clsx(styles.sendButton, stopping && styles.disabled)}
-              aria-label="停止回复"
+              aria-label={t("停止回复")}
               disabled={stopping}
               onClick={onStop}
             >
@@ -258,7 +272,7 @@ export const ChatInput = memo(function ChatInput({
             <button
               type="button"
               className={clsx(styles.sendButton, !canSend && styles.disabled)}
-              aria-label="发送"
+              aria-label={t("发送")}
               disabled={!canSend}
               onClick={submit}
             >

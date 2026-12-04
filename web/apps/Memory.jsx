@@ -1,6 +1,7 @@
 import React, { useState } from "react";
-import { connectionError } from "./agent-client.js";
-import { SemiSurface } from "./semi/SemiSurface.jsx";
+import { connectionError } from "../lib/agent-client.js";
+import { SemiSurface } from "../semi/SemiSurface.jsx";
+import { useI18n } from "../i18n/index.js";
 import {
   Banner,
   Button,
@@ -11,19 +12,14 @@ import {
   IconPlus,
   IconRefresh,
   IconUser,
-  Input,
   Popconfirm,
   Progress,
   Space,
   Tag,
+  TextArea,
   Typography,
-} from "./semi/index.js";
-import {
-  Feedback,
-  Loaded,
-  useAction,
-  useLoader,
-} from "./settings/ui.jsx";
+} from "../semi/index.js";
+import { Feedback, Loaded, useAction, useLoader } from "../settings/ui.jsx";
 
 const TARGETS = [
   {
@@ -39,6 +35,7 @@ const TARGETS = [
 ];
 
 function MemoryStoreCard({ client, target, data, onChanged }) {
+  const { t } = useI18n();
   const action = useAction();
   const [draft, setDraft] = useState("");
   const [editing, setEditing] = useState(null);
@@ -62,7 +59,7 @@ function MemoryStoreCard({ client, target, data, onChanged }) {
   async function add() {
     const content = draft.trim();
     if (!content) return;
-    const result = await edit([{ action: "add", content }], "已添加记忆");
+    const result = await edit([{ action: "add", content }], t("已添加记忆"));
     if (result.ok) setDraft("");
   }
 
@@ -74,7 +71,7 @@ function MemoryStoreCard({ client, target, data, onChanged }) {
     }
     const result = await edit(
       [{ action: "patch", oldText: entry, content }],
-      "已更新记忆"
+      t("已更新记忆")
     );
     if (result.ok) {
       setEditing(null);
@@ -83,29 +80,29 @@ function MemoryStoreCard({ client, target, data, onChanged }) {
   }
 
   async function remove(entry) {
-    await edit([{ action: "remove", oldText: entry }], "已删除记忆");
+    await edit([{ action: "remove", oldText: entry }], t("已删除记忆"));
   }
 
   return (
     <Card
       title={
         <div className="st-item-title" style={{ margin: 0 }}>
-          <Typography.Text strong>{target.label}</Typography.Text>
+          <Typography.Text strong>{t(target.label)}</Typography.Text>
           <Tag type="light" size="small">
-            {entries.length} 条
+            {t("{count} 条", { count: entries.length })}
           </Tag>
         </div>
       }
       headerExtraContent={
         <Typography.Text type="tertiary" size="small">
-          {used} / {limit} 字节
+          {t("{used} / {limit} 字节", { used, limit })}
         </Typography.Text>
       }
       bodyStyle={{ padding: "14px 16px" }}
     >
       <div className="st-stack" style={{ gap: 12 }}>
         <Typography.Text type="tertiary" size="small">
-          {target.hint}
+          {t(target.hint)}
         </Typography.Text>
         <Progress
           percent={percent}
@@ -114,19 +111,28 @@ function MemoryStoreCard({ client, target, data, onChanged }) {
         />
         <Feedback message={action.message} error={action.error} />
         {entries.length === 0 ? (
-          <Empty description="暂未保存任何条目。" />
+          <Empty description={t("暂未保存任何条目。")} />
         ) : (
           <ul className="st-list">
             {entries.map((entry) => (
               <li key={entry} className="st-item">
                 <div className="st-item-main">
                   {editing === entry ? (
-                    <Input
+                    <TextArea
                       value={editDraft}
                       autoFocus
                       maxLength={Math.max(80, limit)}
+                      autosize={{ minRows: 1, maxRows: 6 }}
                       onChange={(next) => setEditDraft(next)}
-                      onEnterPress={() => void saveEdit(entry)}
+                      onKeyDown={(event) => {
+                        if (
+                          event.key === "Enter" &&
+                          (event.metaKey || event.ctrlKey)
+                        ) {
+                          event.preventDefault();
+                          void saveEdit(entry);
+                        }
+                      }}
                     />
                   ) : (
                     <Typography.Text component="p">{entry}</Typography.Text>
@@ -142,10 +148,10 @@ function MemoryStoreCard({ client, target, data, onChanged }) {
                         loading={action.busy}
                         onClick={() => void saveEdit(entry)}
                       >
-                        保存
+                        {t("保存")}
                       </Button>
                       <Button size="small" onClick={() => setEditing(null)}>
-                        取消
+                        {t("取消")}
                       </Button>
                     </>
                   ) : (
@@ -159,11 +165,11 @@ function MemoryStoreCard({ client, target, data, onChanged }) {
                           setEditDraft(entry);
                         }}
                       >
-                        编辑
+                        {t("编辑")}
                       </Button>
                       <Popconfirm
-                        title="删除这条记忆？"
-                        content="删除后模型下次会话起不再使用。"
+                        title={t("删除这条记忆？")}
+                        content={t("删除后模型下次会话起不再使用。")}
                         onConfirm={() => void remove(entry)}
                       >
                         <Button
@@ -173,7 +179,7 @@ function MemoryStoreCard({ client, target, data, onChanged }) {
                           icon={<IconDelete />}
                           disabled={action.busy}
                         >
-                          删除
+                          {t("删除")}
                         </Button>
                       </Popconfirm>
                     </>
@@ -183,13 +189,20 @@ function MemoryStoreCard({ client, target, data, onChanged }) {
             ))}
           </ul>
         )}
-        <div className="st-inline" style={{ alignItems: "stretch" }}>
-          <Input
+        <div className="st-inline" style={{ alignItems: "flex-end" }}>
+          <TextArea
+            style={{ flex: 1, minWidth: 0 }}
             value={draft}
-            placeholder="添加一条事实…"
+            placeholder={t("添加一条事实…")}
             maxLength={Math.max(80, limit)}
+            autosize={{ minRows: 1, maxRows: 6 }}
             onChange={(next) => setDraft(next)}
-            onEnterPress={() => void add()}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+                event.preventDefault();
+                void add();
+              }
+            }}
           />
           <Button
             icon={<IconPlus />}
@@ -197,7 +210,7 @@ function MemoryStoreCard({ client, target, data, onChanged }) {
             disabled={!draft.trim()}
             onClick={() => void add()}
           >
-            添加
+            {t("添加")}
           </Button>
         </div>
       </div>
@@ -206,6 +219,7 @@ function MemoryStoreCard({ client, target, data, onChanged }) {
 }
 
 export function Memory({ client, bodyProps }) {
+  const { t } = useI18n();
   const loader = useLoader(() => client.getMemory());
   const [memory, setMemory] = useState(null);
   const view = memory ?? loader.data?.memory ?? null;
@@ -215,7 +229,9 @@ export function Memory({ client, bodyProps }) {
       <div className="st-stack">
         <div className="panel-heading">
           <Typography.Text type="tertiary" size="small">
-            长期记忆会在每次会话开始时写入系统提示。修改从下一次会话起生效。
+            {t(
+              "长期记忆会在每次会话开始时写入系统提示。修改从下一次会话起生效。"
+            )}
           </Typography.Text>
           <Space>
             <Button
@@ -227,7 +243,7 @@ export function Memory({ client, bodyProps }) {
                 void loader.reload();
               }}
             >
-              刷新
+              {t("刷新")}
             </Button>
           </Space>
         </div>
@@ -237,10 +253,10 @@ export function Memory({ client, bodyProps }) {
             bordered
             closeIcon={null}
             type="info"
-            description="此 Core 未启用长期记忆。"
+            description={t("此 Core 未启用长期记忆。")}
           />
         ) : null}
-        <Loaded loader={loader} label="长期记忆">
+        <Loaded loader={loader} label={t("长期记忆")}>
           {() =>
             view ? (
               <div className="st-stack">
@@ -257,7 +273,7 @@ export function Memory({ client, bodyProps }) {
             ) : (
               <Empty
                 image={<IconUser size="extra-large" />}
-                description="没有可显示的记忆内容。"
+                description={t("没有可显示的记忆内容。")}
               />
             )
           }

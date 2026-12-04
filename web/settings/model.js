@@ -1,4 +1,5 @@
 // Pure form-to-payload logic for the Settings app. No React, no network.
+import { formatDateTime, translate } from "../i18n/index.js";
 
 export const REDACTED = "***REDACTED***";
 
@@ -62,24 +63,26 @@ const HHMM = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
 export function platformLabel(platform) {
   const key = String(platform ?? "").toLowerCase();
-  return PLATFORM_LABELS[key] ?? platform ?? "未知平台";
+  const label = PLATFORM_LABELS[key] ?? platform;
+  return label ? translate(label) : translate("未知平台");
 }
 
 export function devicePlatformLabel(platform) {
   const key = String(platform ?? "").toLowerCase();
-  return DEVICE_PLATFORM_LABELS[key] ?? platform ?? "设备";
+  const label = DEVICE_PLATFORM_LABELS[key] ?? platform;
+  return label ? translate(label) : translate("设备");
 }
 
 export function roleLabel(role) {
-  return ROLE_LABELS[role] ?? role ?? "";
+  return ROLE_LABELS[role] ? translate(ROLE_LABELS[role]) : (role ?? "");
 }
 
 export function pushStatusKeyLabel(key) {
-  return PUSH_STATUS_LABELS[key] ?? key;
+  return PUSH_STATUS_LABELS[key] ? translate(PUSH_STATUS_LABELS[key]) : key;
 }
 
 export function formatPushStatusValue(value) {
-  if (typeof value === "boolean") return value ? "是" : "否";
+  if (typeof value === "boolean") return translate(value ? "是" : "否");
   if (value === null || value === undefined) return "—";
   if (typeof value === "object") return JSON.stringify(value);
   return String(value);
@@ -91,7 +94,7 @@ export function localizePausedNotice(notice) {
     notice.includes("Automatic work is paused") ||
     notice.includes("Your chat is not limited")
   ) {
-    return "后台自动任务已暂停至明日，正常聊天不受限制。";
+    return translate("后台自动任务已暂停至明日，正常聊天不受限制。");
   }
   return notice;
 }
@@ -106,21 +109,28 @@ export function redactedEqual(a, b) {
 }
 
 export function categoryLabel(id) {
-  return CATEGORIES.find(([key]) => key === id)?.[1] ?? id;
+  const label = CATEGORIES.find(([key]) => key === id)?.[1];
+  return label ? translate(label) : id;
 }
 
 export function categoriesSummary(categories) {
-  if (categories === "all" || !Array.isArray(categories)) return "全部类别";
-  return categories.map(categoryLabel).join("、") || "无";
+  if (categories === "all" || !Array.isArray(categories))
+    return translate("全部类别");
+  const joined = categories.map(categoryLabel).join(translate("、"));
+  return joined || translate("无");
 }
 
 export function priorityLabel(priority) {
-  return PRIORITIES.find(([key]) => key === priority)?.[1] ?? PRIORITIES[0][1];
+  const label =
+    PRIORITIES.find(([key]) => key === priority)?.[1] ?? PRIORITIES[0][1];
+  return translate(label);
 }
 
 export function formatQuietHours(quietHours) {
-  if (!quietHours?.start || !quietHours?.end) return "未设置";
-  const zone = quietHours.timeZone ? `（${quietHours.timeZone}）` : "";
+  if (!quietHours?.start || !quietHours?.end) return translate("未设置");
+  const zone = quietHours.timeZone
+    ? translate("（{zone}）", { zone: quietHours.timeZone })
+    : "";
   return `${quietHours.start}–${quietHours.end}${zone}`;
 }
 
@@ -142,13 +152,21 @@ export function parseQuietHoursInput(input) {
   const end = String(input?.end ?? "").trim();
   const timeZone = String(input?.timeZone ?? "").trim();
   if (!start && !end) return { ok: true, value: null };
-  if (!HHMM.test(start)) return { ok: false, error: "开始时间需为 HH:mm" };
-  if (!HHMM.test(end)) return { ok: false, error: "结束时间需为 HH:mm" };
+  if (!HHMM.test(start))
+    return { ok: false, error: translate("开始时间需为 HH:mm") };
+  if (!HHMM.test(end))
+    return { ok: false, error: translate("结束时间需为 HH:mm") };
   if (start === end) {
-    return { ok: false, error: "开始和结束时间不能相同，如需关闭请清空" };
+    return {
+      ok: false,
+      error: translate("开始和结束时间不能相同，如需关闭请清空"),
+    };
   }
   if (timeZone && !validTimeZone(timeZone)) {
-    return { ok: false, error: `未知时区：${timeZone}` };
+    return {
+      ok: false,
+      error: translate("未知时区：{zone}", { zone: timeZone }),
+    };
   }
   return {
     ok: true,
@@ -213,16 +231,21 @@ export function buildTargetFromForm(
   { existing, takenIds } = {}
 ) {
   const source = String(form.channel ?? "").trim();
-  if (!source) return { ok: false, error: "请选择渠道" };
+  if (!source) return { ok: false, error: translate("请选择渠道") };
   const thread = String(form.thread ?? "").trim();
-  if (!thread) return { ok: false, error: "请填写会话标识" };
+  if (!thread) return { ok: false, error: translate("请填写会话标识") };
 
   const address = { ...existing?.channel?.address };
   for (const field of channel?.addressFields ?? []) {
     const value = String(form.address?.[field.key] ?? "").trim();
     if (value) address[field.key] = value;
     else if (field.required) {
-      return { ok: false, error: `请填写${field.label ?? field.key}` };
+      return {
+        ok: false,
+        error: translate("请填写{field}", {
+          field: translate(field.label ?? field.key),
+        }),
+      };
     } else delete address[field.key];
   }
 
@@ -232,7 +255,10 @@ export function buildTargetFromForm(
       CATEGORIES.some(([key]) => key === id)
     );
     if (categories.length === 0) {
-      return { ok: false, error: "请选择至少一个类别，或选择全部" };
+      return {
+        ok: false,
+        error: translate("请选择至少一个类别，或选择全部"),
+      };
     }
   }
 
@@ -277,34 +303,40 @@ export function applyConfigEdits(config, edits) {
 }
 
 export function describeTestResult(result) {
-  const reason = result?.reason ? `：${result.reason}` : "";
+  const reason = result?.reason
+    ? translate("：{reason}", { reason: result.reason })
+    : "";
   switch (result?.status) {
     case "sent":
-      return "服务方已接受请求。是否真正收到，请在目标端确认。";
+      return translate("服务方已接受请求。是否真正收到，请在目标端确认。");
     case "discard":
-      return `已被丢弃${reason}`;
+      return translate("已被丢弃{reason}", { reason });
     case "retry":
-      return `暂未送出，稍后会自动重试${reason}`;
+      return translate("暂未送出，稍后会自动重试{reason}", { reason });
     case "unknown":
-      return `结果未知，请求可能已到达服务方${reason}`;
+      return translate("结果未知，请求可能已到达服务方{reason}", { reason });
     default:
-      return "未收到明确结果。";
+      return translate("未收到明确结果。");
   }
 }
 
 export function describeImTestResult(result) {
   if (result?.status === "sent") {
-    return "服务方已接受请求。是否真正收到，请在目标端确认。";
+    return translate("服务方已接受请求。是否真正收到，请在目标端确认。");
   }
-  return `测试未成功${result?.reason ? `：${result.reason}` : "。"}`;
+  return result?.reason
+    ? translate("测试未成功：{reason}", { reason: result.reason })
+    : translate("测试未成功。");
 }
 
 /** Validates the daily background token budget input. */
 export function parseDailyTokens(input) {
   const text = String(input ?? "").trim();
-  if (!/^\d+$/.test(text)) return { ok: false, error: "请输入非负整数" };
+  if (!/^\d+$/.test(text))
+    return { ok: false, error: translate("请输入非负整数") };
   const value = Number(text);
-  if (!Number.isSafeInteger(value)) return { ok: false, error: "数值过大" };
+  if (!Number.isSafeInteger(value))
+    return { ok: false, error: translate("数值过大") };
   return { ok: true, value, pauses: value === 0 };
 }
 
@@ -330,6 +362,5 @@ export function safeHttpUrl(content) {
 
 export function formatTimestamp(value) {
   if (typeof value !== "string" || !value) return "";
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "" : date.toLocaleString();
+  return formatDateTime(value);
 }

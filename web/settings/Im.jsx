@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
-import { connectionError } from "../agent-client.js";
+import { connectionError } from "../lib/agent-client.js";
+import { useI18n } from "../i18n/index.js";
 import {
   Banner,
   Button,
@@ -67,6 +68,7 @@ const loginColor = {
 };
 
 function LoginPanel({ client, initial, onFinished, onClose }) {
+  const { t } = useI18n();
   const [login, setLogin] = useState(initial);
   const [code, setCode] = useState("");
   const [error, setError] = useState("");
@@ -139,7 +141,7 @@ function LoginPanel({ client, initial, onFinished, onClose }) {
     <div className="st-subpanel" aria-live="polite">
       <div className="st-item-title">
         <Tag color={loginColor[login.state] ?? "grey"} type="light">
-          {loginText[login.state] ?? login.state}
+          {loginText[login.state] ? t(loginText[login.state]) : login.state}
         </Tag>
         {login.detail ? (
           <Typography.Text type="tertiary" size="small">
@@ -151,22 +153,22 @@ function LoginPanel({ client, initial, onFinished, onClose }) {
         <>
           <Typography.Text type="tertiary" size="small">
             {login.kind === "code"
-              ? "请使用下面的内容完成登录"
-              : "用手机扫描二维码或打开链接"}
+              ? t("请使用下面的内容完成登录")
+              : t("用手机扫描二维码或打开链接")}
           </Typography.Text>
           <pre className="st-mono st-block" tabIndex={0}>
             {login.content}
           </pre>
           {link ? (
             <a href={link} target="_blank" rel="noopener noreferrer">
-              打开链接
+              {t("打开链接")}
             </a>
           ) : null}
         </>
       ) : null}
       {login.state === "need_verifycode" ? (
         <form className="st-form" onSubmit={submitCode}>
-          <Field label="验证码">
+          <Field label={t("验证码")}>
             <Input
               inputMode="numeric"
               autoComplete="one-time-code"
@@ -182,7 +184,7 @@ function LoginPanel({ client, initial, onFinished, onClose }) {
               loading={sending}
               disabled={sending || !code.trim()}
             >
-              提交验证码
+              {t("提交验证码")}
             </Button>
           </div>
         </form>
@@ -198,7 +200,7 @@ function LoginPanel({ client, initial, onFinished, onClose }) {
       ) : null}
       <div className="st-actions">
         <Button size="small" onClick={onClose}>
-          {terminal ? "关闭" : "取消登录"}
+          {terminal ? t("关闭") : t("取消登录")}
         </Button>
       </div>
     </div>
@@ -206,6 +208,7 @@ function LoginPanel({ client, initial, onFinished, onClose }) {
 }
 
 function AddChannelForm({ client, platforms, onAdded, onClose }) {
+  const { t } = useI18n();
   const [selected, setSelected] = useState(platforms[0]?.platform ?? "");
   const [label, setLabel] = useState("");
   const [values, setValues] = useState({});
@@ -219,10 +222,12 @@ function AddChannelForm({ client, platforms, onAdded, onClose }) {
   async function submit(event) {
     event.preventDefault();
     if (!platform) return;
-    if (!label.trim()) return action.fail("请填写渠道名称");
+    if (!label.trim()) return action.fail(t("请填写渠道名称"));
     for (const field of credentials) {
       if (field.required !== false && !String(values[field.key] ?? "").trim()) {
-        return action.fail(`请填写${field.label ?? field.key}`);
+        return action.fail(
+          t("请填写{field}", { field: field.label ?? field.key })
+        );
       }
     }
     const result = await action.run(
@@ -234,7 +239,7 @@ function AddChannelForm({ client, platforms, onAdded, onClose }) {
             Object.entries(values).filter(([, value]) => String(value).trim())
           ),
         }),
-      "已添加渠道"
+      t("已添加渠道")
     );
     if (result.ok) {
       onAdded();
@@ -244,7 +249,7 @@ function AddChannelForm({ client, platforms, onAdded, onClose }) {
 
   async function beginLogin() {
     if (!platform) return;
-    if (!label.trim()) return action.fail("请先填写渠道名称");
+    if (!label.trim()) return action.fail(t("请先填写渠道名称"));
     const result = await action.run(() =>
       client.beginImLogin({ platform: platform.platform, label: label.trim() })
     );
@@ -254,7 +259,7 @@ function AddChannelForm({ client, platforms, onAdded, onClose }) {
   return (
     <div className="st-section-body">
       <form className="st-form" onSubmit={submit}>
-        <Field label="平台" required>
+        <Field label={t("平台")} required>
           <Select
             style={{ width: "100%" }}
             value={platform?.platform}
@@ -270,11 +275,13 @@ function AddChannelForm({ client, platforms, onAdded, onClose }) {
             }}
           />
         </Field>
-        <Field label="名称" required>
+        <Field label={t("名称")} required>
           <Input
             value={label}
             maxLength={80}
-            placeholder={`例如：我的 ${platformLabel(platform?.platform)}`}
+            placeholder={t("例如：我的 {platform}", {
+              platform: platformLabel(platform?.platform),
+            })}
             onChange={(next) => setLabel(next)}
           />
         </Field>
@@ -301,7 +308,7 @@ function AddChannelForm({ client, platforms, onAdded, onClose }) {
               type="primary"
               disabled={action.busy}
             >
-              添加渠道
+              {t("添加渠道")}
             </Button>
           ) : null}
           {platform?.login ? (
@@ -311,10 +318,10 @@ function AddChannelForm({ client, platforms, onAdded, onClose }) {
               disabled={action.busy || Boolean(login)}
               onClick={beginLogin}
             >
-              扫码登录
+              {t("扫码登录")}
             </Button>
           ) : null}
-          <Button onClick={onClose}>取消</Button>
+          <Button onClick={onClose}>{t("取消")}</Button>
         </div>
       </form>
       <Feedback message={action.message} error={action.error} />
@@ -334,6 +341,7 @@ function AddChannelForm({ client, platforms, onAdded, onClose }) {
 }
 
 function ChannelRow({ client, channel, onChanged }) {
+  const { t } = useI18n();
   const action = useAction();
   const fromEnv = channel.source === "environment";
   const health = channel.health ?? {};
@@ -362,17 +370,23 @@ function ChannelRow({ client, channel, onChanged }) {
             type="light"
             size="small"
           >
-            {healthText[health.state] ?? health.state ?? "未知"}
+            {healthText[health.state]
+              ? t(healthText[health.state])
+              : (health.state ?? t("未知"))}
           </Tag>
         </div>
         <Typography.Text type="tertiary" size="small" component="p">
-          已绑定 {channel.bindings ?? 0} 个会话
+          {t("已绑定 {count} 个会话", { count: channel.bindings ?? 0 })}
           {health.detail ? ` · ${health.detail}` : ""}
           {channel.lastInboundAt
-            ? ` · 最近收到 ${formatTimestamp(channel.lastInboundAt)}`
+            ? ` · ${t("最近收到 {time}", {
+                time: formatTimestamp(channel.lastInboundAt),
+              })}`
             : ""}
           {channel.lastOutboundAt
-            ? ` · 最近发出 ${formatTimestamp(channel.lastOutboundAt)}`
+            ? ` · ${t("最近发出 {time}", {
+                time: formatTimestamp(channel.lastOutboundAt),
+              })}`
             : ""}
         </Typography.Text>
         {channel.lastError ? (
@@ -381,28 +395,30 @@ function ChannelRow({ client, channel, onChanged }) {
             bordered
             closeIcon={null}
             type="danger"
-            description={`最近错误：${channel.lastError}`}
+            description={t("最近错误：{error}", {
+              error: channel.lastError,
+            })}
           />
         ) : null}
         {fromEnv ? (
           <Typography.Text type="tertiary" size="small" component="p">
-            来自环境变量，无法在此移除
+            {t("来自环境变量，无法在此移除")}
           </Typography.Text>
         ) : null}
         <Feedback message={action.message} error={action.error} />
       </div>
       <div className="st-item-actions">
         <Button size="small" disabled={action.busy} onClick={test}>
-          测试
+          {t("测试")}
         </Button>
         {fromEnv ? (
           <Button size="small" disabled>
-            移除
+            {t("移除")}
           </Button>
         ) : (
           <ConfirmButton
-            label="移除"
-            confirmLabel="确认移除"
+            label={t("移除")}
+            confirmLabel={t("确认移除")}
             disabled={action.busy}
             onConfirm={remove}
           />
@@ -413,6 +429,7 @@ function ChannelRow({ client, channel, onChanged }) {
 }
 
 function ConversationRow({ client, conversation, onChanged }) {
+  const { t } = useI18n();
   const action = useAction();
   const { binding, chat, sender } = conversation;
   const name = chat?.title || chat?.id;
@@ -447,14 +464,16 @@ function ConversationRow({ client, conversation, onChanged }) {
           {conversation.lastSeenAt
             ? ` · ${formatTimestamp(conversation.lastSeenAt)}`
             : ""}
-          {binding ? ` · 已绑定（${roleLabel(binding.role)}）` : ""}
+          {binding
+            ? ` · ${t("已绑定（{role}）", { role: roleLabel(binding.role) })}`
+            : ""}
         </Typography.Text>
         <Feedback message={action.message} error={action.error} />
       </div>
       <div className="st-item-actions">
         {binding ? (
           <Button size="small" disabled={action.busy} onClick={unbind}>
-            解除绑定
+            {t("解除绑定")}
           </Button>
         ) : (
           <Button
@@ -464,7 +483,7 @@ function ConversationRow({ client, conversation, onChanged }) {
             disabled={action.busy}
             onClick={bind}
           >
-            绑定为主会话所有者
+            {t("绑定为主会话所有者")}
           </Button>
         )}
       </div>
@@ -473,6 +492,7 @@ function ConversationRow({ client, conversation, onChanged }) {
 }
 
 export function ImTab({ client }) {
+  const { t } = useI18n();
   const channels = useLoader(() => client.listImChannels());
   const platforms = useLoader(() => client.listImPlatforms());
   const conversations = useLoader(() => client.listImConversations());
@@ -484,7 +504,7 @@ export function ImTab({ client }) {
   }
 
   if (channels.status === "unavailable" && platforms.status === "unavailable") {
-    return <Empty description="当前核心未启用即时通讯功能。" />;
+    return <Empty description={t("当前核心未启用即时通讯功能。")} />;
   }
 
   const platformList = platforms.data?.platforms ?? [];
@@ -492,8 +512,8 @@ export function ImTab({ client }) {
   return (
     <div className="st-stack">
       <Section
-        title="已配置渠道"
-        hint="接入 Telegram、微信、QQ 等平台后，可在对应客户端中直接对话。"
+        title={t("已配置渠道")}
+        hint={t("接入 Telegram、微信、QQ 等平台后，可在对应客户端中直接对话。")}
         actions={
           <Button
             size="small"
@@ -503,14 +523,14 @@ export function ImTab({ client }) {
             disabled={platformList.length === 0}
             onClick={() => setAddOpen(true)}
           >
-            添加渠道
+            {t("添加渠道")}
           </Button>
         }
       >
-        <Loaded loader={channels} label="渠道列表">
+        <Loaded loader={channels} label={t("渠道列表")}>
           {(data) =>
             (data.channels ?? []).length === 0 ? (
-              <Empty description="还没有配置渠道，点击右上角添加。" />
+              <Empty description={t("还没有配置渠道，点击右上角添加。")} />
             ) : (
               <ul className="st-list">
                 {data.channels.map((channel) => (
@@ -528,13 +548,13 @@ export function ImTab({ client }) {
       </Section>
 
       <Section
-        title="最近会话"
-        hint="将收到的外部会话绑定为主会话所有者后，即可与助手直接对话。"
+        title={t("最近会话")}
+        hint={t("将收到的外部会话绑定为主会话所有者后，即可与助手直接对话。")}
       >
-        <Loaded loader={conversations} label="会话列表">
+        <Loaded loader={conversations} label={t("会话列表")}>
           {(data) =>
             (data.conversations ?? []).length === 0 ? (
-              <Empty description="还没有收到任何会话。" />
+              <Empty description={t("还没有收到任何会话。")} />
             ) : (
               <ul className="st-list">
                 {data.conversations.map((conversation) => (
@@ -552,17 +572,17 @@ export function ImTab({ client }) {
       </Section>
 
       <Modal
-        title="添加即时通讯渠道"
+        title={t("添加即时通讯渠道")}
         visible={addOpen}
         footer={null}
         width={480}
         onCancel={() => setAddOpen(false)}
       >
         {addOpen ? (
-          <Loaded loader={platforms} label="平台列表">
+          <Loaded loader={platforms} label={t("平台列表")}>
             {(data) =>
               (data.platforms ?? []).length === 0 ? (
-                <Empty description="没有可用的平台。" />
+                <Empty description={t("没有可用的平台。")} />
               ) : (
                 <AddChannelForm
                   client={client}
