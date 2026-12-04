@@ -1,7 +1,7 @@
 import clsx from "clsx";
 import { IconMicFill16, IconMicOutline16 } from "../base/icons.tsx";
 import type { VoiceInputStatus } from "./useVoiceInput.ts";
-import { useI18n } from "../../i18n/index.js";
+import { useI18n } from "../../i18n/index.ts";
 import styles from "./VoiceButton.module.css";
 
 export const VoiceButton = ({

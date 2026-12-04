@@ -1,7 +1,7 @@
 import clsx from "clsx";
 import { memo } from "react";
 import { IconFileOutline16 } from "../base/icons.tsx";
-import { translate, useI18n } from "../../i18n/index.js";
+import { translate, useI18n } from "../../i18n/index.ts";
 import { CopyButton } from "./CopyButton.tsx";
 import styles from "./UserMessage.module.css";
 

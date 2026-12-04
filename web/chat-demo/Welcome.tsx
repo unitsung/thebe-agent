@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { translate } from "../i18n/index.js";
+import { translate } from "../i18n/index.ts";
 import type { DraftAttachment } from "./chatInput/attachments.ts";
 import { ChatInput, type ModelOption } from "./chatInput/ChatInput.tsx";
 import styles from "./Welcome.module.css";

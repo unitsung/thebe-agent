@@ -18,7 +18,7 @@ import {
   NewChatIcon,
 } from "../base/icons.tsx";
 import { showToast } from "../base/toastState.ts";
-import { useI18n } from "../../i18n/index.js";
+import { useI18n } from "../../i18n/index.ts";
 import styles from "./SessionSider.module.css";
 
 export type ChatTarget =

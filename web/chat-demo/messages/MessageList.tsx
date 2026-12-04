@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, type ReactNode } from "react";
 import { AssistantMessage, type ToolStep } from "./AssistantMessage.tsx";
 import { ScrollToBottomContext } from "./scrollContext.ts";
-import { useI18n } from "../../i18n/index.js";
+import { useI18n } from "../../i18n/index.ts";
 import { UserMessage, type MessageAttachment } from "./UserMessage.tsx";
 import styles from "./MessageList.module.css";
 

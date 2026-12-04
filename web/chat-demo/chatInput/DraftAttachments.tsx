@@ -1,6 +1,6 @@
 import { memo } from "react";
 import { IconCloseFill14, IconFileOutline16 } from "../base/icons.tsx";
-import { useI18n } from "../../i18n/index.js";
+import { useI18n } from "../../i18n/index.ts";
 import {
   formatFileSize,
   getExtension,

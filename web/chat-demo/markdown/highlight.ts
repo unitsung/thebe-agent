@@ -101,7 +101,7 @@ const aliases: Record<string, string> = {
 export function getHighlightLang(infostring: string): string | null {
   const normalized = infostring.trim().toLowerCase();
   const lang = Object.hasOwn(aliases, normalized)
-    ? aliases[normalized]
+    ? aliases[normalized]!
     : normalized;
   return Object.hasOwn(loaders, lang) ? lang : null;
 }
@@ -111,5 +111,5 @@ export function isHighlightLoaded(lang: string): boolean {
 }
 
 export function loadHighlight(lang: string): Promise<unknown> {
-  return loaders[lang]();
+  return loaders[lang]!();
 }

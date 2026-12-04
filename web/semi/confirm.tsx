@@ -1,5 +1,6 @@
 import React from "react";
-import { IconAlertTriangle, Modal } from "./index.js";
+import type { ConfirmProps } from "@douyinfe/semi-ui-19/lib/es/modal";
+import { IconAlertTriangle, Modal } from "./index.ts";
 
 export interface ConfirmDialogOptions {
   title: React.ReactNode;
@@ -37,6 +38,6 @@ export function confirmDialog({
       onOk: () => settle(true),
       onCancel: () => settle(false),
       afterClose: () => settle(false),
-    });
+    } as ConfirmProps);
   });
 }
