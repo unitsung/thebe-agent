@@ -54,14 +54,16 @@ staged JS/TS), then `tsc`, `oxlint` and the tests affected by the change. A `com
 5. Sign off every commit (see below).
 6. Confirm `bash scripts/check-release.sh` passes, then open a pull request
    describing the changed behavior and the checks you ran.
-7. Wait for the required `Codex review` check. A GitHub workflow consumes the
-   review/comment events and GitHub API data, then requires a completed Codex
-   review on the current head. GitHub's native conversation-resolution rule
-   separately requires every review thread to be resolved. Fix valid findings,
-   or explain with evidence why one does not apply, then request another review
-   with `@codex review`.
-8. Merge only after the Codex review check, CI, DCO, native thread resolution,
-   and every required gate cover the current head and pass.
+7. For a ready PR targeting `main`, post `@codex review` in the PR conversation.
+   Fix valid findings, explain with evidence why any other findings do not
+   apply, and resolve the threads. After pushing changes, post `@codex review`
+   again and wait for the required check on the current head. For PRs targeting
+   `dev`, resolve any existing review threads and follow the branch's checks.
+8. Merge after CI, DCO, required conversation resolution, and every check
+   required by the target branch pass on the current head.
+
+For comment-only review, keep automatic review off in the repository's
+[Codex Code Review settings](https://chatgpt.com/codex/cloud/settings/code-review).
 
 Preserve unrelated work in the tree. Avoid destructive Git operations and broad
 refactors that are not part of the change.
