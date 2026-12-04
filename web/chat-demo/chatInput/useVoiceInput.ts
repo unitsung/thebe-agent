@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { showToast } from "../base/toastState.ts";
-import { translate } from "../../i18n/index.js";
+import { translate } from "../../i18n/index.ts";
 
 export type VoiceInputStatus = "idle" | "recording";
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   AgentResponseError,
   settingsSectionState,
-} from "../../../web/lib/agent-client.js";
+} from "../../../web/lib/agent-client.ts";
 import {
   REDACTED,
   applyConfigEdits,
@@ -14,7 +14,7 @@ import {
   parseQuietHoursInput,
   redactedEqual,
   safeHttpUrl,
-} from "../../../web/settings/model.js";
+} from "../../../web/settings/model.ts";
 
 describe("settingsSectionState", () => {
   it("maps errors to section states", () => {

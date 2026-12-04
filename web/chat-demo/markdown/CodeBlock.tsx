@@ -3,7 +3,7 @@ import Prism from "prismjs";
 import { copyText } from "../base/clipboard.ts";
 import { IconCheckOutline16, IconCopyOutline16 } from "../base/icons.tsx";
 import { showToast } from "../base/toastState.ts";
-import { useI18n } from "../../i18n/index.js";
+import { useI18n } from "../../i18n/index.ts";
 import {
   getHighlightLang,
   isHighlightLoaded,

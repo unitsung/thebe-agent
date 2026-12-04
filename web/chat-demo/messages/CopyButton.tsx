@@ -3,7 +3,7 @@ import { copyText } from "../base/clipboard.ts";
 import { IconCheckOutline16, IconCopyOutline16 } from "../base/icons.tsx";
 import { IconButton } from "../base/IconButton.tsx";
 import { showToast } from "../base/toastState.ts";
-import { useI18n } from "../../i18n/index.js";
+import { useI18n } from "../../i18n/index.ts";
 
 export const CopyButton = ({ text }: { text: string }) => {
   const { t } = useI18n();

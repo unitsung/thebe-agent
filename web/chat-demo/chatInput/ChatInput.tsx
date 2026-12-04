@@ -7,8 +7,8 @@ import {
   IconThinkOutline14,
 } from "../base/icons.tsx";
 import { useIsMobile } from "../base/viewport.ts";
-import { Select } from "../../semi/index.js";
-import { useI18n } from "../../i18n/index.js";
+import { Select } from "../../semi/index.ts";
+import { useI18n } from "../../i18n/index.ts";
 import { FILE_ACCEPT, type DraftAttachment } from "./attachments.ts";
 import { DraftAttachments } from "./DraftAttachments.tsx";
 import { useVoiceInput } from "./useVoiceInput.ts";

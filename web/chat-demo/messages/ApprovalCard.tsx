@@ -1,6 +1,6 @@
 import clsx from "clsx";
 import { IconWarningOutline16 } from "../base/icons.tsx";
-import { useI18n } from "../../i18n/index.js";
+import { useI18n } from "../../i18n/index.ts";
 import styles from "./ApprovalCard.module.css";
 
 export type PendingApproval = {

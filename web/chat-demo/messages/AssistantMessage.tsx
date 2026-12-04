@@ -9,7 +9,7 @@ import {
   IconWarningOutline16,
 } from "../base/icons.tsx";
 import { Markdown } from "../markdown/Markdown.tsx";
-import { useI18n } from "../../i18n/index.js";
+import { useI18n } from "../../i18n/index.ts";
 import { CopyButton } from "./CopyButton.tsx";
 import { splitFollowUps } from "./followUps.ts";
 import styles from "./AssistantMessage.module.css";

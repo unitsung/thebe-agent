@@ -1,4 +1,4 @@
-import { translate } from "../../i18n/index.js";
+import { translate } from "../../i18n/index.ts";
 
 export const MAX_ATTACHMENTS = 8;
 export const MAX_ATTACHMENT_BYTES = 2_000_000;

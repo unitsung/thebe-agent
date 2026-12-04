@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { MAX_ATTACHMENTS } from "./attachments.ts";
-import { useI18n } from "../../i18n/index.js";
+import { useI18n } from "../../i18n/index.ts";
 import styles from "./DragMask.module.css";
 
 const hasFiles = (event: DragEvent) =>
