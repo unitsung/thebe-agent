@@ -1134,6 +1134,17 @@ export function createAgentClient(token: string) {
         timeout: 90_000,
       }),
     getDiagnosis: (runId: string) => request(`/v1/diagnosis/${enc(runId)}`),
+    /** A recommendation becomes a real write only after the person confirms it in the Web UI. */
+    runApprovedAction: (input: {
+      actionId: string;
+      resource: unknown;
+      diagnosisRunId?: string;
+      idempotencyKey?: string;
+    }) =>
+      post("/v1/action", {
+        ...input,
+        approval: { approved: true, client: "web" },
+      }),
     health: () => request("/v1/health"),
     systemStatus: () => request("/v1/system/status"),
     listAudit: (query: AuditQuery = {}, signal?: AbortSignal) =>

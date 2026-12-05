@@ -351,6 +351,13 @@ const en = {
   需要审批: "Requires approval",
   写操作: "Write operation",
   置信度: "Confidence",
+  执行建议: "Run recommendation",
+  "重启 {name}？": "Restart {name}?",
+  "重启会短暂中断这个容器的服务。确认后 Thebe 立即执行。":
+    "A restart briefly interrupts this container's service. Thebe runs it as soon as you confirm.",
+  确认重启: "Restart now",
+  "已重启 {name}。": "Restarted {name}.",
+  "已提交，状态：{status}": "Submitted; status: {status}",
   "控制助手在调用修改文件或运行命令等工具时的确认级别。":
     "Control the confirmation level when the assistant modifies files or runs commands.",
   "来源 {path}": "Source {path}",

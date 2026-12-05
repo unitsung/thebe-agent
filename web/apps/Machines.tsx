@@ -1,5 +1,6 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
+  Banner,
   Button,
   Empty,
   IconRefresh,
@@ -23,6 +24,7 @@ import {
   useAction,
   useLoader,
 } from "../settings/ui.tsx";
+import { confirmDialog } from "../semi/confirm.tsx";
 import "../styles/machine-services.css";
 import { connectionError, type AgentClient } from "../lib/agent-client.ts";
 
@@ -109,6 +111,7 @@ interface DiagnosisResult {
   runId?: string;
   status?: string;
   error?: string;
+  resource?: Record<string, unknown>;
   diagnosis?: {
     code?: string;
     title?: string;
@@ -122,6 +125,7 @@ interface DiagnosisResult {
     detail?: string;
     kind?: string;
     requiresApproval?: boolean;
+    actionId?: string;
   }>;
 }
 
@@ -441,16 +445,22 @@ export function Machines({
         />
       ) : null}
       {diagnosis ? (
-        <DiagnosisModal state={diagnosis} onClose={() => setDiagnosis(null)} />
+        <DiagnosisModal
+          client={client}
+          state={diagnosis}
+          onClose={() => setDiagnosis(null)}
+        />
       ) : null}
     </SemiSurface>
   );
 }
 
 function DiagnosisModal({
+  client,
   state,
   onClose,
 }: {
+  client: AgentClient;
   state: DiagnosisState;
   onClose: () => void;
 }): React.JSX.Element {
@@ -459,6 +469,57 @@ function DiagnosisModal({
   const findings = result?.diagnosis;
   const observations = result?.observations ?? [];
   const recommendations = result?.recommendations ?? [];
+  const [acting, setActing] = useState("");
+  const [actionNote, setActionNote] = useState("");
+  const [actionError, setActionError] = useState("");
+  const mountedNote = useRef(true);
+  useEffect(
+    () => () => {
+      mountedNote.current = false;
+    },
+    []
+  );
+
+  async function runRecommendation(recommendation: {
+    id: string;
+    title?: string;
+    actionId?: string;
+  }) {
+    if (!recommendation.actionId) return;
+    const name = state.container.name ?? state.container.id;
+    const confirmed = await confirmDialog({
+      title: t("重启 {name}？", { name }),
+      content: t("重启会短暂中断这个容器的服务。确认后 Thebe 立即执行。"),
+      okText: t("确认重启"),
+      cancelText: t("取消"),
+    });
+    if (!confirmed) return;
+    setActing(recommendation.id);
+    setActionError("");
+    setActionNote("");
+    try {
+      const receipt = await client.runApprovedAction({
+        actionId: recommendation.actionId,
+        resource: result?.resource,
+        diagnosisRunId: result?.runId,
+        idempotencyKey: `web-${crypto.getRandomValues(new Uint32Array(4)).join("-")}`,
+      });
+      if (!mountedNote.current) return;
+      const status =
+        (receipt as { action?: { status?: string } } | undefined)?.action
+          ?.status ?? "";
+      setActionNote(
+        status === "completed" || status === "ok"
+          ? t("已重启 {name}。", { name })
+          : t("已提交，状态：{status}", { status: status || t("未知") })
+      );
+    } catch (failure) {
+      if (!mountedNote.current) return;
+      setActionError(connectionError(failure));
+    } finally {
+      if (mountedNote.current) setActing("");
+    }
+  }
   return (
     <Modal
       visible
@@ -537,6 +598,12 @@ function DiagnosisModal({
             )}
           </div>
           <div>
+            {actionNote ? (
+              <Banner type="success" description={actionNote} />
+            ) : null}
+            {actionError ? (
+              <Typography.Text type="danger">{actionError}</Typography.Text>
+            ) : null}
             <Typography.Text strong>
               {t("建议（{count}）", { count: recommendations.length })}
             </Typography.Text>
@@ -552,6 +619,20 @@ function DiagnosisModal({
                           {t("需要审批")}
                         </Tag>
                       </>
+                    ) : null}
+                    {recommendation.actionId ? (
+                      <div>
+                        <Button
+                          size="small"
+                          type="danger"
+                          theme="borderless"
+                          loading={acting === recommendation.id}
+                          disabled={Boolean(acting)}
+                          onClick={() => void runRecommendation(recommendation)}
+                        >
+                          {t("执行建议")}
+                        </Button>
+                      </div>
                     ) : null}
                     {recommendation.detail ? (
                       <div>

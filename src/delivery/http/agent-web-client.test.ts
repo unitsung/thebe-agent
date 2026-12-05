@@ -660,4 +660,40 @@ describe("agent-web Ticket workbench client", () => {
     ]);
     client.close();
   });
+
+  it("submits a diagnosis recommendation as an explicitly approved action", async () => {
+    const calls: Array<{ path: string; body?: string }> = [];
+    vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+      calls.push({
+        path: String(path),
+        body: typeof init?.body === "string" ? init.body : undefined,
+      });
+      return new Response(
+        JSON.stringify({ action: { status: "completed", id: "r1" } }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    });
+    const client = createAgentClient("test-token");
+
+    await client.runApprovedAction({
+      actionId: "container_restart",
+      resource: { kind: "container", id: "ctr-1", provider: "arcane" },
+      diagnosisRunId: "d1",
+      idempotencyKey: "web-1",
+    });
+
+    expect(calls).toEqual([
+      {
+        path: "/v1/action",
+        body: JSON.stringify({
+          actionId: "container_restart",
+          resource: { kind: "container", id: "ctr-1", provider: "arcane" },
+          diagnosisRunId: "d1",
+          idempotencyKey: "web-1",
+          approval: { approved: true, client: "web" },
+        }),
+      },
+    ]);
+    client.close();
+  });
 });
