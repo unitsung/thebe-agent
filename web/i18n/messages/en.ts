@@ -1141,6 +1141,11 @@ const en = {
   等待审批: "Awaiting approval",
   空闲: "Idle",
   审计日志: "Audit log",
+  交给后台工单: "Hand to a background Ticket",
+  "正在交给后台工单…": "Handing to a background Ticket…",
+  "先写下要做的事，再交给后台工单。":
+    "Write what to do first, then hand it to a background Ticket.",
+  "已交给后台工单。": "Handed to a background Ticket.",
   筛选: "Filters",
   全部结果: "All results",
   成功: "Succeeded",

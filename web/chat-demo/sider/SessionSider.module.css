@@ -287,6 +287,17 @@
   background: var(--dsw-alias-brand-primary);
 }
 
+/* A conversation blocked on an approval needs a person, so it outranks a busy one. */
+.awaitingDot {
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--semi-color-warning);
+  box-shadow: 0 0 0 2px
+    color-mix(in srgb, var(--semi-color-warning) 25%, transparent);
+}
+
 .itemActions {
   display: flex;
   align-items: center;

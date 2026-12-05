@@ -99,11 +99,13 @@ export function Chat({
   bodyProps,
   requestedSession,
   onOpenProviderSettings,
+  onOpenTicket,
 }: {
   client: AgentClient;
   bodyProps?: React.HTMLAttributes<HTMLDivElement>;
   requestedSession?: { id: string } | null;
   onOpenProviderSettings?: () => void;
+  onOpenTicket?: (id: string) => void;
 }): React.JSX.Element {
   const { t } = useI18n();
   const [target, setTarget] = useState<ChatTarget>(initialChatPrefs.target);
@@ -135,6 +137,7 @@ export function Chat({
   );
   const [clearedThrough, setClearedThrough] = useState<string | null>(null);
   const [approvals, setApprovals] = useState<PendingApproval[]>([]);
+  const [delegating, setDelegating] = useState(false);
 
   const rootRef = useRef<HTMLDivElement | null>(null);
   const historyRead = useRef<AbortController | null>(null);
@@ -598,6 +601,42 @@ export function Chat({
     },
     [client, selectedModelKey, target]
   );
+
+  /**
+   * Hands the draft to a background Ticket so a long task keeps running while
+   * the conversation stays free. The first line becomes the Ticket title.
+   */
+  const delegateToTicket = useCallback(async () => {
+    const task =
+      draft.trim() ||
+      [...messages]
+        .reverse()
+        .find((message) => message.role === "user")
+        ?.text?.trim() ||
+      "";
+    if (!task) {
+      setNotice({ tone: "error", text: t("先写下要做的事，再交给后台工单。") });
+      return;
+    }
+    setDelegating(true);
+    setNotice(null);
+    try {
+      const ticket = await client.createTicket({
+        task,
+        title: task.split("\n")[0]!.slice(0, 60),
+      });
+      if (!mounted.current) return;
+      setDraft("");
+      setNotice({ tone: "info", text: t("已交给后台工单。") });
+      const id = ticket?.ticket?.id;
+      if (typeof id === "string" && id) onOpenTicket?.(id);
+    } catch (failure) {
+      if (!mounted.current) return;
+      setNotice({ tone: "error", text: connectionError(failure) });
+    } finally {
+      if (mounted.current) setDelegating(false);
+    }
+  }, [client, draft, messages, onOpenTicket, setDraft, t]);
 
   const handleResolveApproval = useCallback(
     async (
@@ -1262,10 +1301,20 @@ export function Chat({
         loadingHistory={historyState === "loading"}
         controls={
           foreignSession ? null : (
-            <SessionToolsButton
-              open={toolsOpen}
-              onToggle={() => setToolsOpen((value) => !value)}
-            />
+            <>
+              <button
+                type="button"
+                className="chat-workflow-button"
+                disabled={delegating || historyState !== "ready"}
+                onClick={() => void delegateToTicket()}
+              >
+                {delegating ? t("正在交给后台工单…") : t("交给后台工单")}
+              </button>
+              <SessionToolsButton
+                open={toolsOpen}
+                onToggle={() => setToolsOpen((value) => !value)}
+              />
+            </>
           )
         }
       />

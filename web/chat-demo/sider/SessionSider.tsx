@@ -165,6 +165,7 @@ const SessionRow = ({
   }, [displayTitle, editing]);
 
   const isRunning = Boolean(session.streaming || session.status === "running");
+  const isAwaiting = session.status === "awaiting_permission";
 
   const commitRename = async () => {
     if (!editing || busy) return;
@@ -255,7 +256,15 @@ const SessionRow = ({
         onClick={onSelect}
         title={readOnly ? `${displayTitle} · ${t("只读")}` : displayTitle}
       >
-        {isRunning ? <span className={styles.runningDot} /> : null}
+        {isAwaiting ? (
+          <span
+            className={styles.awaitingDot}
+            role="img"
+            aria-label={t("等待审批")}
+          />
+        ) : isRunning ? (
+          <span className={styles.runningDot} />
+        ) : null}
         <span className={styles.itemTitle}>{displayTitle}</span>
         {readOnly ? (
           <span className={styles.readOnlyBadge} aria-hidden="true">

@@ -827,6 +827,7 @@ function Desktop({
           client={client}
           bodyProps={bodyProps}
           requestedSession={requestedSession}
+          onOpenTicket={openTicket}
           onOpenProviderSettings={() => {
             setSettingsTabReq({ tab: "providers", seq: Date.now() });
             show("settings");
