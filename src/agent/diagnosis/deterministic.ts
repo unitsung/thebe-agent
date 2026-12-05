@@ -35,13 +35,18 @@ export function deterministicDiagnosis(input: {
     };
   }
 
-  const blob = observations.map((item) => item.fact.toLowerCase()).join("\n");
+  // Classify from the fact that owns each signal. A host summary such as
+  // "0 exited" or a port binding must never decide the container's own state.
   const stateFact = observations.find((item) => item.kind === "state");
+  const healthFact = observations.find((item) => item.kind === "health");
   const logFact = observations.find((item) => item.kind === "logs");
+  const stateText = stateFact?.fact.toLowerCase() ?? "";
+  const healthText = healthFact?.fact.toLowerCase() ?? "";
+  const logText = logFact?.fact.toLowerCase() ?? "";
   const name = input.resource.name ?? input.resource.id;
   const mediaHint = isMediaServerName(name);
 
-  if (/\bdead\b/.test(blob)) {
+  if (/\bdead\b/.test(stateText)) {
     return finish(
       "container_dead",
       "Container is dead",
@@ -51,7 +56,7 @@ export function deterministicDiagnosis(input: {
       mediaHint
     );
   }
-  if (/\brestarting\b/.test(blob)) {
+  if (/\brestarting\b/.test(stateText)) {
     return finish(
       "container_restarting",
       "Container is restarting",
@@ -61,7 +66,7 @@ export function deterministicDiagnosis(input: {
       mediaHint
     );
   }
-  if (/\bexited\b/.test(blob)) {
+  if (/\bexited\b/.test(stateText)) {
     return finish(
       "container_exited",
       "Container is not running",
@@ -71,7 +76,7 @@ export function deterministicDiagnosis(input: {
       mediaHint
     );
   }
-  if (/\boom|out of memory|killed\b/.test(blob)) {
+  if (/\boom|out of memory|killed\b/.test(logText)) {
     return finish(
       "oom_killed",
       "Memory pressure in logs",
@@ -81,7 +86,7 @@ export function deterministicDiagnosis(input: {
       mediaHint
     );
   }
-  if (/no space|disk.*(full|space)/.test(blob)) {
+  if (/no space|disk.*(full|space)/.test(logText)) {
     return finish(
       "disk_full",
       "Disk space error in logs",
@@ -91,7 +96,7 @@ export function deterministicDiagnosis(input: {
       mediaHint
     );
   }
-  if (/\bunhealthy\b/.test(blob)) {
+  if (/\bunhealthy\b/.test(healthText || stateText)) {
     return finish(
       "container_unhealthy",
       "Container is unhealthy",
@@ -101,12 +106,24 @@ export function deterministicDiagnosis(input: {
       mediaHint
     );
   }
-  if (/\bpaused\b/.test(blob)) {
+  if (/\bpaused\b/.test(stateText)) {
     return finish(
       "container_paused",
       "Container is paused",
       `Observed state for ${name} is paused.`,
       "high",
+      observations,
+      mediaHint
+    );
+  }
+  // A log provider can return its own failure text as content, so a log-only
+  // error is never enough to call a container running.
+  if (!stateFact) {
+    return finish(
+      "unknown_degraded",
+      "Needs closer inspection",
+      `Facts were collected for ${name}, but its running state is unknown.`,
+      "low",
       observations,
       mediaHint
     );
@@ -121,7 +138,7 @@ export function deterministicDiagnosis(input: {
       mediaHint
     );
   }
-  if (stateFact && /\brunning\b/.test(stateFact.fact.toLowerCase())) {
+  if (/\brunning\b/.test(stateText)) {
     return finish(
       "running_healthy",
       "Container appears running",

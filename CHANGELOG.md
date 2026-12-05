@@ -185,6 +185,10 @@ All notable changes to Thebe Core are documented here. The format is based on
 
 ### Fixed
 
+- Diagnose a container from its own state, health, and log facts. A host summary
+  that counts zero exited containers or a log-only error no longer reports a
+  running container as stopped, and a failed log read no longer counts as a
+  running container with errors.
 - Web confirmations use Semi dialogs instead of the browser's native prompt,
   the schedule editor keeps Save and Cancel in a fixed modal footer with a
   neutral scrollbar, remaining native selects in session tools, providers, and
