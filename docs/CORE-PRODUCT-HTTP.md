@@ -495,7 +495,15 @@ reference returns `found: false` with a clear error. The other tools are
 `decision_list`, `decision_get`, `decision_accept`,
 `decision_attach`, `decision_dismiss`, `trigger_requeue`,
 `thread_unsubscribe`, `ticket_list`, `ticket_get`, `ticket_delegate`,
-`ticket_reply`, `ticket_note`, and `ticket_control`. `decision_list` reads recent Eval Decisions and can return
+`ticket_reply`, `ticket_note`, `ticket_control`, and `subagent_ask`.
+`subagent_ask` runs one expert with an explicit question and returns its bounded
+text; the expert receives only the question, runs as a normal subagent under the
+usual concurrency slots and approvals, and must be a read-only profile
+(`diagnostics`, `log-analyzer`, `network-prober`, `ticket-observer`,
+`ticket-reviewer`, or a user profile that declares `readOnly: true`). A profile
+that may write is refused with `expert_read_only_required`, and a run that does
+not finish in 90 seconds is cancelled and reported as `expert_timeout`. Work that
+changes the home server still goes through a Ticket. `decision_list` reads recent Eval Decisions and can return
 only pending positive candidates that no Ticket has accepted and no person has
 dismissed; `decision_accept` turns
 one such candidate into an explicit Ticket and Goal without rewriting the

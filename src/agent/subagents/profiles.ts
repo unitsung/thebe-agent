@@ -52,6 +52,7 @@ export const BUILTIN_SUBAGENT_PROFILES: Record<string, BuiltinSubagentProfile> =
         RESPONSE_AND_FILE_OUTPUT_POLICY,
       ].join("\n"),
       tools: ["container_list", "container_inspect", "bash"],
+      readOnly: true,
       maxTurns: 6,
     },
     "log-analyzer": {
@@ -64,6 +65,7 @@ export const BUILTIN_SUBAGENT_PROFILES: Record<string, BuiltinSubagentProfile> =
         RESPONSE_AND_FILE_OUTPUT_POLICY,
       ].join("\n"),
       tools: ["container_logs", "container_inspect", "bash"],
+      readOnly: true,
       maxTurns: 5,
     },
     "network-prober": {
@@ -76,6 +78,7 @@ export const BUILTIN_SUBAGENT_PROFILES: Record<string, BuiltinSubagentProfile> =
         RESPONSE_AND_FILE_OUTPUT_POLICY,
       ].join("\n"),
       tools: ["bash"],
+      readOnly: true,
       maxTurns: 5,
     },
     "goal-worker": {

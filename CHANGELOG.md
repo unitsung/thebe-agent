@@ -30,6 +30,10 @@ All notable changes to Thebe Core are documented here. The format is based on
   permission, approval, and write badges, and search them by name.
 - Diagnose any listed container from **机器与服务** and read its status,
   observations, and approval-gated recommendations without leaving the browser.
+- Ask a read-only expert from the main conversation with `subagent_ask`. Only
+  read-only profiles are accepted; the expert receives just the question, its
+  answer is bounded, and work that changes the server still goes through a
+  Ticket.
 
 - Serve the Thebe Agent desktop at `/admin/` in a macOS-style desktop shell (top system status bar with live host CPU/GPU/memory/network telemetry via `GET /v1/system/telemetry`, desktop app icons, non-fixed icon dock, and floating windows), including `deepseek-ai/chat-demo`-based AI Chat (multi-session sidebar with context menus, voice input, image/file uploads, follow-up suggestion chips, live SSE streaming, thinking and tool timelines, inline tool approvals), Tickets, Skills & MCP extensions, Health Check, and fully localized Semi Design Settings (general agent behavior and permission policy, notification delivery, shared push quiet hours and devices, modal-based IM channels and bindings, background token budget).
 

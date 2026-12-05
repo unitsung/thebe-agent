@@ -426,6 +426,17 @@ export interface ThebeAgent {
     parentSessionId: string;
     background?: boolean;
   }): Promise<SubagentRun>;
+  /** Runs one read-only expert synchronously for a conversation without a shell, and returns its bounded text. */
+  askExpert(input: {
+    profileName: string;
+    question: string;
+    parentSessionId: string;
+  }): Promise<{
+    runId: string;
+    profileName: string;
+    status: SubagentRun["status"];
+    text: string;
+  }>;
   listSubagents(parentSessionId?: string): Promise<SubagentRun[]>;
   restoreSubagents(parentSessionId: string, restoredRuns: SubagentRun[]): void;
   getSubagent(runId: string): SubagentRun | undefined;

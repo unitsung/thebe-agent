@@ -26,6 +26,8 @@ Open **收件箱** to set how Core watches events. **关闭** records events wit
 
 The log reconnects with a fresh snapshot for the same run. The current run replaces the previous snapshot, so reconnecting does not duplicate log entries. A subagent gets its selected profile and explicit task. Core still controls isolation, permissions, and concurrency.
 
+A read-only expert can also be asked from the main conversation without starting a run yourself. The main Session has a `subagent_ask` tool for `diagnostics`, `log-analyzer`, `network-prober`, `ticket-observer`, `ticket-reviewer`, and any user profile marked `readOnly: true`. The expert receives only the question, and its bounded answer returns to the conversation. A write-capable profile is refused, and a fix still goes through a Ticket.
+
 ## Watch and pause background work
 
 Open **子代理** and read **后台进程** for executor load: how many runs are queued and running, the configured concurrency limit, and which sessions are running now. Select a session to open its conversation.
