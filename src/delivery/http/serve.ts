@@ -41,7 +41,7 @@ if (isolation.sandbox.reason) {
   console.warn(`SECURITY: ${isolation.sandbox.reason}`);
 }
 
-const main = withAdminWeb(app, join(here, "admin"), listen.allowedHosts);
+const main = withAdminWeb(app, join(here, "web"), listen.allowedHosts);
 const { server, url, bind } = await listenThebeHttp(main, {
   host: listen.host,
   port: listen.port,
@@ -54,7 +54,7 @@ const { server, url, bind } = await listenThebeHttp(main, {
 });
 console.log(`THEBE_LISTEN ${url} (${version}) bind=${bind}`);
 console.log(`THEBE_DOCS ${url}/docs`);
-console.log(`THEBE_WEB ${url}/admin/`);
+console.log(`THEBE_WEB ${url}/web/`);
 const gateway = listen.mcpPort
   ? await listenThebeHttp(createMcpOnlyHandler(app), {
       host: listen.mcpHost,

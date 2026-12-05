@@ -419,9 +419,9 @@ export async function main(argv = process.argv.slice(2)) {
             : "deepseek-harness",
       });
       await run("packaged Agent Web shell and bundle are served", async () => {
-        const shell = await request(first.baseUrl, { path: "/admin/" });
+        const shell = await request(first.baseUrl, { path: "/web/" });
         assert(shell.status === 200, `shell status ${shell.status}`);
-        const script = /src="(\/admin\/assets\/[\w-]+\.js)"/.exec(
+        const script = /src="(\/web\/assets\/[\w-]+\.js)"/.exec(
           shell.text
         )?.[1];
         assert(script, "the HTML does not reference an Agent Web bundle");

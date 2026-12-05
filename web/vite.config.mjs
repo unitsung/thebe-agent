@@ -1,9 +1,9 @@
 import { defineConfig } from "vite";
 
 export default defineConfig({
-  base: "/admin/",
+  base: "/web/",
   build: {
-    outDir: "../dist/admin",
+    outDir: "../dist/web",
     emptyOutDir: true,
     license: true,
   },

@@ -32,7 +32,9 @@ export function withAdminWeb(
     async handle(request) {
       const url = new URL(request.url);
       const path = url.pathname;
-      if (path !== "/admin" && !path.startsWith("/admin/")) {
+      const isWeb = path === "/web" || path.startsWith("/web/");
+      const isLegacyAdmin = path === "/admin" || path.startsWith("/admin/");
+      if (!isWeb && !isLegacyAdmin) {
         return api.handle(request);
       }
       if (!requestHostAllowed(request.headers.get("host") ?? url.host, hosts)) {
@@ -44,15 +46,23 @@ export function withAdminWeb(
           headers: { allow: "GET, HEAD" },
         });
       }
-      if (path === "/admin") {
+      if (isLegacyAdmin) {
+        // Old bookmarks and docs keep working: every /admin path moves to /web.
+        const rest = path === "/admin" ? "/" : path.slice("/admin".length);
         return new Response(null, {
           status: 308,
-          headers: { location: "/admin/" },
+          headers: { location: `/web${rest}${url.search}` },
+        });
+      }
+      if (path === "/web") {
+        return new Response(null, {
+          status: 308,
+          headers: { location: `/web/${url.search}` },
         });
       }
 
-      const entryPage = path === "/admin/";
-      const filePath = entryPage ? "index.html" : path.slice("/admin/".length);
+      const entryPage = path === "/web/";
+      const filePath = entryPage ? "index.html" : path.slice("/web/".length);
       if (
         !entryPage &&
         (filePath.includes("..") ||

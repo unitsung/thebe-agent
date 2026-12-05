@@ -1,6 +1,6 @@
 # Core Web and TUI controls
 
-Open Core's `/admin/` and connect with the Core token. In **聊天**, use **会话工具** to browse branches, inspect usage and the latest summary, manage conversation history, or send a message while a turn runs. Ordinary prompts and delegation use the same Core session and approval rules as the TUI.
+Open Core's `/web/` and connect with the Core token. In **聊天**, use **会话工具** to browse branches, inspect usage and the latest summary, manage conversation history, or send a message while a turn runs. Ordinary prompts and delegation use the same Core session and approval rules as the TUI.
 
 ## Delegate a Ticket
 
@@ -94,4 +94,4 @@ The [TUI settings menu](../src/delivery/tui/overlays/settings-menu.ts) defines t
 
 Run the Web HTTP contracts and the registry checks with `npx vitest run scripts/web-workflows.test.mjs src/delivery/tui/commands/registry.test.ts`. The workflow contracts use the Web's authenticated client against the real Core HTTP handler with a deterministic runtime.
 
-For a live Pi and DSH smoke check, run the built `/admin/` against each runtime with its own configured model. Validate ordinary chat, Superagent handoff, Tickets, worker approval denial, subagent cancellation, stream reconnect, provider login, skill management, schedules, Memory, and MCP pairing. Verify the supported history operations on Pi and their availability reasons on DSH. Provider credentials and live model execution are outside the deterministic check.
+For a live Pi and DSH smoke check, run the built `/web/` against each runtime with its own configured model. Validate ordinary chat, Superagent handoff, Tickets, worker approval denial, subagent cancellation, stream reconnect, provider login, skill management, schedules, Memory, and MCP pairing. Verify the supported history operations on Pi and their availability reasons on DSH. Provider credentials and live model execution are outside the deterministic check.
