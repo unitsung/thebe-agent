@@ -87,6 +87,30 @@ export interface SessionHistory {
   messages: ChatMessage[];
 }
 
+export type AuditResult = "ok" | "error" | "denied";
+
+export interface AuditQuery {
+  limit?: number;
+  cursor?: string;
+  sessionId?: string;
+  method?: string;
+  identity?: string;
+  result?: AuditResult;
+}
+
+/** Builds the audit list query from the filters that are set. */
+export function auditQueryString(query: AuditQuery = {}): string {
+  const params = new URLSearchParams();
+  if (query.limit) params.set("limit", String(query.limit));
+  if (query.cursor) params.set("cursor", query.cursor);
+  if (query.sessionId?.trim()) params.set("sessionId", query.sessionId.trim());
+  if (query.method?.trim()) params.set("method", query.method.trim());
+  if (query.identity?.trim()) params.set("identity", query.identity.trim());
+  if (query.result) params.set("result", query.result);
+  const value = params.toString();
+  return value ? `?${value}` : "";
+}
+
 export interface PendingPermissionItem {
   id: string;
   sessionId: string;
@@ -770,6 +794,53 @@ export function createAgentClient(token: string) {
     return streamSessionLogFor(mainSessionId, after, onEvent, signal);
   }
 
+  /**
+   * Follows a Ticket's execution log from `after` until the Ticket completes.
+   * The cursor advances from the SSE ids, so a reconnect never repeats events.
+   */
+  async function streamTicketLog(
+    ticketId: string,
+    after: number,
+    onEvent: SseHandler,
+    signal?: AbortSignal
+  ): Promise<void> {
+    let cursor =
+      typeof after === "number" && Number.isFinite(after) && after >= 0
+        ? Math.floor(after)
+        : 0;
+    const combined = signal
+      ? AbortSignal.any([signal, lifetime.signal])
+      : lifetime.signal;
+    let backoff = 300;
+    while (!combined.aborted) {
+      let finished = false;
+      await stream(
+        `/v1/tickets/${encodeURIComponent(ticketId)}/log?follow=true&after=${cursor}`,
+        (event, id) => {
+          if (id !== undefined) {
+            if (id < cursor) return;
+            cursor = id + 1;
+          }
+          backoff = 300;
+          if (event.type === "ticket_completed") finished = true;
+          onEvent(event);
+        },
+        combined
+      );
+      if (finished || combined.aborted) return;
+      await new Promise<void>((resolve) => {
+        const done = () => {
+          clearTimeout(timer);
+          combined.removeEventListener("abort", done);
+          resolve();
+        };
+        const timer = setTimeout(done, backoff);
+        combined.addEventListener("abort", done, { once: true });
+      });
+      backoff = Math.min(4000, backoff * 2);
+    }
+  }
+
   async function listModels(signal?: AbortSignal): Promise<ModelInfo[]> {
     try {
       const data = await request("/v1/model", { signal });
@@ -920,6 +991,14 @@ export function createAgentClient(token: string) {
     listTickets: () => request("/v1/tickets?view=execution"),
     getTicket: (id: string, signal?: AbortSignal) =>
       request(`/v1/tickets/${enc(id)}/execution`, { signal }),
+    streamTicketLog: (
+      id: string,
+      after: number,
+      onEvent: SseHandler,
+      signal?: AbortSignal
+    ) => streamTicketLog(id, after, onEvent, signal),
+    getArtifactContent: (id: string) =>
+      request(`/v1/artifacts/${enc(id)}/content`),
     createTicket: (input: {
       task: string;
       title?: string;
@@ -931,6 +1010,19 @@ export function createAgentClient(token: string) {
       post(`/v1/tickets/${enc(id)}/${enc(action)}`, {}),
     noteTicket: (id: string, note: string) =>
       post(`/v1/tickets/${enc(id)}/note`, { note }),
+    getPolicy: () => request("/v1/policy"),
+    setPolicy: (input: {
+      rules?: unknown;
+      acceptMode?: unknown;
+      model?: unknown;
+    }) => put("/v1/policy", input),
+    listDecisions: (limit = 50, signal?: AbortSignal) =>
+      request(`/v1/decisions?limit=${limit}`, { signal }),
+    acceptDecision: (id: string) => post(`/v1/decisions/${enc(id)}/accept`, {}),
+    attachDecision: (id: string, input: { ticketId: string; note?: string }) =>
+      post(`/v1/decisions/${enc(id)}/attach`, input),
+    dismissDecision: (id: string, reason?: string) =>
+      post(`/v1/decisions/${enc(id)}/dismiss`, reason ? { reason } : {}),
     listSubagents: (signal?: AbortSignal) =>
       request("/v1/subagents", { signal }),
     listSubagentProfiles: (signal?: AbortSignal) =>
@@ -945,6 +1037,10 @@ export function createAgentClient(token: string) {
     cancelSubagent: (id: string) => post(`${workerPath(id)}/cancel`, {}),
     streamSubagent: (id: string, onEvent: SseHandler, signal?: AbortSignal) =>
       stream(`${workerPath(id)}/log`, onEvent, signal),
+    getRunningSessions: (signal?: AbortSignal) =>
+      request("/v1/agent/running", { signal }),
+    quiesceSystem: () => post("/v1/system/quiesce", {}),
+    unquiesceSystem: () => post("/v1/system/unquiesce", {}),
     getSession: (id: string, signal?: AbortSignal) =>
       request(sessionPath(id), { signal }),
     getSessionContext: (id: string, signal?: AbortSignal) =>
@@ -1018,6 +1114,9 @@ export function createAgentClient(token: string) {
       put("/v1/settings/storage", input),
     health: () => request("/v1/health"),
     systemStatus: () => request("/v1/system/status"),
+    listAudit: (query: AuditQuery = {}, signal?: AbortSignal) =>
+      request(`/v1/audit${auditQueryString(query)}`, { signal }),
+    getAudit: (id: string) => request(`/v1/audit/${enc(id)}`),
     isolation: () => request("/v1/system/isolation"),
     telemetry: (signal?: AbortSignal) =>
       request("/v1/system/telemetry", { timeout: 5_000, signal }),

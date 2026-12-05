@@ -405,3 +405,21 @@
     font-size: 24px;
   }
 }
+
+/* Read-only key/value facts, used by audit record details. */
+.st-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 16px;
+  margin: 0;
+  font-size: 13px;
+}
+
+.st-facts dt {
+  color: var(--semi-color-text-2);
+}
+
+.st-facts dd {
+  margin: 0;
+  word-break: break-all;
+}

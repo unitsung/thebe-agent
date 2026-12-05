@@ -13,6 +13,7 @@ import {
   connectionError,
   type AgentClient,
 } from "../lib/agent-client.ts";
+import { Audit } from "../apps/Audit.tsx";
 import { Chat } from "../apps/Chat.tsx";
 import { Dock } from "./Dock.tsx";
 import { Doctor } from "../apps/Doctor.tsx";
@@ -25,6 +26,8 @@ import { StatusBar } from "./StatusBar.tsx";
 import { Tickets } from "../apps/Tickets.tsx";
 import { Machines } from "../apps/Machines.tsx";
 import { Subagents } from "../apps/Subagents.tsx";
+import { Superagent } from "../apps/Superagent.tsx";
+import { Inbox } from "../apps/Inbox.tsx";
 import { NotificationManagement } from "../apps/NotificationManagement.tsx";
 import {
   clearSavedToken,
@@ -48,6 +51,8 @@ import {
   en_US,
   IconActivity,
   IconApps,
+  IconBolt,
+  IconBookmark,
   IconCalendar,
   IconCheckList,
   IconClose,
@@ -78,6 +83,22 @@ interface Connection {
 }
 
 const apps: AppDescriptor[] = [
+  {
+    id: "superagent",
+    name: "超级代理",
+    width: 980,
+    height: 700,
+    offsetX: -16,
+    offsetY: -6,
+  },
+  {
+    id: "inbox",
+    name: "收件箱",
+    width: 900,
+    height: 680,
+    offsetX: 8,
+    offsetY: 4,
+  },
   { id: "notifications", name: "通知中心", width: 880, height: 640 },
   { id: "machines", name: "机器与服务", width: 900, height: 640 },
   { id: "subagents", name: "子代理", width: 880, height: 640 },
@@ -130,6 +151,14 @@ const apps: AppDescriptor[] = [
     offsetY: 22,
   },
   {
+    id: "audit",
+    name: "审计日志",
+    width: 900,
+    height: 640,
+    offsetX: 12,
+    offsetY: 20,
+  },
+  {
     id: "settings",
     name: "设置",
     width: 900,
@@ -143,6 +172,8 @@ const APP_IDS = apps.map((item) => item.id);
 const RESIZE_AXES = ["n", "s", "e", "w", "ne", "nw", "se", "sw"] as const;
 
 const APP_ICONS: Record<string, typeof IconActivity> = {
+  superagent: IconBolt,
+  inbox: IconCheckList,
   notifications: IconActivity,
   machines: IconApps,
   subagents: IconUser,
@@ -152,6 +183,7 @@ const APP_ICONS: Record<string, typeof IconActivity> = {
   schedules: IconCalendar,
   memory: IconUser,
   doctor: IconActivity,
+  audit: IconBookmark,
   settings: IconSetting,
 };
 
@@ -803,6 +835,26 @@ function Desktop({
       ) : null;
     }
     if (!opened.includes(appId)) return null;
+    if (appId === "superagent") {
+      return (
+        <Superagent
+          client={client}
+          bodyProps={bodyProps}
+          onOpenTicket={openTicket}
+          onOpenSession={openSession}
+          onOpenApp={show}
+        />
+      );
+    }
+    if (appId === "inbox") {
+      return (
+        <Inbox
+          client={client}
+          bodyProps={bodyProps}
+          onOpenTicket={openTicket}
+        />
+      );
+    }
     if (appId === "notifications") {
       return (
         <NotificationManagement
@@ -849,6 +901,9 @@ function Desktop({
     }
     if (appId === "memory") {
       return <Memory client={client} bodyProps={bodyProps} />;
+    }
+    if (appId === "audit") {
+      return <Audit client={client} bodyProps={bodyProps} />;
     }
     if (appId === "settings") {
       return (

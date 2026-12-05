@@ -4,12 +4,18 @@ Open Core's `/admin/` and connect with the Core token. In **聊天**, use **会�
 
 ## Delegate a Ticket
 
-1. Open **工单** and select **在主会话委派**.
-2. In the Main Session, describe the work to delegate and how to verify the outcome.
-3. Review any delegation approval in the conversation. Open **工单** to see the Assignment, current progress, pending approvals, Attention, and Reports.
-4. Open **查看详情** when the Ticket needs an answer or a decision. The page refreshes open Ticket details and retries after connection failures.
+1. Open **超级代理** and describe the outcome you want, then select **交给超级代理**. This creates a Ticket directly. To delegate from a conversation instead, open **工单** and select **在主会话委派**.
+2. Track the Ticket in **正在执行**; open it to see the Assignment, current progress, a live execution log, pending approvals, Attention, and Reports. **查看完整报告** opens the final report Artifact when the run produced one.
+3. Answer what needs a person in **需要你**, or open the Ticket with **打开工单**.
+4. Read recent conclusions and their evidence in **最近报告**. The page refreshes open Ticket details and retries after connection failures.
 
-**直接创建** is the explicit HTTP delegation form. If the response is lost, re-submit the same task and title in the open form to reuse its request key.
+**直接创建** in **工单** is the explicit HTTP delegation form. If the response is lost, re-submit the same task and title in the open form to reuse its request key.
+
+## Review proactive suggestions
+
+Open **收件箱** to set how Core watches events. **关闭** records events without weighing them, **仅观察** weighs each one against your rules and records a suggestion without acting, and **自动接管** turns a positive judgment into a Ticket and runs it. Add plain-language rules, choose the evaluation model, and save the policy.
+
+**待处理** lists positive suggestions that are not yet taken on. **批准执行** creates a Ticket, **附加到工单** records the suggestion on an existing Ticket, and **忽略** hides it without changing the Decision. **最近决策** keeps the full record, including what Core would have done and what it did not take on.
 
 ## Run a subagent
 
@@ -19,6 +25,12 @@ Open Core's `/admin/` and connect with the Core token. In **聊天**, use **会�
 4. Select **取消运行** while the subagent is queued or running. Core retains the run and its terminal result.
 
 The log reconnects with a fresh snapshot for the same run. The current run replaces the previous snapshot, so reconnecting does not duplicate log entries. A subagent gets its selected profile and explicit task. Core still controls isolation, permissions, and concurrency.
+
+## Watch and pause background work
+
+Open **子代理** and read **后台进程** for executor load: how many runs are queued and running, the configured concurrency limit, and which sessions are running now. Select a session to open its conversation.
+
+**暂停后台调度** stops new background work and holds queued work; runs already in progress continue. The page shows a banner while Core is paused, and **恢复后台调度** clears it. The same state appears as `quiesced` on `GET /v1/system/status`, and this control does not affect chat.
 
 ## Command checklist
 
@@ -30,9 +42,9 @@ Canonical names and aliases match the [TUI command registry](../src/delivery/tui
 | `new`                                                         | **聊天**, create a new conversation.                                                                                                                        |
 | `resume`, `sessions`, `continue`                              | **聊天**, select a saved session.                                                                                                                           |
 | `model`, `models`, `mo`                                       | **聊天**, select a model. Core supplies its runtime's model list.                                                                                           |
-| `agents`, `agent`                                             | **工单** and **子代理** show the two work types.                                                                                                            |
+| `agents`, `agent`                                             | **超级代理**, **工单**, and **子代理** show delegated work.                                                                                                 |
 | `thinking`                                                    | **会话工具**, select the current session's reasoning level. The DSH adapter does not expose per-session reasoning levels.                                   |
-| `goal`                                                        | Delegate in the Main Session and read the Ticket in **工单**.                                                                                               |
+| `goal`                                                        | Hand it over in **超级代理**, or delegate in the Main Session and read the Ticket in **工单**.                                                              |
 | `compact`, `summarize`                                        | **会话工具**, compact context in Pi or DSH.                                                                                                                 |
 | `summary`                                                     | **会话工具**, read the latest automatic summary.                                                                                                            |
 | `history`, `messages`, `message`                              | **聊天**, read or refresh the transcript.                                                                                                                   |
@@ -82,4 +94,4 @@ The [TUI settings menu](../src/delivery/tui/overlays/settings-menu.ts) defines t
 
 Run the Web HTTP contracts and the registry checks with `npx vitest run scripts/web-workflows.test.mjs src/delivery/tui/commands/registry.test.ts`. The workflow contracts use the Web's authenticated client against the real Core HTTP handler with a deterministic runtime.
 
-For a live Pi and DSH smoke check, run the built `/admin/` against each runtime with its own configured model. Validate ordinary chat, Tickets, worker approval denial, subagent cancellation, stream reconnect, provider login, skill management, schedules, Memory, and MCP pairing. Verify the supported history operations on Pi and their availability reasons on DSH. Provider credentials and live model execution are outside the deterministic check.
+For a live Pi and DSH smoke check, run the built `/admin/` against each runtime with its own configured model. Validate ordinary chat, Superagent handoff, Tickets, worker approval denial, subagent cancellation, stream reconnect, provider login, skill management, schedules, Memory, and MCP pairing. Verify the supported history operations on Pi and their availability reasons on DSH. Provider credentials and live model execution are outside the deterministic check.

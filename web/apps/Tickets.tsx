@@ -26,35 +26,16 @@ import {
   useLoader,
 } from "../settings/ui.tsx";
 import { formatTimestamp } from "../settings/model.ts";
+import {
+  isActiveStage,
+  STAGE_META,
+  type TicketRecord,
+} from "../lib/ticket-stage.ts";
 import type {
   AgentClient,
   PendingPermissionItem,
   TicketReplyInput,
 } from "../lib/agent-client.ts";
-
-type TicketRecord = Record<string, any>;
-
-type TagColorValue = React.ComponentProps<typeof Tag>["color"];
-
-interface StageMeta {
-  label: string;
-  color: TagColorValue;
-}
-
-const STAGE_META: Record<string, StageMeta> = {
-  queued: { label: "排队中", color: "grey" },
-  running: { label: "进行中", color: "blue" },
-  waiting: { label: "等待处理", color: "amber" },
-  attention: { label: "需关注", color: "amber" },
-  paused: { label: "已暂停", color: "orange" },
-  ready: { label: "已完成", color: "green" },
-  done: { label: "已完成", color: "green" },
-  completed: { label: "已完成", color: "green" },
-  blocked: { label: "已阻塞", color: "red" },
-  failed: { label: "失败", color: "red" },
-  stopped: { label: "已停止", color: "grey" },
-  dropped: { label: "已放弃", color: "grey" },
-};
 
 const FILTERS = [
   { value: "all", label: "全部" },
@@ -62,13 +43,56 @@ const FILTERS = [
   { value: "done", label: "已完成" },
 ];
 
-function isActiveStage(stage: string | null | undefined): boolean {
-  return (
-    typeof stage === "string" &&
-    ["queued", "running", "waiting", "attention", "paused", "blocked"].includes(
-      stage
-    )
+const LOG_LIMIT = 200;
+
+type TicketLogEvent = Record<string, any>;
+
+/** The short label for one execution-log event. */
+function ticketLogLabel(
+  event: TicketLogEvent,
+  t: (key: string, vars?: Record<string, string | number>) => string
+): string {
+  switch (event.type) {
+    case "ticket_started":
+      return t("开始执行");
+    case "ticket_iteration":
+      return t("{current} / {total} 轮", {
+        current: Number(event.iteration ?? 0),
+        total: Number(event.maxIterations ?? 0),
+      });
+    case "ticket_reviewed":
+      return event.complete === true ? t("验收通过") : t("继续修订");
+    case "ticket_status":
+      return t("状态更新");
+    case "ticket_watchdog":
+      return t("看门狗");
+    case "ticket_subagent_update":
+      return t("执行器更新");
+    case "ticket_completed":
+      return t("已结束");
+    default:
+      return t("事件");
+  }
+}
+
+/** The readable detail under an execution-log label, with duplicates removed. */
+function ticketLogDetail(event: TicketLogEvent): string {
+  const worker = event.worker
+    ? [event.worker.role, event.worker.status, event.worker.title]
+        .filter((part) => typeof part === "string" && part.trim())
+        .join(" · ")
+    : "";
+  const parts = [
+    event.title,
+    event.message,
+    event.summary,
+    event.critique,
+    worker,
+    event.status,
+  ].filter(
+    (part): part is string => typeof part === "string" && Boolean(part.trim())
   );
+  return [...new Set(parts)].join(" · ");
 }
 
 export function Tickets({
@@ -438,7 +462,30 @@ function TicketDetails({
   const action = useAction();
   const [answer, setAnswer] = useState("");
   const [stale, setStale] = useState(false);
+  const [log, setLog] = useState<TicketLogEvent[]>([]);
+  const [artifactOpen, setArtifactOpen] = useState(false);
+  const [artifactTitle, setArtifactTitle] = useState("");
+  const [artifactContent, setArtifactContent] = useState("");
+  const [artifactError, setArtifactError] = useState("");
+  const [artifactLoading, setArtifactLoading] = useState(false);
   const refresh = isActiveStage(loader.data?.stage);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setLog([]);
+    void client.streamTicketLog(
+      ticketId,
+      0,
+      (event) => {
+        setLog((current) => {
+          const next = [...current, event];
+          return next.length > LOG_LIMIT ? next.slice(-LOG_LIMIT) : next;
+        });
+      },
+      controller.signal
+    );
+    return () => controller.abort();
+  }, [client, ticketId]);
 
   useEffect(() => {
     if (!refresh) return;
@@ -471,6 +518,27 @@ function TicketDetails({
       setAnswer("");
       await loader.reload();
       void onChanged();
+    }
+  }
+
+  async function openArtifact(artifactId: string) {
+    setArtifactOpen(true);
+    setArtifactLoading(true);
+    setArtifactError("");
+    setArtifactTitle("");
+    setArtifactContent("");
+    try {
+      const result = await client.getArtifactContent(artifactId);
+      setArtifactTitle(
+        typeof result?.artifact?.title === "string" ? result.artifact.title : ""
+      );
+      setArtifactContent(
+        typeof result?.content === "string" ? result.content : ""
+      );
+    } catch {
+      setArtifactError(t("无法读取报告"));
+    } finally {
+      setArtifactLoading(false);
     }
   }
 
@@ -710,6 +778,15 @@ function TicketDetails({
                 {receipt.report?.evidence ? (
                   <p className="worker-text">{receipt.report.evidence}</p>
                 ) : null}
+                {receipt.artifactId ? (
+                  <Button
+                    size="small"
+                    disabled={artifactLoading}
+                    onClick={() => void openArtifact(receipt.artifactId)}
+                  >
+                    {t("查看完整报告")}
+                  </Button>
+                ) : null}
               </div>
             ) : null}
             {receipt?.placementReport ? (
@@ -721,9 +798,55 @@ function TicketDetails({
                 </p>
               </div>
             ) : null}
+            <div>
+              <strong>{t("实时日志")}</strong>
+              {log.length ? (
+                <ul className="worker-log" aria-live="polite">
+                  {log.map((event, index) => {
+                    const detail = ticketLogDetail(event);
+                    return (
+                      <li key={`${event.id ?? index}-${index}`}>
+                        <details>
+                          <summary>
+                            {formatTimestamp(event.at)} ·{" "}
+                            {ticketLogLabel(event, t)}
+                          </summary>
+                          {detail ? (
+                            <p className="worker-text">{detail}</p>
+                          ) : null}
+                        </details>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : (
+                <p>{t("暂无日志。")}</p>
+              )}
+            </div>
           </>
         )}
       </Loaded>
+      <Modal
+        title={artifactTitle || t("执行报告")}
+        visible={artifactOpen}
+        footer={null}
+        onCancel={() => setArtifactOpen(false)}
+        width={680}
+      >
+        {artifactLoading ? (
+          <Typography.Text type="tertiary">
+            {t("正在读取报告…")}
+          </Typography.Text>
+        ) : null}
+        {artifactError ? (
+          <Typography.Text type="danger">{artifactError}</Typography.Text>
+        ) : null}
+        {!artifactLoading && !artifactError ? (
+          <pre className="st-mono st-block" style={{ maxHeight: 420 }}>
+            {artifactContent}
+          </pre>
+        ) : null}
+      </Modal>
     </Section>
   );
 }

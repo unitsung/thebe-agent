@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from "react";
 import {
+  Banner,
   Button,
   Empty,
+  Popconfirm,
   Select,
   Space,
   Tag,
@@ -67,6 +69,8 @@ const statusLabels: Record<string, string> = {
   failed: "失败",
   cancelled: "已取消",
   interrupted: "已中断",
+  awaiting_permission: "等待审批",
+  idle: "空闲",
 };
 
 const isActive = (status: unknown) =>
@@ -272,7 +276,27 @@ export function Subagents({
     ]);
     return { profiles: profiles.profiles ?? [], sessions };
   });
+  const control = useLoader<{
+    quiesced: boolean;
+    maxConcurrency?: number;
+    runningSessions: SessionSummary[];
+  }>(async () => {
+    const [status, running, settings] = await Promise.all([
+      client.systemStatus(),
+      client.getRunningSessions(),
+      client.getAgentSettings(),
+    ]);
+    return {
+      quiesced: Boolean(status?.quiesced),
+      maxConcurrency:
+        typeof settings?.maxSubagentConcurrency === "number"
+          ? settings.maxSubagentConcurrency
+          : undefined,
+      runningSessions: Array.isArray(running?.sessions) ? running.sessions : [],
+    };
+  });
   const action = useAction();
+  const controlAction = useAction();
   const [selected, setSelected] = useState("");
   const [parentSessionId, setParentSessionId] = useState("");
   const [profileName, setProfileName] = useState("");
@@ -298,6 +322,14 @@ export function Subagents({
       setTask("");
       void reload();
     }
+  }
+
+  async function toggleQuiesce(quiesced: boolean) {
+    const result = await controlAction.run(
+      () => (quiesced ? client.unquiesceSystem() : client.quiesceSystem()),
+      quiesced ? t("已恢复后台调度") : t("已暂停后台调度")
+    );
+    if (result.ok) void control.reload();
   }
 
   const sessions = options.data?.sessions ?? [];
@@ -326,6 +358,104 @@ export function Subagents({
         </Button>
       </div>
       <Feedback message={action.message} error={action.error} />
+      <Section title={t("后台进程")}>
+        <Loaded loader={control} label={t("后台进程")}>
+          {({ quiesced, maxConcurrency, runningSessions }) => {
+            const queued = (runs.data?.subagents ?? []).filter(
+              (run) => run.status === "queued"
+            ).length;
+            const runningCount = (runs.data?.subagents ?? []).filter(
+              (run) => run.status === "running"
+            ).length;
+            return (
+              <>
+                {quiesced ? (
+                  <Banner
+                    fullMode={false}
+                    bordered
+                    closeIcon={null}
+                    type="warning"
+                    description={t(
+                      "后台调度已暂停。新工作和排队任务不会开始，直到恢复。"
+                    )}
+                  />
+                ) : null}
+                <p>
+                  {t("执行器：{running} 运行中 · {queued} 排队 · 上限 {max}", {
+                    running: runningCount,
+                    queued,
+                    max: maxConcurrency ?? "—",
+                  })}
+                </p>
+                <div className="st-actions">
+                  <Button
+                    onClick={() => {
+                      void reload();
+                      void control.reload();
+                    }}
+                  >
+                    {t("刷新")}
+                  </Button>
+                  {quiesced ? (
+                    <Button
+                      theme="solid"
+                      type="primary"
+                      loading={controlAction.busy}
+                      onClick={() => void toggleQuiesce(true)}
+                    >
+                      {t("恢复后台调度")}
+                    </Button>
+                  ) : (
+                    <Popconfirm
+                      title={t("暂停后台调度？")}
+                      content={t(
+                        "运行中的任务会继续，新的后台任务和排队任务会等待恢复。"
+                      )}
+                      onConfirm={() => void toggleQuiesce(false)}
+                    >
+                      <Button
+                        type="danger"
+                        theme="light"
+                        loading={controlAction.busy}
+                      >
+                        {t("暂停后台调度")}
+                      </Button>
+                    </Popconfirm>
+                  )}
+                </div>
+                <div>
+                  <strong>{t("运行中的会话")}</strong>
+                  {runningSessions.length ? (
+                    <ul className="worker-log">
+                      {runningSessions.map((session) => (
+                        <li key={session.thebeSessionId}>
+                          <Button
+                            theme="borderless"
+                            onClick={() =>
+                              onOpenSession?.(session.thebeSessionId)
+                            }
+                          >
+                            {session.title || session.thebeSessionId}
+                          </Button>
+                          {session.status ? (
+                            <Tag size="small" type="light">
+                              {t(
+                                statusLabels[session.status] ?? session.status
+                              )}
+                            </Tag>
+                          ) : null}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p>{t("没有运行中的会话。")}</p>
+                  )}
+                </div>
+              </>
+            );
+          }}
+        </Loaded>
+      </Section>
       <Section title={t("启动子代理")}>
         <Loaded loader={options} label={t("父会话与配置")}>
           {() => (
