@@ -1112,6 +1112,28 @@ export function createAgentClient(token: string) {
     getStorageSettings: () => request("/v1/settings/storage"),
     putStorageSettings: (input: { backends: unknown[]; revision: string }) =>
       put("/v1/settings/storage", input),
+    listCapabilities: () => request("/v1/capabilities"),
+    /** A diagnosis may wait on the provider and then a model, so it needs its own deadline. */
+    diagnoseContainer: (
+      id: string,
+      input: { name?: string; provider?: string; question?: string } = {}
+    ) =>
+      request("/v1/diagnosis", {
+        method: "POST",
+        body: {
+          resource: {
+            kind: "container",
+            id,
+            ...(input.name ? { name: input.name } : {}),
+            provider: input.provider ?? "unknown",
+          },
+          ...(input.question?.trim()
+            ? { question: input.question.trim() }
+            : {}),
+        },
+        timeout: 90_000,
+      }),
+    getDiagnosis: (runId: string) => request(`/v1/diagnosis/${enc(runId)}`),
     health: () => request("/v1/health"),
     systemStatus: () => request("/v1/system/status"),
     listAudit: (query: AuditQuery = {}, signal?: AbortSignal) =>

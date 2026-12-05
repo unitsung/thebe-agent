@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   Button,
   Empty,
@@ -7,6 +7,7 @@ import {
   Modal,
   Select,
   Space,
+  Spin,
   Tag,
   TextArea,
   Typography,
@@ -23,7 +24,7 @@ import {
   useLoader,
 } from "../settings/ui.tsx";
 import "../styles/machine-services.css";
-import type { AgentClient } from "../lib/agent-client.ts";
+import { connectionError, type AgentClient } from "../lib/agent-client.ts";
 
 type TagColorValue = React.ComponentProps<typeof Tag>["color"];
 
@@ -84,6 +85,65 @@ interface StorageDraft {
   token: string;
 }
 
+interface CapabilityInfo {
+  id: string;
+  name?: string;
+  description?: string;
+  category?: string;
+  permission?: string;
+  effect?: string;
+  risk?: string;
+  approval?: string;
+  service?: string;
+  source?: string;
+}
+
+interface DiagnosisObservation {
+  id: string;
+  kind?: string;
+  fact?: string;
+  severity?: string;
+}
+
+interface DiagnosisResult {
+  runId?: string;
+  status?: string;
+  error?: string;
+  diagnosis?: {
+    code?: string;
+    title?: string;
+    summary?: string;
+    confidence?: string;
+  };
+  observations?: DiagnosisObservation[];
+  recommendations?: Array<{
+    id: string;
+    title?: string;
+    detail?: string;
+    kind?: string;
+    requiresApproval?: boolean;
+  }>;
+}
+
+type DiagnosisState = {
+  container: MachineCheckContainer;
+  busy: boolean;
+  result?: DiagnosisResult;
+  error?: string;
+};
+
+/** Map a container service's transport to the provider name a resource ref uses. */
+const DIAGNOSIS_PROVIDERS: Record<string, string> = {
+  arcane: "arcane",
+  docker_proxy: "docker",
+};
+
+const SEVERITY_COLORS: Record<string, TagColorValue> = {
+  error: "red",
+  warning: "amber",
+  info: "grey",
+};
+
 const SOURCES: Record<string, string> = {
   env: "环境变量",
   config: "Core 配置",
@@ -128,6 +188,9 @@ export function Machines({
   const loader = useLoader<{ services?: MachineService[] }>(() =>
     client.listMachineServices()
   );
+  const capabilities = useLoader<{ capabilities?: CapabilityInfo[] }>(() =>
+    client.listCapabilities()
+  );
   const action = useAction();
   const [assigning, setAssigning] = useState<{
     id: string;
@@ -135,6 +198,22 @@ export function Machines({
   } | null>(null);
   const [checking, setChecking] = useState("");
   const [storageId, setStorageId] = useState<string | null | undefined>(null);
+  const [capabilityFilter, setCapabilityFilter] = useState("");
+  const [diagnosis, setDiagnosis] = useState<DiagnosisState | null>(null);
+  const visibleCapabilities = useMemo(() => {
+    const needle = capabilityFilter.trim().toLowerCase();
+    return (capabilities.data?.capabilities ?? []).filter((capability) => {
+      if (!needle) return true;
+      return [
+        capability.id,
+        capability.name,
+        capability.description,
+        capability.category,
+      ]
+        .filter(Boolean)
+        .some((value) => String(value).toLowerCase().includes(needle));
+    });
+  }, [capabilities.data, capabilityFilter]);
   const groups = new Map<string | null | undefined, MachineService[]>();
   for (const service of loader.data?.services ?? []) {
     const group = groups.get(service.machine) ?? [];
@@ -184,6 +263,30 @@ export function Machines({
     if (result.ok) await loader.reload();
   }
 
+  async function diagnose(
+    service: MachineService,
+    container: MachineCheckContainer
+  ) {
+    setDiagnosis({ container, busy: true });
+    try {
+      const result = await client.diagnoseContainer(container.id, {
+        name: container.name,
+        provider: DIAGNOSIS_PROVIDERS[service.via ?? ""] ?? "unknown",
+      });
+      setDiagnosis({
+        container,
+        busy: false,
+        result: result as DiagnosisResult,
+      });
+    } catch (failure) {
+      setDiagnosis({
+        container,
+        busy: false,
+        error: connectionError(failure),
+      });
+    }
+  }
+
   return (
     <SemiSurface
       bodyProps={bodyProps}
@@ -231,6 +334,9 @@ export function Machines({
                     }
                     onToggleMcp={() => void toggleMcp(service)}
                     onEditStorage={() => setStorageId(service.integrationId)}
+                    onDiagnose={(container) =>
+                      void diagnose(service, container)
+                    }
                   />
                 ))}
               </Section>
@@ -242,6 +348,64 @@ export function Machines({
           )
         }
       </Loaded>
+      <Section
+        title={t("可用能力（{count}）", {
+          count: capabilities.data?.capabilities?.length ?? 0,
+        })}
+      >
+        <Loaded loader={capabilities} label={t("可用能力")}>
+          {() => (
+            <>
+              <Input
+                value={capabilityFilter}
+                placeholder={t("搜索能力")}
+                onChange={setCapabilityFilter}
+              />
+              {visibleCapabilities.length ? (
+                <ul className="capability-list">
+                  {visibleCapabilities.map((capability) => (
+                    <li key={capability.id}>
+                      <div className="capability-head">
+                        <Typography.Text strong>
+                          {capability.name || capability.id}
+                        </Typography.Text>
+                        <Space wrap>
+                          {capability.category ? (
+                            <Tag type="light">{capability.category}</Tag>
+                          ) : null}
+                          {capability.permission ? (
+                            <Tag type="light" color="blue">
+                              {capability.permission}
+                            </Tag>
+                          ) : null}
+                          {capability.approval === "required" ? (
+                            <Tag type="light" color="amber">
+                              {t("需要审批")}
+                            </Tag>
+                          ) : null}
+                          {capability.effect === "write" ? (
+                            <Tag type="light" color="red">
+                              {t("写操作")}
+                            </Tag>
+                          ) : null}
+                        </Space>
+                      </div>
+                      {capability.description ? (
+                        <Typography.Text type="tertiary" size="small">
+                          {capability.description}
+                        </Typography.Text>
+                      ) : null}
+                      <code className="capability-id">{capability.id}</code>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <Empty description={t("没有匹配的能力。")} />
+              )}
+            </>
+          )}
+        </Loaded>
+      </Section>
       {assigning ? (
         <Modal
           visible
@@ -276,7 +440,136 @@ export function Machines({
           }}
         />
       ) : null}
+      {diagnosis ? (
+        <DiagnosisModal state={diagnosis} onClose={() => setDiagnosis(null)} />
+      ) : null}
     </SemiSurface>
+  );
+}
+
+function DiagnosisModal({
+  state,
+  onClose,
+}: {
+  state: DiagnosisState;
+  onClose: () => void;
+}): React.JSX.Element {
+  const { t } = useI18n();
+  const result = state.result;
+  const findings = result?.diagnosis;
+  const observations = result?.observations ?? [];
+  const recommendations = result?.recommendations ?? [];
+  return (
+    <Modal
+      visible
+      footer={null}
+      width={640}
+      title={`${t("容器诊断")} · ${state.container.name ?? state.container.id}`}
+      onCancel={onClose}
+    >
+      {state.busy ? (
+        <Space align="center">
+          <Spin />
+          <Typography.Text type="tertiary">
+            {t("正在收集容器状态与日志…")}
+          </Typography.Text>
+        </Space>
+      ) : null}
+      {state.error ? (
+        <Typography.Text type="danger">{state.error}</Typography.Text>
+      ) : null}
+      {result ? (
+        <div className="st-stack">
+          {result.status === "completed" || findings ? (
+            <>
+              <Space wrap>
+                <Tag
+                  type="light"
+                  color={
+                    result.status === "completed"
+                      ? "green"
+                      : result.status === "insufficient_data"
+                        ? "amber"
+                        : "red"
+                  }
+                >
+                  {result.status ?? t("状态未知")}
+                </Tag>
+                {findings?.confidence ? (
+                  <Tag type="light">
+                    {t("置信度")} {findings.confidence}
+                  </Tag>
+                ) : null}
+              </Space>
+              {findings?.title ? (
+                <Typography.Title heading={6} component="h3">
+                  {findings.title}
+                </Typography.Title>
+              ) : null}
+              {findings?.summary ? <p>{findings.summary}</p> : null}
+            </>
+          ) : null}
+          {result.error ? (
+            <Typography.Text type="danger">{result.error}</Typography.Text>
+          ) : null}
+          <div>
+            <Typography.Text strong>
+              {t("观察（{count}）", { count: observations.length })}
+            </Typography.Text>
+            {observations.length ? (
+              <ul className="worker-log">
+                {observations.map((observation) => (
+                  <li key={observation.id}>
+                    <Tag
+                      type="light"
+                      color={
+                        SEVERITY_COLORS[observation.severity ?? ""] ?? "grey"
+                      }
+                    >
+                      {observation.kind ?? observation.severity ?? "info"}
+                    </Tag>{" "}
+                    {observation.fact}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p>{t("暂无观察。")}</p>
+            )}
+          </div>
+          <div>
+            <Typography.Text strong>
+              {t("建议（{count}）", { count: recommendations.length })}
+            </Typography.Text>
+            {recommendations.length ? (
+              <ul className="worker-log">
+                {recommendations.map((recommendation) => (
+                  <li key={recommendation.id}>
+                    {recommendation.title}
+                    {recommendation.requiresApproval ? (
+                      <>
+                        {" "}
+                        <Tag type="light" color="amber">
+                          {t("需要审批")}
+                        </Tag>
+                      </>
+                    ) : null}
+                    {recommendation.detail ? (
+                      <div>
+                        <Typography.Text type="tertiary" size="small">
+                          {recommendation.detail}
+                        </Typography.Text>
+                      </div>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p>{t("暂无建议。")}</p>
+            )}
+          </div>
+        </div>
+      ) : null}
+    </Modal>
   );
 }
 
@@ -288,6 +581,7 @@ function ServiceRow({
   onAssign,
   onToggleMcp,
   onEditStorage,
+  onDiagnose,
 }: {
   service: MachineService;
   busy: boolean;
@@ -296,6 +590,7 @@ function ServiceRow({
   onAssign: () => void;
   onToggleMcp: () => void;
   onEditStorage: () => void;
+  onDiagnose: (container: MachineCheckContainer) => void;
 }): React.JSX.Element {
   const { t } = useI18n();
   const { kind, check } = service;
@@ -369,7 +664,15 @@ function ServiceRow({
             {(check.containers ?? []).map((container) => (
               <li key={container.id}>
                 {container.name} · {container.state}
-                {container.health ? ` · ${container.health}` : ""}
+                {container.health ? ` · ${container.health}` : ""}{" "}
+                <Button
+                  size="small"
+                  theme="borderless"
+                  disabled={busy}
+                  onClick={() => onDiagnose(container)}
+                >
+                  {t("诊断")}
+                </Button>
               </li>
             ))}
           </ul>

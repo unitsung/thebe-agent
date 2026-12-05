@@ -606,4 +606,58 @@ describe("agent-web Ticket workbench client", () => {
     });
     client.close();
   });
+
+  it("lists capabilities and diagnoses a container by resource id", async () => {
+    const calls: Array<{ path: string; method?: string; body?: string }> = [];
+    vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+      calls.push({
+        path: String(path),
+        method: init?.method,
+        body: typeof init?.body === "string" ? init.body : undefined,
+      });
+      const body = String(path).startsWith("/v1/diagnosis/")
+        ? { runId: "d1", status: "completed" }
+        : { capabilities: [], runId: "d1" };
+      return new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    });
+    const client = createAgentClient("test-token");
+
+    await client.listCapabilities();
+    await client.diagnoseContainer("ctr-emby", {
+      name: "emby",
+      provider: "arcane",
+      question: "  Why is it unhealthy?  ",
+    });
+    await client.diagnoseContainer("ctr-raw");
+    await client.getDiagnosis("d1");
+
+    expect(calls).toEqual([
+      { path: "/v1/capabilities", method: "GET", body: undefined },
+      {
+        path: "/v1/diagnosis",
+        method: "POST",
+        body: JSON.stringify({
+          resource: {
+            kind: "container",
+            id: "ctr-emby",
+            name: "emby",
+            provider: "arcane",
+          },
+          question: "Why is it unhealthy?",
+        }),
+      },
+      {
+        path: "/v1/diagnosis",
+        method: "POST",
+        body: JSON.stringify({
+          resource: { kind: "container", id: "ctr-raw", provider: "unknown" },
+        }),
+      },
+      { path: "/v1/diagnosis/d1", method: "GET", body: undefined },
+    ]);
+    client.close();
+  });
 });

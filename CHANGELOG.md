@@ -26,6 +26,10 @@ All notable changes to Thebe Core are documented here. The format is based on
   keeps running while the conversation stays free.
 - Mark a conversation blocked on an approval with an amber dot in the Chat
   session list, so it stands out from one that is merely running.
+- Browse every homelab capability in the **机器与服务** app, with category,
+  permission, approval, and write badges, and search them by name.
+- Diagnose any listed container from **机器与服务** and read its status,
+  observations, and approval-gated recommendations without leaving the browser.
 
 - Serve the Thebe Agent desktop at `/admin/` in a macOS-style desktop shell (top system status bar with live host CPU/GPU/memory/network telemetry via `GET /v1/system/telemetry`, desktop app icons, non-fixed icon dock, and floating windows), including `deepseek-ai/chat-demo`-based AI Chat (multi-session sidebar with context menus, voice input, image/file uploads, follow-up suggestion chips, live SSE streaming, thinking and tool timelines, inline tool approvals), Tickets, Skills & MCP extensions, Health Check, and fully localized Semi Design Settings (general agent behavior and permission policy, notification delivery, shared push quiet hours and devices, modal-based IM channels and bindings, background token budget).
 

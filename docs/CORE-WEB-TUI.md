@@ -32,6 +32,12 @@ Open **子代理** and read **后台进程** for executor load: how many runs ar
 
 **暂停后台调度** stops new background work and holds queued work; runs already in progress continue. The page shows a banner while Core is paused, and **恢复后台调度** clears it. The same state appears as `quiesced` on `GET /v1/system/status`, and this control does not affect chat.
 
+## Browse capabilities and diagnose a container
+
+Open **机器与服务** and check a container service to list its containers. **可用能力** below the services lists every homelab capability from `GET /v1/capabilities` with its category, permission, approval, and write badges; the search box filters by name, id, description, or category.
+
+Select **诊断** on any listed container. Core collects its inspect, log, and host facts, returns a structured finding with observations, and offers recommendations. A recommendation that writes, such as restarting the container, stays approval-gated and needs the normal on-device confirmation. The diagnosis reads the container's own state, health, and log facts, so a host summary or a log-only error never stands in for the container state.
+
 ## Command checklist
 
 Canonical names and aliases match the [TUI command registry](../src/delivery/tui/commands/registry.ts). Web actions take effect through the browser controls in this table.
