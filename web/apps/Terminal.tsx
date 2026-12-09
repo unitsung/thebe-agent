@@ -18,6 +18,11 @@ import { connectionError, type AgentClient } from "../lib/agent-client.ts";
 interface SecuritySettingsInfo {
   remoteBashAllowed?: boolean;
   sandboxMode?: string;
+  isolation?: {
+    sandbox?: {
+      mode?: string;
+    };
+  };
 }
 
 interface SessionItem {
@@ -165,9 +170,10 @@ export function Terminal({
         </div>
 
         <Space wrap>
-          {security?.sandboxMode ? (
+          {(security?.isolation?.sandbox?.mode ?? security?.sandboxMode) ? (
             <Tag size="small" color="blue">
-              {t("沙盒")}: {security.sandboxMode}
+              {t("沙盒")}:{" "}
+              {security?.isolation?.sandbox?.mode ?? security?.sandboxMode}
             </Tag>
           ) : null}
           <Tag size="small" color={bashAllowed ? "green" : "red"}>

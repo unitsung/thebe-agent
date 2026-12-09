@@ -404,9 +404,12 @@ interface RuntimeInfo {
   source?: string;
   features?: {
     codemode?: boolean;
+    ptc?: boolean;
+    officeKit?: boolean;
     fork?: boolean;
     revert?: boolean;
     packages?: boolean;
+    multiProvider?: boolean;
   };
   versions?: {
     pi?: string;
@@ -475,6 +478,26 @@ function RuntimeSection({
                     ? t("Code Mode 已就绪")
                     : t("Code Mode 不可用")}
                 </Tag>
+                {data.active === "dsh" ? (
+                  <>
+                    <Tag
+                      color={data.features.ptc ? "green" : "grey"}
+                      type="light"
+                    >
+                      {data.features.ptc
+                        ? t("PTC (run_code) 已就绪")
+                        : t("PTC 未启用")}
+                    </Tag>
+                    <Tag
+                      color={data.features.officeKit ? "green" : "grey"}
+                      type="light"
+                    >
+                      {data.features.officeKit
+                        ? t("Office Kit 已就绪")
+                        : t("Office Kit 未启用")}
+                    </Tag>
+                  </>
+                ) : null}
                 <Tag color={data.features.fork ? "green" : "grey"} type="light">
                   {data.features.fork
                     ? t("支持会话分叉/回退")
@@ -538,7 +561,7 @@ function RuntimeSection({
             <Feedback message={action.message} error={action.error} />
             <Typography.Text type="tertiary" size="small">
               {t(
-                "DeepSeek Harness 只连接 DeepSeek 官方模型；Pi 支持多家提供商、OAuth 和自定义端点。切换立即生效，正在进行的对话会结束；旧会话的历史仍可查看。"
+                "DeepSeek Harness 与 Pi 均支持多厂商提供商与自定义端点（DSH 通过 extraProviders 接入）；切换立即生效，正在进行的对话会结束，旧会话历史仍可查看。"
               )}
             </Typography.Text>
           </div>

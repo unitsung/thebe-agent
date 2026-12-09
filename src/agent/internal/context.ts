@@ -969,7 +969,6 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
         emby: options.emby,
         jellyfin: options.jellyfin,
         navidrome: options.navidrome,
-        musicSources: options.musicSources,
       });
       toolPolicy.registerTools(hlTools.map((tool) => tool.name));
       tools.push(...hlTools);

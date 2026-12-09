@@ -1,23 +1,9 @@
 import type { ContainerInfoProvider } from "../capabilities/containers.ts";
 import type { HomelabProviders } from "../capabilities/homelab.ts";
 import type { MediaLibraryProvider } from "../capabilities/media.ts";
-import type { MusicSourcesProvider } from "../capabilities/music-sources.ts";
 import type { NavidromeProvider } from "../capabilities/navidrome.ts";
 import type { CustomToolDefinition } from "../runtime/interface.ts";
-
-function textResult(value: unknown): {
-  content: [{ type: "text"; text: string }];
-} {
-  return {
-    content: [{ type: "text", text: JSON.stringify(value) }],
-  };
-}
-
-function asObj(raw: unknown): Record<string, unknown> {
-  return raw && typeof raw === "object" && !Array.isArray(raw)
-    ? (raw as Record<string, unknown>)
-    : {};
-}
+import { asObject, textResult } from "./tool-support.ts";
 
 export function createHomelabTools(options: {
   containers?: ContainerInfoProvider;
@@ -25,7 +11,6 @@ export function createHomelabTools(options: {
   emby?: MediaLibraryProvider;
   jellyfin?: MediaLibraryProvider;
   navidrome?: NavidromeProvider;
-  musicSources?: MusicSourcesProvider;
 }): CustomToolDefinition[] {
   const tools: CustomToolDefinition[] = [];
   const getHomelab = () => options.homelab?.() ?? {};
@@ -50,7 +35,7 @@ export function createHomelabTools(options: {
         required: ["id", "action"],
       },
       async execute(_id, raw) {
-        const args = asObj(raw);
+        const args = asObject(raw);
         const id = typeof args.id === "string" ? args.id.trim() : "";
         const action = args.action;
         if (!id) throw new Error("id is required");
@@ -83,7 +68,7 @@ export function createHomelabTools(options: {
         required: ["id"],
       },
       async execute(_id, raw) {
-        const id = String(asObj(raw).id ?? "").trim();
+        const id = String(asObject(raw).id ?? "").trim();
         if (!id) throw new Error("id is required");
         if (!options.containers?.getContainerStats) {
           throw new Error("Container stats are not supported by this provider");
@@ -105,7 +90,7 @@ export function createHomelabTools(options: {
         }
         return textResult({
           images: await options.containers.listImages(
-            asObj(raw).updatesOnly === true
+            asObject(raw).updatesOnly === true
           ),
         });
       },
@@ -129,7 +114,7 @@ export function createHomelabTools(options: {
         if (!options.containers?.pruneImages) {
           throw new Error("Image pruning is not supported by this provider");
         }
-        const danglingOnly = asObj(raw).danglingOnly !== false;
+        const danglingOnly = asObject(raw).danglingOnly !== false;
         return textResult(await options.containers.pruneImages(danglingOnly));
       },
     },
@@ -149,7 +134,7 @@ export function createHomelabTools(options: {
       async execute(_id, raw) {
         const pve = getHomelab().proxmox;
         if (!pve) throw new Error("Proxmox VE is not configured");
-        const args = asObj(raw);
+        const args = asObject(raw);
         return textResult(
           await pve.overview({
             ...(args.status === "running" || args.status === "stopped"
@@ -189,7 +174,7 @@ export function createHomelabTools(options: {
       async execute(_id, raw) {
         const portainer = getHomelab().portainer;
         if (!portainer) throw new Error("Portainer is not configured");
-        const args = asObj(raw);
+        const args = asObject(raw);
         const action = args.action === "stop" ? "stop" : "start";
         return textResult(
           await portainer.stackAction({
@@ -212,8 +197,8 @@ export function createHomelabTools(options: {
         const beszel = getHomelab().beszel;
         if (!beszel) throw new Error("Beszel is not configured");
         const q =
-          typeof asObj(raw).query === "string"
-            ? String(asObj(raw).query)
+          typeof asObject(raw).query === "string"
+            ? String(asObject(raw).query)
             : undefined;
         return textResult({ systems: await beszel.listSystems(q) });
       },
@@ -242,7 +227,7 @@ export function createHomelabTools(options: {
       },
       async execute(_id, raw) {
         const hl = getHomelab();
-        const svc = asObj(raw).service;
+        const svc = asObject(raw).service;
         const target =
           svc === "adguard"
             ? hl.adguard
@@ -270,7 +255,7 @@ export function createHomelabTools(options: {
       },
       async execute(_id, raw) {
         const hl = getHomelab();
-        const args = asObj(raw);
+        const args = asObject(raw);
         const svc = args.service;
         const target =
           svc === "adguard"
@@ -298,7 +283,7 @@ export function createHomelabTools(options: {
         required: ["itemId"],
       },
       async execute(_id, raw) {
-        const args = asObj(raw);
+        const args = asObject(raw);
         const itemId = String(args.itemId ?? "").trim();
         if (!itemId) throw new Error("itemId is required");
         const svc =
@@ -326,7 +311,7 @@ export function createHomelabTools(options: {
         required: ["query"],
       },
       async execute(_id, raw) {
-        const args = asObj(raw);
+        const args = asObject(raw);
         const query = String(args.query ?? "").trim();
         const songId =
           typeof args.songId === "string" ? args.songId.trim() : "";

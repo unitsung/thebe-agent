@@ -626,9 +626,11 @@ token `401` `unauthorized`.
 - **Service Integrations (`GET/PUT /v1/settings/integrations`, `POST /v1/settings/integrations/test`)**:
   Persists redacted configuration for `qbittorrent`, `aria2`, `prowlarr`, `cloudsaver`, `webSearch`,
   `sqmusic`, `netease`, `autobangumi`, `qmediasync`, `quarkAutoSave`, `radarr`, `sonarr`, `seerr`,
-  and `serviceApis` under `integrations` in `config.json` with HMAC `revision` optimistic locking,
-  preserving omitted secrets on edit and falling back to environment variables when unset. Writes
-  are refused while quiesced (`503`).
+  `proxmox`, `portainer`, `beszel`, `unifi`, `pihole`, `adguard`, and `serviceApis` under `integrations`
+  in `config.json` with HMAC `revision` optimistic locking, preserving omitted secrets on edit and
+  falling back to environment variables when unset. Writes are refused while quiesced (`503`).
+  Note: HTTP proxy services (`downloads`, `personal`, `homelab`) read updates live, while agent-side
+  tool providers snapshot env at runtime/bundle startup.
 - **Security Posture (`GET /v1/settings/security`)**:
   Returns read-only host security & isolation facts (`remoteBashAllowed`, `mcpWritesAllowed`,
   `allowedHosts`, `bindHost`, `bindPort`, `tokenConfigured`, `oauthEnabled`, `quiesced`, and
@@ -654,7 +656,7 @@ token `401` `unauthorized`.
 - **Files & Artifact Preview (`GET /v1/files/backends`, `GET /v1/files/list`, `GET /v1/files/read`, `GET /v1/files/download`, `POST /v1/files/mkdir`, `DELETE /v1/files`)**:
   Lists/creates/deletes inside the confined local `outputs` root or mounted `StorageRegistry`
   backends, reads up to 512 KB of local `outputs` HTML/Markdown/text artifacts for Web preview, and serves binary `.pptx`/artifact downloads up to 100 MB.
-- **Homelab Infrastructure & Container Lifecycle (`GET /v1/homelab/overview`, `GET /v1/homelab/containers`, `POST /v1/homelab/containers/{id}/{action}`, `GET /v1/homelab/containers/{id}/logs`, `POST /v1/homelab/images/prune`, `POST /v1/homelab/portainer/stacks/{id}/{action}`, `POST /v1/homelab/dns/pause`)**:
-  Exposes Docker/Arcane container lifecycle (`start`, `stop`, `restart`, logs, dangling image prune) and configured infrastructure telemetry/actions for Proxmox VE, Portainer, Beszel, UniFi Network, Pi-hole, and AdGuard Home.
+- **Homelab Infrastructure & Container Lifecycle (`GET /v1/homelab/overview`, `GET /v1/homelab/containers`, `POST /v1/homelab/containers/{id}/action`, `GET /v1/homelab/containers/{id}/stats`, `GET /v1/homelab/containers/{id}/logs`, `POST /v1/homelab/containers/prune-images`, `POST /v1/homelab/portainer/stacks/{id}/action`, `POST /v1/homelab/dns/{service}/pause`)**:
+  Exposes Docker/Arcane container lifecycle (`start`, `stop`, `restart`, stats, logs, dangling image prune) and configured infrastructure telemetry/actions for Proxmox VE, Portainer, Beszel, UniFi Network, Pi-hole, and AdGuard Home.
 - **Background Event Watchers & Eval Cap (`GET/PUT /v1/settings/sources`)**:
   Persists `sources` (`containerHealth`, `downloadCompleted`, `intervalMs`) and `evalMaxPerHour` in `config.json` (reporting `envOverridden` when `THEBE_SOURCES`, `THEBE_SOURCE_INTERVAL_MS`, or `THEBE_EVAL_MAX_PER_HOUR` are set). Mutations refuse while quiesced (`503`) and note `restartRequired: true`.

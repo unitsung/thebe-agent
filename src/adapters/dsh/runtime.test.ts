@@ -796,6 +796,7 @@ describe("DeepSeek Harness AgentRuntime", () => {
     expect(passedEnv?.THEBE_EXT_PROVIDER_KEY).toBe("sk-openai-test");
 
     const patch = await readFile(patchPath!, "utf8");
+    expect(patch).toContain("- id: tool-registry-native\n  disabled: true");
     expect(patch).toContain("- id: tool-registry-ptc");
     expect(patch).toContain("  disabled: false");
     expect(patch).toContain("- id: office-kit");

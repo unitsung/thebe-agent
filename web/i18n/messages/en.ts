@@ -1819,6 +1819,12 @@ const en = {
     "Pick an MBTI persona or NAS/Office prompt template to append or apply to persistent instructions.",
   "选择场景提示词模板（点击即应用）":
     "Select a scenario prompt template (click to apply)",
+  "PTC (run_code) 已就绪": "PTC (run_code) ready",
+  "PTC 未启用": "PTC disabled",
+  "Office Kit 已就绪": "Office Kit ready",
+  "Office Kit 未启用": "Office Kit disabled",
+  "DeepSeek Harness 与 Pi 均支持多厂商提供商与自定义端点（DSH 通过 extraProviders 接入）；切换立即生效，正在进行的对话会结束，旧会话历史仍可查看。":
+    "Both DeepSeek Harness (via extraProviders) and Pi support multi-provider and custom endpoints. Switching takes effect immediately; active turns end while session history remains readable.",
 };
 
 export default en;

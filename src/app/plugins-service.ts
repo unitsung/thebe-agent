@@ -97,26 +97,9 @@ function readCodemodeMode(configPath: string): "on" | "only" {
     : "on";
 }
 
-function writeCodemodeMode(configPath: string, mode: "on" | "only"): void {
-  mkdirSync(dirname(configPath), { recursive: true });
-  const current = readRawConfigObject(configPath);
-  const plugins =
-    current.plugins &&
-    typeof current.plugins === "object" &&
-    !Array.isArray(current.plugins)
-      ? { ...(current.plugins as Record<string, unknown>) }
-      : {};
-  plugins.codemodeMode = mode;
-  writeFileAtomicSync(
-    configPath,
-    `${JSON.stringify({ ...current, plugins }, null, 2)}\n`
-  );
-}
-
-function writeBuiltinOverride(
+function updatePluginsConfig(
   configPath: string,
-  id: BuiltinPluginId,
-  enabled: boolean
+  updater: (plugins: Record<string, unknown>) => void
 ): void {
   mkdirSync(dirname(configPath), { recursive: true });
   const current = readRawConfigObject(configPath);
@@ -126,16 +109,34 @@ function writeBuiltinOverride(
     !Array.isArray(current.plugins)
       ? { ...(current.plugins as Record<string, unknown>) }
       : {};
-  const builtin =
-    plugins.builtin &&
-    typeof plugins.builtin === "object" &&
-    !Array.isArray(plugins.builtin)
-      ? { ...(plugins.builtin as Record<string, unknown>) }
-      : {};
-  builtin[id] = enabled;
-  plugins.builtin = builtin;
-  const next = { ...current, plugins };
-  writeFileAtomicSync(configPath, `${JSON.stringify(next, null, 2)}\n`);
+  updater(plugins);
+  writeFileAtomicSync(
+    configPath,
+    `${JSON.stringify({ ...current, plugins }, null, 2)}\n`
+  );
+}
+
+function writeCodemodeMode(configPath: string, mode: "on" | "only"): void {
+  updatePluginsConfig(configPath, (plugins) => {
+    plugins.codemodeMode = mode;
+  });
+}
+
+function writeBuiltinOverride(
+  configPath: string,
+  id: BuiltinPluginId,
+  enabled: boolean
+): void {
+  updatePluginsConfig(configPath, (plugins) => {
+    const builtin =
+      plugins.builtin &&
+      typeof plugins.builtin === "object" &&
+      !Array.isArray(plugins.builtin)
+        ? { ...(plugins.builtin as Record<string, unknown>) }
+        : {};
+    builtin[id] = enabled;
+    plugins.builtin = builtin;
+  });
 }
 
 export function createPluginsService(options: {

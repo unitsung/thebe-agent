@@ -969,7 +969,12 @@ export function createDeepSeekHarnessRuntime(
       )
     );
     if (ptcEnabled && hasAnyTools) {
-      patchLines.push("- id: tool-registry-ptc", "  disabled: false");
+      patchLines.push(
+        "- id: tool-registry-native",
+        "  disabled: true",
+        "- id: tool-registry-ptc",
+        "  disabled: false"
+      );
     }
     if (officeKitEnabled && options.outputDirectory && hasAnyTools) {
       patchLines.push(
