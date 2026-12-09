@@ -1428,7 +1428,8 @@ const en = {
   下载引擎: "Download Engines",
   资源搜索与网盘: "Resource Search & Cloud",
   音乐服务: "Music Services",
-  媒体订阅与个人自用服务: "Media & Personal Services",
+  媒体订阅服务: "Media & Subscription Services",
+  基础设施与网络运维: "Infrastructure & Network Operations",
   "管理磁力链与种子下载任务，支持 Web API v4/v5。":
     "Manage torrent & magnet tasks via qBittorrent Web API v4/v5.",
   "处理 HTTP(S)/FTP/SFTP 直链下载。":

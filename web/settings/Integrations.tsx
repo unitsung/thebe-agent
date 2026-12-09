@@ -10,7 +10,6 @@ import {
   IconSearch,
   IconServer,
   Input,
-  Modal,
   Space,
   Tag,
   TextArea,
@@ -21,6 +20,7 @@ import type { AgentClient } from "../lib/agent-client.ts";
 import { ServiceIcon } from "./service-icons.tsx";
 import {
   ConfirmButton,
+  DialogForm,
   Feedback,
   Field,
   Loaded,
@@ -275,7 +275,7 @@ const SERVICE_GROUPS: Array<{
   },
   {
     key: "personal",
-    title: "媒体订阅与个人自用服务",
+    title: "媒体订阅服务",
     icon: IconClapperboard,
     rgb: "147 51 234",
     items: [
@@ -417,7 +417,7 @@ const SERVICE_GROUPS: Array<{
   },
   {
     key: "homelab",
-    title: "基础设施与网络运维 (Homelab)",
+    title: "基础设施与网络运维",
     icon: IconServer,
     rgb: "13 148 136",
     items: [
@@ -899,53 +899,64 @@ function OpenApiServicesSection({
         </ul>
       )}
 
-      <Modal
+      <DialogForm
         visible={modalOpen}
         title={t("添加 OpenAPI 服务")}
-        okText={t("保存")}
-        cancelText={t("取消")}
-        confirmLoading={action.busy}
+        onSubmit={() => void saveNew()}
         onCancel={() => setModalOpen(false)}
-        onOk={() => void saveNew()}
+        footer={
+          <>
+            <Button
+              htmlType="submit"
+              theme="solid"
+              type="primary"
+              disabled={action.busy}
+            >
+              {t("保存")}
+            </Button>
+            <Button htmlType="button" onClick={() => setModalOpen(false)}>
+              {t("取消")}
+            </Button>
+          </>
+        }
       >
-        <div className="st-form">
-          <Field label={t("服务标识")} required>
-            <Input value={id} placeholder="my-service" onChange={setId} />
-          </Field>
-          <Field label={t("服务 URL")} required>
-            <Input
-              value={baseURL}
-              placeholder="http://192.168.1.10:8080"
-              onChange={setBaseURL}
-            />
-          </Field>
-          <Field label={t("OpenAPI 路径")}>
-            <Input
-              value={openapiPath}
-              placeholder="/openapi.json"
-              onChange={setOpenapiPath}
-            />
-          </Field>
-          <Field label={t("关联资源类型（逗号分隔，可选）")}>
-            <Input
-              value={resourceKinds}
-              placeholder="media-server, container"
-              onChange={setResourceKinds}
-            />
-          </Field>
-          <Field
-            label={t("认证请求头（每行 Header: Value，可选）")}
-            hint={t("凭据仅保存在 Core 配置文件，不会发送给模型。")}
-          >
-            <TextArea
-              rows={3}
-              value={headersText}
-              placeholder={"X-API-Key: secret-value"}
-              onChange={setHeadersText}
-            />
-          </Field>
-        </div>
-      </Modal>
+        <Feedback message={action.message} error={action.error} />
+        <Field label={t("服务标识")} required>
+          <Input value={id} placeholder="my-service" onChange={setId} />
+        </Field>
+        <Field label={t("服务 URL")} required>
+          <Input
+            value={baseURL}
+            placeholder="http://192.168.1.10:8080"
+            onChange={setBaseURL}
+          />
+        </Field>
+        <Field label={t("OpenAPI 路径")}>
+          <Input
+            value={openapiPath}
+            placeholder="/openapi.json"
+            onChange={setOpenapiPath}
+          />
+        </Field>
+        <Field label={t("关联资源类型（逗号分隔，可选）")}>
+          <Input
+            value={resourceKinds}
+            placeholder="media-server, container"
+            onChange={setResourceKinds}
+          />
+        </Field>
+        <Field
+          label={t("认证请求头（每行 Header: Value，可选）")}
+          hint={t("凭据仅保存在 Core 配置文件，不会发送给模型。")}
+        >
+          <TextArea
+            rows={3}
+            value={headersText}
+            placeholder={"X-API-Key: secret-value"}
+            onChange={setHeadersText}
+          />
+        </Field>
+      </DialogForm>
     </Section>
   );
 }
@@ -1020,9 +1031,6 @@ export function IntegrationsTab({
                           <GroupIcon size="small" />
                         </span>
                         <span>{t(group.title)}</span>
-                        <span className="st-service-group-count">
-                          {group.items.length}
-                        </span>
                       </span>
                     }
                   >

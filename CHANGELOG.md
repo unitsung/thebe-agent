@@ -216,7 +216,11 @@ All notable changes to Thebe Core are documented here. The format is based on
 ### Changed
 
 - Redesign the Web desktop shell: flat, paper-soft app icons without gradients, a calmer focus highlight for desktop and Dock icons, and five switchable built-in wallpapers in **设置 → 桌面与程序坞**.
-- Give the status bar and Dock one liquid-glass treatment with shared frost tokens, a top highlight, and a magnification that stays inside the Dock frame.
+- Give the status bar and Dock one flat solid dark surface with a shared border token and no frost, so the wallpaper stays behind them instead of showing through.
+- Name the integration categories by what they contain: **媒体订阅服务** (no "个人自用") and **基础设施与网络运维** (no "Homelab"), and drop the item-count badges from the group headers.
+- Rebuild the settings dialogs on a shared `DialogForm` shell (one scrolling field column, one pinned action row, Enter submits), replacing the stacked `Modal` + inline action rows in IM channels, notification targets, and OpenAPI services.
+- Center the settings lazy-load spinner in the content pane instead of the top-left corner.
+- Restore Spotlight search styling: the panel, result rows, group labels, footer hints, and empty state render as one list instead of overlapping inline text.
 - Add custom wallpapers in **设置 → 桌面与程序坞**: paste an image URL or upload a file (up to 1.5 MB, at most eight), persisted in this browser with fallback to the default when one is removed.
 - Restructure **设置** into a left category sidebar with a scrolling content pane, spaced form rows, and a narrow-screen sidebar so ten categories stay reachable on a phone.
 - Rebuild **插件中心** cards with real brand icons, a GitHub repository pill, and star-count or npm-version pills served by the new `GET /v1/plugins/repo-meta` route, which fetches GitHub and npm figures server-side with a ten-minute cache so the page CSP never blocks a third-party badge host.

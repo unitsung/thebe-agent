@@ -107,6 +107,11 @@
   min-width: 0;
 }
 
+/* Center the lazy-tab spinner in the settings pane instead of the top-left. */
+.settings-root .window-loading-fallback {
+  min-height: 55vh;
+}
+
 .st-loading {
   display: flex;
   flex-direction: column;
@@ -532,10 +537,21 @@
 }
 
 /*
- * A modal form can be taller than the dialog. Keep its actions pinned to the
- * bottom of the scroll area so Save/Cancel never scroll out of reach.
+ * Shared dialog form (DialogForm in ui.tsx): the fields scroll while the
+ * action row stays pinned below one divider, so Save/Cancel never float in
+ * the middle of the body.
  */
-.semi-modal .st-form .st-actions {
+.st-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  max-height: min(52vh, 460px);
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.st-dialog-actions {
   position: sticky;
   bottom: 0;
   z-index: 2;
@@ -579,20 +595,6 @@
   border-radius: 7px;
   background: rgba(var(--group-rgb), 0.14);
   color: rgb(var(--group-rgb));
-}
-
-.st-service-group-count {
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
-  border-radius: 999px;
-  display: inline-grid;
-  place-items: center;
-  background: var(--semi-color-fill-1);
-  color: var(--semi-color-text-2);
-  font-size: 11px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
 }
 
 .st-service-empty {

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   Banner,
   Button,
@@ -11,7 +11,6 @@ import {
   IconRefresh,
   IconSend,
   Input,
-  Modal,
   Select,
   Tag,
   Typography,
@@ -25,9 +24,11 @@ import {
 } from "../lib/notification-channels-i18n.ts";
 import {
   ConfirmButton,
+  DialogForm,
   Feedback,
   Field,
   Loaded,
+  LoaderNotice,
   QuietHoursFields,
   Section,
   Switch,
@@ -92,7 +93,9 @@ type SaveSettings = (
 ) => Promise<{ ok: boolean }>;
 
 function TargetForm({
-  channels,
+  open,
+  title,
+  channelsLoader,
   initial,
   existing,
   takenIds,
@@ -100,7 +103,9 @@ function TargetForm({
   onCancel,
   busy,
 }: {
-  channels: ChannelCatalogEntry[];
+  open: boolean;
+  title: React.ReactNode;
+  channelsLoader: Loader<ChannelCatalogEntry[]>;
   initial?: TargetFormValues;
   existing?: NotificationTargetLike;
   takenIds: string[];
@@ -109,6 +114,9 @@ function TargetForm({
   busy: boolean;
 }): React.JSX.Element {
   const { locale, t } = useI18n();
+  const channels = channelsLoader.data ?? [];
+  const ready =
+    channelsLoader.status === "ready" || Boolean(channelsLoader.data);
   const [form, setForm] = useState<TargetFormValues>(
     initial ?? emptyTargetForm(channels.find((c) => c.available !== false)?.id)
   );
@@ -118,8 +126,23 @@ function TargetForm({
   const patch = (next: Partial<TargetFormValues>) =>
     setForm((prev) => ({ ...prev, ...next }));
 
-  function submit(event: React.FormEvent) {
-    event.preventDefault();
+  // The channel catalog can arrive after the dialog mounts; adopt its first
+  // ready channel instead of leaving the picker empty.
+  useEffect(() => {
+    if (form.channel || channels.length === 0) return;
+    setForm((prev) =>
+      prev.channel
+        ? prev
+        : {
+            ...prev,
+            channel:
+              channels.find((c) => c.available !== false)?.id ??
+              channels[0]!.id,
+          }
+    );
+  }, [channels, form.channel]);
+
+  function submit() {
     const built = buildTargetFromForm(form, channel, { existing, takenIds });
     if (!built.ok) {
       setError(built.error);
@@ -147,131 +170,155 @@ function TargetForm({
   const channelInfo = channel ? channelText(channel, locale) : null;
 
   return (
-    <form
-      className="st-form"
+    <DialogForm
+      visible={open}
+      title={title}
+      width={560}
       onSubmit={submit}
-      aria-label={existing ? t("编辑目标") : t("添加目标")}
-    >
-      <Field label={t("渠道")} required>
-        <Select
-          style={{ width: "100%" }}
-          value={form.channel}
-          disabled={Boolean(existing)}
-          optionList={channelOptions.map((item) => ({
-            value: item.id,
-            label: `${channelText(item, locale).label || platformLabel(item.id)}${
-              item.available === false ? t("（未就绪）") : ""
-            }`,
-          }))}
-          onChange={(next) =>
-            patch({ channel: String(next ?? ""), address: {} })
-          }
-        />
-      </Field>
-      {channelInfo?.description ? (
-        <Typography.Text type="tertiary" size="small">
-          {channelInfo.description}
-        </Typography.Text>
-      ) : null}
-      {unavailable ? (
-        <Banner
-          fullMode={false}
-          bordered
-          closeIcon={null}
-          type="warning"
-          description={`${t("此渠道尚未就绪。")}${
-            channel.setup ? channel.setup : t("请先完成渠道凭据配置。")
-          }`}
-        />
-      ) : (
+      onCancel={onCancel}
+      footer={
         <>
-          <Field label={t("名称")}>
-            <Input
-              value={form.label}
-              maxLength={80}
-              placeholder={t("例如：我的通知群")}
-              onChange={(next) => patch({ label: next })}
-            />
-          </Field>
-          <Field label={t("会话标识")} required>
-            <Input
-              value={form.thread}
-              autoComplete="off"
-              spellCheck={false}
-              placeholder={t("目标会话或频道编号")}
-              onChange={(next) => patch({ thread: next })}
-            />
-          </Field>
-          {(channel?.addressFields ?? []).map((field) => (
-            <Field
-              key={field.key}
-              label={channelFieldLabel(form.channel, field, locale)}
-              required={field.required}
-            >
-              <Input
-                type={field.secret ? "password" : "text"}
-                value={form.address[field.key] ?? ""}
-                autoComplete="off"
-                spellCheck={false}
-                onChange={(next) =>
-                  patch({
-                    address: {
-                      ...form.address,
-                      [field.key]: next,
-                    },
-                  })
-                }
-              />
-            </Field>
-          ))}
-          <fieldset className="st-fieldset">
-            <legend>{t("通知类别")}</legend>
-            <Checkbox
-              checked={form.allCategories}
-              onChange={(event) =>
-                patch({ allCategories: event.target.checked })
-              }
-            >
-              {t("全部")}
-            </Checkbox>
-            {CATEGORIES.map(([id, label]) => (
-              <Checkbox
-                key={id}
-                disabled={form.allCategories}
-                checked={form.allCategories || form.categories.includes(id)}
-                onChange={(event) =>
-                  patch({
-                    categories: event.target.checked
-                      ? [...form.categories, id]
-                      : form.categories.filter((item) => item !== id),
-                  })
-                }
-              >
-                {t(label)}
-              </Checkbox>
-            ))}
-          </fieldset>
-          <Field label={t("最低优先级")}>
+          <Button
+            htmlType="submit"
+            theme="solid"
+            type="primary"
+            disabled={busy || Boolean(unavailable) || !ready}
+          >
+            {existing ? t("保存") : t("添加")}
+          </Button>
+          <Button htmlType="button" onClick={onCancel}>
+            {t("取消")}
+          </Button>
+        </>
+      }
+    >
+      <LoaderNotice loader={channelsLoader} label={t("渠道目录")} />
+      {ready ? (
+        <>
+          <Field label={t("渠道")} required>
             <Select
               style={{ width: "100%" }}
-              value={form.minPriority}
-              optionList={PRIORITIES.map(([id, label]) => ({
-                value: id,
-                label: t(label),
+              value={form.channel}
+              disabled={Boolean(existing)}
+              optionList={channelOptions.map((item) => ({
+                value: item.id,
+                label: `${channelText(item, locale).label || platformLabel(item.id)}${
+                  item.available === false ? t("（未就绪）") : ""
+                }`,
               }))}
-              onChange={(next) => patch({ minPriority: String(next ?? "") })}
+              onChange={(next) =>
+                patch({ channel: String(next ?? ""), address: {} })
+              }
             />
           </Field>
-          <fieldset className="st-fieldset">
-            <legend>{t("单独免打扰（可选，留空沿用默认）")}</legend>
-            <QuietHoursFields
-              idPrefix="target-quiet"
-              value={form.quiet}
-              onChange={(quiet) => patch({ quiet })}
+          {channelInfo?.description ? (
+            <Typography.Text type="tertiary" size="small">
+              {channelInfo.description}
+            </Typography.Text>
+          ) : null}
+          {unavailable ? (
+            <Banner
+              fullMode={false}
+              bordered
+              closeIcon={null}
+              type="warning"
+              description={`${t("此渠道尚未就绪。")}${
+                channel.setup ? channel.setup : t("请先完成渠道凭据配置。")
+              }`}
             />
-          </fieldset>
+          ) : (
+            <>
+              <Field label={t("名称")}>
+                <Input
+                  value={form.label}
+                  maxLength={80}
+                  placeholder={t("例如：我的通知群")}
+                  onChange={(next) => patch({ label: next })}
+                />
+              </Field>
+              <Field label={t("会话标识")} required>
+                <Input
+                  value={form.thread}
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder={t("目标会话或频道编号")}
+                  onChange={(next) => patch({ thread: next })}
+                />
+              </Field>
+              {(channel?.addressFields ?? []).map((field) => (
+                <Field
+                  key={field.key}
+                  label={channelFieldLabel(form.channel, field, locale)}
+                  required={field.required}
+                >
+                  <Input
+                    type={field.secret ? "password" : "text"}
+                    value={form.address[field.key] ?? ""}
+                    autoComplete="off"
+                    spellCheck={false}
+                    onChange={(next) =>
+                      patch({
+                        address: {
+                          ...form.address,
+                          [field.key]: next,
+                        },
+                      })
+                    }
+                  />
+                </Field>
+              ))}
+              <fieldset className="st-fieldset">
+                <legend>{t("通知类别")}</legend>
+                <Checkbox
+                  checked={form.allCategories}
+                  onChange={(event) =>
+                    patch({ allCategories: event.target.checked })
+                  }
+                >
+                  {t("全部")}
+                </Checkbox>
+                {CATEGORIES.map(([id, label]) => (
+                  <Checkbox
+                    key={id}
+                    disabled={form.allCategories}
+                    checked={form.allCategories || form.categories.includes(id)}
+                    onChange={(event) =>
+                      patch({
+                        categories: event.target.checked
+                          ? [...form.categories, id]
+                          : form.categories.filter((item) => item !== id),
+                      })
+                    }
+                  >
+                    {t(label)}
+                  </Checkbox>
+                ))}
+              </fieldset>
+              <Field label={t("最低优先级")}>
+                <Select
+                  style={{ width: "100%" }}
+                  value={form.minPriority}
+                  optionList={PRIORITIES.map(([id, label]) => ({
+                    value: id,
+                    label: t(label),
+                  }))}
+                  onChange={(next) =>
+                    patch({ minPriority: String(next ?? "") })
+                  }
+                />
+              </Field>
+              <fieldset className="st-fieldset">
+                <legend>{t("单独免打扰（可选，留空沿用默认）")}</legend>
+                <QuietHoursFields
+                  idPrefix="target-quiet"
+                  value={form.quiet}
+                  onChange={(quiet) => patch({ quiet })}
+                />
+              </fieldset>
+            </>
+          )}
         </>
-      )}
+      ) : null}
       {error ? (
         <Banner
           fullMode={false}
@@ -281,18 +328,7 @@ function TargetForm({
           description={error}
         />
       ) : null}
-      <div className="st-actions">
-        <Button
-          htmlType="submit"
-          theme="solid"
-          type="primary"
-          disabled={busy || unavailable}
-        >
-          {existing ? t("保存") : t("添加")}
-        </Button>
-        <Button onClick={onCancel}>{t("取消")}</Button>
-      </div>
-    </form>
+    </DialogForm>
   );
 }
 
@@ -490,38 +526,26 @@ function TargetsSection({
         </ul>
       ) : null}
 
-      <Modal
-        title={editingTarget ? t("编辑投递目标") : t("添加投递目标")}
-        visible={Boolean(editing)}
-        footer={null}
-        width={560}
-        onCancel={() => setEditing(null)}
-      >
-        {editing ? (
-          <Loaded loader={channels} label={t("渠道目录")}>
-            {(list) => (
-              <TargetForm
-                key={editing}
-                channels={list}
-                initial={
-                  editingTarget ? formFromTarget(editingTarget) : undefined
-                }
-                existing={editingTarget ?? undefined}
-                takenIds={targets.map((t) => t.id)}
-                busy={action.busy}
-                onCancel={() => setEditing(null)}
-                onSave={(target) =>
-                  save(
-                    editingTarget
-                      ? targets.map((t) => (t.id === target.id ? target : t))
-                      : [...targets, target]
-                  )
-                }
-              />
-            )}
-          </Loaded>
-        ) : null}
-      </Modal>
+      {editing ? (
+        <TargetForm
+          key={editing}
+          open
+          title={editingTarget ? t("编辑投递目标") : t("添加投递目标")}
+          channelsLoader={channels}
+          initial={editingTarget ? formFromTarget(editingTarget) : undefined}
+          existing={editingTarget ?? undefined}
+          takenIds={targets.map((t) => t.id)}
+          busy={action.busy}
+          onCancel={() => setEditing(null)}
+          onSave={(target) =>
+            save(
+              editingTarget
+                ? targets.map((t) => (t.id === target.id ? target : t))
+                : [...targets, target]
+            )
+          }
+        />
+      ) : null}
     </Section>
   );
 }

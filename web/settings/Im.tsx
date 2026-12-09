@@ -7,19 +7,21 @@ import {
   Empty,
   IconPlus,
   Input,
-  Modal,
   Select,
   Tag,
   Typography,
 } from "../semi/index.ts";
 import {
   ConfirmButton,
+  DialogForm,
   Feedback,
   Field,
   Loaded,
+  LoaderNotice,
   Section,
   useAction,
   useLoader,
+  type Loader,
 } from "./ui.tsx";
 import {
   describeImTestResult,
@@ -283,18 +285,23 @@ function LoginPanel({
 }
 
 function AddChannelForm({
+  open,
   client,
-  platforms,
+  platformLoader,
   onAdded,
   onClose,
 }: {
+  open: boolean;
   client: AgentClient;
-  platforms: ImPlatform[];
+  platformLoader: Loader<{ platforms?: ImPlatform[] }>;
   onAdded: () => void;
   onClose: () => void;
 }): React.JSX.Element {
   const { t } = useI18n();
-  const [selected, setSelected] = useState(platforms[0]?.platform ?? "");
+  const platforms = platformLoader.data?.platforms ?? [];
+  const ready =
+    platformLoader.status === "ready" || Boolean(platformLoader.data);
+  const [selected, setSelected] = useState("");
   const [label, setLabel] = useState("");
   const [values, setValues] = useState<Record<string, string>>({});
   const [login, setLogin] = useState<ImLoginState | null>(null);
@@ -342,51 +349,14 @@ function AddChannelForm({
   }
 
   return (
-    <div className="st-section-body">
-      <Feedback message={action.message} error={action.error} />
-      <form className="st-form" onSubmit={submit}>
-        <Field label={t("平台")} required>
-          <Select
-            style={{ width: "100%" }}
-            value={platform?.platform}
-            disabled={Boolean(login)}
-            optionList={platforms.map((item) => ({
-              value: item.platform,
-              label: platformLabel(item.platform),
-            }))}
-            onChange={(next) => {
-              setSelected(String(next ?? ""));
-              setValues({});
-              setLogin(null);
-            }}
-          />
-        </Field>
-        <Field label={t("名称")} required>
-          <Input
-            value={label}
-            maxLength={80}
-            placeholder={t("例如：我的 {platform}", {
-              platform: platformLabel(platform?.platform),
-            })}
-            onChange={(next) => setLabel(next)}
-          />
-        </Field>
-        {credentials.map((field) => (
-          <Field
-            key={field.key}
-            label={field.label ?? field.key}
-            required={field.required !== false}
-          >
-            <Input
-              type={field.secret === false ? "text" : "password"}
-              value={values[field.key] ?? ""}
-              autoComplete="off"
-              spellCheck={false}
-              onChange={(next) => setValues({ ...values, [field.key]: next })}
-            />
-          </Field>
-        ))}
-        <div className="st-actions">
+    <DialogForm
+      visible={open}
+      title={t("添加即时通讯渠道")}
+      width={480}
+      onSubmit={submit}
+      onCancel={onClose}
+      footer={
+        <>
           {credentials.length > 0 ? (
             <Button
               htmlType="submit"
@@ -399,6 +369,7 @@ function AddChannelForm({
           ) : null}
           {platform?.login ? (
             <Button
+              htmlType="button"
               theme={credentials.length === 0 ? "solid" : "light"}
               type={credentials.length === 0 ? "primary" : "tertiary"}
               disabled={action.busy || Boolean(login)}
@@ -407,9 +378,65 @@ function AddChannelForm({
               {t("扫码登录")}
             </Button>
           ) : null}
-          <Button onClick={onClose}>{t("取消")}</Button>
-        </div>
-      </form>
+          <Button htmlType="button" onClick={onClose}>
+            {t("取消")}
+          </Button>
+        </>
+      }
+    >
+      <Feedback message={action.message} error={action.error} />
+      <LoaderNotice loader={platformLoader} label={t("平台列表")} />
+      {ready ? (
+        platforms.length === 0 ? (
+          <Empty description={t("没有可用的平台。")} />
+        ) : (
+          <>
+            <Field label={t("平台")} required>
+              <Select
+                style={{ width: "100%" }}
+                value={platform?.platform}
+                disabled={Boolean(login)}
+                optionList={platforms.map((item) => ({
+                  value: item.platform,
+                  label: platformLabel(item.platform),
+                }))}
+                onChange={(next) => {
+                  setSelected(String(next ?? ""));
+                  setValues({});
+                  setLogin(null);
+                }}
+              />
+            </Field>
+            <Field label={t("名称")} required>
+              <Input
+                value={label}
+                maxLength={80}
+                placeholder={t("例如：我的 {platform}", {
+                  platform: platformLabel(platform?.platform),
+                })}
+                onChange={(next) => setLabel(next)}
+              />
+            </Field>
+            {credentials.map((field) => (
+              <Field
+                key={field.key}
+                label={field.label ?? field.key}
+                required={field.required !== false}
+              >
+                <Input
+                  type={field.secret === false ? "text" : "password"}
+                  value={values[field.key] ?? ""}
+                  autoComplete="off"
+                  spellCheck={false}
+                  onChange={(next) =>
+                    setValues({ ...values, [field.key]: next })
+                  }
+                />
+              </Field>
+            ))}
+          </>
+        )
+      ) : null}
       {login ? (
         <LoginPanel
           client={client}
@@ -421,7 +448,7 @@ function AddChannelForm({
           onClose={() => setLogin(null)}
         />
       ) : null}
-    </div>
+    </DialogForm>
   );
 }
 
@@ -680,31 +707,15 @@ export function ImTab({ client }: { client: AgentClient }): React.JSX.Element {
         </Loaded>
       </Section>
 
-      <Modal
-        title={t("添加即时通讯渠道")}
-        visible={addOpen}
-        footer={null}
-        width={480}
-        onCancel={() => setAddOpen(false)}
-      >
-        {addOpen ? (
-          <Loaded loader={platforms} label={t("平台列表")}>
-            {(data) => {
-              const list = data.platforms ?? [];
-              return list.length === 0 ? (
-                <Empty description={t("没有可用的平台。")} />
-              ) : (
-                <AddChannelForm
-                  client={client}
-                  platforms={list}
-                  onAdded={refresh}
-                  onClose={() => setAddOpen(false)}
-                />
-              );
-            }}
-          </Loaded>
-        ) : null}
-      </Modal>
+      {addOpen ? (
+        <AddChannelForm
+          open
+          client={client}
+          platformLoader={platforms}
+          onAdded={refresh}
+          onClose={() => setAddOpen(false)}
+        />
+      ) : null}
     </div>
   );
 }

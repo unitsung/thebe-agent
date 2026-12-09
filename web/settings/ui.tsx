@@ -15,6 +15,7 @@ import {
   Card,
   Empty,
   Input,
+  Modal,
   Popconfirm,
   Spin,
   Switch as SemiSwitch,
@@ -164,16 +165,19 @@ export function Feedback({
   );
 }
 
-/** Renders loader states; children render only when ready. */
-export function Loaded<T>({
+/** Renders a loader's loading / unavailable / error state; null when ready. */
+export function LoaderNotice({
   loader,
-  children,
   label,
 }: {
-  loader: Loader<T>;
-  children: (data: T) => React.ReactNode;
+  loader: {
+    status: SettingsSectionState | "loading";
+    data: unknown;
+    error: unknown;
+    reload: () => Promise<void>;
+  };
   label?: string;
-}): React.ReactNode {
+}): React.JSX.Element | null {
   const { t } = useI18n();
   if (loader.status === "loading" && !loader.data) {
     return (
@@ -204,6 +208,22 @@ export function Loaded<T>({
         </div>
       </Banner>
     );
+  }
+  return null;
+}
+
+/** Renders loader states; children render only when ready. */
+export function Loaded<T>({
+  loader,
+  children,
+  label,
+}: {
+  loader: Loader<T>;
+  children: (data: T) => React.ReactNode;
+  label?: string;
+}): React.ReactNode {
+  if (loader.status !== "ready" && !loader.data) {
+    return <LoaderNotice loader={loader} label={label} />;
   }
   return children(loader.data as T);
 }
@@ -244,6 +264,53 @@ export function Section({
     >
       <div className="st-section-body">{children}</div>
     </Card>
+  );
+}
+
+/**
+ * Shared dialog shell for settings forms (IM channels, notification targets,
+ * OpenAPI services): one scrolling field column, one pinned action row, and a
+ * real form so Enter submits. Callers own validation and busy state.
+ */
+export function DialogForm({
+  visible,
+  title,
+  width = 520,
+  onSubmit,
+  onCancel,
+  footer,
+  children,
+}: {
+  visible: boolean;
+  title: React.ReactNode;
+  width?: number;
+  onSubmit: () => void;
+  onCancel: () => void;
+  footer: React.ReactNode;
+  children: React.ReactNode;
+}): React.JSX.Element {
+  return (
+    <Modal
+      title={title}
+      visible={visible}
+      footer={null}
+      width={width}
+      centered
+      onCancel={onCancel}
+    >
+      {visible ? (
+        <form
+          className="st-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            onSubmit();
+          }}
+        >
+          <div className="st-dialog-body">{children}</div>
+          <div className="st-dialog-actions st-actions">{footer}</div>
+        </form>
+      ) : null}
+    </Modal>
   );
 }
 
