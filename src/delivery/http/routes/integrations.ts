@@ -341,14 +341,53 @@ async function probeIntegrationService(
     case "cloudsaver": {
       const cfg = services.cloudsaver;
       if (!cfg) return unconfigured(service);
+      const url = `${cfg.baseUrl}/api/douban/hot?type=${encodeURIComponent("全部")}&category=${encodeURIComponent("热门")}&api=movie&limit=1`;
+      const canLogin = Boolean(cfg.username && cfg.password);
+      let token = cfg.token?.trim() ?? "";
+      if (!token && canLogin) {
+        const login = await cloudSaverLogin(cfg, fetchImpl);
+        if (!login.ok) {
+          return {
+            ok: false,
+            service,
+            status: login.status,
+            detail: login.detail,
+          };
+        }
+        token = login.token;
+      }
+      if (!token) {
+        return {
+          ok: false,
+          service,
+          status: "unauthorized",
+          detail: "CloudSaver needs an access token or username/password",
+        };
+      }
+      const probe = await probeHttp(
+        service,
+        url,
+        { headers: { Authorization: `Bearer ${token}` } },
+        fetchImpl
+      );
+      // A saved JWT may have expired; re-login once with the saved credentials,
+      // matching how the CloudSaver adapter retries authenticated requests.
+      if (probe.status !== "unauthorized" || !canLogin || !cfg.token) {
+        return probe;
+      }
+      const login = await cloudSaverLogin(cfg, fetchImpl);
+      if (!login.ok) {
+        return {
+          ok: false,
+          service,
+          status: login.status,
+          detail: login.detail,
+        };
+      }
       return probeHttp(
         service,
-        `${cfg.baseUrl}/api/douban/hot?type=${encodeURIComponent("全部")}&category=${encodeURIComponent("热门")}&api=movie&limit=1`,
-        {
-          headers: cfg.token
-            ? { Authorization: `Bearer ${cfg.token}` }
-            : undefined,
-        },
+        url,
+        { headers: { Authorization: `Bearer ${login.token}` } },
         fetchImpl
       );
     }
@@ -430,6 +469,68 @@ function unconfigured(service: string) {
     status: "unconfigured",
     detail: `${service} is not configured.`,
   };
+}
+
+type CloudSaverLoginResult =
+  | { ok: true; token: string }
+  | { ok: false; status: string; detail: string };
+
+async function cloudSaverLogin(
+  cfg: { baseUrl: string; username?: string; password?: string },
+  fetchImpl: typeof fetch
+): Promise<CloudSaverLoginResult> {
+  if (!cfg.username || !cfg.password) {
+    return {
+      ok: false,
+      status: "unauthorized",
+      detail: "CloudSaver username/password are not configured",
+    };
+  }
+  let response: Response;
+  try {
+    response = await fetchWithTimeout(
+      `${cfg.baseUrl}/api/user/login`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          username: cfg.username,
+          password: cfg.password,
+        }),
+      },
+      fetchImpl
+    );
+  } catch (error) {
+    return { ok: false, status: "offline", detail: safeErrorMessage(error) };
+  }
+  if (response.status === 401 || response.status === 403) {
+    return {
+      ok: false,
+      status: "unauthorized",
+      detail: "CloudSaver rejected the saved credentials",
+    };
+  }
+  if (!response.ok) {
+    return {
+      ok: false,
+      status: `http_${response.status}`,
+      detail: `HTTP ${response.status} from CloudSaver login`,
+    };
+  }
+  const envelope = (await response.json().catch(() => null)) as {
+    success?: boolean;
+    message?: string;
+    data?: { token?: string };
+  } | null;
+  const token = envelope?.data?.token?.trim() ?? "";
+  if (envelope?.success === false || !token) {
+    return {
+      ok: false,
+      status: "unauthorized",
+      detail: envelope?.message || "CloudSaver rejected the saved credentials",
+    };
+  }
+  return { ok: true, token };
 }
 
 async function probeHttp(

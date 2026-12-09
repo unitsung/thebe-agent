@@ -11,7 +11,7 @@ import { resolveThebeListen } from "./bind.ts";
 import { drainThebeHttpServer } from "./http-helpers.ts";
 import { listenThebeHttp } from "./index.ts";
 import { createMcpOnlyHandler } from "./http-helpers.ts";
-import { withAdminWeb } from "./admin-web.ts";
+import { withAdminWeb, withWebFrontDoor } from "./admin-web.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 loadEnvLocal(here);
@@ -72,6 +72,15 @@ const { server, url, bind } = await listenThebeHttp(main, {
 console.log(`THEBE_LISTEN ${url} (${version}) bind=${bind}`);
 console.log(`THEBE_DOCS ${url}/docs`);
 console.log(`THEBE_WEB ${url}/web/`);
+const web = listen.webPort
+  ? await listenThebeHttp(
+      withWebFrontDoor(app, join(here, "web"), listen.allowedHosts),
+      { host: listen.host, port: listen.webPort }
+    )
+  : undefined;
+if (web) {
+  console.log(`THEBE_WEB_LISTEN ${web.url}/ bind=${web.bind}`);
+}
 const gateway = listen.mcpPort
   ? await listenThebeHttp(createMcpOnlyHandler(app), {
       host: listen.mcpHost,
@@ -108,6 +117,7 @@ const shutdown = (signal: string) => {
   force.unref?.();
   void drainThebeHttpServer(server, () => quiesce())
     .catch(() => {})
+    .finally(() => web?.server.close())
     .finally(() => gateway?.server.close())
     .finally(async () => {
       // Requests have drained. Close the OS-sandbox proxies so they do not
@@ -131,6 +141,7 @@ restartCallback = async () => {
   } catch {
     // ignore drain error on restart
   }
+  web?.server.close();
   gateway?.server.close();
   await disposeSandboxVms().catch(() => {});
   clearTimeout(force);

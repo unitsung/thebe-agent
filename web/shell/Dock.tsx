@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Tooltip } from "../semi/index.ts";
+import { IconSearch, Tooltip } from "../semi/index.ts";
 import { useI18n } from "../i18n/index.ts";
 import type { DockPrefs } from "../lib/desktop-prefs.ts";
 import thebeIconUrl from "../thebe-icon.svg";
@@ -43,25 +43,8 @@ function computeMagnifyScale(
   const radius = 132;
   if (dist >= radius) return 1;
   const wave = Math.cos((dist / radius) * (Math.PI / 2));
-  return 1 + 0.36 * wave * wave;
-}
-
-function StartPanelIcon() {
-  return (
-    <span className="app-icon app-icon-launchpad" aria-hidden="true">
-      <span className="launchpad-grid">
-        <i />
-        <i />
-        <i />
-        <i />
-        <i />
-        <i />
-        <i />
-        <i />
-        <i />
-      </span>
-    </span>
-  );
+  // Capped so the enlarged tile still fits inside the Dock's own frame.
+  return 1 + 0.22 * wave * wave;
 }
 
 function DockContextMenu({
@@ -241,9 +224,9 @@ export function Dock({
   opened,
   recent,
   active,
-  startPanelOpen,
+  searchOpen,
   mobile,
-  onToggleStartPanel,
+  onOpenSearch,
   onShowDesktop,
   onShowApp,
   onMinimizeApp,
@@ -254,6 +237,7 @@ export function Dock({
   onRemoveRecent,
   onClearRecent,
   onOpenDockSettings,
+  onPreloadApp,
 }: {
   apps: DockApp[];
   renderIcon: (id: string) => React.ReactNode;
@@ -261,9 +245,9 @@ export function Dock({
   opened: string[];
   recent: string[];
   active?: string;
-  startPanelOpen: boolean;
+  searchOpen: boolean;
   mobile: boolean;
-  onToggleStartPanel: () => void;
+  onOpenSearch: () => void;
   onShowDesktop: () => void;
   onShowApp: (id: string) => void;
   onMinimizeApp: (id: string) => void;
@@ -274,6 +258,7 @@ export function Dock({
   onRemoveRecent: (id: string) => void;
   onClearRecent: () => void;
   onOpenDockSettings: () => void;
+  onPreloadApp?: (id: string) => void;
 }): React.JSX.Element {
   const { t } = useI18n();
   const [pointerX, setPointerX] = useState<number | null>(null);
@@ -310,15 +295,14 @@ export function Dock({
     const scale = useMagnify
       ? computeMagnifyScale(pointerX, itemRefs.current.get(refKey))
       : 1;
-    const lift = scale > 1 ? -(scale - 1) * 28 : 0;
-    const spread = scale > 1 ? (scale - 1) * 14 : 0;
+    // Grow around the tile's own center and keep the motion inside the Dock:
+    // no lift, only a gentle neighbor spread.
+    const spread = scale > 1 ? (scale - 1) * 10 : 0;
     return {
       itemStyle:
         spread > 0 ? { marginInline: `${spread.toFixed(1)}px` } : undefined,
       stageStyle: useMagnify
-        ? {
-            transform: `translateY(${lift.toFixed(1)}px) scale(${scale.toFixed(3)})`,
-          }
+        ? { transform: `scale(${scale.toFixed(3)})` }
         : undefined,
     };
   }
@@ -329,7 +313,7 @@ export function Dock({
     pinnedIndex: number
   ): React.JSX.Element {
     const isOpen = opened.includes(app.id);
-    const isActive = active === app.id && !startPanelOpen;
+    const isActive = active === app.id && !searchOpen;
     const { itemStyle, stageStyle } = magnifyMotion(app.id);
 
     return (
@@ -376,6 +360,7 @@ export function Dock({
             setDragId(null);
             setDropTargetId(null);
           }}
+          onPointerEnter={() => onPreloadApp?.(app.id)}
           onClick={() => onShowApp(app.id)}
           onContextMenu={(event) => {
             event.preventDefault();
@@ -400,9 +385,9 @@ export function Dock({
     );
   }
 
-  const startMotion = magnifyMotion("__start__");
+  const searchMotion = magnifyMotion("__search__");
   const desktopMotion = magnifyMotion("__desktop__");
-  const hasLeading = prefs.showStartPanel || prefs.showDesktopButton;
+  const hasLeading = prefs.showSearch || prefs.showDesktopButton;
 
   return (
     <footer className="dock-wrap">
@@ -414,24 +399,26 @@ export function Dock({
         }}
         onPointerLeave={() => setPointerX(null)}
       >
-        {prefs.showStartPanel ? (
-          <Tooltip content={t("启动台")}>
+        {prefs.showSearch ? (
+          <Tooltip content={t("搜索 (⌘K)")}>
             <button
               ref={(node) => {
-                if (node) itemRefs.current.set("__start__", node);
-                else itemRefs.current.delete("__start__");
+                if (node) itemRefs.current.set("__search__", node);
+                else itemRefs.current.delete("__search__");
               }}
-              id="dock-start-panel"
+              id="dock-search"
               type="button"
-              className="dock-item dock-start"
-              style={startMotion.itemStyle}
-              aria-label={t("启动台")}
-              aria-expanded={startPanelOpen}
-              aria-current={startPanelOpen ? "true" : undefined}
-              onClick={onToggleStartPanel}
+              className="dock-item dock-search"
+              style={searchMotion.itemStyle}
+              aria-label={t("搜索")}
+              aria-expanded={searchOpen}
+              aria-current={searchOpen ? "true" : undefined}
+              onClick={onOpenSearch}
             >
-              <span className="dock-icon-stage" style={startMotion.stageStyle}>
-                <StartPanelIcon />
+              <span className="dock-icon-stage" style={searchMotion.stageStyle}>
+                <span className="app-icon app-icon-search" aria-hidden="true">
+                  <IconSearch size="inherit" strokeWidth={2} />
+                </span>
               </span>
               <span className="dock-dot" aria-hidden="true" />
             </button>
@@ -449,7 +436,7 @@ export function Dock({
               className="dock-item dock-desktop"
               style={desktopMotion.itemStyle}
               aria-label={t("桌面")}
-              aria-current={!active && !startPanelOpen ? "true" : undefined}
+              aria-current={!active && !searchOpen ? "true" : undefined}
               onClick={onShowDesktop}
             >
               <span

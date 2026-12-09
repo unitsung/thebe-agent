@@ -1,10 +1,15 @@
 import React, { useEffect, useMemo, useState } from "react";
+import "../styles/inbox.css";
 import {
   Button,
   Card,
+  Collapse,
   Empty,
+  IconInbox,
   IconPlus,
   IconRefresh,
+  IconSparkles,
+  IconTickCircle,
   Input,
   Modal,
   Radio,
@@ -45,6 +50,12 @@ const MODE_HINT: Record<AcceptMode, string> = {
   off: "关闭：只记录事件，不按规则评估。",
   observe: "仅观察：按规则评估并记录建议，但不会自动执行。",
   auto: "自动接管：规则判断值得做的事会直接生成工单并执行。",
+};
+
+const MODE_LABEL: Record<AcceptMode, string> = {
+  off: "关闭",
+  observe: "仅观察",
+  auto: "自动接管",
 };
 
 function outcomeLabel(
@@ -193,97 +204,45 @@ export function Inbox({
   }
 
   return (
-    <SemiSurface bodyProps={bodyProps} className="panel-scroll">
-      <div className="panel-heading">
-        <Typography.Title heading={4} component="h2" style={{ margin: 0 }}>
-          {t("收件箱")}
-        </Typography.Title>
+    <SemiSurface bodyProps={bodyProps} className="panel-scroll inbox-app">
+      <header className="inbox-hero">
+        <span className="inbox-hero-icon" aria-hidden="true">
+          <IconInbox size="large" />
+        </span>
+        <div className="inbox-hero-copy">
+          <Typography.Title heading={4} component="h2" className="inbox-title">
+            {t("收件箱")}
+          </Typography.Title>
+          <Typography.Text type="tertiary" size="small">
+            {t("Core 观察到的建议、待批准的动作与最近决策。")}
+          </Typography.Text>
+        </div>
+        <div className="inbox-hero-stats">
+          <span className="inbox-stat">
+            <span className="inbox-stat-value">{pending.length}</span>
+            <span className="inbox-stat-label">{t("待处理")}</span>
+          </span>
+          <span className="inbox-stat">
+            <span className="inbox-stat-value">{recent.length}</span>
+            <span className="inbox-stat-label">{t("最近决策")}</span>
+          </span>
+          <Tag color={mode === "off" ? "grey" : "blue"} type="light">
+            {t(MODE_LABEL[mode])}
+          </Tag>
+        </div>
         <Button icon={<IconRefresh />} onClick={refresh}>
           {t("刷新")}
         </Button>
-      </div>
+      </header>
 
       <Feedback message={action.message} error={action.error} />
       {acceptedTicket ? (
-        <div>
+        <div className="inbox-accepted">
           <Button size="small" onClick={() => onOpenTicket(acceptedTicket)}>
             {t("打开工单")}
           </Button>
         </div>
       ) : null}
-
-      <Section
-        title={t("观察策略")}
-        hint={t(
-          "Core 在后台观察事件，只有「仅观察」和「自动接管」会按规则评估。"
-        )}
-      >
-        <Loaded loader={policy} label={t("观察策略")}>
-          {() => (
-            <>
-              <RadioGroup
-                type="button"
-                value={mode}
-                onChange={(event) => setMode(event.target.value as AcceptMode)}
-              >
-                <Radio value="off">{t("关闭")}</Radio>
-                <Radio value="observe">{t("仅观察")}</Radio>
-                <Radio value="auto">{t("自动接管")}</Radio>
-              </RadioGroup>
-              <p className="worker-text">{t(MODE_HINT[mode])}</p>
-              <Field label={t("评估模型")}>
-                <Select
-                  style={{ width: "100%" }}
-                  value={modelChoice}
-                  optionList={modelOptions}
-                  onChange={(next) => setModelChoice(String(next))}
-                />
-              </Field>
-              <div className="st-stack">
-                <strong>{t("规则")}</strong>
-                {rules.map((rule, index) => (
-                  <div
-                    key={index}
-                    style={{ display: "flex", gap: 8, alignItems: "center" }}
-                  >
-                    <Input
-                      value={rule}
-                      maxLength={500}
-                      placeholder={t(
-                        "例如：媒体服务器停了就重启，但夜间不要操作"
-                      )}
-                      onChange={(next) => updateRule(index, next)}
-                    />
-                    <Button
-                      theme="borderless"
-                      onClick={() => removeRule(index)}
-                    >
-                      {t("删除")}
-                    </Button>
-                  </div>
-                ))}
-                <Space>
-                  <Button
-                    icon={<IconPlus />}
-                    disabled={rules.length >= 20}
-                    onClick={addRule}
-                  >
-                    {t("添加规则")}
-                  </Button>
-                  <Button
-                    theme="solid"
-                    type="primary"
-                    loading={action.busy}
-                    onClick={() => void savePolicy()}
-                  >
-                    {t("保存策略")}
-                  </Button>
-                </Space>
-              </div>
-            </>
-          )}
-        </Loaded>
-      </Section>
 
       <Section
         title={t("待处理")}
@@ -298,10 +257,17 @@ export function Inbox({
                   return (
                     <Card
                       key={item.id}
+                      className="inbox-suggestion"
                       headerStyle={{ padding: "12px 16px" }}
                       bodyStyle={{ padding: "12px 16px" }}
                       title={
                         <Space align="center">
+                          <span
+                            className="inbox-suggestion-icon"
+                            aria-hidden="true"
+                          >
+                            <IconSparkles size="small" />
+                          </span>
                           <Typography.Text strong>
                             {decisionTitle(item)}
                           </Typography.Text>
@@ -378,6 +344,12 @@ export function Inbox({
                   <li key={item.id} className="st-item">
                     <div className="st-item-main">
                       <div className="st-item-title">
+                        <span
+                          className={`inbox-decision-dot is-${outcomeColor(item)}`}
+                          aria-hidden="true"
+                        >
+                          <IconTickCircle size="small" />
+                        </span>
                         <strong>{decisionTitle(item)}</strong>
                         <Tag
                           color={outcomeColor(item)}
@@ -418,6 +390,85 @@ export function Inbox({
           }
         </Loaded>
       </Section>
+
+      <Collapse className="inbox-policy">
+        <Collapse.Panel
+          itemKey="policy"
+          header={
+            <span className="inbox-policy-head">
+              <strong>{t("收件箱配置 · 观察策略")}</strong>
+              <Typography.Text type="tertiary" size="small">
+                {t("切换观察模式、评估模型与判断规则。")}
+              </Typography.Text>
+            </span>
+          }
+        >
+          <Loaded loader={policy} label={t("观察策略")}>
+            {() => (
+              <div className="st-stack">
+                <RadioGroup
+                  type="button"
+                  value={mode}
+                  onChange={(event) =>
+                    setMode(event.target.value as AcceptMode)
+                  }
+                >
+                  <Radio value="off">{t("关闭")}</Radio>
+                  <Radio value="observe">{t("仅观察")}</Radio>
+                  <Radio value="auto">{t("自动接管")}</Radio>
+                </RadioGroup>
+                <p className="worker-text">{t(MODE_HINT[mode])}</p>
+                <Field label={t("评估模型")}>
+                  <Select
+                    style={{ width: "100%" }}
+                    value={modelChoice}
+                    optionList={modelOptions}
+                    onChange={(next) => setModelChoice(String(next))}
+                  />
+                </Field>
+                <div className="st-stack">
+                  <strong>{t("规则")}</strong>
+                  {rules.map((rule, index) => (
+                    <div key={index} className="inbox-rule-row">
+                      <Input
+                        value={rule}
+                        maxLength={500}
+                        placeholder={t(
+                          "例如：媒体服务器停了就重启，但夜间不要操作"
+                        )}
+                        onChange={(next) => updateRule(index, next)}
+                      />
+                      <Button
+                        theme="borderless"
+                        onClick={() => removeRule(index)}
+                      >
+                        {t("删除")}
+                      </Button>
+                    </div>
+                  ))}
+                  <Space>
+                    <Button
+                      icon={<IconPlus />}
+                      disabled={rules.length >= 20}
+                      onClick={addRule}
+                    >
+                      {t("添加规则")}
+                    </Button>
+                    <Button
+                      theme="solid"
+                      type="primary"
+                      loading={action.busy}
+                      onClick={() => void savePolicy()}
+                    >
+                      {t("保存策略")}
+                    </Button>
+                  </Space>
+                </div>
+              </div>
+            )}
+          </Loaded>
+        </Collapse.Panel>
+      </Collapse>
 
       <Modal
         title={t("附加到工单")}

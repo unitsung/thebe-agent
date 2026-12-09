@@ -1,19 +1,58 @@
-import React, { useEffect, useState } from "react";
-import { TabPane, Tabs } from "../semi/index.ts";
+import React, { Suspense, lazy, useEffect, useState } from "react";
+import {
+  IconActivity,
+  IconBell,
+  IconComment,
+  IconDesktop,
+  IconKey,
+  IconLink,
+  IconSafe,
+  IconServer,
+  IconSetting,
+  IconShield,
+  Spin,
+  TabPane,
+  Tabs,
+} from "../semi/index.ts";
 import { useI18n } from "../i18n/index.ts";
 import { SemiSurface } from "../semi/SemiSurface.tsx";
 import type { AgentClient } from "../lib/agent-client.ts";
 import type { DockPrefs } from "../lib/desktop-prefs.ts";
-import { AppearanceTab } from "../settings/Appearance.tsx";
-import { GeneralTab } from "../settings/General.tsx";
-import { PushTab } from "../settings/Push.tsx";
-import { ImTab } from "../settings/Im.tsx";
-import { UsageTab } from "../settings/Usage.tsx";
-import { OAuthTab } from "../settings/OAuth.tsx";
-import { ProvidersTab } from "../settings/Providers.tsx";
-import { PolicyTab } from "../settings/Policy.tsx";
-import { IntegrationsTab } from "../settings/Integrations.tsx";
-import { SecurityTab } from "../settings/Security.tsx";
+
+const AppearanceTab = lazy(() =>
+  import("../settings/Appearance.tsx").then((m) => ({
+    default: m.AppearanceTab,
+  }))
+);
+const GeneralTab = lazy(() =>
+  import("../settings/General.tsx").then((m) => ({ default: m.GeneralTab }))
+);
+const PushTab = lazy(() =>
+  import("../settings/Push.tsx").then((m) => ({ default: m.PushTab }))
+);
+const ImTab = lazy(() =>
+  import("../settings/Im.tsx").then((m) => ({ default: m.ImTab }))
+);
+const UsageTab = lazy(() =>
+  import("../settings/Usage.tsx").then((m) => ({ default: m.UsageTab }))
+);
+const OAuthTab = lazy(() =>
+  import("../settings/OAuth.tsx").then((m) => ({ default: m.OAuthTab }))
+);
+const ProvidersTab = lazy(() =>
+  import("../settings/Providers.tsx").then((m) => ({ default: m.ProvidersTab }))
+);
+const PolicyTab = lazy(() =>
+  import("../settings/Policy.tsx").then((m) => ({ default: m.PolicyTab }))
+);
+const IntegrationsTab = lazy(() =>
+  import("../settings/Integrations.tsx").then((m) => ({
+    default: m.IntegrationsTab,
+  }))
+);
+const SecurityTab = lazy(() =>
+  import("../settings/Security.tsx").then((m) => ({ default: m.SecurityTab }))
+);
 
 interface AppDescriptor {
   id: string;
@@ -32,18 +71,39 @@ interface SettingsPanelProps {
 const tabs: Array<{
   id: string;
   label: string;
+  icon: React.ReactNode;
   Panel: React.ComponentType<SettingsPanelProps>;
 }> = [
-  { id: "general", label: "通用", Panel: GeneralTab },
-  { id: "appearance", label: "桌面与程序坞", Panel: AppearanceTab },
-  { id: "push", label: "推送通知", Panel: PushTab },
-  { id: "oauth", label: "配对与连接", Panel: OAuthTab },
-  { id: "providers", label: "模型提供商", Panel: ProvidersTab },
-  { id: "policy", label: "自主策略", Panel: PolicyTab },
-  { id: "integrations", label: "服务集成", Panel: IntegrationsTab },
-  { id: "im", label: "即时通讯", Panel: ImTab },
-  { id: "usage", label: "用量", Panel: UsageTab },
-  { id: "security", label: "安全与系统", Panel: SecurityTab },
+  { id: "general", label: "通用", icon: <IconSetting />, Panel: GeneralTab },
+  {
+    id: "appearance",
+    label: "桌面与程序坞",
+    icon: <IconDesktop />,
+    Panel: AppearanceTab,
+  },
+  { id: "push", label: "推送通知", icon: <IconBell />, Panel: PushTab },
+  { id: "oauth", label: "配对与连接", icon: <IconKey />, Panel: OAuthTab },
+  {
+    id: "providers",
+    label: "模型提供商",
+    icon: <IconServer />,
+    Panel: ProvidersTab,
+  },
+  { id: "policy", label: "自主策略", icon: <IconSafe />, Panel: PolicyTab },
+  {
+    id: "integrations",
+    label: "服务集成",
+    icon: <IconLink />,
+    Panel: IntegrationsTab,
+  },
+  { id: "im", label: "即时通讯", icon: <IconComment />, Panel: ImTab },
+  { id: "usage", label: "用量", icon: <IconActivity />, Panel: UsageTab },
+  {
+    id: "security",
+    label: "安全与系统",
+    icon: <IconShield />,
+    Panel: SecurityTab,
+  },
 ];
 
 export function Settings({
@@ -85,23 +145,43 @@ export function Settings({
     <SemiSurface bodyProps={bodyProps} className="settings-root">
       <Tabs
         type="line"
+        tabPosition="left"
         activeKey={active}
         onChange={select}
         keepDOM
         tabPaneMotion={false}
         className="st-tabs-root"
       >
-        {tabs.map(({ id, label, Panel }) => (
-          <TabPane key={id} itemKey={id} tab={t(label)}>
+        {tabs.map(({ id, label, icon, Panel }) => (
+          <TabPane
+            key={id}
+            itemKey={id}
+            tab={
+              <span className="st-nav-item">
+                <span className="st-nav-icon" aria-hidden="true">
+                  {icon}
+                </span>
+                <span className="st-nav-label">{t(label)}</span>
+              </span>
+            }
+          >
             {visited.includes(id) ? (
-              <Panel
-                client={client}
-                apps={apps}
-                dockPrefs={dockPrefs}
-                recentApps={recentApps}
-                onChangeDockPrefs={onChangeDockPrefs}
-                onClearRecent={onClearRecent}
-              />
+              <Suspense
+                fallback={
+                  <div className="window-loading-fallback">
+                    <Spin />
+                  </div>
+                }
+              >
+                <Panel
+                  client={client}
+                  apps={apps}
+                  dockPrefs={dockPrefs}
+                  recentApps={recentApps}
+                  onChangeDockPrefs={onChangeDockPrefs}
+                  onClearRecent={onClearRecent}
+                />
+              </Suspense>
             ) : null}
           </TabPane>
         ))}

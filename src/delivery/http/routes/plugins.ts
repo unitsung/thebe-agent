@@ -21,6 +21,23 @@ export async function handlePluginRoutes(
     return json({ ok: true, ...(await service.overview()) });
   }
 
+  if (
+    context.path === `${base}/repo-meta` &&
+    context.request.method === "GET"
+  ) {
+    const repo = context.url.searchParams.get("repo")?.trim() ?? "";
+    const npm = context.url.searchParams.get("npm")?.trim() ?? "";
+    try {
+      const meta = await service.repoMeta({
+        ...(repo ? { repo } : {}),
+        ...(npm ? { npm } : {}),
+      });
+      return json({ ok: true, ...meta });
+    } catch (error) {
+      return badRequest(error instanceof Error ? error.message : String(error));
+    }
+  }
+
   if (context.path === `${base}/search` && context.request.method === "GET") {
     const q = context.url.searchParams.get("q") ?? "";
     try {

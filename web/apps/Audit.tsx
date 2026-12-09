@@ -1,21 +1,28 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   Button,
+  Descriptions,
   Empty,
+  IconRefresh,
+  IconSearch,
   Input,
   Select,
+  SideSheet,
+  Space,
+  Table,
   Tag,
   Typography,
 } from "../semi/index.ts";
 import { SemiSurface } from "../semi/SemiSurface.tsx";
 import { useI18n } from "../i18n/index.ts";
 import { formatTimestamp } from "../settings/model.ts";
-import { Feedback, Section, useAction, useLoader } from "../settings/ui.tsx";
+import { Feedback, useAction, useLoader } from "../settings/ui.tsx";
 import type {
   AgentClient,
   AuditQuery,
   AuditResult,
 } from "../lib/agent-client.ts";
+import "../styles/audit.css";
 
 type TagColorValue = React.ComponentProps<typeof Tag>["color"];
 
@@ -91,6 +98,15 @@ export function Audit({
     void loader.reload();
   }
 
+  function resetFilters() {
+    setResult("");
+    setMethod("");
+    setIdentity("");
+    setSessionId("");
+    applied.current = { limit: 50 };
+    void loader.reload();
+  }
+
   async function loadMore() {
     if (!nextCursor) return;
     const page = await moreAction.run(() =>
@@ -101,152 +117,216 @@ export function Audit({
     setNextCursor(page.result.nextCursor);
   }
 
+  function resultTag(value: AuditResult | undefined) {
+    if (!value) return <span className="audit-muted">—</span>;
+    return (
+      <Tag size="small" type="light" color={RESULT_COLOR[value] ?? "grey"}>
+        {t(RESULT_LABEL[value] ?? value)}
+      </Tag>
+    );
+  }
+
+  const columns = [
+    {
+      title: t("时间"),
+      dataIndex: "timestamp",
+      width: 150,
+      render: (value: string) => (
+        <span className="audit-time">{formatTimestamp(value)}</span>
+      ),
+    },
+    {
+      title: t("方法"),
+      dataIndex: "method",
+      render: (value: string) => (
+        <Typography.Text strong className="audit-method">
+          {value}
+        </Typography.Text>
+      ),
+    },
+    {
+      title: t("结果"),
+      dataIndex: "result",
+      width: 96,
+      render: (value: AuditResult | undefined) => resultTag(value),
+    },
+    {
+      title: t("身份"),
+      dataIndex: "identity",
+      width: 150,
+      render: (value: string | undefined) =>
+        value ? (
+          <span className="audit-identity">{value}</span>
+        ) : (
+          <span className="audit-muted">—</span>
+        ),
+    },
+    {
+      title: t("耗时"),
+      dataIndex: "durationMs",
+      width: 96,
+      align: "right" as const,
+      render: (value: number | undefined) =>
+        typeof value === "number" ? (
+          <span className="audit-duration">{value} ms</span>
+        ) : (
+          <span className="audit-muted">—</span>
+        ),
+    },
+  ];
+
+  const detailData = selected
+    ? [
+        { key: t("时间"), value: formatTimestamp(selected.timestamp) },
+        {
+          key: t("方法"),
+          value: <Typography.Text code>{selected.method}</Typography.Text>,
+        },
+        { key: t("结果"), value: resultTag(selected.result) },
+        { key: t("身份"), value: selected.identity || "—" },
+        { key: t("来源"), value: selected.source || "—" },
+        { key: t("会话 ID"), value: selected.sessionId || "—" },
+        { key: t("对象 ID"), value: selected.subjectId || "—" },
+        {
+          key: t("耗时"),
+          value:
+            typeof selected.durationMs === "number"
+              ? `${selected.durationMs} ms`
+              : "—",
+        },
+        { key: t("响应字节"), value: selected.responseBytes },
+        { key: t("Token 消耗"), value: selected.budgetConsumed },
+        {
+          key: t("已脱敏"),
+          value: selected.redactionFired ? t("是") : t("否"),
+        },
+        {
+          key: t("参数哈希"),
+          value: (
+            <Typography.Text code copyable className="audit-hash">
+              {selected.parameterHash}
+            </Typography.Text>
+          ),
+        },
+      ]
+    : [];
+
   return (
-    <SemiSurface bodyProps={bodyProps} className="panel-scroll">
+    <SemiSurface bodyProps={bodyProps} className="panel-scroll audit-app">
       <div className="panel-heading">
-        <Typography.Title heading={4} component="h2">
-          {t("审计日志")}
-        </Typography.Title>
+        <div className="audit-heading-copy">
+          <Typography.Title heading={4} component="h2">
+            {t("审计日志")}
+          </Typography.Title>
+          <Typography.Text type="tertiary" size="small">
+            {t("审查工具调用、权限决策与系统安全审计记录")}
+          </Typography.Text>
+        </div>
         <Button
+          icon={<IconRefresh />}
           loading={loader.status === "loading"}
           onClick={() => void loader.reload()}
         >
           {t("刷新")}
         </Button>
       </div>
+
       <Feedback message={moreAction.message} error={moreAction.error} />
-      <Section title={t("筛选")}>
-        <div className="st-actions">
-          <Select
-            style={{ width: 140 }}
-            value={result || undefined}
-            placeholder={t("全部结果")}
-            optionList={[
-              { value: "ok", label: t("成功") },
-              { value: "error", label: t("错误") },
-              { value: "denied", label: t("拒绝") },
-            ]}
-            onChange={(next) => setResult(String(next) as AuditResult | "")}
-          />
-          <Input
-            style={{ width: 180 }}
-            value={method}
-            placeholder={t("方法，例如 /v1/tickets")}
-            onChange={setMethod}
-          />
-          <Input
-            style={{ width: 160 }}
-            value={identity}
-            placeholder={t("身份")}
-            onChange={setIdentity}
-          />
-          <Input
-            style={{ width: 200 }}
-            value={sessionId}
-            placeholder={t("会话 ID")}
-            onChange={setSessionId}
-          />
+
+      <div className="audit-toolbar">
+        <Select
+          className="audit-filter-result"
+          value={result || undefined}
+          placeholder={t("全部结果")}
+          optionList={[
+            { value: "ok", label: t("成功") },
+            { value: "error", label: t("错误") },
+            { value: "denied", label: t("拒绝") },
+          ]}
+          onChange={(next) => setResult(String(next) as AuditResult | "")}
+        />
+        <Input
+          className="audit-filter-method"
+          prefix={<IconSearch size="small" />}
+          value={method}
+          placeholder={t("方法，例如 /v1/tickets")}
+          onChange={setMethod}
+          onEnterPress={applyFilters}
+        />
+        <Input
+          className="audit-filter-identity"
+          value={identity}
+          placeholder={t("身份")}
+          onChange={setIdentity}
+          onEnterPress={applyFilters}
+        />
+        <Input
+          className="audit-filter-session"
+          value={sessionId}
+          placeholder={t("会话 ID")}
+          onChange={setSessionId}
+          onEnterPress={applyFilters}
+        />
+        <Space spacing={8}>
           <Button theme="solid" type="primary" onClick={applyFilters}>
-            {t("应用")}
+            {t("筛选")}
           </Button>
-          <Button
-            onClick={() => {
-              setResult("");
-              setMethod("");
-              setIdentity("");
-              setSessionId("");
-              applied.current = { limit: 50 };
-              void loader.reload();
-            }}
-          >
-            {t("清除筛选")}
+          <Button onClick={resetFilters}>{t("重置")}</Button>
+        </Space>
+      </div>
+
+      <Table
+        className="audit-table"
+        columns={columns}
+        dataSource={entries}
+        rowKey="id"
+        size="small"
+        pagination={false}
+        loading={loader.status === "loading"}
+        empty={
+          <Empty
+            style={{ padding: "36px 0" }}
+            description={t("没有匹配的审计记录。")}
+          />
+        }
+        onRow={(record: AuditRecord) => ({
+          onClick: () => setSelected(record),
+        })}
+      />
+
+      {nextCursor ? (
+        <div className="audit-more">
+          <Button loading={moreAction.busy} onClick={() => void loadMore()}>
+            {t("加载更多")}
           </Button>
         </div>
-      </Section>
-      <Section title={t("记录")}>
-        {entries.length ? (
-          <>
-            <ul className="worker-log">
-              {entries.map((record) => (
-                <li key={record.id}>
-                  <Button
-                    theme={selected?.id === record.id ? "light" : "borderless"}
-                    onClick={() => setSelected(record)}
-                  >
-                    {formatTimestamp(record.timestamp)} · {record.method}
-                  </Button>
-                  {record.result ? (
-                    <Tag
-                      size="small"
-                      type="light"
-                      color={RESULT_COLOR[record.result] ?? "grey"}
-                    >
-                      {t(RESULT_LABEL[record.result] ?? record.result)}
-                    </Tag>
-                  ) : null}
-                  {record.identity ? (
-                    <Typography.Text type="tertiary" size="small">
-                      {record.identity}
-                    </Typography.Text>
-                  ) : null}
-                  {record.summary ? (
-                    <p className="worker-text">{record.summary}</p>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-            {nextCursor ? (
-              <Button loading={moreAction.busy} onClick={() => void loadMore()}>
-                {t("加载更多")}
-              </Button>
-            ) : null}
-          </>
-        ) : (
-          <Empty description={t("没有匹配的审计记录。")} />
-        )}
-      </Section>
-      {selected ? (
-        <Section title={t("记录详情")}>
-          <dl className="st-facts">
-            <dt>{t("时间")}</dt>
-            <dd>{formatTimestamp(selected.timestamp)}</dd>
-            <dt>{t("方法")}</dt>
-            <dd>{selected.method}</dd>
-            <dt>{t("结果")}</dt>
-            <dd>
-              {selected.result
-                ? t(RESULT_LABEL[selected.result] ?? selected.result)
-                : "—"}
-            </dd>
-            <dt>{t("身份")}</dt>
-            <dd>{selected.identity || "—"}</dd>
-            <dt>{t("来源")}</dt>
-            <dd>{selected.source || "—"}</dd>
-            <dt>{t("会话 ID")}</dt>
-            <dd>{selected.sessionId || "—"}</dd>
-            <dt>{t("对象 ID")}</dt>
-            <dd>{selected.subjectId || "—"}</dd>
-            <dt>{t("耗时")}</dt>
-            <dd>
-              {typeof selected.durationMs === "number"
-                ? `${selected.durationMs} ms`
-                : "—"}
-            </dd>
-            <dt>{t("响应字节")}</dt>
-            <dd>{selected.responseBytes}</dd>
-            <dt>{t("Token 消耗")}</dt>
-            <dd>{selected.budgetConsumed}</dd>
-            <dt>{t("已脱敏")}</dt>
-            <dd>{selected.redactionFired ? t("是") : t("否")}</dd>
-            <dt>{t("参数哈希")}</dt>
-            <dd>
-              <Typography.Text code copyable>
-                {selected.parameterHash}
-              </Typography.Text>
-            </dd>
-          </dl>
-        </Section>
       ) : null}
+
+      <SideSheet
+        visible={Boolean(selected)}
+        onCancel={() => setSelected(null)}
+        title={t("记录详情")}
+        width={440}
+        placement="right"
+        closeOnEsc
+      >
+        {selected ? (
+          <div className="audit-detail">
+            <Descriptions
+              data={detailData}
+              column={1}
+              size="small"
+              align="left"
+            />
+            {selected.summary ? (
+              <div className="audit-detail-block">
+                <Typography.Text strong>{t("摘要")}</Typography.Text>
+                <pre className="audit-detail-pre">{selected.summary}</pre>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+      </SideSheet>
     </SemiSurface>
   );
 }

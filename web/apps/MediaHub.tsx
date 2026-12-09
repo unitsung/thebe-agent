@@ -1002,14 +1002,17 @@ function ArrRequestsPanel({
 export function MediaHub({
   client,
   bodyProps,
+  section = "media",
   onOpenIntegrations,
 }: {
   client: AgentClient;
   bodyProps?: React.HTMLAttributes<HTMLDivElement>;
+  section?: "media" | "cloud";
   onOpenIntegrations?: () => void;
 }): React.JSX.Element {
   const { t } = useI18n();
-  const [tab, setTab] = useState("cloudsaver");
+  const isCloud = section === "cloud";
+  const [tab, setTab] = useState(isCloud ? "cloudsaver" : "autobangumi");
   const statusLoader = useLoader<PersonalStatus>(() =>
     client.getPersonalStatus()
   );
@@ -1024,6 +1027,53 @@ export function MediaHub({
     seerr: false,
   };
 
+  // Semi's Tabs only reads direct TabPane children; a fragment wrapper would
+  // collapse the bar into a single unlabeled tab, so panes are an array here.
+  const panes = isCloud
+    ? [
+        <TabPane key="cloudsaver" tab="CloudSaver" itemKey="cloudsaver">
+          <CloudSaverPanel
+            client={client}
+            configured={configured.cloudsaver}
+            onOpenIntegrations={onOpenIntegrations}
+          />
+        </TabPane>,
+        <TabPane key="quark" tab="Quark Auto Save" itemKey="quark">
+          <QuarkAutoSavePanel
+            client={client}
+            configured={configured.quarkAutoSave}
+            onOpenIntegrations={onOpenIntegrations}
+          />
+        </TabPane>,
+      ]
+    : [
+        <TabPane key="autobangumi" tab="AutoBangumi" itemKey="autobangumi">
+          <AutoBangumiPanel
+            client={client}
+            configured={configured.autobangumi}
+            onOpenIntegrations={onOpenIntegrations}
+          />
+        </TabPane>,
+        <TabPane key="qmediasync" tab="QMediaSync" itemKey="qmediasync">
+          <QMediaSyncPanel
+            client={client}
+            configured={configured.qmediasync}
+            onOpenIntegrations={onOpenIntegrations}
+          />
+        </TabPane>,
+        <TabPane key="arr" tab={t("影视请求")} itemKey="arr">
+          <ArrRequestsPanel
+            client={client}
+            configured={{
+              radarr: configured.radarr,
+              sonarr: configured.sonarr,
+              seerr: configured.seerr,
+            }}
+            onOpenIntegrations={onOpenIntegrations}
+          />
+        </TabPane>,
+      ];
+
   return (
     <SemiSurface bodyProps={bodyProps} className="settings-root">
       <Loaded loader={statusLoader} label={t("媒体与自用服务")}>
@@ -1034,45 +1084,7 @@ export function MediaHub({
             onChange={setTab}
             className="st-tabs-root"
           >
-            <TabPane tab="CloudSaver" itemKey="cloudsaver">
-              <CloudSaverPanel
-                client={client}
-                configured={configured.cloudsaver}
-                onOpenIntegrations={onOpenIntegrations}
-              />
-            </TabPane>
-            <TabPane tab="AutoBangumi" itemKey="autobangumi">
-              <AutoBangumiPanel
-                client={client}
-                configured={configured.autobangumi}
-                onOpenIntegrations={onOpenIntegrations}
-              />
-            </TabPane>
-            <TabPane tab="QMediaSync" itemKey="qmediasync">
-              <QMediaSyncPanel
-                client={client}
-                configured={configured.qmediasync}
-                onOpenIntegrations={onOpenIntegrations}
-              />
-            </TabPane>
-            <TabPane tab="Quark Auto Save" itemKey="quark">
-              <QuarkAutoSavePanel
-                client={client}
-                configured={configured.quarkAutoSave}
-                onOpenIntegrations={onOpenIntegrations}
-              />
-            </TabPane>
-            <TabPane tab={t("影视请求")} itemKey="arr">
-              <ArrRequestsPanel
-                client={client}
-                configured={{
-                  radarr: configured.radarr,
-                  sonarr: configured.sonarr,
-                  seerr: configured.seerr,
-                }}
-                onOpenIntegrations={onOpenIntegrations}
-              />
-            </TabPane>
+            {panes}
           </Tabs>
         )}
       </Loaded>

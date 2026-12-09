@@ -9,6 +9,7 @@ import {
   IconPlay,
   IconPlus,
   IconRefresh,
+  IconSearch,
   Input,
   Modal,
   Progress,
@@ -590,8 +591,9 @@ function ResourceSearchTab({
     <div className="st-stack">
       <Feedback message={action.message} error={action.error} />
       <form className="st-stack" onSubmit={(e) => void search(e)}>
-        <div className="st-row">
+        <div className="st-search-bar">
           <Input
+            prefix={<IconSearch />}
             value={query}
             placeholder={t("输入影视名称、资源关键词或歌曲/专辑名…")}
             disabled={searching}
@@ -599,13 +601,14 @@ function ResourceSearchTab({
           />
           <Button
             htmlType="submit"
+            size="small"
             theme="solid"
             type="primary"
+            icon={<IconSearch />}
             loading={searching}
             disabled={!query.trim()}
-          >
-            {t("搜索资源")}
-          </Button>
+            aria-label={t("搜索资源")}
+          />
         </div>
         <Space wrap>
           <Select

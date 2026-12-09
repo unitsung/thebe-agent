@@ -147,7 +147,7 @@ export function Terminal({
   const bashAllowed = security?.remoteBashAllowed !== false;
 
   return (
-    <SemiSurface bodyProps={bodyProps} className="settings-root">
+    <SemiSurface bodyProps={bodyProps} className="settings-root web-page">
       <div
         style={{
           display: "flex",
@@ -158,16 +158,11 @@ export function Terminal({
           marginBottom: 12,
         }}
       >
-        <div>
-          <Typography.Title heading={5} style={{ margin: 0 }}>
-            {t("受控终端")}
-          </Typography.Title>
-          <Typography.Text type="tertiary" size="small">
-            {t(
-              "复用会话 bash 执行边界（受安全策略、命令风险拦截与审计哈希约束）"
-            )}
-          </Typography.Text>
-        </div>
+        <Typography.Text type="tertiary" size="small">
+          {t(
+            "复用会话 bash 执行边界（受安全策略、命令风险拦截与审计哈希约束）"
+          )}
+        </Typography.Text>
 
         <Space wrap>
           {(security?.isolation?.sandbox?.mode ?? security?.sandboxMode) ? (
@@ -191,27 +186,34 @@ export function Terminal({
 
       {!bashAllowed ? (
         <Banner
+          fullMode={false}
+          bordered
+          closeIcon={null}
           type="warning"
           style={{ marginBottom: 12 }}
-          description={
-            <Space vertical align="start" spacing={6}>
-              <Typography.Text>
-                {t(
-                  "当前主机未启用远程终端命令执行（THEBE_REMOTE_BASH_ALLOWED）。请在主机环境变量启用后重启 Core，或在「安全与边界」查看当前策略。"
-                )}
-              </Typography.Text>
-              {onOpenSecurity ? (
-                <Button size="small" onClick={() => onOpenSecurity()}>
-                  {t("查看安全与边界设置")}
-                </Button>
-              ) : null}
-            </Space>
-          }
-        />
+          description={t(
+            "当前主机未启用远程终端命令执行（THEBE_REMOTE_BASH_ALLOWED）。请在主机环境变量启用后重启 Core，或在「安全与边界」查看当前策略。"
+          )}
+        >
+          {onOpenSecurity ? (
+            <div className="st-banner-action">
+              <Button
+                size="small"
+                theme="borderless"
+                onClick={() => onOpenSecurity()}
+              >
+                {t("查看安全与边界设置")}
+              </Button>
+            </div>
+          ) : null}
+        </Banner>
       ) : null}
 
       {error ? (
         <Banner
+          fullMode={false}
+          bordered
+          closeIcon={null}
           type="danger"
           style={{ marginBottom: 12 }}
           description={error}
@@ -228,6 +230,7 @@ export function Terminal({
         }}
       >
         <Select
+          size="small"
           style={{ minWidth: 220 }}
           value={sessionId}
           placeholder={t("选择或自动创建会话")}

@@ -13,7 +13,7 @@ import { confirmDialog } from "../semi/confirm.tsx";
 import { Feedback, Loaded, useAction, useLoader } from "../settings/ui.tsx";
 import { formatTimestamp } from "../settings/model.ts";
 import { useI18n } from "../i18n/index.ts";
-import { copyText } from "../chat-demo/base/clipboard.ts";
+import { copyText } from "../chat/lib/clipboard.ts";
 import type {
   AgentClient,
   SessionSummary,

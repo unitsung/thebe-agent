@@ -1,12 +1,23 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
+  Banner,
   Button,
   Empty,
+  IconBell,
+  IconCheckList,
+  IconPlayCircle,
+  IconPulse,
   IconRefresh,
+  IconServer,
   IconSetting,
+  IconShield,
+  IconTickCircle,
+  IconUserGroup,
+  List,
   Space,
   Spin,
   Tag,
+  Tooltip,
   Typography,
 } from "../semi/index.ts";
 import { formatTimestamp } from "../settings/model.ts";
@@ -23,6 +34,8 @@ type TagColorValue = React.ComponentProps<typeof Tag>["color"];
 interface TypeMeta {
   label: string;
   color: TagColorValue;
+  rgb: string;
+  icon: typeof IconBell;
 }
 
 interface ActivityItem {
@@ -33,13 +46,48 @@ interface ActivityItem {
 }
 
 const TYPE_META: Record<string, TypeMeta> = {
-  approval: { label: "待审批", color: "amber" },
-  receipt: { label: "任务回执", color: "green" },
-  diagnosis: { label: "诊断建议", color: "blue" },
-  goal: { label: "工单任务", color: "indigo" },
-  run: { label: "执行记录", color: "cyan" },
-  worker: { label: "子任务", color: "purple" },
-  background_task: { label: "后台任务", color: "grey" },
+  approval: {
+    label: "待审批",
+    color: "amber",
+    rgb: "217 119 6",
+    icon: IconShield,
+  },
+  receipt: {
+    label: "任务回执",
+    color: "green",
+    rgb: "5 150 105",
+    icon: IconTickCircle,
+  },
+  diagnosis: {
+    label: "诊断建议",
+    color: "blue",
+    rgb: "2 132 199",
+    icon: IconPulse,
+  },
+  goal: {
+    label: "工单任务",
+    color: "indigo",
+    rgb: "79 70 229",
+    icon: IconCheckList,
+  },
+  run: {
+    label: "执行记录",
+    color: "cyan",
+    rgb: "8 145 178",
+    icon: IconPlayCircle,
+  },
+  worker: {
+    label: "子任务",
+    color: "purple",
+    rgb: "147 51 234",
+    icon: IconUserGroup,
+  },
+  background_task: {
+    label: "后台任务",
+    color: "grey",
+    rgb: "71 85 105",
+    icon: IconServer,
+  },
 };
 
 /**
@@ -98,6 +146,55 @@ function summarizeActivityItem(item: unknown): {
     title: String(title),
     detail: detail && String(detail) !== String(title) ? String(detail) : "",
   };
+}
+
+function NotifRow({
+  icon,
+  rgb,
+  title,
+  detail,
+  meta,
+  time,
+  actions,
+}: {
+  icon: React.ReactNode;
+  rgb: string;
+  title: React.ReactNode;
+  detail?: React.ReactNode;
+  meta?: React.ReactNode;
+  time?: React.ReactNode;
+  actions?: React.ReactNode;
+}): React.JSX.Element {
+  return (
+    <List.Item
+      className="notif-row"
+      align="flex-start"
+      header={
+        <span
+          className="notif-icon"
+          style={{ "--notif-rgb": rgb } as React.CSSProperties}
+          aria-hidden="true"
+        >
+          {icon}
+        </span>
+      }
+      main={
+        <div className="notif-row-main">
+          <span className="notif-row-title">{title}</span>
+          {detail ? <span className="notif-row-desc">{detail}</span> : null}
+          {actions ? <div className="notif-row-actions">{actions}</div> : null}
+        </div>
+      }
+      extra={
+        meta || time ? (
+          <div className="notif-row-meta">
+            {meta}
+            {time ? <span className="notif-row-time">{time}</span> : null}
+          </div>
+        ) : null
+      }
+    />
+  );
 }
 
 export function NotificationCenter({
@@ -217,109 +314,147 @@ export function NotificationCenter({
       aria-hidden={!open}
     >
       <header className="notif-head">
-        <div className="notif-date-block">
-          <strong className="notif-title">{t("通知中心")}</strong>
-          <span className="notif-date">{formatHeaderDate(new Date())}</span>
+        <div className="notif-head-copy">
+          <Typography.Title heading={5} component="h2" className="notif-title">
+            {t("通知中心")}
+          </Typography.Title>
+          <Typography.Text type="tertiary" size="small">
+            {formatHeaderDate(new Date())}
+          </Typography.Text>
         </div>
-        <Space spacing={4}>
-          <Button
-            size="small"
-            theme="borderless"
-            type="tertiary"
-            icon={<IconRefresh />}
-            loading={loading}
-            aria-label={t("刷新通知")}
-            onClick={() => void load()}
-          />
-          <Button
-            size="small"
-            theme="borderless"
-            type="tertiary"
-            icon={<IconSetting />}
-            aria-label={t("打开通知管理")}
-            onClick={() => {
-              onClose();
-              onOpenNotificationSettings?.();
-            }}
-          />
+        <Space spacing={2}>
+          <Tooltip content={t("刷新通知")}>
+            <Button
+              size="small"
+              theme="borderless"
+              type="tertiary"
+              icon={<IconRefresh />}
+              loading={loading}
+              aria-label={t("刷新通知")}
+              onClick={() => void load()}
+            />
+          </Tooltip>
+          <Tooltip content={t("通知管理")}>
+            <Button
+              size="small"
+              theme="borderless"
+              type="tertiary"
+              icon={<IconSetting />}
+              aria-label={t("打开通知管理")}
+              onClick={() => {
+                onClose();
+                onOpenNotificationSettings?.();
+              }}
+            />
+          </Tooltip>
         </Space>
       </header>
 
       <div className="notif-body">
-        {error && <p role="alert">{error}</p>}
-        {alerts.length > 0 && (
-          <section className="notif-group">
-            <div className="notif-group-title">{t("待办与工单告警")}</div>
-            {alerts.map((row) => (
-              <div key={row.key} className="notif-card">
-                <strong>{row.title}</strong>
-                <Button
-                  size="small"
-                  onClick={() => {
-                    onClose();
-                    if (row.kind === "activity") onOpenNotificationSettings?.();
-                    else onOpenTicket?.(row.linkId as string);
-                  }}
-                >
-                  {row.kind === "activity"
-                    ? t("查看待审批操作")
-                    : t("打开工单")}
-                </Button>
-              </div>
-            ))}
+        {error ? (
+          <Banner
+            fullMode={false}
+            bordered
+            closeIcon={null}
+            type="danger"
+            description={error}
+          />
+        ) : null}
+
+        {alerts.length > 0 ? (
+          <section className="notif-section">
+            <div className="notif-section-head">
+              <span>{t("待办与工单告警")}</span>
+              <Tag color="amber" type="light" size="small">
+                {alerts.length}
+              </Tag>
+            </div>
+            <List className="notif-list" split={false}>
+              {alerts.map((row) => (
+                <NotifRow
+                  key={row.key}
+                  icon={<IconBell size="small" />}
+                  rgb="217 119 6"
+                  title={row.title}
+                  actions={
+                    <Button
+                      size="small"
+                      theme="light"
+                      type="primary"
+                      onClick={() => {
+                        onClose();
+                        if (row.kind === "activity")
+                          onOpenNotificationSettings?.();
+                        else onOpenTicket?.(row.linkId as string);
+                      }}
+                    >
+                      {row.kind === "activity"
+                        ? t("查看待审批操作")
+                        : t("打开工单")}
+                    </Button>
+                  }
+                />
+              ))}
+            </List>
           </section>
-        )}
+        ) : null}
+
         {permissions.length > 0 ? (
-          <section className="notif-group">
-            <div className="notif-group-title">
+          <section className="notif-section">
+            <div className="notif-section-head">
               <span>{t("待审批请求")}</span>
               <Tag color="amber" type="light" size="small">
                 {permissions.length}
               </Tag>
             </div>
-            {permissions.map((perm) => (
-              <div key={perm.id} className="notif-card">
-                <div className="notif-card-head">
-                  <strong>{perm.toolName}</strong>
-                  <Tag
-                    color={perm.risk === "high" ? "red" : "amber"}
-                    type="light"
-                    size="small"
-                  >
-                    {perm.risk === "high" ? t("高风险") : t("待确认")}
-                  </Tag>
-                </div>
-                {perm.argsSummary ? (
-                  <p className="notif-card-desc">{perm.argsSummary}</p>
-                ) : null}
-                <Space spacing={8}>
-                  <Button
-                    size="small"
-                    theme="solid"
-                    type="primary"
-                    loading={resolving === perm.id}
-                    onClick={() => void resolvePermission(perm.id, "allow")}
-                  >
-                    {t("允许一次")}
-                  </Button>
-                  <Button
-                    size="small"
-                    type="danger"
-                    disabled={resolving === perm.id}
-                    onClick={() => void resolvePermission(perm.id, "deny")}
-                  >
-                    {t("拒绝")}
-                  </Button>
-                </Space>
-              </div>
-            ))}
+            <List className="notif-list" split={false}>
+              {permissions.map((perm) => (
+                <NotifRow
+                  key={perm.id}
+                  icon={<IconShield size="small" />}
+                  rgb="217 119 6"
+                  title={perm.toolName}
+                  detail={perm.argsSummary || undefined}
+                  meta={
+                    <Tag
+                      color={perm.risk === "high" ? "red" : "amber"}
+                      type="light"
+                      size="small"
+                    >
+                      {perm.risk === "high" ? t("高风险") : t("待确认")}
+                    </Tag>
+                  }
+                  actions={
+                    <Space spacing={6}>
+                      <Button
+                        size="small"
+                        theme="solid"
+                        type="primary"
+                        loading={resolving === perm.id}
+                        onClick={() => void resolvePermission(perm.id, "allow")}
+                      >
+                        {t("允许一次")}
+                      </Button>
+                      <Button
+                        size="small"
+                        type="danger"
+                        disabled={resolving === perm.id}
+                        onClick={() => void resolvePermission(perm.id, "deny")}
+                      >
+                        {t("拒绝")}
+                      </Button>
+                    </Space>
+                  }
+                />
+              ))}
+            </List>
           </section>
         ) : null}
 
-        <section className="notif-group">
-          <div className="notif-group-title">
+        <section className="notif-section notif-section-grow">
+          <div className="notif-section-head">
             <span>{t("新通知")}</span>
-            <Space spacing={4} align="center">
+            <Space spacing={6} align="center">
               {queueStatus && (queueStatus.pending ?? 0) > 0 ? (
                 <span className="notif-queue-pill">
                   {t("待发送 {count}", {
@@ -351,35 +486,37 @@ export function NotificationCenter({
               />
             </div>
           ) : (
-            <div className="notif-list">
+            <List className="notif-list" split={false}>
               {timelyItems.map((item) => {
                 const meta = TYPE_META[item.type ?? ""] ?? {
                   label: "通知",
-                  color: "grey",
+                  color: "grey" as TagColorValue,
+                  rgb: "71 85 105",
+                  icon: IconBell,
                 };
                 const summary = summarizeActivityItem(item);
+                const Icon = meta.icon;
                 return (
-                  <div key={item.id} className="notif-card">
-                    <div className="notif-card-head">
+                  <NotifRow
+                    key={item.id}
+                    icon={<Icon size="small" />}
+                    rgb={meta.rgb}
+                    title={summary.title}
+                    detail={summary.detail || undefined}
+                    meta={
                       <Tag color={meta.color} type="light" size="small">
                         {t(meta.label)}
                       </Tag>
-                      {item.updatedAt ? (
-                        <Typography.Text type="tertiary" size="small">
-                          {formatTimestamp(item.updatedAt)}
-                        </Typography.Text>
-                      ) : null}
-                    </div>
-                    <strong className="notif-card-title">
-                      {summary.title}
-                    </strong>
-                    {summary.detail ? (
-                      <p className="notif-card-desc">{summary.detail}</p>
-                    ) : null}
-                  </div>
+                    }
+                    time={
+                      item.updatedAt
+                        ? formatTimestamp(item.updatedAt)
+                        : undefined
+                    }
+                  />
                 );
               })}
-            </div>
+            </List>
           )}
         </section>
       </div>

@@ -7,12 +7,24 @@ All notable changes to Thebe Core are documented here. The format is based on
 
 ### Added
 
+- Rebuild the Web chat on assistant-ui primitives (`Thread`, `Composer`,
+  `ThreadList`, message parts, branching, queue, quote, dictation, speech,
+  feedback, and selection toolbar) with a shared external-store runtime for the
+  Chat and Supervisor surfaces.
+- Replace the **Superagent** app with **主管** (`Supervisor`): a resident
+  conversation on the main session beside an operations rail for Tickets,
+  candidate decisions, subagents, and schedules, plus a corner panel on the
+  desktop for the same conversation. Regular chat remains a separate
+  session-based path with its own history.
+- Add a dedicated Web port (`THEBE_WEB_PORT`): `/` opens the browser shell and
+  API routes stay same-origin, so the API and Web UI can run on separate ports.
+  `npm run start:lan` enables it on 8789 and prints the Web URL.
 - Add DSH (`0.2.3-alpha.4`) first-class feature parity: `tool-registry-ptc` (`run_code`), `dsh-office-kit` + `tool-document` + `skill-office` (`outputDirectory`), `@deepseek-ai/dsh-llm-pi-ai/provider` multi-provider routing, per-session `ThinkingLevel` (`reasoningEffort`), and `@deepseek-ai/dsh-official-bundles` catalog/toggle/install via `POST /v1/plugins/dsh/toggle` and `POST /v1/plugins/install`.
 - Add Pi (`^1.8.0`) Code Mode mode selection (`on` / `only` with `models: true`, `PATCH /v1/plugins/codemode-mode`), MCP `2026-07-28` protocol metadata, and real `DefaultPackageManager` community extension loading.
-- Replace custom Office/PPT generators with plugin-first official Office skill packs (`TencentCloud/Octop` `office-documents`, `anthropics/skills` `pptx`/`docx`/`xlsx`/`pdf`) one-click installable in **Plugins** alongside `GET /v1/files/download` binary download (100 MB cap) and Office-skill PPT delegation in **Superagent**.
-- Add Octop Expert Library (`src/agent/subagents/expert-library.ts`: 79 Octop Market experts + 272 Octop subagent profiles + `~/.thebe/agents/` install/CRUD via `/v1/subagents/library*` & `/v1/subagents/profiles`) and Octop 16 MBTI Personas & Prompt Presets (`src/agent/settings/personas.ts`, `/v1/subagents/personas`) integrated into **Superagent** and **General** settings.
+- Replace custom Office/PPT generators with plugin-first official Office skill packs (`TencentCloud/Octop` `office-documents`, `anthropics/skills` `pptx`/`docx`/`xlsx`/`pdf`) one-click installable in **Plugins** alongside `GET /v1/files/download` binary download (100 MB cap) and Office-skill PPT delegation in **Supervisor**.
+- Add Octop Expert Library (`src/agent/subagents/expert-library.ts`: 79 Octop Market experts + 272 Octop subagent profiles + `~/.thebe/agents/` install/CRUD via `/v1/subagents/library*` & `/v1/subagents/profiles`) and Octop 16 MBTI Personas & Prompt Presets (`src/agent/settings/personas.ts`, `/v1/subagents/personas`) integrated into **Supervisor** and **General** settings.
 - Restore pruned Homelab & container lifecycle capabilities (`src/agent/capabilities/homelab.ts`, `src/adapters/homelab/infra.ts`, `src/app/homelab-service.ts`, `/v1/homelab/*`): container `start`/`stop`/`restart`, stats, logs, dangling image prune, Proxmox VE, Portainer stack control, Beszel, UniFi Network, Pi-hole / AdGuard Home DNS pause, `media_subtitle_tracks`, and `navidrome_lyrics_search`.
-- Add configurable event watcher and eval rate-limit persistence (`GET/PUT /v1/settings/sources`, `src/app/sources-config.ts`), background token budget & sources controls in **Policy** settings, Subagent detail & Report Reader modals in **Superagent**, sandbox warning & 4096-byte counter in **General** settings, and complete English (`en.ts`) translations.
+- Add configurable event watcher and eval rate-limit persistence (`GET/PUT /v1/settings/sources`, `src/app/sources-config.ts`), background token budget & sources controls in **Policy** settings, Subagent detail & Report Reader modals in **Supervisor**, sandbox warning & 4096-byte counter in **General** settings, and complete English (`en.ts`) translations.
 
 - Upgrade `@earendil-works/pi-*` to `^1.8.0` and `@deepseek-ai/dsh-sdk-client` to
   `0.2.3-alpha.4`; expose Pi Code Mode (`codemode` tool) on Pi sessions with custom
@@ -21,7 +33,7 @@ All notable changes to Thebe Core are documented here. The format is based on
 - Add graceful Core restart (`POST /v1/system/restart` with drain & respawn/exit
   modes) and **重启 Core** actions in Web Settings (Providers, Security,
   Integrations).
-- Expand **超级代理** (`Superagent`) Web UI with NAS goal templates, Mandate
+- Expand the **主管** (`Supervisor`) Web UI with NAS goal templates, Mandate
   options, inline attention/permission/placement resolution, pause/resume/retry/stop/note
   controls, live SSE execution log modal, Policy toggle, Eval candidates, and
   subagent delegation.
@@ -41,7 +53,7 @@ All notable changes to Thebe Core are documented here. The format is based on
 - Group container, MCP, OpenAPI, and storage services by machine and check them
   in the Web desktop.
 - Open subagent runs, Ticket details, and session tools in the Web desktop.
-- Open the Superagent app to hand over a goal, watch its executors and
+- Open the Supervisor app to hand over a goal, watch its executors and
   subagents, answer what needs a person, and read recent reports in one place.
 - Follow a Ticket's execution log live and open its final report Artifact from
   the Web Ticket detail.
@@ -203,6 +215,19 @@ All notable changes to Thebe Core are documented here. The format is based on
 
 ### Changed
 
+- Redesign the Web desktop shell: flat, paper-soft app icons without gradients, a calmer focus highlight for desktop and Dock icons, and five switchable built-in wallpapers in **设置 → 桌面与程序坞**.
+- Give the status bar and Dock one liquid-glass treatment with shared frost tokens, a top highlight, and a magnification that stays inside the Dock frame.
+- Add custom wallpapers in **设置 → 桌面与程序坞**: paste an image URL or upload a file (up to 1.5 MB, at most eight), persisted in this browser with fallback to the default when one is removed.
+- Restructure **设置** into a left category sidebar with a scrolling content pane, spaced form rows, and a narrow-screen sidebar so ten categories stay reachable on a phone.
+- Rebuild **插件中心** cards with real brand icons, a GitHub repository pill, and star-count or npm-version pills served by the new `GET /v1/plugins/repo-meta` route, which fetches GitHub and npm figures server-side with a ten-minute cache so the page CSP never blocks a third-party badge host.
+- Split **媒体与自用服务** into **影视媒体** (AutoBangumi, QMediaSync, 影视请求) and **网盘服务** (CloudSaver, Quark Auto Save).
+- Open **收件箱** on pending suggestions and recent decisions, with the watch policy moved into a collapsed **收件箱配置 · 观察策略** section at the bottom.
+- Show brand icons in **服务集成** service cards and group headers, with hashed glyph fallbacks for services without a brand mark, and add a clickable empty state for generic OpenAPI services.
+- Rebuild **机器与服务** container operations as a card grid with brand tiles, status and health dots, summary chips, and inline log/start/stop/restart actions.
+- Show **文件与产物** entries as a card grid with type icons, size, time, and hover actions for preview, download, and delete.
+- Use a compact single-line search field with a small submit control in **下载与资源** instead of a full-width search button.
+- Replace the Launchpad start panel with Spotlight search opened from the Dock search button (⌘K unchanged), and rebuild the pinned-apps settings list with Semi List rows, drag reordering, and up/down controls.
+- Rebuild the Web notification center drawer and **审计日志** app with Semi Design lists, tables, and a record detail sheet, and rebuild **技能与工具** and **插件中心** around card-based catalogs.
 - Consolidate over-fragmented helper modules across `adapters/`, `agent/security/`, `agent/tools/`, `agent/capabilities/`, `agent/tickets/`, `delivery/http/`, and `delivery/tui/` into cohesive module files while preserving `agent/runtime/interface.ts` zero-dependency isolation and notification adapter separation.
 - OpenList credentials now come from the `storage` section when it exists and
   also power STRM repair, cloud transfer, and background tasks, so the file
@@ -242,6 +267,14 @@ All notable changes to Thebe Core are documented here. The format is based on
 
 ### Fixed
 
+- The Web **Terminal** app now uses the shared `web-page` padding so its warning
+  banner no longer bleeds edge-to-edge, shows its session select at the same
+  small size as the toolbar buttons, and renders the "view security settings"
+  action as a quiet borderless link. The in-panel title duplicate is gone; the
+  window title bar already names the app.
+- CloudSaver "测试连接" now logs in with the saved username/password (and retries
+  once when a saved token expired) before probing, instead of sending an
+  unauthenticated request that always failed with `HTTP 401`.
 - Diagnose a container from its own state, health, and log facts. A host summary
   that counts zero exited containers or a log-only error no longer reports a
   running container as stopped, and a failed log read no longer counts as a

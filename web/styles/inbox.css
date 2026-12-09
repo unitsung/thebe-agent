@@ -1,0 +1,129 @@
+/* Inbox: observations and pending suggestions first, policy last. */
+
+.inbox-hero {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 14px;
+  background: var(--semi-color-bg-0);
+}
+
+.inbox-hero-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  flex: none;
+  border-radius: 13px;
+  background: rgba(2, 132, 199, 0.12);
+  color: #0284c7;
+}
+
+.inbox-hero-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.inbox-app .inbox-title.semi-typography {
+  margin: 0;
+}
+
+.inbox-hero-stats {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.inbox-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  line-height: 1.1;
+}
+
+.inbox-stat-value {
+  font-size: 19px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--semi-color-text-0);
+}
+
+.inbox-stat-label {
+  font-size: 11px;
+  color: var(--semi-color-text-2);
+}
+
+.inbox-accepted {
+  display: flex;
+}
+
+.inbox-suggestion-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  border-radius: 7px;
+  background: rgba(217, 119, 6, 0.13);
+  color: #b45309;
+}
+
+.inbox-decision-dot {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  border-radius: 50%;
+}
+
+.inbox-decision-dot.is-green {
+  background: rgba(5, 150, 105, 0.13);
+  color: #059669;
+}
+
+.inbox-decision-dot.is-amber {
+  background: rgba(217, 119, 6, 0.13);
+  color: #d97706;
+}
+
+.inbox-decision-dot.is-red {
+  background: rgba(225, 29, 72, 0.12);
+  color: #e11d48;
+}
+
+.inbox-decision-dot.is-grey {
+  background: var(--semi-color-fill-1);
+  color: var(--semi-color-text-2);
+}
+
+.inbox-policy .semi-collapse-header {
+  align-items: center;
+}
+
+.inbox-policy-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+  min-width: 0;
+}
+
+.inbox-rule-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.inbox-rule-row .semi-input-wrapper {
+  flex: 1;
+  min-width: 0;
+}

@@ -3,6 +3,7 @@ import {
   IconArrowDown,
   IconArrowUp,
   IconChevronDown,
+  IconSearch,
   Popover,
 } from "../semi/index.ts";
 import { NotificationCenter } from "./NotificationCenter.tsx";
@@ -25,6 +26,7 @@ export function StatusBar({
   onOpenDockSettings,
   onOpenNotificationSettings,
   onOpenTicket,
+  onOpenSpotlight,
   onDisconnect,
 }: {
   client: AgentClient;
@@ -35,6 +37,7 @@ export function StatusBar({
   onOpenDockSettings?: () => void;
   onOpenNotificationSettings?: (tab?: string) => void;
   onOpenTicket?: (id: string) => void;
+  onOpenSpotlight?: () => void;
   onDisconnect?: () => void;
 }): React.JSX.Element {
   const { t } = useI18n();
@@ -150,6 +153,22 @@ export function StatusBar({
           ) : null}
         </div>
         <div className="status-right">
+          {onOpenSpotlight ? (
+            <button
+              type="button"
+              className="status-spotlight-btn"
+              aria-label={t("打开聚焦搜索 (⌘K)")}
+              onClick={() => {
+                setBrandOpen(false);
+                setOpen(false);
+                setNotifOpen(false);
+                onOpenSpotlight();
+              }}
+            >
+              <IconSearch size="extra-small" />
+              <kbd className="status-kbd">⌘K</kbd>
+            </button>
+          ) : null}
           <Popover
             trigger="custom"
             position="bottom"

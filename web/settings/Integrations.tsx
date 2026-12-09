@@ -3,6 +3,12 @@ import {
   Banner,
   Button,
   Collapse,
+  IconClapperboard,
+  IconDownload,
+  IconMusic,
+  IconPlus,
+  IconSearch,
+  IconServer,
   Input,
   Modal,
   Space,
@@ -12,6 +18,7 @@ import {
 } from "../semi/index.ts";
 import { useI18n } from "../i18n/index.ts";
 import type { AgentClient } from "../lib/agent-client.ts";
+import { ServiceIcon } from "./service-icons.tsx";
 import {
   ConfirmButton,
   Feedback,
@@ -101,11 +108,15 @@ interface ServiceCardSpec {
 const SERVICE_GROUPS: Array<{
   key: string;
   title: string;
+  icon: typeof IconDownload;
+  rgb: string;
   items: ServiceCardSpec[];
 }> = [
   {
     key: "downloaders",
     title: "下载引擎",
+    icon: IconDownload,
+    rgb: "37 99 235",
     items: [
       {
         id: "qbittorrent",
@@ -153,6 +164,8 @@ const SERVICE_GROUPS: Array<{
   {
     key: "search-cloud",
     title: "资源搜索与网盘",
+    icon: IconSearch,
+    rgb: "2 132 199",
     items: [
       {
         id: "prowlarr",
@@ -220,6 +233,8 @@ const SERVICE_GROUPS: Array<{
   {
     key: "music",
     title: "音乐服务",
+    icon: IconMusic,
+    rgb: "219 39 119",
     items: [
       {
         id: "sqmusic",
@@ -261,6 +276,8 @@ const SERVICE_GROUPS: Array<{
   {
     key: "personal",
     title: "媒体订阅与个人自用服务",
+    icon: IconClapperboard,
+    rgb: "147 51 234",
     items: [
       {
         id: "autobangumi",
@@ -399,7 +416,10 @@ const SERVICE_GROUPS: Array<{
     ],
   },
   {
+    key: "homelab",
     title: "基础设施与网络运维 (Homelab)",
+    icon: IconServer,
+    rgb: "13 148 136",
     items: [
       {
         id: "proxmox",
@@ -634,12 +654,13 @@ function ServiceConfigCard({
   const tagMeta = SOURCE_TAG[source];
 
   return (
-    <div className="st-subpanel">
+    <div className="st-subpanel st-service-card">
       <div
         className="st-item-title"
         style={{ justifyContent: "space-between" }}
       >
-        <Space wrap>
+        <Space wrap align="center">
+          <ServiceIcon id={String(spec.id)} size={36} />
           <Typography.Text strong>{t(spec.title)}</Typography.Text>
           <Tag color={tagMeta.color} type="light">
             {t(tagMeta.label)}
@@ -822,22 +843,36 @@ function OpenApiServicesSection({
         "通过 OpenAPI 文档接入自定义内部服务，为 Agent 提供只读发现与写入能力。"
       )}
       actions={
-        <Button size="small" onClick={openNew}>
+        <Button size="small" icon={<IconPlus />} onClick={openNew}>
           {t("添加服务")}
         </Button>
       }
     >
       <Feedback message={action.message} error={action.error} />
       {(data.services.serviceApis ?? []).length === 0 ? (
-        <Typography.Text type="tertiary" size="small">
-          {t("尚未配置通用 OpenAPI 服务。")}
-        </Typography.Text>
+        <button
+          type="button"
+          className="st-service-empty"
+          onClick={openNew}
+          disabled={action.busy}
+        >
+          <span className="st-service-empty-icon" aria-hidden="true">
+            <IconServer size="large" />
+          </span>
+          <span className="st-service-empty-title">
+            {t("尚未配置通用 OpenAPI 服务。")}
+          </span>
+          <span className="st-service-empty-hint">
+            {t("点此添加第一个内部服务，保存后会在这里显示专属图标。")}
+          </span>
+        </button>
       ) : (
         <ul className="st-list">
           {data.services.serviceApis.map((entry) => (
             <li key={entry.id} className="st-item">
               <div className="st-item-main">
                 <div className="st-item-title">
+                  <ServiceIcon id={`custom:${entry.id}`} size={34} />
                   <Typography.Text strong>{entry.id}</Typography.Text>
                   <Tag type="light">{entry.baseURL}</Tag>
                   {entry.openapiPath ? (
@@ -965,25 +1000,46 @@ export function IntegrationsTab({
             <Collapse
               defaultActiveKey={["downloaders", "search-cloud", "personal"]}
             >
-              {SERVICE_GROUPS.map((group) => (
-                <Collapse.Panel
-                  key={group.key}
-                  itemKey={group.key}
-                  header={t(group.title)}
-                >
-                  <div className="st-stack">
-                    {group.items.map((spec) => (
-                      <ServiceConfigCard
-                        key={String(spec.id)}
-                        spec={spec}
-                        data={data}
-                        client={client}
-                        onSaved={(next) => loader.setData(next)}
-                      />
-                    ))}
-                  </div>
-                </Collapse.Panel>
-              ))}
+              {SERVICE_GROUPS.map((group) => {
+                const GroupIcon = group.icon;
+                return (
+                  <Collapse.Panel
+                    key={group.key}
+                    itemKey={group.key}
+                    header={
+                      <span className="st-service-group-head">
+                        <span
+                          className="st-service-group-icon"
+                          style={
+                            {
+                              "--group-rgb": group.rgb,
+                            } as React.CSSProperties
+                          }
+                          aria-hidden="true"
+                        >
+                          <GroupIcon size="small" />
+                        </span>
+                        <span>{t(group.title)}</span>
+                        <span className="st-service-group-count">
+                          {group.items.length}
+                        </span>
+                      </span>
+                    }
+                  >
+                    <div className="st-stack">
+                      {group.items.map((spec) => (
+                        <ServiceConfigCard
+                          key={String(spec.id)}
+                          spec={spec}
+                          data={data}
+                          client={client}
+                          onSaved={(next) => loader.setData(next)}
+                        />
+                      ))}
+                    </div>
+                  </Collapse.Panel>
+                );
+              })}
             </Collapse>
             <OpenApiServicesSection
               data={data}

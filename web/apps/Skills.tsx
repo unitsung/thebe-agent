@@ -3,11 +3,19 @@ import { connectionError, type AgentClient } from "../lib/agent-client.ts";
 import {
   Banner,
   Button,
-  Card,
   Empty,
+  IconCopy,
+  IconDownload,
   IconEdit,
+  IconExternalLink,
+  IconGlobe,
+  IconPackage,
   IconPlus,
   IconRefresh,
+  IconSearch,
+  IconServer,
+  IconSparkles,
+  IconWrench,
   Input,
   Modal,
   Select,
@@ -29,6 +37,7 @@ import {
   useAction,
   useLoader,
 } from "../settings/ui.tsx";
+import "../styles/skills.css";
 
 interface Skill {
   name: string;
@@ -67,6 +76,13 @@ const SCOPE_LABEL: Record<string, string> = {
   global: "全局",
   workspace: "工作区",
   user: "用户导入",
+};
+
+const SCOPE_TILE: Record<string, string> = {
+  builtin: "skills-tile-violet",
+  global: "skills-tile-blue",
+  workspace: "skills-tile-green",
+  user: "skills-tile-amber",
 };
 
 const SERVER_STATUS_META: Record<string, ServerStatusMeta> = {
@@ -160,12 +176,22 @@ function SkillsList({
   }
 
   return (
-    <div className="st-stack">
-      <div className="panel-heading">
-        <Typography.Text type="tertiary" size="small">
-          {t("管理助手可调用的技能说明书，开关即时生效。")}
-        </Typography.Text>
-        <Space>
+    <div className="skills-stack">
+      <div className="skills-toolbar">
+        <div className="skills-toolbar-main">
+          <span className="skills-icon-tile skills-tile-violet">
+            <IconSparkles size="large" />
+          </span>
+          <div className="skills-toolbar-copy">
+            <Typography.Text strong className="skills-toolbar-title">
+              {t("技能")}
+            </Typography.Text>
+            <Typography.Text type="tertiary" size="small">
+              {t("管理助手可调用的技能说明书，开关即时生效。")}
+            </Typography.Text>
+          </div>
+        </div>
+        <Space wrap>
           <Button
             size="small"
             icon={<IconRefresh />}
@@ -190,55 +216,76 @@ function SkillsList({
         {(data) => {
           const list = data.skills ?? [];
           if (list.length === 0) {
-            return <Empty description={t("暂无已安装的技能。")} />;
+            return (
+              <div className="skills-empty-panel">
+                <Empty
+                  image={
+                    <span className="skills-icon-tile is-lg skills-tile-violet">
+                      <IconSparkles size="extra-large" />
+                    </span>
+                  }
+                  description={t("暂无已安装的技能。")}
+                />
+              </div>
+            );
           }
           return (
-            <div className="st-stack">
+            <div className="skills-list">
               {list.map((skill) => (
-                <Card key={skill.name} bodyStyle={{ padding: "12px 16px" }}>
-                  <div className="st-item" style={{ padding: 0, borderTop: 0 }}>
-                    <div className="st-item-main">
-                      <div className="st-item-title">
-                        <Switch
-                          checked={skill.enabled !== false}
-                          label={t("启用技能 {name}", { name: skill.name })}
-                          disabled={action.busy}
-                          onChange={(next) => void toggleSkill(skill, next)}
-                        />
-                        <Typography.Text strong>{skill.name}</Typography.Text>
-                        <Tag color="blue" type="light" size="small">
-                          {t(
-                            SCOPE_LABEL[skill.scope ?? ""] ??
-                              skill.scope ??
-                              "技能"
-                          )}
-                        </Tag>
-                      </div>
-                      {skill.description ? (
-                        <Typography.Text type="secondary" size="small">
-                          {skill.description}
-                        </Typography.Text>
-                      ) : null}
+                <div key={skill.name} className="skills-row">
+                  <span
+                    className={`skills-icon-tile ${
+                      SCOPE_TILE[skill.scope ?? ""] ?? "skills-tile-slate"
+                    }`}
+                  >
+                    <IconSparkles size="large" />
+                  </span>
+                  <div className="skills-row-main">
+                    <div className="skills-row-title">
+                      <Typography.Text strong>{skill.name}</Typography.Text>
+                      <Tag color="blue" type="light" size="small">
+                        {t(
+                          SCOPE_LABEL[skill.scope ?? ""] ??
+                            skill.scope ??
+                            "技能"
+                        )}
+                      </Tag>
                     </div>
-                    <div className="st-item-actions">
+                    {skill.description ? (
+                      <Typography.Text
+                        type="secondary"
+                        size="small"
+                        className="skills-row-desc"
+                      >
+                        {skill.description}
+                      </Typography.Text>
+                    ) : null}
+                  </div>
+                  <div className="skills-row-actions">
+                    <Button
+                      size="small"
+                      onClick={() => void openContent(skill)}
+                    >
+                      {t("查看内容")}
+                    </Button>
+                    {skill.editable ? (
                       <Button
                         size="small"
-                        onClick={() => void openContent(skill)}
+                        icon={<IconEdit />}
+                        onClick={() => void openEdit(skill)}
                       >
-                        {t("查看内容")}
+                        {t("编辑")}
                       </Button>
-                      {skill.editable ? (
-                        <Button
-                          size="small"
-                          icon={<IconEdit />}
-                          onClick={() => void openEdit(skill)}
-                        >
-                          {t("编辑")}
-                        </Button>
-                      ) : null}
-                    </div>
+                    ) : null}
+                    <span className="skills-row-divider" aria-hidden="true" />
+                    <Switch
+                      checked={skill.enabled !== false}
+                      label={t("启用技能 {name}", { name: skill.name })}
+                      disabled={action.busy}
+                      onChange={(next) => void toggleSkill(skill, next)}
+                    />
                   </div>
-                </Card>
+                </div>
               ))}
             </div>
           );
@@ -269,13 +316,31 @@ function SkillsList({
       <Modal
         title={viewing?.name ?? t("技能详情")}
         visible={Boolean(viewing)}
-        footer={null}
         onCancel={() => setViewing(null)}
-        width={600}
+        width={680}
+        footer={
+          <Space>
+            <Button
+              size="small"
+              icon={<IconCopy />}
+              onClick={() => {
+                void navigator.clipboard?.writeText(viewing?.content ?? "");
+              }}
+            >
+              {t("复制内容")}
+            </Button>
+            <Button
+              size="small"
+              type="primary"
+              theme="solid"
+              onClick={() => setViewing(null)}
+            >
+              {t("关闭")}
+            </Button>
+          </Space>
+        }
       >
-        <pre className="st-mono st-block" style={{ maxHeight: 360 }}>
-          {viewing?.content ?? ""}
-        </pre>
+        <pre className="st-mono st-code-preview">{viewing?.content ?? ""}</pre>
       </Modal>
 
       <Modal
@@ -389,12 +454,22 @@ function McpList({ client }: { client: AgentClient }): React.JSX.Element {
   }
 
   return (
-    <div className="st-stack">
-      <div className="panel-heading">
-        <Typography.Text type="tertiary" size="small">
-          {t("连接外部 MCP 工具服务，扩展助手的读写能力。")}
-        </Typography.Text>
-        <Space>
+    <div className="skills-stack">
+      <div className="skills-toolbar">
+        <div className="skills-toolbar-main">
+          <span className="skills-icon-tile skills-tile-teal">
+            <IconServer size="large" />
+          </span>
+          <div className="skills-toolbar-copy">
+            <Typography.Text strong className="skills-toolbar-title">
+              {t("MCP 扩展")}
+            </Typography.Text>
+            <Typography.Text type="tertiary" size="small">
+              {t("连接外部 MCP 工具服务，扩展助手的读写能力。")}
+            </Typography.Text>
+          </div>
+        </div>
+        <Space wrap>
           <Button
             size="small"
             icon={<IconRefresh />}
@@ -421,10 +496,21 @@ function McpList({ client }: { client: AgentClient }): React.JSX.Element {
         {(data) => {
           const list = data.servers ?? [];
           if (list.length === 0) {
-            return <Empty description={t("尚未添加外部 MCP 服务。")} />;
+            return (
+              <div className="skills-empty-panel">
+                <Empty
+                  image={
+                    <span className="skills-icon-tile is-lg skills-tile-teal">
+                      <IconServer size="extra-large" />
+                    </span>
+                  }
+                  description={t("尚未添加外部 MCP 服务。")}
+                />
+              </div>
+            );
           }
           return (
-            <div className="st-stack">
+            <div className="skills-list">
               {list.map((server) => {
                 const status: ServerStatusMeta =
                   SERVER_STATUS_META[server.status ?? ""] ??
@@ -432,46 +518,49 @@ function McpList({ client }: { client: AgentClient }): React.JSX.Element {
                     ? SERVER_STATUS_META.disabled!
                     : { label: server.status || "已配置", color: "blue" });
                 return (
-                  <Card key={server.name} bodyStyle={{ padding: "12px 16px" }}>
-                    <div
-                      className="st-item"
-                      style={{ padding: 0, borderTop: 0 }}
+                  <div key={server.name} className="skills-row">
+                    <span
+                      className={`skills-icon-tile ${
+                        server.disabled
+                          ? "skills-tile-muted"
+                          : "skills-tile-teal"
+                      }`}
                     >
-                      <div className="st-item-main">
-                        <div className="st-item-title">
-                          <Switch
-                            checked={!server.disabled}
-                            label={t("启用 MCP 服务 {name}", {
-                              name: server.name,
-                            })}
-                            disabled={action.busy}
-                            onChange={(next) => void toggleServer(server, next)}
-                          />
-                          <Typography.Text strong>
-                            {server.name}
-                          </Typography.Text>
-                          <Tag color={status.color} type="light" size="small">
-                            {t(status.label)}
-                          </Tag>
-                        </div>
-                        <Typography.Text
-                          type="tertiary"
-                          size="small"
-                          className="st-mono"
-                        >
-                          {server.url || server.command || t("本地服务")}
-                        </Typography.Text>
+                      <IconServer size="large" />
+                    </span>
+                    <div className="skills-row-main">
+                      <div className="skills-row-title">
+                        <Typography.Text strong>{server.name}</Typography.Text>
+                        <Tag color={status.color} type="light" size="small">
+                          {t(status.label)}
+                        </Tag>
                       </div>
-                      <div className="st-item-actions">
-                        <ConfirmButton
-                          label={t("移除")}
-                          confirmLabel={t("确认移除")}
-                          disabled={action.busy}
-                          onConfirm={() => void removeServer(server.name)}
-                        />
-                      </div>
+                      <Typography.Text
+                        type="tertiary"
+                        size="small"
+                        className="st-mono skills-row-meta"
+                      >
+                        {server.url || server.command || t("本地服务")}
+                      </Typography.Text>
                     </div>
-                  </Card>
+                    <div className="skills-row-actions">
+                      <Switch
+                        checked={!server.disabled}
+                        label={t("启用 MCP 服务 {name}", {
+                          name: server.name,
+                        })}
+                        disabled={action.busy}
+                        onChange={(next) => void toggleServer(server, next)}
+                      />
+                      <span className="skills-row-divider" aria-hidden="true" />
+                      <ConfirmButton
+                        label={t("移除")}
+                        confirmLabel={t("确认移除")}
+                        disabled={action.busy}
+                        onConfirm={() => void removeServer(server.name)}
+                      />
+                    </div>
+                  </div>
                 );
               })}
             </div>
@@ -484,19 +573,21 @@ function McpList({ client }: { client: AgentClient }): React.JSX.Element {
           const list = data.tools ?? [];
           if (list.length === 0) return null;
           return (
-            <Card
-              title={t("已接入工具（{count}）", { count: list.length })}
-              headerStyle={{ padding: "10px 16px" }}
-              bodyStyle={{ padding: "12px 16px" }}
-            >
-              <Space wrap>
+            <div className="skills-tools-card">
+              <div className="skills-tools-head">
+                <IconWrench size="small" />
+                <Typography.Text strong>
+                  {t("已接入工具（{count}）", { count: list.length })}
+                </Typography.Text>
+              </div>
+              <div className="skills-tool-chips">
                 {list.map((tool) => (
-                  <Tag key={tool.name} type="light" color="cyan">
+                  <Tag key={tool.name} type="light" color="cyan" size="small">
                     {tool.name}
                   </Tag>
                 ))}
-              </Space>
-            </Card>
+              </div>
+            </div>
           );
         }}
       </Loaded>
@@ -578,6 +669,26 @@ interface RemoteSkillHit {
   url?: string;
 }
 
+const STORE_HOT_TOPICS = [
+  "docker",
+  "react",
+  "ffmpeg",
+  "python",
+  "git",
+  "typescript",
+];
+
+const STORE_ACCENT_COUNT = 6;
+
+/** Stable accent class for a store source, so cards keep their color. */
+function storeAccentClass(source: string): string {
+  let hash = 0;
+  for (let index = 0; index < source.length; index += 1) {
+    hash = (hash * 31 + source.charCodeAt(index)) >>> 0;
+  }
+  return `skills-accent-${hash % STORE_ACCENT_COUNT}`;
+}
+
 function RemoteSkillDirectory({
   client,
   onInstalled,
@@ -593,9 +704,9 @@ function RemoteSkillDirectory({
   const [searching, setSearching] = useState(false);
   const [installingId, setInstallingId] = useState("");
 
-  async function search(event?: React.FormEvent) {
+  async function search(event?: React.FormEvent, overrideQuery?: string) {
     event?.preventDefault();
-    const trimmed = query.trim();
+    const trimmed = (overrideQuery ?? query).trim();
     if (trimmed.length < 2) {
       action.fail(t("请至少输入 2 个字符进行搜索。"));
       return;
@@ -636,77 +747,149 @@ function RemoteSkillDirectory({
   }
 
   return (
-    <div className="st-stack">
+    <div className="skills-stack">
       <Feedback message={action.message} error={action.error} />
-      <form className="st-row" onSubmit={(e) => void search(e)}>
-        <Input
-          value={query}
-          placeholder={t("搜索 skills.sh（例如：docker、react、ffmpeg）")}
-          disabled={searching}
-          onChange={setQuery}
-        />
-        <Button
-          htmlType="submit"
-          theme="solid"
-          type="primary"
-          loading={searching}
-          disabled={!query.trim()}
-        >
-          {t("搜索")}
-        </Button>
-      </form>
-      <Typography.Text type="tertiary" size="small">
-        {t(
-          "从 skills.sh 与 GitHub 仓库发现社区技能并一键导入到当前 Core 工作区。"
-        )}
-      </Typography.Text>
+
+      <div className="skills-store-hero">
+        <div className="skills-store-intro">
+          <span className="skills-icon-tile skills-tile-blue">
+            <IconGlobe size="large" />
+          </span>
+          <div className="skills-toolbar-copy">
+            <Typography.Text strong className="skills-toolbar-title">
+              {t("远程技能商店")}
+            </Typography.Text>
+            <Typography.Text type="tertiary" size="small">
+              {t(
+                "从 skills.sh 与 GitHub 仓库发现社区技能并一键导入到当前 Core 工作区。"
+              )}
+            </Typography.Text>
+          </div>
+        </div>
+        <form className="skills-store-search" onSubmit={(e) => void search(e)}>
+          <Input
+            prefix={<IconSearch />}
+            showClear
+            value={query}
+            placeholder={t("搜索 skills.sh（例如：docker、react、ffmpeg）")}
+            disabled={searching}
+            onChange={setQuery}
+          />
+          <Button
+            htmlType="submit"
+            theme="solid"
+            type="primary"
+            loading={searching}
+            disabled={!query.trim()}
+          >
+            {t("搜索")}
+          </Button>
+        </form>
+        <div className="skills-store-topics">
+          <Typography.Text type="tertiary" size="small">
+            {t("热门搜索")}
+          </Typography.Text>
+          {STORE_HOT_TOPICS.map((topic) => {
+            const active = query.trim().toLowerCase() === topic;
+            return (
+              <button
+                key={topic}
+                type="button"
+                className={`skills-topic-pill${active ? " is-active" : ""}`}
+                disabled={searching}
+                aria-pressed={active}
+                onClick={() => {
+                  setQuery(topic);
+                  void search(undefined, topic);
+                }}
+              >
+                {topic}
+              </button>
+            );
+          })}
+        </div>
+      </div>
 
       {hits.length > 0 ? (
-        <ul className="st-list">
+        <div className="skills-store-grid">
           {hits.map((hit) => (
-            <li key={hit.id} className="st-item">
-              <div className="st-item-main">
-                <div className="st-item-title">
-                  <Typography.Text strong>{hit.name}</Typography.Text>
-                  <Tag type="light">{hit.source}</Tag>
-                  {typeof hit.installs === "number" ? (
-                    <Tag color="blue" type="light">
-                      {t("{count} 次安装", { count: hit.installs })}
-                    </Tag>
-                  ) : null}
-                </div>
-                {hit.description ? (
-                  <Typography.Text type="tertiary" size="small">
-                    {hit.description}
+            <div key={hit.id} className="skills-store-card">
+              <div className="skills-store-card-head">
+                <span
+                  className={`skills-icon-tile ${storeAccentClass(hit.source)}`}
+                >
+                  <IconPackage size="large" />
+                </span>
+                <div className="skills-store-card-title">
+                  <Typography.Text strong className="skills-store-name">
+                    {hit.name}
                   </Typography.Text>
-                ) : null}
+                  <Tag size="small" type="ghost" className="skills-source-chip">
+                    <span className="skills-source-chip-inner">
+                      <IconGlobe size="extra-small" />
+                      <span className="skills-source-chip-text">
+                        {hit.source}
+                      </span>
+                    </span>
+                  </Tag>
+                </div>
               </div>
-              <div className="st-item-actions">
-                {hit.url ? (
+              {hit.description ? (
+                <Typography.Text
+                  type="secondary"
+                  size="small"
+                  className="skills-store-desc"
+                >
+                  {hit.description}
+                </Typography.Text>
+              ) : null}
+              <div className="skills-store-footer">
+                {typeof hit.installs === "number" ? (
+                  <span className="skills-store-meta">
+                    <IconDownload size="small" />
+                    {t("{count} 次安装", { count: hit.installs })}
+                  </span>
+                ) : null}
+                <div className="skills-store-actions">
+                  {hit.url ? (
+                    <Button
+                      size="small"
+                      icon={<IconExternalLink />}
+                      onClick={() => window.open(hit.url, "_blank", "noopener")}
+                    >
+                      {t("详情")}
+                    </Button>
+                  ) : null}
                   <Button
                     size="small"
-                    theme="borderless"
-                    onClick={() => window.open(hit.url, "_blank", "noopener")}
+                    theme="solid"
+                    type="primary"
+                    loading={installingId === hit.id}
+                    disabled={Boolean(installingId) || action.busy}
+                    onClick={() => void install(hit)}
                   >
-                    {t("详情")}
+                    {t("安装")}
                   </Button>
-                ) : null}
-                <Button
-                  size="small"
-                  theme="solid"
-                  type="primary"
-                  loading={installingId === hit.id}
-                  disabled={Boolean(installingId) || action.busy}
-                  onClick={() => void install(hit)}
-                >
-                  {t("安装")}
-                </Button>
+                </div>
               </div>
-            </li>
+            </div>
           ))}
-        </ul>
+        </div>
       ) : searched && !searching ? (
-        <Empty description={t("未找到匹配的远程技能。")} />
+        <div className="skills-empty-panel">
+          <Empty description={t("未找到匹配的远程技能。")} />
+        </div>
+      ) : !searching ? (
+        <div className="skills-empty-panel">
+          <Empty
+            image={
+              <span className="skills-icon-tile is-lg skills-tile-blue">
+                <IconSearch size="extra-large" />
+              </span>
+            }
+            description={t("输入关键词或点击上方热门标签搜索社区技能")}
+          />
+        </div>
       ) : null}
     </div>
   );
@@ -723,7 +906,7 @@ export function Skills({
   const [tab, setTab] = useState("skills");
   const [refreshKey, setRefreshKey] = useState(0);
   return (
-    <SemiSurface bodyProps={bodyProps} className="settings-root">
+    <SemiSurface bodyProps={bodyProps} className="settings-root skills-app">
       <Tabs
         type="line"
         activeKey={tab}

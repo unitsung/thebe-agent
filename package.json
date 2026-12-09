@@ -50,10 +50,12 @@
     "oidc-provider": "^9.13.3",
     "swagger-ui-dist": "^5.33.2",
     "tree-sitter-bash": "0.25.0",
-    "web-tree-sitter": "0.25.10"
+    "web-tree-sitter": "0.25.10",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@apidevtools/swagger-parser": "^13.1.0",
+    "@assistant-ui/react": "^0.15.38",
     "@commitlint/cli": "^21.2.3",
     "@commitlint/config-conventional": "^21.2.3",
     "@douyinfe/semi-icons": "2.105.2",
@@ -69,6 +71,7 @@
     "husky": "^9.1.7",
     "katex": "0.16.22",
     "lint-staged": "^17.6.0",
+    "lucide-react": "^1.89.0",
     "mdast-util-from-markdown": "2.0.3",
     "mdast-util-gfm": "3.1.0",
     "mdast-util-math": "3.0.0",
@@ -79,6 +82,7 @@
     "prismjs": "1.30.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "simple-icons": "^16.40.0",
     "tsdown": "^0.23.1",
     "typescript": "^7.0.2",
     "vite": "^8.3.4",

@@ -72,22 +72,32 @@ describe("Plugins HTTP & Recommended Skills", () => {
         },
         update: async () => {},
       },
-      fetch: async () =>
-        new Response(
-          JSON.stringify({
-            objects: [
-              {
-                package: {
-                  name: "pi-web-access",
-                  version: "0.48.0",
-                  description: "Web tools for Pi",
-                  links: { npm: "https://www.npmjs.com/package/pi-web-access" },
-                },
-              },
-            ],
-          }),
-          { status: 200, headers: { "content-type": "application/json" } }
-        ),
+      fetch: async (input) => {
+        const url = String(input);
+        const body = url.startsWith("https://api.github.com/repos/")
+          ? { stargazers_count: 42 }
+          : url.startsWith("https://registry.npmjs.org/") &&
+              url.endsWith("/latest")
+            ? { version: "1.2.3" }
+            : {
+                objects: [
+                  {
+                    package: {
+                      name: "pi-web-access",
+                      version: "0.48.0",
+                      description: "Web tools for Pi",
+                      links: {
+                        npm: "https://www.npmjs.com/package/pi-web-access",
+                      },
+                    },
+                  },
+                ],
+              };
+        return new Response(JSON.stringify(body), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      },
     });
 
     const app = createThebeApp({
@@ -150,6 +160,39 @@ describe("Plugins HTTP & Recommended Skills", () => {
       results: Array<{ source: string; version: string }>;
     };
     expect(bodySearch.results[0]?.source).toBe("npm:pi-web-access");
+
+    // Badge figures come from Core so the page CSP never blocks them
+    const resMeta = await app.handler.handle(
+      new Request(
+        "http://127.0.0.1:8787/v1/plugins/repo-meta?repo=acme/widgets"
+      )
+    );
+    expect(resMeta.status).toBe(200);
+    const bodyMeta = (await resMeta.json()) as {
+      ok: boolean;
+      stars?: number;
+      repo?: string;
+    };
+    expect(bodyMeta.ok).toBe(true);
+    expect(bodyMeta.repo).toBe("acme/widgets");
+    expect(bodyMeta.stars).toBe(42);
+
+    const resNpmMeta = await app.handler.handle(
+      new Request(
+        "http://127.0.0.1:8787/v1/plugins/repo-meta?npm=pi-web-access"
+      )
+    );
+    expect(resNpmMeta.status).toBe(200);
+    expect(((await resNpmMeta.json()) as { version?: string }).version).toBe(
+      "1.2.3"
+    );
+
+    const resBadMeta = await app.handler.handle(
+      new Request(
+        "http://127.0.0.1:8787/v1/plugins/repo-meta?repo=not-a-slug%20with%20space"
+      )
+    );
+    expect(resBadMeta.status).toBe(400);
 
     // 2. Toggle dsh-office-kit / nas-codemode persists to config.json
     const res2 = await app.handler.handle(

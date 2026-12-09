@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from "react";
 import {
+  Banner,
   Button,
   IconArrowDown,
   IconArrowUp,
   IconDelete,
   IconPlus,
+  IconRefresh,
   Input,
   Progress,
   Radio,
@@ -14,14 +16,14 @@ import {
   Tag,
   Typography,
 } from "../semi/index.ts";
-import { useI18n } from "../i18n/index.ts";
+import { formatNumber, useI18n } from "../i18n/index.ts";
 import type {
   AgentClient,
   BackgroundBudgetView,
   ModelInfo,
   SourcesSettingsView,
 } from "../lib/agent-client.ts";
-import { formatTimestamp } from "./model.ts";
+import { formatTimestamp, localizePausedNotice } from "./model.ts";
 import {
   Feedback,
   Field,
@@ -87,13 +89,11 @@ export function PolicyTab({
   const [newRule, setNewRule] = useState("");
   const [modelKey, setModelKey] = useState<string>("");
   const [dirty, setDirty] = useState(false);
-  const sourcesLoader = useLoader<SourcesSettingsView>(
-    () => client.getSourcesSettings(),
-    [client]
+  const sourcesLoader = useLoader<SourcesSettingsView>(() =>
+    client.getSourcesSettings()
   );
-  const budgetLoader = useLoader<BackgroundBudgetView>(
-    () => client.getBackgroundBudget(),
-    [client]
+  const budgetLoader = useLoader<BackgroundBudgetView>(() =>
+    client.getBackgroundBudget()
   );
   const [srcContainerHealth, setSrcContainerHealth] = useState(false);
   const [srcDownloadCompleted, setSrcDownloadCompleted] = useState(false);
@@ -458,47 +458,51 @@ export function PolicyTab({
                   {t("当前部分参数由环境变量覆盖，保存后仍以环境变量优先。")}
                 </Tag>
               ) : null}
-              <div className="st-switch-row">
-                <div className="st-switch-copy">
-                  <Typography.Text strong>
-                    {t("容器健康事件源")} (container-health)
-                  </Typography.Text>
-                  <Typography.Text type="tertiary" size="small">
-                    {t("监控异常退出的容器或健康检查失败事件。")}
-                  </Typography.Text>
+              <div className="st-switch-group">
+                <div className="st-switch-row">
+                  <div className="st-switch-copy">
+                    <Typography.Text strong>
+                      {t("容器健康事件源")} (container-health)
+                    </Typography.Text>
+                    <Typography.Text type="tertiary" size="small">
+                      {t("监控异常退出的容器或健康检查失败事件。")}
+                    </Typography.Text>
+                  </div>
+                  <Switch
+                    checked={srcContainerHealth}
+                    disabled={action.busy}
+                    onChange={(next) => {
+                      setSrcContainerHealth(next);
+                      setSourcesDirty(true);
+                    }}
+                  />
                 </div>
-                <Switch
-                  checked={srcContainerHealth}
-                  disabled={action.busy}
-                  onChange={(next) => {
-                    setSrcContainerHealth(next);
-                    setSourcesDirty(true);
-                  }}
-                />
-              </div>
-              <div className="st-switch-row">
-                <div className="st-switch-copy">
-                  <Typography.Text strong>
-                    {t("下载完成事件源")} (download-completed)
-                  </Typography.Text>
-                  <Typography.Text type="tertiary" size="small">
-                    {t(
-                      "监控 qBittorrent / aria2 下载完成事件并触发后续入库规则。"
-                    )}
-                  </Typography.Text>
+                <div className="st-switch-row">
+                  <div className="st-switch-copy">
+                    <Typography.Text strong>
+                      {t("下载完成事件源")} (download-completed)
+                    </Typography.Text>
+                    <Typography.Text type="tertiary" size="small">
+                      {t(
+                        "监控 qBittorrent / aria2 下载完成事件并触发后续入库规则。"
+                      )}
+                    </Typography.Text>
+                  </div>
+                  <Switch
+                    checked={srcDownloadCompleted}
+                    disabled={action.busy}
+                    onChange={(next) => {
+                      setSrcDownloadCompleted(next);
+                      setSourcesDirty(true);
+                    }}
+                  />
                 </div>
-                <Switch
-                  checked={srcDownloadCompleted}
-                  disabled={action.busy}
-                  onChange={(next) => {
-                    setSrcDownloadCompleted(next);
-                    setSourcesDirty(true);
-                  }}
-                />
               </div>
-              <div className="st-grid">
+              <div className="st-form-row">
                 <Field label={t("轮询间隔（秒，最小 1）")}>
                   <Input
+                    inputMode="numeric"
+                    suffix={t("秒")}
                     value={srcIntervalSec}
                     disabled={action.busy}
                     onChange={(val) => {
@@ -509,6 +513,8 @@ export function PolicyTab({
                 </Field>
                 <Field label={t("每小时最大评估次数（0 表示不限制）")}>
                   <Input
+                    inputMode="numeric"
+                    suffix={t("次/时")}
                     value={evalMaxPerHour}
                     disabled={action.busy}
                     onChange={(val) => {
@@ -537,8 +543,17 @@ export function PolicyTab({
       <Section
         title={t("每日后台 Token 预算")}
         hint={t(
-          "限制超级代理后台自主思考与巡检消耗的每日 Token 上限；设为 0 将暂停自主后台执行。"
+          "限制主管后台自主思考与巡检消耗的每日 Token 上限；设为 0 将暂停自主后台执行。"
         )}
+        actions={
+          <Button
+            size="small"
+            icon={<IconRefresh />}
+            onClick={() => void budgetLoader.reload()}
+          >
+            {t("刷新")}
+          </Button>
+        }
       >
         <Loaded loader={budgetLoader} label={t("后台预算")}>
           {(budget) => {
@@ -546,24 +561,64 @@ export function PolicyTab({
               100,
               Math.max(0, Math.round(budget.usage.percentUsed ?? 0))
             );
+            const notice = localizePausedNotice(budget.pausedNotice);
+            const presets: Array<{ label: string; value: number }> = [
+              { label: "500K", value: 500_000 },
+              { label: "1M", value: 1_000_000 },
+              { label: "2M", value: 2_000_000 },
+              { label: t("暂停 (0)"), value: 0 },
+            ];
             return (
               <div className="st-form">
-                <div className="st-switch-row">
-                  <Typography.Text strong>
-                    {t("今日已用")}：{budget.usage.counted.toLocaleString()} /{" "}
-                    {budget.dailyTokens.toLocaleString()} tokens ({pct}%)
-                  </Typography.Text>
-                  <Tag color={budget.paused ? "red" : "green"} type="light">
-                    {budget.paused ? t("已达到上限并暂停") : t("运行中")}
-                  </Tag>
+                <div className="usage-hero">
+                  <div className="usage-hero-head">
+                    <div className="usage-hero-numbers">
+                      <span className="usage-label">{t("今日已用")}</span>
+                      <strong className="usage-value">
+                        {formatNumber(budget.usage.counted)}
+                      </strong>
+                      <span className="usage-limit">
+                        / {formatNumber(budget.dailyTokens)} Token ({pct}%)
+                      </span>
+                    </div>
+                    <Tag
+                      color={budget.paused ? "amber" : "green"}
+                      type="light"
+                      size="small"
+                    >
+                      {budget.paused ? t("已达到上限并暂停") : t("运行中")}
+                    </Tag>
+                  </div>
+                  <Progress
+                    percent={pct}
+                    stroke={
+                      budget.paused ? "var(--semi-color-warning)" : undefined
+                    }
+                    showInfo={false}
+                    aria-label={t("今日后台预算使用进度")}
+                  />
+                  <div className="usage-hero-meta">
+                    <span>
+                      {t("剩余 {count} Token", {
+                        count: formatNumber(budget.usage.remaining),
+                      })}
+                    </span>
+                    <span>{t("每日 00:00（UTC）重置")}</span>
+                  </div>
                 </div>
-                <Progress
-                  percent={pct}
-                  stroke={budget.paused ? "#e5484d" : "#0070f3"}
-                  showInfo={false}
-                />
+                {notice ? (
+                  <Banner
+                    fullMode={false}
+                    bordered
+                    closeIcon={null}
+                    type="warning"
+                    description={notice}
+                  />
+                ) : null}
                 <Field label={t("每日预算上限 (tokens)")}>
                   <Input
+                    inputMode="numeric"
+                    suffix="Token"
                     value={dailyTokensDraft}
                     disabled={action.busy}
                     onChange={(val) => {
@@ -572,6 +627,26 @@ export function PolicyTab({
                     }}
                   />
                 </Field>
+                <div className="st-budget-presets">
+                  {presets.map((preset) => (
+                    <Button
+                      key={preset.value}
+                      size="small"
+                      type={
+                        dailyTokensDraft.trim() === String(preset.value)
+                          ? "primary"
+                          : "tertiary"
+                      }
+                      disabled={action.busy}
+                      onClick={() => {
+                        setDailyTokensDraft(String(preset.value));
+                        setBudgetDirty(true);
+                      }}
+                    >
+                      {preset.label}
+                    </Button>
+                  ))}
+                </div>
                 <div className="st-actions">
                   <Button
                     theme="solid"

@@ -40,6 +40,8 @@ export interface BackgroundBudgetView {
   dailyTokens: number;
   thresholds: number[];
   paused: boolean;
+  pausedNotice?: string;
+  resetsAt?: string;
   usage: {
     counted: number;
     remaining: number;
@@ -50,6 +52,101 @@ export interface BackgroundBudgetView {
     day: string;
     message?: string;
     recommendedDailyTokens?: number;
+  };
+}
+
+/** Normalize `/v1/usage/summary` or `/v1/usage/budget` payloads into `BackgroundBudgetView`. */
+export function normalizeBackgroundBudget(raw: unknown): BackgroundBudgetView {
+  const obj = (raw && typeof raw === "object" ? raw : {}) as Record<
+    string,
+    unknown
+  >;
+  const budget = (
+    obj.budget && typeof obj.budget === "object" ? obj.budget : obj
+  ) as Record<string, unknown>;
+  const usage = (
+    obj.usage && typeof obj.usage === "object" ? obj.usage : {}
+  ) as Record<string, unknown>;
+
+  const day = typeof obj.day === "string" ? obj.day : "";
+  const dailyTokens =
+    typeof budget.dailyTokens === "number" &&
+    Number.isFinite(budget.dailyTokens)
+      ? budget.dailyTokens
+      : 0;
+  const counted =
+    typeof usage.counted === "number" && Number.isFinite(usage.counted)
+      ? usage.counted
+      : 0;
+  const remaining =
+    typeof usage.remaining === "number" && Number.isFinite(usage.remaining)
+      ? usage.remaining
+      : typeof budget.remainingTokens === "number" &&
+          Number.isFinite(budget.remainingTokens)
+        ? budget.remainingTokens
+        : Math.max(0, dailyTokens - counted);
+  const percentUsed =
+    typeof usage.percentUsed === "number" && Number.isFinite(usage.percentUsed)
+      ? usage.percentUsed
+      : dailyTokens > 0
+        ? Math.min(100, Math.round((counted / dailyTokens) * 100))
+        : 100;
+
+  const thresholds = Array.isArray(budget.thresholds)
+    ? budget.thresholds.filter((n): n is number => typeof n === "number")
+    : [];
+  const pausedNotice =
+    typeof budget.pausedNotice === "string"
+      ? budget.pausedNotice
+      : typeof obj.pausedNotice === "string"
+        ? obj.pausedNotice
+        : undefined;
+  const resetsAt =
+    typeof budget.resetsAt === "string"
+      ? budget.resetsAt
+      : typeof obj.resetsAt === "string"
+        ? obj.resetsAt
+        : undefined;
+
+  let suggestion: BackgroundBudgetView["suggestion"];
+  if (obj.suggestion && typeof obj.suggestion === "object") {
+    const sug = obj.suggestion as Record<string, unknown>;
+    if (typeof sug.id === "string") {
+      const recommendedDailyTokens =
+        typeof sug.recommendedDailyTokens === "number"
+          ? sug.recommendedDailyTokens
+          : typeof sug.dailyTokens === "number"
+            ? sug.dailyTokens
+            : undefined;
+      suggestion = {
+        id: sug.id,
+        day:
+          typeof sug.day === "string"
+            ? sug.day
+            : typeof sug.createdAt === "string"
+              ? sug.createdAt
+              : day,
+        ...(typeof sug.message === "string" ? { message: sug.message } : {}),
+        ...(recommendedDailyTokens !== undefined
+          ? { recommendedDailyTokens }
+          : {}),
+      };
+    }
+  }
+
+  return {
+    day,
+    dailyTokens,
+    thresholds,
+    paused: Boolean(budget.paused),
+    ...(pausedNotice !== undefined ? { pausedNotice } : {}),
+    ...(resetsAt !== undefined ? { resetsAt } : {}),
+    usage: {
+      counted,
+      remaining,
+      percentUsed,
+    },
+    ...(suggestion ? { suggestion } : {}),
   };
 }
 
@@ -1031,12 +1128,12 @@ export function createAgentClient(token: string) {
       put("/v1/settings/sources", input) as Promise<
         SourcesSettingsView & { restartRequired?: boolean }
       >,
-    getBackgroundBudget: () =>
-      request("/v1/usage/budget") as Promise<BackgroundBudgetView>,
-    setBackgroundBudget: (input: {
+    getBackgroundBudget: async () =>
+      normalizeBackgroundBudget(await request("/v1/usage/summary")),
+    setBackgroundBudget: async (input: {
       dailyTokens?: number;
       thresholds?: number[];
-    }) => put("/v1/usage/budget", input) as Promise<BackgroundBudgetView>,
+    }) => normalizeBackgroundBudget(await put("/v1/usage/budget", input)),
     listTickets: () => request("/v1/tickets?view=execution"),
     getTicket: (id: string, signal?: AbortSignal) =>
       request(`/v1/tickets/${enc(id)}/execution`, { signal }),
@@ -1368,6 +1465,14 @@ export function createAgentClient(token: string) {
     }) => post("/v1/personal/arr/request", input),
     listCapabilities: () => request("/v1/capabilities"),
     getPlugins: () => request("/v1/plugins"),
+    getPluginRepoMeta: (input: { repo?: string; npm?: string }) => {
+      const qs = new URLSearchParams();
+      if (input.repo) qs.set("repo", input.repo);
+      if (input.npm) qs.set("npm", input.npm);
+      return request(`/v1/plugins/repo-meta?${qs.toString()}`, {
+        timeout: 15_000,
+      });
+    },
     searchCommunityPlugins: (q = "") =>
       request(`/v1/plugins/search?q=${enc(q)}`, { timeout: 15_000 }),
     setBuiltinPlugin: (id: string, enabled: boolean) =>

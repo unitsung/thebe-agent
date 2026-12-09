@@ -1,7 +1,7 @@
 import type React from "react";
 import type { Tag } from "../semi/index.ts";
 
-/** Stage vocabulary shared by the Tickets and Superagent apps. */
+/** Stage vocabulary shared by the Tickets and Supervisor apps. */
 export type TicketRecord = Record<string, any>;
 
 type TagColorValue = React.ComponentProps<typeof Tag>["color"];

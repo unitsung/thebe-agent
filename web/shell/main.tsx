@@ -1,4 +1,6 @@
 import React, {
+  Suspense,
+  lazy,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -13,39 +15,57 @@ import {
   connectionError,
   type AgentClient,
 } from "../lib/agent-client.ts";
-import { Audit } from "../apps/Audit.tsx";
-import { Chat } from "../apps/Chat.tsx";
+import { AppErrorBoundary } from "./AppErrorBoundary.tsx";
+import {
+  APPS,
+  APP_IDS,
+  AppIcon,
+  LazyAudit,
+  LazyChat,
+  LazyDoctor,
+  LazyDownloads,
+  LazyFiles,
+  LazyInbox,
+  LazyMachines,
+  LazyMediaHub,
+  LazyMemory,
+  LazyNotificationManagement,
+  LazyPlugins,
+  LazySchedules,
+  LazySettings,
+  LazySkills,
+  LazySubagents,
+  LazySupervisor,
+  LazyTerminal,
+  LazyTickets,
+  preloadApp,
+  type AppDescriptor,
+} from "./app-registry.tsx";
 import { Dock } from "./Dock.tsx";
-import { Doctor } from "../apps/Doctor.tsx";
-import { Downloads } from "../apps/Downloads.tsx";
-import { MediaHub } from "../apps/MediaHub.tsx";
-import { Plugins } from "../apps/Plugins.tsx";
-import { Files } from "../apps/Files.tsx";
-import { Terminal } from "../apps/Terminal.tsx";
-import { Memory } from "../apps/Memory.tsx";
-import { Schedules } from "../apps/Schedules.tsx";
-import { Settings } from "../apps/Settings.tsx";
-import { Skills } from "../apps/Skills.tsx";
-import { StartPanel } from "./StartPanel.tsx";
+import { MobileShell } from "./MobileShell.tsx";
+import { Spotlight } from "./Spotlight.tsx";
 import { StatusBar } from "./StatusBar.tsx";
-import { Tickets } from "../apps/Tickets.tsx";
-import { Machines } from "../apps/Machines.tsx";
-import { Subagents } from "../apps/Subagents.tsx";
-import { Superagent } from "../apps/Superagent.tsx";
-import { Inbox } from "../apps/Inbox.tsx";
-import { NotificationManagement } from "../apps/NotificationManagement.tsx";
 import {
   clearSavedToken,
   loadDockPrefs,
   loadRecentApps,
   loadSavedToken,
+  resolveWallpaper,
   saveDockPrefs,
   saveRecentApps,
   saveToken,
+  type CustomWallpaper,
   type DockPrefs,
 } from "../lib/desktop-prefs.ts";
 import { useHostTelemetry } from "../lib/telemetry-hook.ts";
 import { useI18n } from "../i18n/index.ts";
+
+/** The resident supervisor, mounted on demand in the desktop corner panel. */
+const LazySupervisorChat = lazy(() =>
+  import("../chat/SupervisorChat.tsx").then((m) => ({
+    default: m.SupervisorChat,
+  }))
+);
 import thebeIconUrl from "../thebe-icon.svg";
 import {
   Banner,
@@ -54,170 +74,34 @@ import {
   Checkbox,
   ConfigProvider,
   en_US,
-  IconActivity,
-  IconApps,
-  IconArrowDown,
-  IconBolt,
-  IconBookmark,
-  IconCalendar,
-  IconCheckList,
   IconClose,
-  IconCode,
-  IconComment,
   IconMaximize,
   IconMinimize,
   IconMinus,
-  IconPlay,
-  IconSetting,
-  IconUser,
   Input,
   Spin,
   Typography,
   zh_CN,
 } from "../semi/index.ts";
 
-interface AppDescriptor {
-  id: string;
-  name: string;
-  width: number;
-  height: number;
-  offsetX?: number;
-  offsetY?: number;
-}
-
 interface Connection {
   client: AgentClient;
   health: unknown;
 }
 
-const apps: AppDescriptor[] = [
-  {
-    id: "superagent",
-    name: "超级代理",
-    width: 980,
-    height: 700,
-    offsetX: -16,
-    offsetY: -6,
-  },
-  {
-    id: "inbox",
-    name: "收件箱",
-    width: 900,
-    height: 680,
-    offsetX: 8,
-    offsetY: 4,
-  },
-  { id: "notifications", name: "通知中心", width: 880, height: 640 },
-  {
-    id: "downloads",
-    name: "下载与资源",
-    width: 960,
-    height: 680,
-    offsetX: -12,
-    offsetY: 10,
-  },
-  {
-    id: "mediahub",
-    name: "媒体与自用服务",
-    width: 980,
-    height: 680,
-    offsetX: 18,
-    offsetY: 14,
-  },
-  { id: "machines", name: "机器与服务", width: 900, height: 640 },
-  { id: "plugins", name: "插件中心", width: 920, height: 660 },
-  { id: "files", name: "文件与产物", width: 940, height: 660 },
-  { id: "terminal", name: "受控终端", width: 900, height: 620 },
-  { id: "subagents", name: "子代理", width: 880, height: 640 },
-  {
-    id: "chat",
-    name: "聊天",
-    width: 1040,
-    height: 700,
-    offsetX: -24,
-    offsetY: -10,
-  },
-  {
-    id: "tickets",
-    name: "工单",
-    width: 880,
-    height: 640,
-    offsetX: 16,
-    offsetY: 8,
-  },
-  {
-    id: "skills",
-    name: "技能与工具",
-    width: 900,
-    height: 640,
-    offsetX: 32,
-    offsetY: 16,
-  },
-  {
-    id: "schedules",
-    name: "定时任务",
-    width: 880,
-    height: 640,
-    offsetX: 24,
-    offsetY: 12,
-  },
-  {
-    id: "memory",
-    name: "记忆",
-    width: 780,
-    height: 600,
-    offsetX: 40,
-    offsetY: 18,
-  },
-  {
-    id: "doctor",
-    name: "健康检查",
-    width: 600,
-    height: 480,
-    offsetX: 48,
-    offsetY: 22,
-  },
-  {
-    id: "audit",
-    name: "审计日志",
-    width: 900,
-    height: 640,
-    offsetX: 12,
-    offsetY: 20,
-  },
-  {
-    id: "settings",
-    name: "设置",
-    width: 900,
-    height: 640,
-    offsetX: 0,
-    offsetY: 0,
-  },
-];
-
-const APP_IDS = apps.map((item) => item.id);
 const RESIZE_AXES = ["n", "s", "e", "w", "ne", "nw", "se", "sw"] as const;
 
-const APP_ICONS: Record<string, typeof IconActivity> = {
-  superagent: IconBolt,
-  inbox: IconCheckList,
-  notifications: IconActivity,
-  downloads: IconArrowDown,
-  mediahub: IconPlay,
-  machines: IconApps,
-  plugins: IconApps,
-  files: IconBookmark,
-  terminal: IconCode,
-  subagents: IconUser,
-  chat: IconComment,
-  tickets: IconCheckList,
-  skills: IconApps,
-  schedules: IconCalendar,
-  memory: IconUser,
-  doctor: IconActivity,
-  audit: IconBookmark,
-  settings: IconSetting,
-};
+function parseHashState(): { app?: string; tab?: string } {
+  const raw = window.location.hash.replace(/^#/, "");
+  if (!raw) return {};
+  const params = new URLSearchParams(raw);
+  const app = params.get("app") ?? undefined;
+  const tab = params.get("tab") ?? undefined;
+  return {
+    app: app && APP_IDS.includes(app) ? app : undefined,
+    tab,
+  };
+}
 
 const smallScreen = matchMedia("(max-width: 700px)");
 
@@ -270,30 +154,43 @@ function clampWindowPosition(
   };
 }
 
-function Wallpaper() {
+function Wallpaper({
+  wallpaper,
+  customWallpapers,
+}: {
+  wallpaper: string;
+  customWallpapers: CustomWallpaper[];
+}) {
+  const resolved = resolveWallpaper(wallpaper, customWallpapers);
+  if (resolved.kind === "custom") {
+    return (
+      <div
+        className="wallpaper"
+        data-wallpaper="custom"
+        style={{
+          backgroundImage: `url(${JSON.stringify(resolved.wallpaper.url)})`,
+        }}
+        aria-hidden="true"
+      />
+    );
+  }
+  const variant = resolved.id;
   return (
-    <div className="wallpaper" aria-hidden="true">
-      <div className="planet-scene">
-        <span className="star star-largest">✦</span>
-        <span className="star star-second">✦</span>
-        <span className="star star-third">✧</span>
-        <span className="moon">
-          <i />
-          <i />
-          <i />
-        </span>
-        <span className="orbit" />
-      </div>
+    <div className="wallpaper" data-wallpaper={variant} aria-hidden="true">
+      {variant === "dusk" ? (
+        <div className="planet-scene">
+          <span className="star star-largest">✦</span>
+          <span className="star star-second">✦</span>
+          <span className="star star-third">✧</span>
+          <span className="moon">
+            <i />
+            <i />
+            <i />
+          </span>
+          <span className="orbit" />
+        </div>
+      ) : null}
     </div>
-  );
-}
-
-function AppIcon({ id }: { id: string }): React.JSX.Element {
-  const Icon = APP_ICONS[id] ?? IconActivity;
-  return (
-    <span className="app-icon" data-app={id} aria-hidden="true">
-      <Icon size="inherit" />
-    </span>
   );
 }
 
@@ -710,9 +607,13 @@ function Window({
 
 function Desktop({
   connection,
+  dockPrefs,
+  onChangeDockPrefs,
   onDisconnect,
 }: {
   connection: Connection;
+  dockPrefs: DockPrefs;
+  onChangeDockPrefs: (prefs: DockPrefs) => void;
   onDisconnect: () => void;
 }): React.JSX.Element {
   const { t } = useI18n();
@@ -721,16 +622,28 @@ function Desktop({
     subscribeScreenSize,
     () => smallScreen.matches
   );
-  const [opened, setOpened] = useState<string[]>([]);
+  const [initialHash] = useState(() => parseHashState());
+  const [opened, setOpened] = useState<string[]>(() =>
+    initialHash.app ? [initialHash.app] : []
+  );
   const [recent, setRecent] = useState<string[]>(() => loadRecentApps(APP_IDS));
-  const [chatVisited, setChatVisited] = useState(false);
-  const [visible, setVisible] = useState<string[]>([]);
-  const [startPanelOpen, setStartPanelOpen] = useState(false);
+  const [chatVisited, setChatVisited] = useState(
+    () => initialHash.app === "chat"
+  );
+  const [visible, setVisible] = useState<string[]>(() =>
+    initialHash.app ? [initialHash.app] : []
+  );
+  const [spotlightOpen, setSpotlightOpen] = useState(false);
+  const [supervisorOpen, setSupervisorOpen] = useState(false);
   const [focusRequest, setFocusRequest] = useState<{ id: string } | null>(null);
   const [settingsTabReq, setSettingsTabReq] = useState<{
     tab: string;
     seq: number;
-  } | null>(null);
+  } | null>(() =>
+    initialHash.app === "settings" && initialHash.tab
+      ? { tab: initialHash.tab, seq: Date.now() }
+      : null
+  );
   const [notificationTabReq, setNotificationTabReq] = useState<{
     tab: string;
     seq: number;
@@ -741,18 +654,37 @@ function Desktop({
   const [requestedTicket, setRequestedTicket] = useState<{
     id: string;
   } | null>(null);
-  const [dockPrefs, setDockPrefs] = useState<DockPrefs>(() =>
-    loadDockPrefs(APP_IDS)
-  );
   const { metrics, history } = useHostTelemetry(client);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const active = visible.at(-1);
-  const activeApp = apps.find((item) => item.id === active);
+  const activeApp = APPS.find((item) => item.id === active);
 
-  function updateDockPrefs(next: DockPrefs) {
-    setDockPrefs(next);
-    saveDockPrefs(next);
-  }
+  useEffect(() => {
+    const nextHash = active ? `#app=${encodeURIComponent(active)}` : "";
+    if (window.location.hash !== nextHash) {
+      window.history.replaceState(
+        null,
+        "",
+        nextHash || `${window.location.pathname}${window.location.search}`
+      );
+    }
+  }, [active]);
+
+  useEffect(() => {
+    function handleGlobalKey(event: KeyboardEvent) {
+      if (
+        (event.metaKey || event.ctrlKey) &&
+        !event.shiftKey &&
+        !event.altKey &&
+        event.key.toLowerCase() === "k"
+      ) {
+        event.preventDefault();
+        setSpotlightOpen((prev) => !prev);
+      }
+    }
+    window.addEventListener("keydown", handleGlobalKey);
+    return () => window.removeEventListener("keydown", handleGlobalKey);
+  }, []);
 
   function updateRecent(updater: string[] | ((items: string[]) => string[])) {
     setRecent((items) => {
@@ -767,7 +699,7 @@ function Desktop({
     const nextPinned = exists
       ? dockPrefs.pinned.filter((item) => item !== id)
       : [...dockPrefs.pinned, id];
-    updateDockPrefs({ ...dockPrefs, pinned: nextPinned });
+    onChangeDockPrefs({ ...dockPrefs, pinned: nextPinned });
   }
 
   function movePinned(id: string, delta: number) {
@@ -779,7 +711,7 @@ function Desktop({
       nextPinned[target]!,
       nextPinned[idx]!,
     ];
-    updateDockPrefs({ ...dockPrefs, pinned: nextPinned });
+    onChangeDockPrefs({ ...dockPrefs, pinned: nextPinned });
   }
 
   function reorderPinned(sourceId: string, targetId: string) {
@@ -789,7 +721,7 @@ function Desktop({
     const nextPinned = [...dockPrefs.pinned];
     const [moved] = nextPinned.splice(from, 1);
     nextPinned.splice(to, 0, moved!);
-    updateDockPrefs({ ...dockPrefs, pinned: nextPinned });
+    onChangeDockPrefs({ ...dockPrefs, pinned: nextPinned });
   }
 
   function removeRecent(id: string) {
@@ -801,14 +733,12 @@ function Desktop({
   }
 
   function activate(id: string) {
-    setStartPanelOpen(false);
     setVisible((items) =>
       items.at(-1) === id ? items : [...items.filter((item) => item !== id), id]
     );
   }
 
   function show(id: string) {
-    setStartPanelOpen(false);
     setOpened((items) => (items.includes(id) ? items : [...items, id]));
     updateRecent((items) =>
       [id, ...items.filter((item) => item !== id)].slice(0, 6)
@@ -840,6 +770,10 @@ function Desktop({
   }
 
   function openSession(id = "thebe-main") {
+    if (id === "thebe-main") {
+      show("supervisor");
+      return;
+    }
     setRequestedSession({ id });
     show("chat");
   }
@@ -855,7 +789,7 @@ function Desktop({
   ): React.ReactNode {
     if (appId === "chat") {
       return chatVisited ? (
-        <Chat
+        <LazyChat
           client={client}
           bodyProps={bodyProps}
           requestedSession={requestedSession}
@@ -868,20 +802,19 @@ function Desktop({
       ) : null;
     }
     if (!opened.includes(appId)) return null;
-    if (appId === "superagent") {
+    if (appId === "supervisor") {
       return (
-        <Superagent
+        <LazySupervisor
           client={client}
           bodyProps={bodyProps}
           onOpenTicket={openTicket}
-          onOpenSession={openSession}
           onOpenApp={show}
         />
       );
     }
     if (appId === "inbox") {
       return (
-        <Inbox
+        <LazyInbox
           client={client}
           bodyProps={bodyProps}
           onOpenTicket={openTicket}
@@ -890,7 +823,7 @@ function Desktop({
     }
     if (appId === "notifications") {
       return (
-        <NotificationManagement
+        <LazyNotificationManagement
           client={client}
           bodyProps={bodyProps}
           visible={active === appId}
@@ -902,22 +835,23 @@ function Desktop({
     }
     if (appId === "downloads") {
       return (
-        <Downloads
+        <LazyDownloads
           client={client}
           bodyProps={bodyProps}
           onOpenIntegrations={() => {
             setSettingsTabReq({ tab: "integrations", seq: Date.now() });
             show("settings");
           }}
-          onOpenMediaHub={() => show("mediahub")}
+          onOpenMediaHub={() => show("media")}
         />
       );
     }
-    if (appId === "mediahub") {
+    if (appId === "media" || appId === "cloud") {
       return (
-        <MediaHub
+        <LazyMediaHub
           client={client}
           bodyProps={bodyProps}
+          section={appId}
           onOpenIntegrations={() => {
             setSettingsTabReq({ tab: "integrations", seq: Date.now() });
             show("settings");
@@ -927,7 +861,7 @@ function Desktop({
     }
     if (appId === "machines")
       return (
-        <Machines
+        <LazyMachines
           client={client}
           bodyProps={bodyProps}
           onOpenMcp={() => show("skills")}
@@ -935,7 +869,7 @@ function Desktop({
       );
     if (appId === "plugins") {
       return (
-        <Plugins
+        <LazyPlugins
           client={client}
           bodyProps={bodyProps}
           onOpenFiles={() => show("files")}
@@ -947,11 +881,11 @@ function Desktop({
       );
     }
     if (appId === "files") {
-      return <Files client={client} bodyProps={bodyProps} />;
+      return <LazyFiles client={client} bodyProps={bodyProps} />;
     }
     if (appId === "terminal") {
       return (
-        <Terminal
+        <LazyTerminal
           client={client}
           bodyProps={bodyProps}
           onOpenSecurity={() => {
@@ -963,7 +897,7 @@ function Desktop({
     }
     if (appId === "subagents")
       return (
-        <Subagents
+        <LazySubagents
           client={client}
           bodyProps={bodyProps}
           onOpenSession={openSession}
@@ -971,7 +905,7 @@ function Desktop({
       );
     if (appId === "tickets") {
       return (
-        <Tickets
+        <LazyTickets
           client={client}
           bodyProps={bodyProps}
           requestedTicket={requestedTicket}
@@ -980,63 +914,97 @@ function Desktop({
       );
     }
     if (appId === "skills") {
-      return <Skills client={client} bodyProps={bodyProps} />;
+      return <LazySkills client={client} bodyProps={bodyProps} />;
     }
     if (appId === "schedules") {
-      return <Schedules client={client} bodyProps={bodyProps} />;
+      return <LazySchedules client={client} bodyProps={bodyProps} />;
     }
     if (appId === "memory") {
-      return <Memory client={client} bodyProps={bodyProps} />;
+      return <LazyMemory client={client} bodyProps={bodyProps} />;
     }
     if (appId === "audit") {
-      return <Audit client={client} bodyProps={bodyProps} />;
+      return <LazyAudit client={client} bodyProps={bodyProps} />;
     }
     if (appId === "settings") {
       return (
-        <Settings
+        <LazySettings
           client={client}
           bodyProps={bodyProps}
-          apps={apps}
+          apps={APPS}
           dockPrefs={dockPrefs}
           recentApps={recent}
-          onChangeDockPrefs={updateDockPrefs}
+          onChangeDockPrefs={onChangeDockPrefs}
           onClearRecent={clearRecent}
           requestedTab={settingsTabReq}
         />
       );
     }
-    return <Doctor client={client} bodyProps={bodyProps} />;
+    return <LazyDoctor client={client} bodyProps={bodyProps} />;
+  }
+
+  if (mobile) {
+    return (
+      <>
+        <MobileShell
+          client={client}
+          apps={APPS}
+          active={active}
+          opened={opened}
+          pinned={dockPrefs.pinned}
+          metrics={metrics}
+          renderIcon={(id) => <AppIcon id={id} />}
+          renderAppBody={renderAppBody}
+          onOpenApp={show}
+          onGoHome={() => setVisible([])}
+          onCloseApp={(id) => hide(id, true)}
+          onOpenSpotlight={() => setSpotlightOpen(true)}
+          onOpenNotificationSettings={openNotificationSettings}
+          onOpenTicket={openTicket}
+          onDisconnect={onDisconnect}
+        />
+        <Spotlight
+          open={spotlightOpen}
+          apps={APPS}
+          opened={opened}
+          renderIcon={(id) => <AppIcon id={id} />}
+          onLaunchApp={show}
+          onOpenSettingsTab={(tab) => {
+            setSettingsTabReq({ tab, seq: Date.now() });
+            show("settings");
+          }}
+          onShowDesktop={() => setVisible([])}
+          onCloseAllWindows={() => {
+            setVisible([]);
+            window.setTimeout(() => setOpened([]), 200);
+          }}
+          onClose={() => setSpotlightOpen(false)}
+        />
+      </>
+    );
   }
 
   return (
     <div className="desktop-shell">
       <StatusBar
         client={client}
-        activeTitle={
-          startPanelOpen
-            ? t("启动台")
-            : activeApp
-              ? t(activeApp.name)
-              : t("桌面")
-        }
+        activeTitle={activeApp ? t(activeApp.name) : t("桌面")}
         metrics={metrics}
         history={history}
-        onShowDesktop={() => {
-          setStartPanelOpen(false);
-          setVisible([]);
-        }}
+        onShowDesktop={() => setVisible([])}
         onOpenDockSettings={openDockSettings}
         onOpenNotificationSettings={openNotificationSettings}
         onOpenTicket={openTicket}
+        onOpenSpotlight={() => setSpotlightOpen(true)}
         onDisconnect={onDisconnect}
       />
       <main className="desktop-stage">
         <div className="desktop-icons" role="region" aria-label={t("桌面图标")}>
-          {apps.map((app) => (
+          {APPS.map((app) => (
             <button
               key={app.id}
               type="button"
               className="desktop-icon"
+              onPointerEnter={() => preloadApp(app.id)}
               onClick={() => show(app.id)}
             >
               <AppIcon id={app.id} />
@@ -1045,7 +1013,7 @@ function Desktop({
           ))}
         </div>
         <div ref={stageRef} className="window-boundary" aria-hidden="true" />
-        {apps.map((app) => (
+        {APPS.map((app) => (
           <Window
             key={app.id}
             app={app}
@@ -1060,37 +1028,98 @@ function Desktop({
             hide={() => hide(app.id, false)}
             close={() => hide(app.id, true)}
           >
-            {(bodyProps) => renderAppBody(app.id, bodyProps)}
+            {(bodyProps) => (
+              <AppErrorBoundary resetKey={app.id}>
+                <Suspense
+                  fallback={
+                    <div className="window-loading-fallback">
+                      <Spin size="large" />
+                    </div>
+                  }
+                >
+                  {renderAppBody(app.id, bodyProps)}
+                </Suspense>
+              </AppErrorBoundary>
+            )}
           </Window>
         ))}
       </main>
-      <StartPanel
-        open={startPanelOpen}
-        apps={apps}
-        renderIcon={(id) => <AppIcon id={id} />}
+      <Spotlight
+        open={spotlightOpen}
+        apps={APPS}
         opened={opened}
-        pinned={dockPrefs.pinned}
-        onLaunch={show}
-        onTogglePin={togglePin}
+        renderIcon={(id) => <AppIcon id={id} />}
+        onLaunchApp={show}
+        onOpenSettingsTab={(tab) => {
+          setSettingsTabReq({ tab, seq: Date.now() });
+          show("settings");
+        }}
         onShowDesktop={() => setVisible([])}
-        onOpenDockSettings={openDockSettings}
-        onClose={() => setStartPanelOpen(false)}
+        onCloseAllWindows={() => {
+          setVisible([]);
+          window.setTimeout(() => setOpened([]), 200);
+        }}
+        onClose={() => setSpotlightOpen(false)}
       />
+      {!mobile ? (
+        <div className="resident-supervisor">
+          {supervisorOpen ? (
+            <section
+              className="resident-supervisor-panel"
+              role="dialog"
+              aria-label={t("主管")}
+            >
+              <header className="resident-supervisor-head">
+                <AppIcon id="supervisor" />
+                <strong>{t("主管")}</strong>
+                <button
+                  type="button"
+                  className="resident-supervisor-close"
+                  aria-label={t("收起主管")}
+                  title={t("收起主管")}
+                  onClick={() => setSupervisorOpen(false)}
+                >
+                  <IconClose size={14} />
+                </button>
+              </header>
+              <div className="resident-supervisor-body">
+                <Suspense
+                  fallback={
+                    <div className="window-loading-fallback">
+                      <Spin size="small" />
+                    </div>
+                  }
+                >
+                  <LazySupervisorChat client={client} compact />
+                </Suspense>
+              </div>
+            </section>
+          ) : null}
+          <button
+            type="button"
+            className="resident-supervisor-fab"
+            aria-label={t("唤起主管")}
+            title={t("唤起主管")}
+            onClick={() => setSupervisorOpen((value) => !value)}
+          >
+            <AppIcon id="supervisor" />
+            <span>{t("主管")}</span>
+          </button>
+        </div>
+      ) : null}
       <Dock
-        apps={apps}
+        apps={APPS}
         renderIcon={(id) => <AppIcon id={id} />}
         prefs={dockPrefs}
         opened={opened}
         recent={recent}
         active={active}
-        startPanelOpen={startPanelOpen}
+        searchOpen={spotlightOpen}
         mobile={mobile}
-        onToggleStartPanel={() => setStartPanelOpen((prev) => !prev)}
-        onShowDesktop={() => {
-          setStartPanelOpen(false);
-          setVisible([]);
-        }}
+        onOpenSearch={() => setSpotlightOpen(true)}
+        onShowDesktop={() => setVisible([])}
         onShowApp={show}
+        onPreloadApp={preloadApp}
         onMinimizeApp={(id) => hide(id, false)}
         onCloseApp={(id) => hide(id, true)}
         onTogglePin={togglePin}
@@ -1109,6 +1138,9 @@ function App() {
   const [connection, setConnection] = useState<Connection | null>(null);
   const [loginNotice, setLoginNotice] = useState("");
   const [restoring, setRestoring] = useState(() => Boolean(loadSavedToken()));
+  const [dockPrefs, setDockPrefs] = useState<DockPrefs>(() =>
+    loadDockPrefs(APP_IDS)
+  );
 
   useEffect(() => {
     const saved = loadSavedToken();
@@ -1147,9 +1179,17 @@ function App() {
     setConnection(null);
   }
 
+  function updateDockPrefs(next: DockPrefs) {
+    setDockPrefs(next);
+    saveDockPrefs(next);
+  }
+
   return (
     <ConfigProvider locale={locale === "en" ? en_US : zh_CN}>
-      <Wallpaper />
+      <Wallpaper
+        wallpaper={dockPrefs.wallpaper}
+        customWallpapers={dockPrefs.customWallpapers}
+      />
       {restoring ? (
         <main className="restore-splash">
           <div className="restore-card">
@@ -1164,7 +1204,12 @@ function App() {
           </div>
         </main>
       ) : connection ? (
-        <Desktop connection={connection} onDisconnect={disconnect} />
+        <Desktop
+          connection={connection}
+          dockPrefs={dockPrefs}
+          onChangeDockPrefs={updateDockPrefs}
+          onDisconnect={disconnect}
+        />
       ) : (
         <>
           <TopBar />

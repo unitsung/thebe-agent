@@ -8,6 +8,7 @@ import {
 import { confirmDialog } from "../semi/confirm.tsx";
 import { useI18n } from "../i18n/index.ts";
 import type { QuietHoursInput } from "./model.ts";
+import { TimePicker } from "../semi/pickers.ts";
 import {
   Banner,
   Button,
@@ -17,7 +18,6 @@ import {
   Popconfirm,
   Spin,
   Switch as SemiSwitch,
-  TimePicker,
   Typography,
 } from "../semi/index.ts";
 

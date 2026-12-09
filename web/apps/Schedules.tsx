@@ -8,11 +8,11 @@ import {
 } from "../lib/schedule-form.ts";
 import { formatDateTime, useI18n } from "../i18n/index.ts";
 import { SemiSurface } from "../semi/SemiSurface.tsx";
+import { DatePicker } from "../semi/pickers.ts";
 import {
   Banner,
   Button,
   Card,
-  DatePicker,
   Empty,
   IconCalendar,
   IconEdit,

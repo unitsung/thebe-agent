@@ -16,12 +16,12 @@ import {
   policyModelChoice,
   type DecisionView,
 } from "../../../web/lib/decision-inbox.ts";
-import { sanitizeUrl, toMdAst } from "../../../web/chat-demo/markdown/parse.ts";
+import { sanitizeUrl, toMdAst } from "../../../web/chat/markdown/parse.ts";
 import {
   buildPromptFilePayload,
   resolveSupportedMediaType,
-} from "../../../web/chat-demo/chatInput/attachments.ts";
-import { splitFollowUps } from "../../../web/chat-demo/messages/followUps.ts";
+} from "../../../web/chat/lib/attachments.ts";
+import { splitFollowUps } from "../../../web/chat/lib/followUps.ts";
 
 describe("agent-web client helpers", () => {
   it("parses incremental SSE frames across splits, CRLF, comments, and malformed JSON", () => {

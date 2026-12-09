@@ -31,9 +31,56 @@ export type CommunitySearchHit = {
   url?: string;
 };
 
+/** Badge figures for a plugin card, fetched server-side and cached. */
+export type PluginRepoMeta = {
+  repo?: string;
+  stars?: number;
+  npm?: string;
+  version?: string;
+};
+
+const REPO_META_TTL_MS = 10 * 60_000;
+const REPO_META_FAILURE_TTL_MS = 60_000;
+const REPO_META_CACHE_LIMIT = 200;
+const REPO_SLUG_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+const NPM_NAME_PATTERN =
+  /^(@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*$/i;
+
+async function fetchGithubStars(
+  repo: string,
+  fetchFn: typeof fetch
+): Promise<number | undefined> {
+  const response = await fetchFn(`https://api.github.com/repos/${repo}`, {
+    headers: {
+      Accept: "application/vnd.github+json",
+      "User-Agent": "thebe-core",
+    },
+    signal: AbortSignal.timeout(8_000),
+  });
+  if (!response.ok) return undefined;
+  const body = (await response.json()) as { stargazers_count?: unknown };
+  return typeof body.stargazers_count === "number"
+    ? body.stargazers_count
+    : undefined;
+}
+
+async function fetchNpmVersion(
+  packageName: string,
+  fetchFn: typeof fetch
+): Promise<string | undefined> {
+  const response = await fetchFn(
+    `https://registry.npmjs.org/${encodeURIComponent(packageName)}/latest`,
+    { signal: AbortSignal.timeout(8_000) }
+  );
+  if (!response.ok) return undefined;
+  const body = (await response.json()) as { version?: unknown };
+  return typeof body.version === "string" ? body.version : undefined;
+}
+
 export interface PluginsService {
   overview(): Promise<PluginsOverview>;
   searchCommunityRegistry(query: string): Promise<CommunitySearchHit[]>;
+  repoMeta(input: { repo?: string; npm?: string }): Promise<PluginRepoMeta>;
   setBuiltinEnabled(id: string, enabled: boolean): Promise<PluginsOverview>;
   setCodemodeMode(mode: "on" | "only"): Promise<PluginsOverview>;
   toggleDshBundle(
@@ -218,8 +265,62 @@ export function createPluginsService(options: {
     };
   }
 
+  const repoMetaCache = new Map<
+    string,
+    { expiresAt: number; value: PluginRepoMeta }
+  >();
+
+  async function repoMeta(input: {
+    repo?: string;
+    npm?: string;
+  }): Promise<PluginRepoMeta> {
+    const repo = input.repo?.trim() || undefined;
+    const npm = input.npm?.trim() || undefined;
+    if (!repo && !npm) {
+      throw new Error("repo or npm is required");
+    }
+    if (repo && !REPO_SLUG_PATTERN.test(repo)) {
+      throw new Error("repo must look like owner/name");
+    }
+    if (npm && !NPM_NAME_PATTERN.test(npm)) {
+      throw new Error("npm must be a package name");
+    }
+    const key = `${repo ?? ""}|${npm ?? ""}`;
+    const now = Date.now();
+    const cached = repoMetaCache.get(key);
+    if (cached && cached.expiresAt > now) return cached.value;
+
+    const fetchFn = options.fetch ?? fetch;
+    // A network failure only omits that figure; the card renders without it.
+    const [stars, version] = await Promise.all([
+      repo
+        ? fetchGithubStars(repo, fetchFn).catch(() => undefined)
+        : Promise.resolve(undefined),
+      npm
+        ? fetchNpmVersion(npm, fetchFn).catch(() => undefined)
+        : Promise.resolve(undefined),
+    ]);
+    const value: PluginRepoMeta = {
+      ...(repo ? { repo } : {}),
+      ...(stars === undefined ? {} : { stars }),
+      ...(npm ? { npm } : {}),
+      ...(version === undefined ? {} : { version }),
+    };
+    const ok = stars !== undefined || version !== undefined;
+    if (repoMetaCache.size >= REPO_META_CACHE_LIMIT) {
+      const oldest = repoMetaCache.keys().next().value;
+      if (oldest !== undefined) repoMetaCache.delete(oldest);
+    }
+    repoMetaCache.set(key, {
+      value,
+      expiresAt: now + (ok ? REPO_META_TTL_MS : REPO_META_FAILURE_TTL_MS),
+    });
+    return value;
+  }
+
   return {
     overview,
+    repoMeta,
     async searchCommunityRegistry(
       query: string
     ): Promise<CommunitySearchHit[]> {

@@ -687,9 +687,11 @@ const en = {
   "问问 Thebe…": "Ask Thebe…",
   无: "None",
   无法读取: "Unable to read",
+  无法读取聊天记录: "Failed to load chat history",
   "无法连接 Agent，请检查网络后重试。":
     "Cannot reach the Agent. Check your network and try again.",
   "无法连接 Relay，等待重试": "Cannot reach Relay; waiting to retry",
+  后台自动巡检: "Background auto-check",
   "无法启动语音输入，请重试": "Could not start voice input. Try again.",
   "无法确认消息是否发出。请先刷新历史，再决定是否重发。":
     "Cannot confirm whether the message was sent. Refresh history before resending.",
@@ -1060,11 +1062,11 @@ const en = {
   "近 14 天": "Last 14 days",
   "近 14 天用量": "Usage over the last 14 days",
   返回列表: "Back to list",
-  超级代理: "Superagent",
-  "交给超级代理一个目标，它会规划、委派执行器，并把结果汇报回来。":
-    "Give Superagent a goal; it plans, delegates to executors, and reports back.",
-  交给超级代理: "Hand to Superagent",
-  已交给超级代理: "Handed to Superagent",
+  主管: "Supervisor",
+  "交给主管一个目标，它会规划、委派执行器，并把结果汇报回来。":
+    "Give Supervisor a goal; it plans, delegates to executors, and reports back.",
+  交给主管: "Hand to Supervisor",
+  已交给主管: "Handed to Supervisor",
   "例如：调研并整理一份家庭 NAS 影音库整理方案":
     "e.g. Research and draft a plan to organize the home NAS media library",
   正在执行: "Working now",
@@ -1082,8 +1084,8 @@ const en = {
     "Execution units that handle independent tasks in parallel.",
   查看全部: "View all",
   "没有运行中的子代理。": "No subagents are running.",
-  "按计划自动交给超级代理的工作。":
-    "Work handed to Superagent automatically on a schedule.",
+  "按计划自动交给主管的工作。":
+    "Work handed to Supervisor automatically on a schedule.",
   "没有待运行的定时任务。": "No scheduled work is waiting.",
   "每次执行结束都会留下结论和证据。":
     "Every run leaves a conclusion and its evidence.",
@@ -1206,6 +1208,9 @@ const en = {
   详情: "Details",
   安装: "Install",
   "未找到匹配的远程技能。": "No matching remote skills found.",
+  热门搜索: "Popular",
+  输入关键词或点击上方热门标签搜索社区技能:
+    "Enter a keyword or pick a popular tag above to browse community skills",
   远程技能商店: "Remote Skill Directory",
   "此高风险能力受审批门控保护，请在对话中触发或在活动审批队列中确认执行。":
     "This high-risk capability is approval-gated. Trigger it in Chat or confirm it from the activity approval queue.",
@@ -1736,7 +1741,7 @@ const en = {
     "e.g.:\\n-y\\n@modelcontextprotocol/server-memory",
   执行摘要: "Executive Summary",
   "详细发现 #{n}": "Detailed Findings #{n}",
-  超级代理执行报告: "Superagent Execution Report",
+  主管执行报告: "Supervisor Execution Report",
   "已生成汇报 PPT (.pptx + .html)": "Report PPT (.pptx + .html) generated",
   后台预算: "Background budget",
   监控源: "Watchers",
@@ -1782,11 +1787,15 @@ const en = {
   "每小时最大评估次数（0 表示不限制）": "Max evals per hour (0 = unlimited)",
   保存事件源设置: "Save source settings",
   "每日后台 Token 预算": "Daily background token budget",
-  "限制超级代理后台自主思考与巡检消耗的每日 Token 上限；设为 0 将暂停自主后台执行。":
-    "Cap daily autonomous background tokens for Superagent; 0 pauses autonomous work.",
+  "限制主管后台自主思考与巡检消耗的每日 Token 上限；设为 0 将暂停自主后台执行。":
+    "Cap daily autonomous background tokens for Supervisor; 0 pauses autonomous work.",
   已达到上限并暂停: "Budget reached (paused)",
   "每日预算上限 (tokens)": "Daily budget cap (tokens)",
   保存预算: "Save budget",
+  秒: "sec",
+  "次/时": "/hr",
+  "暂停 (0)": "Pause (0)",
+  今日后台预算使用进度: "Today's background budget usage",
   "（{time}）": " ({time})",
   Token: "Token",
   已安装官方技能: "Installed official skill",
@@ -1799,8 +1808,8 @@ const en = {
   一键安装技能: "Install skill",
   已安装专家角色到本地专家库: "Expert profile installed locally",
   "导出 PPT": "Export PPT",
-  "已委派超级代理生成 .pptx 汇报文件":
-    "Delegated .pptx presentation generation to Superagent",
+  "已委派主管生成 .pptx 汇报文件":
+    "Delegated .pptx presentation generation to Supervisor",
   "Octop 专家库": "Octop Experts",
   "委托助手用 Office 技能生成 PPT (.pptx)":
     "Ask assistant to generate PPT (.pptx) via Office skill",
@@ -1825,6 +1834,124 @@ const en = {
   "Office Kit 未启用": "Office Kit disabled",
   "DeepSeek Harness 与 Pi 均支持多厂商提供商与自定义端点（DSH 通过 extraProviders 接入）；切换立即生效，正在进行的对话会结束，旧会话历史仍可查看。":
     "Both DeepSeek Harness (via extraProviders) and Pi support multi-provider and custom endpoints. Switching takes effect immediately; active turns end while session history remains readable.",
+  桌面壁纸: "Desktop wallpaper",
+  "为桌面选择一套干净的背景，切换后立即生效。":
+    "Choose a clean backdrop for the desktop. Changes apply immediately.",
+  星月夜: "Starry night",
+  极光: "Aurora",
+  深海: "Deep sea",
+  石墨: "Graphite",
+  暮色: "Ember dusk",
+  "显示搜索入口（⌘K）": "Show search entry (⌘K)",
+  "在程序坞最左侧显示搜索按钮，打开聚焦搜索查找应用、设置与桌面操作。":
+    "Show a search button at the left of the Dock to open Spotlight for apps, settings, and desktop actions.",
+  显示搜索入口: "Show search entry",
+  "左侧搜索、中间固定应用、右侧最近应用，修改立即生效。":
+    "Search on the left, pinned apps in the middle, recent apps on the right. Changes apply immediately.",
+  "选择窗口收起时飞向程序坞的动画效果。":
+    "Choose the animation used when a window flies into the Dock.",
+  "已固定应用显示在程序坞中间区域，支持拖拽排序或使用上下按钮调整。":
+    "Pinned apps appear in the middle of the Dock. Drag them or use the up/down buttons to reorder.",
+  "上移{name}": "Move {name} up",
+  "下移{name}": "Move {name} down",
+  "还没有固定任何应用，从下方列表添加。":
+    "No pinned apps yet. Add one from the list below.",
+  "在搜索按钮旁显示 Thebe 快捷按钮，点击一键收起所有窗口。":
+    "Show the Thebe shortcut next to the search button to hide all windows in one click.",
+  "搜索 (⌘K)": "Search (⌘K)",
+  通知管理: "Notification management",
+  "审查工具调用、权限决策与系统安全审计记录":
+    "Review tool calls, permission decisions, and security audit records",
+  内置壁纸: "Built-in",
+  自定义壁纸: "Custom wallpaper",
+  图片地址: "Image URL",
+  "图片地址（https://…）": "Image URL (https://…)",
+  壁纸名称: "Wallpaper name",
+  "壁纸名称（可选）": "Wallpaper name (optional)",
+  上传图片: "Upload image",
+  "删除壁纸 {name}": "Delete wallpaper {name}",
+  "选择内置背景，或上传 / 引用自己的图片；自定义壁纸只保存在此浏览器。":
+    "Pick a built-in backdrop, or upload and link your own image. Custom wallpapers stay in this browser.",
+  "请输入以 http(s) 开头的图片地址，或上传本地图片。":
+    "Enter an image URL starting with http(s), or upload a local image.",
+  "最多保存 8 张自定义壁纸。": "You can save up to 8 custom wallpapers.",
+  "图片不能超过 1.5 MB，建议改用在线图片地址。":
+    "Images must be 1.5 MB or smaller. Prefer a remote image URL instead.",
+  "请选择图片文件。": "Choose an image file.",
+  "读取图片失败。": "Could not read the image.",
+  "还没有自定义壁纸。粘贴在线图片地址，或上传不超过 1.5 MB 的图片。":
+    "No custom wallpapers yet. Paste an image URL or upload one up to 1.5 MB.",
+  "点此添加第一个内部服务，保存后会在这里显示专属图标。":
+    "Add your first internal service. It gets its own icon once saved.",
+  // Chat, Supervisor, and assistant-ui surfaces.
+  主管运行面板: "Supervisor operations panel",
+  运行面板: "Operations",
+  刷新运行面板: "Refresh the operations panel",
+  关闭运行面板: "Close the operations panel",
+  "暂无待处理事项。": "Nothing needs you right now.",
+  执行中: "Running",
+  "主管当前没有执行中的任务。": "The Supervisor has no tasks running.",
+  即将运行: "Upcoming",
+  "常驻的自主助理：随时对话、委派工单、跟踪执行，并把需要你的决定带回这里。":
+    "A resident autonomous assistant: chat anytime, delegate Tickets, follow execution, and bring decisions that need you back here.",
+  "待你处理 {count}": "{count} need you",
+  一切正常: "All clear",
+  驳回时填写修订意见: "Add revision notes when rejecting",
+  重新读取主管会话: "Reload the Supervisor session",
+  当前没有可导出的对话: "Nothing to export yet",
+  "已导出 Markdown 对话记录": "Exported the conversation as Markdown",
+  新建会话: "New session",
+  打开或关闭会话工具面板: "Toggle the session tools panel",
+  清空当前草稿与附件: "Clear the draft and attachments",
+  "导出当前对话为 Markdown": "Export this conversation as Markdown",
+  切换深度思考模式: "Toggle deep thinking",
+  把当前草稿交给后台工单: "Hand the draft to a background Ticket",
+  "先开始一段对话，再查看会话工具":
+    "Start a conversation before opening session tools",
+  思考过程与工具调用: "Thinking and tool calls",
+  编辑消息: "Edit message",
+  保存并重新发送: "Save and resend",
+  编辑并重发: "Edit and resend",
+  "正在停止…": "Stopping…",
+  "生成中…": "Generating…",
+  重新生成: "Regenerate",
+  朗读: "Read aloud",
+  停止朗读: "Stop reading",
+  这条回复有帮助: "This reply helped",
+  这条回复需改进: "This reply needs work",
+  更多操作: "More actions",
+  "导出 Markdown": "Export Markdown",
+  上一条分支: "Previous branch",
+  下一条分支: "Next branch",
+  拖放图片或文本文件到此处添加为附件:
+    "Drop images or text files here to attach them",
+  "单条消息最多 {max} 个附件，单个不超过 2 MB":
+    "Up to {max} attachments per message, 2 MB each",
+  引用到输入框: "Quote into the composer",
+  "输入指令或按 / 呼出快捷操作，支持图片与文件拖放":
+    "Type a command or press / for quick actions; drag in images and files",
+  回到底部: "Back to bottom",
+  移除附件: "Remove attachment",
+  立即处理这条排队消息: "Run this queued message now",
+  立即处理: "Run now",
+  移除排队消息: "Remove queued message",
+  快捷指令: "Quick commands",
+  排队中的消息: "Queued messages",
+  取消引用: "Clear quote",
+  "问问 Thebe…（输入 / 呼出指令）": "Ask Thebe… (type / for commands)",
+  添加图片或文本文件: "Add images or text files",
+  停止生成: "Stop generating",
+  刷新会话: "Refresh sessions",
+  "确认删除？": "Delete?",
+  创建分支: "Fork",
+  默认: "Default",
+  "待审批 {count} 项": "{count} awaiting approval",
+  全部允许一次: "Allow all once",
+  全部拒绝: "Deny all",
+  已记录认可: "Feedback saved",
+  已记录反馈: "Feedback saved",
+  唤起主管: "Open the Supervisor",
+  收起主管: "Hide the Supervisor",
 };
 
 export default en;

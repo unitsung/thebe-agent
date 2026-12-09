@@ -1,12 +1,44 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
+  siAdguard,
+  siAudiobookshelf,
+  siDocker,
+  siEmby,
+  siGrafana,
+  siHomeassistant,
+  siImmich,
+  siJellyfin,
+  siNextcloud,
+  siPaperlessngx,
+  siPihole,
+  siPlex,
+  siPortainer,
+  siQbittorrent,
+  siRadarr,
+  siSearxng,
+  siSonarr,
+  siUptimekuma,
+  type SimpleIcon,
+} from "simple-icons";
+import {
   Banner,
   Button,
   Collapse,
   Empty,
+  IconActivity,
+  IconBoxes,
+  IconCloud,
+  IconContainer,
+  IconDatabase,
+  IconGlobe,
+  IconHardDrive,
+  IconPackage,
   IconRefresh,
+  IconRouter,
+  IconServer,
   Input,
   Modal,
+  Popconfirm,
   Radio,
   RadioGroup,
   Select,
@@ -20,7 +52,7 @@ import {
   Tooltip,
   Typography,
 } from "../semi/index.ts";
-import { ContainersOpsPanel, HomelabInfraPanel } from "./HomelabPanels.tsx";
+import { HomelabInfraPanel } from "./HomelabPanels.tsx";
 import { SemiSurface } from "../semi/SemiSurface.tsx";
 import { useI18n } from "../i18n/index.ts";
 import { formatTimestamp } from "../settings/model.ts";
@@ -579,7 +611,7 @@ export function Machines({
           </Section>
         </TabPane>
         <TabPane tab={t("容器运维")} itemKey="containers">
-          <ContainersOpsPanel client={client} />
+          <ContainersPanel client={client} />
         </TabPane>
         <TabPane
           tab={t("基础设施 (PVE / Portainer / Beszel / UniFi / DNS)")}
@@ -1077,6 +1109,453 @@ function DiagnosisModal({
         </div>
       ) : null}
     </Modal>
+  );
+}
+
+/* Container operations ----------------------------------------------------- */
+
+interface ContainerListItem {
+  id: string;
+  name: string;
+  image: string;
+  state: string;
+  health?: string;
+  status: string;
+}
+
+interface ContainersResponse {
+  containers: ContainerListItem[];
+  summary: {
+    totalContainers: number;
+    runningContainers: number;
+    pausedContainers: number;
+    exitedContainers: number;
+  };
+  capabilities: {
+    canStartStop: boolean;
+    canStats: boolean;
+    canImages: boolean;
+    canPrune: boolean;
+  };
+}
+
+type ContainerGlyph = typeof IconContainer;
+
+/** Real brand marks for services simple-icons covers. */
+const CONTAINER_BRANDS: ReadonlyArray<{
+  icon: SimpleIcon;
+  matches: readonly string[];
+}> = [
+  { icon: siPortainer, matches: ["portainer"] },
+  { icon: siQbittorrent, matches: ["qbit"] },
+  { icon: siRadarr, matches: ["radarr"] },
+  { icon: siSonarr, matches: ["sonarr"] },
+  { icon: siJellyfin, matches: ["jellyfin"] },
+  { icon: siPlex, matches: ["plex"] },
+  { icon: siEmby, matches: ["emby"] },
+  { icon: siImmich, matches: ["immich"] },
+  { icon: siNextcloud, matches: ["nextcloud"] },
+  { icon: siPaperlessngx, matches: ["paperless"] },
+  { icon: siAudiobookshelf, matches: ["audiobookshelf"] },
+  { icon: siSearxng, matches: ["searxng"] },
+  { icon: siAdguard, matches: ["adguard"] },
+  { icon: siPihole, matches: ["pihole"] },
+  { icon: siUptimekuma, matches: ["uptime"] },
+  { icon: siGrafana, matches: ["grafana"] },
+  { icon: siHomeassistant, matches: ["home-assistant", "homeassistant"] },
+  { icon: siDocker, matches: ["docker"] },
+];
+
+/** Known homelab services without a simple-icons mark keep a themed glyph. */
+const CONTAINER_GLYPH_HINTS: ReadonlyArray<{
+  glyph: ContainerGlyph;
+  matches: readonly string[];
+}> = [
+  { glyph: IconContainer, matches: ["arcane"] },
+  { glyph: IconCloud, matches: ["aria2", "ariang", "jdownloader"] },
+  { glyph: IconPackage, matches: ["autobangumi"] },
+  { glyph: IconBoxes, matches: ["bazarr"] },
+  { glyph: IconActivity, matches: ["beszel"] },
+  { glyph: IconDatabase, matches: ["navidrome"] },
+  { glyph: IconGlobe, matches: ["prowlarr"] },
+];
+
+const CONTAINER_GLYPHS: ContainerGlyph[] = [
+  IconBoxes,
+  IconServer,
+  IconContainer,
+  IconGlobe,
+  IconActivity,
+  IconDatabase,
+  IconCloud,
+  IconHardDrive,
+  IconRouter,
+  IconPackage,
+];
+
+const CONTAINER_ACCENTS = [
+  "37 99 235",
+  "13 148 136",
+  "124 58 237",
+  "219 39 119",
+  "234 88 12",
+  "8 145 178",
+  "5 150 105",
+  "147 51 234",
+  "217 119 6",
+  "2 132 199",
+] as const;
+
+type ContainerTone = "running" | "paused" | "stopped" | "dead";
+
+function hashString(value: string): number {
+  let hash = 0;
+  for (let index = 0; index < value.length; index += 1) {
+    hash = (hash * 31 + value.charCodeAt(index)) | 0;
+  }
+  return Math.abs(hash);
+}
+
+function readableOn(hex: string): string {
+  const channel = (offset: number) => {
+    const value = Number.parseInt(hex.slice(offset, offset + 2), 16) / 255;
+    return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  };
+  const luminance =
+    0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5);
+  return luminance > 0.5 ? "#1b2233" : "#ffffff";
+}
+
+function containerTone(state: string): ContainerTone {
+  switch (state.toLowerCase()) {
+    case "running":
+      return "running";
+    case "paused":
+    case "restarting":
+      return "paused";
+    case "dead":
+      return "dead";
+    default:
+      return "stopped";
+  }
+}
+
+function containerTagColor(tone: ContainerTone): TagColorValue {
+  switch (tone) {
+    case "running":
+      return "green";
+    case "paused":
+      return "amber";
+    case "dead":
+      return "red";
+    default:
+      return "grey";
+  }
+}
+
+function healthTone(health: string): "healthy" | "unhealthy" | "transitional" {
+  const value = health.toLowerCase();
+  if (value === "healthy") return "healthy";
+  if (value === "unhealthy") return "unhealthy";
+  return "transitional";
+}
+
+function fmtBytes(n?: number): string {
+  if (!n || n <= 0) return "0 B";
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`;
+  if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+function ContainerIcon({
+  item,
+}: {
+  item: ContainerListItem;
+}): React.JSX.Element {
+  const haystack = `${item.name} ${item.image}`.toLowerCase();
+  const brand = CONTAINER_BRANDS.find((entry) =>
+    entry.matches.some((match) => haystack.includes(match))
+  )?.icon;
+  if (brand) {
+    const background = `#${brand.hex}`;
+    return (
+      <span
+        className="ms-card-icon"
+        style={{ background, color: readableOn(background) }}
+        aria-hidden="true"
+      >
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor">
+          <path d={brand.path} />
+        </svg>
+      </span>
+    );
+  }
+  const hash = hashString(item.name || item.id);
+  const hint = CONTAINER_GLYPH_HINTS.find((entry) =>
+    entry.matches.some((match) => haystack.includes(match))
+  )?.glyph;
+  const Glyph = hint ?? CONTAINER_GLYPHS[hash % CONTAINER_GLYPHS.length]!;
+  const accent = CONTAINER_ACCENTS[hash % CONTAINER_ACCENTS.length]!;
+  return (
+    <span
+      className="ms-card-icon"
+      style={{ background: `rgb(${accent})`, color: "#ffffff" }}
+      aria-hidden="true"
+    >
+      <Glyph size={22} strokeWidth={2} />
+    </span>
+  );
+}
+
+function ContainersPanel({
+  client,
+}: {
+  client: AgentClient;
+}): React.JSX.Element {
+  const { t } = useI18n();
+  const loader = useLoader<ContainersResponse>(() =>
+    client.listHomelabContainers()
+  );
+  const action = useAction();
+  const [logsModal, setLogsModal] = useState<{
+    name: string;
+    logs: string;
+  } | null>(null);
+  const [statsMap, setStatsMap] = useState<
+    Record<string, { cpuPercent?: number; memoryBytes?: number }>
+  >({});
+
+  async function power(id: string, op: "start" | "stop" | "restart") {
+    await action.run(async () => {
+      await client.runHomelabContainerAction(id, op);
+      await loader.reload();
+      return `${t("容器操作已执行")}: ${op}`;
+    });
+  }
+
+  async function inspectStats(id: string) {
+    await action.run(async () => {
+      const res = (await client.getHomelabContainerStats(id)) as {
+        stats?: { cpuPercent?: number; memoryBytes?: number };
+      };
+      if (res.stats) {
+        setStatsMap((prev) => ({ ...prev, [id]: res.stats! }));
+      }
+    });
+  }
+
+  async function viewLogs(item: ContainerListItem) {
+    await action.run(async () => {
+      const res = (await client.getHomelabContainerLogs(item.id, 120)) as {
+        logs?: string;
+      };
+      setLogsModal({ name: item.name, logs: res.logs ?? "" });
+    });
+  }
+
+  async function prune() {
+    await action.run(async () => {
+      const res = (await client.pruneHomelabImages(true)) as {
+        deletedCount?: number;
+        spaceReclaimedBytes?: number;
+      };
+      await loader.reload();
+      return `${t("已清理悬空镜像")}: ${res.deletedCount ?? 0} (${fmtBytes(res.spaceReclaimedBytes)})`;
+    });
+  }
+
+  return (
+    <div className="ms-ops-panel">
+      <Feedback error={action.error} message={action.message} />
+      <Loaded loader={loader} label={t("容器列表")}>
+        {(data) => (
+          <div className="ms-ops">
+            <div className="ms-summary">
+              <div className="ms-stats">
+                <span className="ms-stat">
+                  <span className="ms-stat-value">
+                    {data.summary.totalContainers}
+                  </span>
+                  <span>{t("容器")}</span>
+                </span>
+                <span className="ms-stat is-running">
+                  <span className="ms-stat-dot" aria-hidden="true" />
+                  <span className="ms-stat-value">
+                    {data.summary.runningContainers}
+                  </span>
+                  <span>{t("运行中")}</span>
+                </span>
+                {data.summary.pausedContainers > 0 ? (
+                  <span className="ms-stat is-paused">
+                    <span className="ms-stat-dot" aria-hidden="true" />
+                    <span className="ms-stat-value">
+                      {data.summary.pausedContainers}
+                    </span>
+                    <span>{t("已暂停")}</span>
+                  </span>
+                ) : null}
+                {data.summary.exitedContainers > 0 ? (
+                  <span className="ms-stat is-stopped">
+                    <span className="ms-stat-dot" aria-hidden="true" />
+                    <span className="ms-stat-value">
+                      {data.summary.exitedContainers}
+                    </span>
+                    <span>{t("已停止")}</span>
+                  </span>
+                ) : null}
+              </div>
+              <Space wrap>
+                {data.capabilities.canPrune ? (
+                  <Popconfirm
+                    title={t("确认清理未使用的悬空镜像？")}
+                    onConfirm={() => void prune()}
+                  >
+                    <Button size="small" type="danger" loading={action.busy}>
+                      {t("清理悬空镜像")}
+                    </Button>
+                  </Popconfirm>
+                ) : null}
+                <Button
+                  size="small"
+                  icon={<IconRefresh />}
+                  loading={loader.status === "loading"}
+                  onClick={() => void loader.reload()}
+                >
+                  {t("刷新")}
+                </Button>
+              </Space>
+            </div>
+            {data.containers.length === 0 ? (
+              <Empty description={t("当前主机未检测到运行容器。")} />
+            ) : (
+              <div className="ms-grid">
+                {data.containers.map((container) => {
+                  const stats = statsMap[container.id];
+                  const tone = containerTone(container.state);
+                  const health = container.health?.trim();
+                  const isRunning = container.state === "running";
+                  return (
+                    <article className="ms-card" key={container.id}>
+                      <div className="ms-card-head">
+                        <ContainerIcon item={container} />
+                        <div className="ms-card-heading">
+                          <Typography.Text strong className="ms-card-name">
+                            {container.name}
+                          </Typography.Text>
+                          <div className="ms-card-status">
+                            <span
+                              className={`ms-dot is-${tone}`}
+                              aria-hidden="true"
+                            />
+                            <Tag
+                              size="small"
+                              type="light"
+                              color={containerTagColor(tone)}
+                            >
+                              {container.state}
+                            </Tag>
+                            {health ? (
+                              <span
+                                className={`ms-card-health is-${healthTone(health)}`}
+                              >
+                                <span className="ms-dot" aria-hidden="true" />
+                                {health}
+                              </span>
+                            ) : null}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="ms-card-meta">
+                        <code className="ms-card-image" title={container.image}>
+                          {container.image}
+                        </code>
+                        <span
+                          className="ms-card-run-status"
+                          title={container.status}
+                        >
+                          {container.status}
+                        </span>
+                        {stats ? (
+                          <span className="ms-card-stats">
+                            CPU {stats.cpuPercent ?? "?"}% · RAM{" "}
+                            {fmtBytes(stats.memoryBytes)}
+                          </span>
+                        ) : null}
+                      </div>
+                      <div className="ms-card-actions">
+                        <Space wrap>
+                          {data.capabilities.canStats && isRunning ? (
+                            <Button
+                              size="small"
+                              onClick={() => void inspectStats(container.id)}
+                            >
+                              {t("资源")}
+                            </Button>
+                          ) : null}
+                          <Button
+                            size="small"
+                            onClick={() => void viewLogs(container)}
+                          >
+                            {t("日志")}
+                          </Button>
+                          {data.capabilities.canStartStop && !isRunning ? (
+                            <Button
+                              size="small"
+                              type="primary"
+                              onClick={() => void power(container.id, "start")}
+                            >
+                              {t("启动")}
+                            </Button>
+                          ) : null}
+                          {data.capabilities.canStartStop && isRunning ? (
+                            <Popconfirm
+                              title={t("确认停止该容器？")}
+                              content={container.name}
+                              onConfirm={() => void power(container.id, "stop")}
+                            >
+                              <Button size="small" type="warning">
+                                {t("停止")}
+                              </Button>
+                            </Popconfirm>
+                          ) : null}
+                          <Popconfirm
+                            title={t("确认重启该容器？")}
+                            content={container.name}
+                            onConfirm={() =>
+                              void power(container.id, "restart")
+                            }
+                          >
+                            <Button size="small" type="danger">
+                              {t("重启")}
+                            </Button>
+                          </Popconfirm>
+                        </Space>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+      </Loaded>
+
+      <Modal
+        title={logsModal ? `${t("容器日志")}: ${logsModal.name}` : ""}
+        visible={logsModal !== null}
+        onCancel={() => setLogsModal(null)}
+        footer={
+          <Button type="primary" onClick={() => setLogsModal(null)}>
+            {t("关闭")}
+          </Button>
+        }
+        width={780}
+      >
+        <pre className="ms-log-view">
+          {logsModal?.logs || t("(无日志输出)")}
+        </pre>
+      </Modal>
+    </div>
   );
 }
 

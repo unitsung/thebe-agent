@@ -1,0 +1,194 @@
+.aui-chat-root {
+  --dsw-font-family:
+    system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen,
+    Ubuntu, Cantarell, "Open Sans", "Helvetica Neue", sans-serif;
+  --ds-font-family-code:
+    Menlo, Monaco, Consolas, "Cascadia Mono", "Ubuntu Mono", "DejaVu Sans Mono",
+    "Liberation Mono", "JetBrains Mono", "Fira Code", Cousine, "Roboto Mono",
+    "Courier New", Courier, monospace;
+
+  --ds-ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+  --ds-transition-duration: 0.2s;
+
+  --dsw-alias-bg-primary: #ffffff;
+  --dsw-alias-bg-secondary: #f4f4f5;
+  --dsw-alias-bg-base: #ffffff;
+  --dsw-alias-bg-skeleton: rgba(0, 0, 0, 0.04);
+  --dsw-alias-border-l1: rgba(24, 24, 27, 0.05);
+  --dsw-alias-border-l2: rgba(24, 24, 27, 0.09);
+  --dsw-alias-border-l3: rgba(24, 24, 27, 0.14);
+  --dsw-alias-brand-primary: #18181b;
+  --dsw-alias-brand-text: #18181b;
+  --dsw-alias-button-primary-fill: #18181b;
+  --dsw-alias-button-primary-hover: #27272a;
+  --dsw-alias-interactive-bg-hover: rgba(24, 24, 27, 0.05);
+  --dsw-alias-interactive-bg-hover-danger: rgba(220, 38, 38, 0.07);
+  --dsw-alias-label-primary: #18181b;
+  --dsw-alias-label-secondary: #52525b;
+  --dsw-alias-label-tertiary: #71717a;
+  --dsw-alias-state-error-primary: #dc2626;
+  --dsw-alias-markdown-code-block-banner: #f4f4f5;
+  --dsw-alias-markdown-code-block: #fafafa;
+  --dsw-alias-markdown-inline-code: #f4f4f5;
+  --dsw-alias-markdown-placeholder: #f4f4f5;
+  --dsw-alias-markdown-tag: #f4f4f5;
+  --dsw-alias-toast-bg: #18181b;
+  --dsw-alias-tooltip-bg: #18181b;
+
+  --dsw-font-markdown-h1: 700 22px/32px var(--dsw-font-family);
+  --dsw-font-markdown-h2: 700 20px/30px var(--dsw-font-family);
+  --dsw-font-markdown-h3: 700 18px/28px var(--dsw-font-family);
+  --dsw-font-markdown-h4: 600 16px/26px var(--dsw-font-family);
+  --dsw-font-markdown-base: 15px/26px var(--dsw-font-family);
+  --dsw-font-markdown-base-strong: 600 15px/26px var(--dsw-font-family);
+  --dsw-font-markdown-table: 14px/24px var(--dsw-font-family);
+  --dsw-font-markdown-table-head: 500 14px/24px var(--dsw-font-family);
+  --dsw-font-markdown-small: 14px/22px var(--dsw-font-family);
+  --dsw-font-markdown-small-strong: 600 14px/22px var(--dsw-font-family);
+  --dsw-font-markdown-code: 14px/22px var(--ds-font-family-code);
+  --dsw-font-markdown-code-block: 13px/22px var(--ds-font-family-code);
+  --dsw-font-xs-13: 13px/20px var(--dsw-font-family);
+
+  --message-list-max-width: 760px;
+  --message-list-padding-horizontal: 0px;
+  --scroll-color: rgba(24, 24, 27, 0.22);
+
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  font-family: var(--dsw-font-family);
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-primary);
+}
+
+.aui-chat-root .ds-think-content .ds-markdown {
+  font: var(--dsw-font-markdown-small);
+  color: var(--dsw-alias-label-secondary);
+}
+
+.aui-chat-layout {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  background: var(--dsw-alias-bg-primary);
+}
+
+.aui-chat-main {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--dsw-alias-bg-primary);
+}
+
+.aui-chat-footer {
+  flex-shrink: 0;
+  width: 100%;
+  max-width: min(760px, 100%);
+  margin: 0 auto;
+  padding: 6px 16px 14px;
+}
+
+.aui-chat-root .chat-notice {
+  margin: 0 0 8px;
+  padding: 7px 12px;
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.aui-chat-root .chat-notice-info {
+  background: #f4f4f5;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.aui-chat-root .chat-notice-error {
+  background: rgba(220, 38, 38, 0.08);
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.aui-chat-root .chat-recent {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  padding: 14px 16px;
+  border: 1px solid rgba(24, 24, 27, 0.08);
+  border-radius: 14px;
+  background: #fafafa;
+}
+
+.aui-chat-root .chat-recent-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.aui-chat-root .chat-recent-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.aui-chat-root .chat-recent-item.semi-button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  height: auto;
+  padding: 8px 10px;
+  border-radius: 10px;
+  color: var(--dsw-alias-label-primary);
+}
+
+.aui-chat-root .chat-recent-item.semi-button:hover {
+  background: rgba(24, 24, 27, 0.05);
+}
+
+.aui-chat-root .chat-recent-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aui-chat-root .chat-recent-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.aui-chat-root .chat-recent-badge {
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #f4f4f5;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 10px;
+  line-height: 16px;
+}
+
+@media (max-width: 700px) {
+  .aui-chat-footer {
+    padding: 4px 10px 10px;
+  }
+
+  .aui-chat-root .chat-recent {
+    padding: 12px;
+  }
+}

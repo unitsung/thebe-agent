@@ -27,11 +27,39 @@ export function withAdminWeb(
   assetsDir: string,
   allowedHosts: Iterable<string>
 ): ReturnType<typeof createThebeHttpHandler> {
+  return createWebHandler(api, assetsDir, allowedHosts, false);
+}
+
+/**
+ * A dedicated web port: `/` opens the browser shell, so the port itself is the
+ * entry point. API routes are forwarded unchanged, keeping the shell's
+ * same-origin `/v1` calls working.
+ */
+export function withWebFrontDoor(
+  api: ReturnType<typeof createThebeHttpHandler>,
+  assetsDir: string,
+  allowedHosts: Iterable<string>
+): ReturnType<typeof createThebeHttpHandler> {
+  return createWebHandler(api, assetsDir, allowedHosts, true);
+}
+
+function createWebHandler(
+  api: ReturnType<typeof createThebeHttpHandler>,
+  assetsDir: string,
+  allowedHosts: Iterable<string>,
+  frontDoor: boolean
+): ReturnType<typeof createThebeHttpHandler> {
   const hosts = new Set(allowedHosts);
   return {
     async handle(request) {
       const url = new URL(request.url);
       const path = url.pathname;
+      if (frontDoor && path === "/") {
+        return new Response(null, {
+          status: 308,
+          headers: { location: `/web/${url.search}` },
+        });
+      }
       const isWeb = path === "/web" || path.startsWith("/web/");
       const isLegacyAdmin = path === "/admin" || path.startsWith("/admin/");
       if (!isWeb && !isLegacyAdmin) {

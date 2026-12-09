@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { withAdminWeb } from "./admin-web.ts";
+import { withAdminWeb, withWebFrontDoor } from "./admin-web.ts";
 import { createThebeHttpHandler } from "./handler.ts";
 import { createMcpOnlyHandler } from "./http-helpers.ts";
 
@@ -139,5 +139,55 @@ describe("Agent Web on the main listener", () => {
     expect((await mcpOnly.handle(new Request(`${origin}/web/`))).status).toBe(
       404
     );
+  });
+});
+
+describe("Agent Web on a dedicated web port", () => {
+  let dir: string;
+  let front: (request: Request) => Promise<Response>;
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "thebe-web-port-"));
+    await mkdir(join(dir, "assets"));
+    await writeFile(join(dir, "index.html"), "<title>Thebe Agent</title>");
+    await writeFile(join(dir, "assets", "index-abc123_d.js"), "export {}");
+    front = withWebFrontDoor(
+      createThebeHttpHandler({ version: "test", token }),
+      dir,
+      ["127.0.0.1"]
+    ).handle;
+  });
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it("opens the shell from the bare port and keeps same-origin API calls working", async () => {
+    const root = await front(new Request(`${origin}/`));
+    expect(root.status).toBe(308);
+    expect(root.headers.get("location")).toBe("/web/");
+
+    const shell = await front(new Request(`${origin}/web/`));
+    expect(shell.status).toBe(200);
+    expect(await shell.text()).toContain("Thebe Agent");
+
+    const asset = await front(
+      new Request(`${origin}/web/assets/index-abc123_d.js`)
+    );
+    expect(asset.status).toBe(200);
+
+    expect((await front(new Request(`${origin}/v1/health`))).status).toBe(401);
+    expect(
+      (
+        await front(
+          new Request(`${origin}/v1/health`, {
+            headers: { "X-Thebe-Token": token },
+          })
+        )
+      ).status
+    ).toBe(200);
+    expect(
+      (await front(new Request("http://rebound.example/web/"))).status
+    ).toBe(403);
   });
 });

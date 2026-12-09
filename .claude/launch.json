@@ -5,8 +5,8 @@
       "name": "thebe-admin",
       "runtimeExecutable": "bash",
       "runtimeArgs": ["scripts/preview-serve.sh"],
-      "port": 18787,
-      "url": "http://127.0.0.1:18787"
+      "port": 18789,
+      "url": "http://127.0.0.1:18789"
     }
   ]
 }
