@@ -12,6 +12,8 @@ export type ThebeListenConfig = {
   /** A second port for `/mcp` and the public OAuth routes; `/v1` and docs stay unreachable. */
   mcpPort?: number;
   mcpHost: string;
+  /** A dedicated port where `/` opens the browser shell and API paths are forwarded. */
+  webPort?: number;
   token?: string;
   allowedHosts: string[];
 };
@@ -39,6 +41,14 @@ export function resolveThebeListen(
     parsedMcpPort !== port
       ? parsedMcpPort
       : undefined;
+  const parsedWebPort = Number(env.THEBE_WEB_PORT?.trim() || "0");
+  const webPort =
+    Number.isInteger(parsedWebPort) &&
+    parsedWebPort > 0 &&
+    parsedWebPort !== port &&
+    parsedWebPort !== mcpPort
+      ? parsedWebPort
+      : undefined;
   const token = env.THEBE_TOKEN?.trim() || undefined;
   const extra = (env.THEBE_ALLOWED_HOSTS ?? "")
     .split(",")
@@ -48,6 +58,7 @@ export function resolveThebeListen(
     host,
     port,
     mcpPort,
+    webPort,
     mcpHost: env.THEBE_MCP_HOST?.trim() || host,
     token,
     allowedHosts: resolveAllowedHosts(host, extra),

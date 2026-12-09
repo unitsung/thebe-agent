@@ -1,0 +1,466 @@
+.topBar {
+  flex: none;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 14px;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(16px);
+  border-bottom: 1px solid rgba(24, 24, 27, 0.08);
+}
+
+.topLeft,
+.topRight {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.topTitle {
+  font-size: 14px;
+  font-weight: 600;
+  color: #18181b;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-left: 4px;
+}
+
+.liveDot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 999px;
+  background: #18181b;
+  box-shadow: 0 0 0 3px rgba(24, 24, 27, 0.14);
+}
+
+.iconBtn {
+  width: 30px;
+  height: 30px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: #52525b;
+  cursor: pointer;
+  transition:
+    background 130ms ease,
+    color 130ms ease;
+
+  &:hover:not(:disabled) {
+    background: rgba(24, 24, 27, 0.06);
+    color: #18181b;
+  }
+
+  &:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+}
+
+@keyframes aui-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spinning {
+  animation: aui-spin 0.9s linear infinite;
+}
+
+.overlayBackdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  background: rgba(9, 9, 11, 0.28);
+  backdrop-filter: blur(3px);
+}
+
+.sider {
+  width: 260px;
+  flex: none;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: #fafafa;
+  border-right: 1px solid rgba(24, 24, 27, 0.08);
+}
+
+.siderOverlay {
+  box-shadow: 8px 0 30px rgba(9, 9, 11, 0.14);
+}
+
+.siderHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 12px 12px 8px;
+}
+
+.newChatBtn {
+  flex: 1;
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid rgba(24, 24, 27, 0.12);
+  border-radius: 10px;
+  background: #ffffff;
+  color: #18181b;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background 140ms ease,
+    border-color 140ms ease;
+
+  &:hover:not(:disabled) {
+    background: #f4f4f5;
+    border-color: rgba(24, 24, 27, 0.22);
+  }
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+}
+
+.searchBox {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 12px 8px;
+  padding: 0 10px;
+  height: 32px;
+  border-radius: 9px;
+  background: #ffffff;
+  border: 1px solid rgba(24, 24, 27, 0.08);
+}
+
+.searchIcon {
+  color: #71717a;
+  flex: none;
+}
+
+.searchInput {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  font: inherit;
+  font-size: 12.5px;
+  color: #18181b;
+}
+
+.siderList {
+  flex: 1;
+  overflow-y: auto;
+  padding: 2px 8px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sessionRow {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 120ms ease;
+
+  &:hover {
+    background: rgba(24, 24, 27, 0.05);
+  }
+}
+
+.sessionRow[data-active="true"] {
+  background: #ececef;
+}
+
+.sessionMainBtn {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  padding: 2px 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sessionTop {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.sessionTitle {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: #18181b;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sessionMeta {
+  font-size: 11px;
+  color: #71717a;
+}
+
+.mainTag {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(24, 24, 27, 0.08);
+  color: #18181b;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.statusDotRunning,
+.statusDotWarn {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 999px;
+}
+
+.statusDotRunning {
+  background: #18181b;
+}
+
+.statusDotWarn {
+  background: #d97706;
+}
+
+.lockIcon {
+  color: #71717a;
+  flex: none;
+}
+
+.rowActions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.sessionRow:hover .rowActions,
+.sessionRow[data-active="true"] .rowActions {
+  opacity: 1;
+}
+
+.rowIconBtn {
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #71717a;
+  cursor: pointer;
+
+  &:hover {
+    background: rgba(24, 24, 27, 0.08);
+    color: #18181b;
+  }
+}
+
+.rowIconDanger:hover {
+  color: #dc2626;
+  background: rgba(220, 38, 38, 0.08);
+}
+
+.editRow,
+.confirmRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: #f4f4f5;
+}
+
+.editInput {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1px solid #18181b;
+  outline: none;
+  font: inherit;
+  font-size: 13px;
+}
+
+.confirmText {
+  flex: 1;
+  font-size: 12px;
+  color: #52525b;
+}
+
+.confirmDanger,
+.confirmCancel {
+  padding: 3px 8px;
+  border: none;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.confirmDanger {
+  background: #dc2626;
+  color: #ffffff;
+}
+
+.confirmCancel {
+  background: rgba(24, 24, 27, 0.08);
+  color: #18181b;
+}
+
+/* Touch: hover-revealed controls must stay reachable on phones. */
+@media (max-width: 700px), (pointer: coarse) {
+  .iconBtn {
+    width: 40px;
+    height: 40px;
+  }
+
+  .newChatBtn {
+    height: 42px;
+  }
+
+  .searchBox {
+    height: 40px;
+  }
+
+  .searchInput {
+    font-size: 16px;
+  }
+
+  .sessionRow {
+    padding: 8px;
+  }
+
+  .sessionMainBtn {
+    min-height: 44px;
+    justify-content: center;
+  }
+
+  .rowActions {
+    opacity: 1;
+  }
+
+  .rowIconBtn {
+    width: 36px;
+    height: 36px;
+  }
+
+  .editInput {
+    height: 40px;
+    font-size: 16px;
+  }
+
+  .confirmDanger,
+  .confirmCancel {
+    min-height: 36px;
+    padding: 6px 12px;
+    font-size: 12.5px;
+  }
+}
+
+/* Phones: the window chrome names the app, so the bar keeps only its actions. */
+@media (max-width: 700px) {
+  .topBar {
+    height: 52px;
+    padding: 0 8px;
+    gap: 4px;
+  }
+
+  .topTitle,
+  .liveDot {
+    display: none;
+  }
+
+  .topLeft,
+  .topRight {
+    gap: 2px;
+  }
+}
+
+/* Session row overflow menu (ThreadListItemMorePrimitive). */
+.moreMenu {
+  z-index: 80;
+  min-width: 148px;
+  padding: 4px;
+  border-radius: 10px;
+  border: 1px solid rgba(24, 24, 27, 0.1);
+  background: #ffffff;
+  box-shadow: 0 12px 32px rgba(24, 24, 27, 0.16);
+}
+
+.moreItem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  color: #18181b;
+  cursor: pointer;
+  outline: none;
+}
+
+.moreItem[data-highlighted],
+.moreItem:focus {
+  background: #f4f4f5;
+}
+
+.moreDanger {
+  color: #dc2626;
+}
+
+.moreDanger[data-highlighted],
+.moreDanger:focus {
+  background: rgba(220, 38, 38, 0.08);
+}
+
+.moreSep {
+  height: 1px;
+  margin: 4px 6px;
+  background: rgba(24, 24, 27, 0.08);
+}
+
+@media (max-width: 700px), (pointer: coarse) {
+  .moreItem {
+    min-height: 42px;
+  }
+}

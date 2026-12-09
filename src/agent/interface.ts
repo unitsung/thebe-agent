@@ -1,5 +1,6 @@
 import type {
   AgentRuntime,
+  CustomToolDefinition,
   EnabledResource,
   ForkSessionOptions,
   NormalizedEvent,
@@ -17,6 +18,7 @@ import type {
   ThebeSessionContext,
 } from "./runtime/index.ts";
 import type { ContainerInfoProvider } from "./capabilities/containers.ts";
+import type { HomelabProviders } from "./capabilities/homelab.ts";
 import type { ServiceAPIProvider } from "./capabilities/service-api.ts";
 import type { GoalSchedule, GoalScheduleInput } from "./schedules/types.ts";
 import type { NavidromeProvider } from "./capabilities/navidrome.ts";
@@ -118,6 +120,15 @@ export type PermissionResolution = {
 export type CreateThebeAgentOptions = {
   runtime: AgentRuntime;
   provider: ContainerInfoProvider;
+  /**
+   * Reads a Session owned by another runtime through that runtime's own
+   * transcript store. History stays viewable after switching runtimes; prompts
+   * still go through `runtime` and are refused for foreign Sessions.
+   */
+  foreignSessionMessages?: (meta: {
+    runtimeId: string;
+    runtimeSessionId: string;
+  }) => Promise<RuntimeMessage[] | undefined>;
   auditPath?: string;
   agentStoreDir?: string;
   /**
@@ -255,6 +266,10 @@ export type CreateThebeAgentOptions = {
   memoryStore?: AgentMemoryStore;
   /** Optional persistence boundary for product-facing Artifacts. */
   artifactStore?: ArtifactStore;
+  /** Optional dynamic built-in plugin tools resolved at session open. */
+  extraTools?: () => CustomToolDefinition[];
+  /** Optional Proxmox/Portainer/Beszel/UniFi/DNS homelab providers. */
+  homelab?: () => HomelabProviders;
 };
 
 /**
@@ -417,6 +432,17 @@ export interface ThebeAgent {
     parentSessionId: string;
     background?: boolean;
   }): Promise<SubagentRun>;
+  /** Runs one read-only expert synchronously for a conversation without a shell, and returns its bounded text. */
+  askExpert(input: {
+    profileName: string;
+    question: string;
+    parentSessionId: string;
+  }): Promise<{
+    runId: string;
+    profileName: string;
+    status: SubagentRun["status"];
+    text: string;
+  }>;
   listSubagents(parentSessionId?: string): Promise<SubagentRun[]>;
   restoreSubagents(parentSessionId: string, restoredRuns: SubagentRun[]): void;
   getSubagent(runId: string): SubagentRun | undefined;

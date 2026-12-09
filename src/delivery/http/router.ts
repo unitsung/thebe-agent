@@ -21,7 +21,14 @@ import { handleMemoryRoutes } from "./routes/memory.ts";
 import { handleNotificationRoutes } from "./routes/notifications.ts";
 import { handleImRoutes } from "./routes/im.ts";
 import { handleSettingsRoutes } from "./routes/settings.ts";
+import { handleRuntimeRoutes } from "./routes/runtime.ts";
 import { handleStorageRoutes } from "./routes/storage.ts";
+import { handleIntegrationsRoutes } from "./routes/integrations.ts";
+import { handleDownloadsRoutes } from "./routes/downloads.ts";
+import { handlePersonalRoutes } from "./routes/personal.ts";
+import { handleHomelabRoutes } from "./routes/homelab.ts";
+import { handlePluginRoutes } from "./routes/plugins.ts";
+import { handleFileRoutes } from "./routes/files.ts";
 import { handleSkillRoutes } from "./routes/skills.ts";
 import { handleSubagentRoutes } from "./routes/subagent.ts";
 import { handleSystemRoutes } from "./routes/system.ts";
@@ -52,6 +59,14 @@ export type ThebeHttpRouterOptions = {
   notificationConfig?: ThebeHttpContext["notificationConfig"];
   im?: ThebeHttpContext["im"];
   workspacePath?: string;
+  allowedHosts?: string[];
+  tokenConfigured?: boolean;
+  runtimeSettings?: ThebeHttpContext["runtimeSettings"];
+  onRestart?: ThebeHttpContext["onRestart"];
+  restartMode?: ThebeHttpContext["restartMode"];
+  plugins?: ThebeHttpContext["plugins"];
+  files?: ThebeHttpContext["files"];
+  homelab?: ThebeHttpContext["homelab"];
   machines?: MachineServices;
   /** Calls a minute an external agent (a scoped token) may make over `/mcp`; 0 is no limit. */
   mcpRateLimit?: number;
@@ -171,11 +186,25 @@ export function createThebeHttpRouter(options: ThebeHttpRouterOptions) {
       if (imResponse) return imResponse;
       const storageResponse = await handleStorageRoutes(context);
       if (storageResponse) return storageResponse;
+      const integrationsResponse = await handleIntegrationsRoutes(context);
+      if (integrationsResponse) return integrationsResponse;
+      const downloadsResponse = await handleDownloadsRoutes(context);
+      if (downloadsResponse) return downloadsResponse;
+      const personalResponse = await handlePersonalRoutes(context);
+      if (personalResponse) return personalResponse;
+      const homelabResponse = await handleHomelabRoutes(context);
+      if (homelabResponse) return homelabResponse;
+      const pluginResponse = await handlePluginRoutes(context);
+      if (pluginResponse) return pluginResponse;
+      const fileResponse = await handleFileRoutes(context);
+      if (fileResponse) return fileResponse;
       const machinesResponse = await handleMachineRoutes(
         context,
         options.machines
       );
       if (machinesResponse) return machinesResponse;
+      const runtimeResponse = await handleRuntimeRoutes(context);
+      if (runtimeResponse) return runtimeResponse;
       const settingsResponse = await handleSettingsRoutes(context);
       if (settingsResponse) {
         return settingsResponse;

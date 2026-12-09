@@ -1,33 +1,50 @@
+import { spawn } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadEnvLocal } from "../../app/config/env.ts";
 import { bootstrapThebe } from "../../app/bootstrap.ts";
-import { buildIsolationReport } from "../../agent/security/isolation.ts";
+import {
+  buildIsolationReport,
+  coreRunsInContainer,
+} from "../../agent/security/isolation.ts";
 import { resolveThebeListen } from "./bind.ts";
 import { drainThebeHttpServer } from "./http-helpers.ts";
 import { listenThebeHttp } from "./index.ts";
 import { createMcpOnlyHandler } from "./http-helpers.ts";
-import { withAdminWeb } from "./admin-web.ts";
+import { withAdminWeb, withWebFrontDoor } from "./admin-web.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 loadEnvLocal(here);
 
 const listen = resolveThebeListen(process.env);
+const explicitRestartMode =
+  process.env.THEBE_RESTART_MODE?.trim().toLowerCase();
+const restartMode: "respawn" | "exit" =
+  explicitRestartMode === "exit"
+    ? "exit"
+    : explicitRestartMode === "respawn"
+      ? "respawn"
+      : coreRunsInContainer()
+        ? "exit"
+        : "respawn";
+let restartCallback: (() => Promise<void>) | undefined;
 
 const {
   handler: app,
   runtime,
   version,
-  agent,
   token,
   tokenGenerated,
   tokenPath,
   workspacePath,
+  quiesce,
   disposeSandboxVms,
   oauth,
 } = await bootstrapThebe({
   fromDir: here,
   allowedHosts: listen.allowedHosts,
+  restartMode,
+  onRestart: () => restartCallback?.(),
 });
 
 const isolation = buildIsolationReport({
@@ -41,7 +58,7 @@ if (isolation.sandbox.reason) {
   console.warn(`SECURITY: ${isolation.sandbox.reason}`);
 }
 
-const main = withAdminWeb(app, join(here, "admin"), listen.allowedHosts);
+const main = withAdminWeb(app, join(here, "web"), listen.allowedHosts);
 const { server, url, bind } = await listenThebeHttp(main, {
   host: listen.host,
   port: listen.port,
@@ -54,7 +71,16 @@ const { server, url, bind } = await listenThebeHttp(main, {
 });
 console.log(`THEBE_LISTEN ${url} (${version}) bind=${bind}`);
 console.log(`THEBE_DOCS ${url}/docs`);
-console.log(`THEBE_WEB ${url}/admin/`);
+console.log(`THEBE_WEB ${url}/web/`);
+const web = listen.webPort
+  ? await listenThebeHttp(
+      withWebFrontDoor(app, join(here, "web"), listen.allowedHosts),
+      { host: listen.host, port: listen.webPort }
+    )
+  : undefined;
+if (web) {
+  console.log(`THEBE_WEB_LISTEN ${web.url}/ bind=${web.bind}`);
+}
 const gateway = listen.mcpPort
   ? await listenThebeHttp(createMcpOnlyHandler(app), {
       host: listen.mcpHost,
@@ -89,8 +115,9 @@ const shutdown = (signal: string) => {
   console.error(`received ${signal}; draining`);
   const force = setTimeout(() => process.exit(1), 8_000);
   force.unref?.();
-  void drainThebeHttpServer(server, () => agent.quiesce())
+  void drainThebeHttpServer(server, () => quiesce())
     .catch(() => {})
+    .finally(() => web?.server.close())
     .finally(() => gateway?.server.close())
     .finally(async () => {
       // Requests have drained. Close the OS-sandbox proxies so they do not
@@ -102,3 +129,30 @@ const shutdown = (signal: string) => {
 };
 process.on("SIGTERM", () => shutdown("SIGTERM"));
 process.on("SIGINT", () => shutdown("SIGINT"));
+
+restartCallback = async () => {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.error(`restarting Core (mode=${restartMode})...`);
+  const force = setTimeout(() => process.exit(1), 8_000);
+  force.unref?.();
+  try {
+    await drainThebeHttpServer(server, () => quiesce());
+  } catch {
+    // ignore drain error on restart
+  }
+  web?.server.close();
+  gateway?.server.close();
+  await disposeSandboxVms().catch(() => {});
+  clearTimeout(force);
+  if (restartMode === "respawn") {
+    const child = spawn(process.execPath, process.argv.slice(1), {
+      cwd: process.cwd(),
+      env: process.env,
+      detached: true,
+      stdio: "ignore",
+    });
+    child.unref();
+  }
+  process.exit(0);
+};

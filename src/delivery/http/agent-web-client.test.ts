@@ -1,17 +1,27 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   AgentResponseError,
+  auditQueryString,
   connectionError,
+  createAgentClient,
   createSseParser,
   normalizeTranscript,
   sendError,
-} from "../../../web/agent-client.js";
-import { sanitizeUrl, toMdAst } from "../../../web/chat-demo/markdown/parse.ts";
+} from "../../../web/lib/agent-client.ts";
+import {
+  decisionTitle,
+  matchedRuleTexts,
+  parsePolicyModel,
+  pendingDecisions,
+  policyModelChoice,
+  type DecisionView,
+} from "../../../web/lib/decision-inbox.ts";
+import { sanitizeUrl, toMdAst } from "../../../web/chat/markdown/parse.ts";
 import {
   buildPromptFilePayload,
   resolveSupportedMediaType,
-} from "../../../web/chat-demo/chatInput/attachments.ts";
-import { splitFollowUps } from "../../../web/chat-demo/messages/followUps.ts";
+} from "../../../web/chat/lib/attachments.ts";
+import { splitFollowUps } from "../../../web/chat/lib/followUps.ts";
 
 describe("agent-web client helpers", () => {
   it("parses incremental SSE frames across splits, CRLF, comments, and malformed JSON", () => {
@@ -362,5 +372,432 @@ describe("agent-web client helpers", () => {
       mediaType: "image/png",
       data: "iVBORw==",
     });
+  });
+});
+
+describe("agent-web Ticket workbench client", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("reads running sessions and toggles background scheduling", async () => {
+    const calls: Array<{ path: string; method?: string }> = [];
+    vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+      calls.push({ path: String(path), method: init?.method });
+      return new Response(JSON.stringify({ sessions: [], ok: true }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    });
+    const client = createAgentClient("test-token");
+
+    await client.getRunningSessions();
+    await client.quiesceSystem();
+    await client.unquiesceSystem();
+
+    expect(calls).toEqual([
+      { path: "/v1/agent/running", method: "GET" },
+      { path: "/v1/system/quiesce", method: "POST" },
+      { path: "/v1/system/unquiesce", method: "POST" },
+    ]);
+    client.close();
+  });
+
+  it("builds audit queries from only the set filters", () => {
+    expect(auditQueryString()).toBe("");
+    expect(
+      auditQueryString({
+        limit: 50,
+        result: "denied",
+        method: "  /v1/tickets  ",
+        identity: "",
+        sessionId: "s1",
+      })
+    ).toBe("?limit=50&sessionId=s1&method=%2Fv1%2Ftickets&result=denied");
+  });
+
+  it("reads audit pages and single records from the audit routes", async () => {
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", async (path: string) => {
+      calls.push(String(path));
+      const body = String(path).includes("/v1/audit/")
+        ? { id: "a1", method: "/v1/tickets" }
+        : { entries: [], nextCursor: "7" };
+      return new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    });
+    const client = createAgentClient("test-token");
+
+    expect(await client.listAudit({ limit: 50, result: "ok" })).toEqual({
+      entries: [],
+      nextCursor: "7",
+    });
+    expect(await client.getAudit("a1")).toEqual({
+      id: "a1",
+      method: "/v1/tickets",
+    });
+    expect(calls).toEqual(["/v1/audit?limit=50&result=ok", "/v1/audit/a1"]);
+    client.close();
+  });
+
+  function sseResponse(frames: string): Response {
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode(frames));
+        controller.close();
+      },
+    });
+    return new Response(body, {
+      status: 200,
+      headers: { "content-type": "text/event-stream" },
+    });
+  }
+
+  it("follows the Ticket log and stops when the Ticket completes", async () => {
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", async (path: string) => {
+      calls.push(String(path));
+      return sseResponse(
+        [
+          'id: 3\nevent: ticket_iteration\ndata: {"type":"ticket_iteration","ticketId":"t1","iteration":2,"maxIterations":5}\n\n',
+          'id: 4\nevent: ticket_completed\ndata: {"type":"ticket_completed","ticketId":"t1","status":"succeeded","summary":"done"}\n\n',
+        ].join("")
+      );
+    });
+    const client = createAgentClient("test-token");
+    const events: Array<Record<string, unknown>> = [];
+
+    await client.streamTicketLog(
+      "t1",
+      0,
+      (event) => events.push(event),
+      new AbortController().signal
+    );
+
+    expect(calls).toEqual(["/v1/tickets/t1/log?follow=true&after=0"]);
+    expect(events.map((event) => event.type)).toEqual([
+      "ticket_iteration",
+      "ticket_completed",
+    ]);
+    client.close();
+  });
+
+  it("reconnects from the last sequence after a dropped stream", async () => {
+    const calls: string[] = [];
+    let responses = 0;
+    vi.stubGlobal("fetch", async (path: string) => {
+      calls.push(String(path));
+      responses += 1;
+      return responses === 1
+        ? sseResponse(
+            'id: 7\nevent: ticket_iteration\ndata: {"type":"ticket_iteration","ticketId":"t1"}\n\n'
+          )
+        : sseResponse(
+            'id: 8\nevent: ticket_completed\ndata: {"type":"ticket_completed","ticketId":"t1"}\n\n'
+          );
+    });
+    const client = createAgentClient("test-token");
+    const events: Array<Record<string, unknown>> = [];
+
+    await client.streamTicketLog(
+      "t1",
+      0,
+      (event) => events.push(event),
+      new AbortController().signal
+    );
+
+    expect(calls).toEqual([
+      "/v1/tickets/t1/log?follow=true&after=0",
+      "/v1/tickets/t1/log?follow=true&after=8",
+    ]);
+    expect(events.map((event) => event.type)).toEqual([
+      "ticket_iteration",
+      "ticket_completed",
+    ]);
+    client.close();
+  });
+
+  it("keeps only positive, undismissed Decisions as pending", () => {
+    const base = {
+      reason: "Container stopped",
+      at: "2026-12-05T00:00:00.000Z",
+      outcome: "ignore",
+    };
+    const decisions: DecisionView[] = [
+      { ...base, id: "pending", candidate: true },
+      { ...base, id: "dismissed", candidate: true, dismissed: true },
+      { ...base, id: "not-candidate", candidate: false },
+    ];
+
+    expect(pendingDecisions(decisions).map((item) => item.id)).toEqual([
+      "pending",
+    ]);
+  });
+
+  it("prefers a Decision's intent and reads its matched rule text", () => {
+    expect(
+      decisionTitle({
+        id: "d1",
+        intent: "Restart the media server",
+        reason: "It stopped",
+        at: "2026-12-05T00:00:00.000Z",
+        outcome: "ignore",
+      })
+    ).toBe("Restart the media server");
+    expect(
+      decisionTitle({
+        id: "d2",
+        reason: "It stopped",
+        at: "2026-12-05T00:00:00.000Z",
+        outcome: "ignore",
+      })
+    ).toBe("It stopped");
+    expect(
+      matchedRuleTexts({
+        id: "d3",
+        reason: "It stopped",
+        at: "2026-12-05T00:00:00.000Z",
+        outcome: "ignore",
+        matchedRules: [
+          { id: "r1", text: "  restart media servers  " },
+          { id: "r2", text: "   " },
+        ],
+      })
+    ).toEqual(["restart media servers"]);
+  });
+
+  it("round-trips the policy model choice and treats default as Core's model", () => {
+    expect(parsePolicyModel("default")).toBeNull();
+    expect(parsePolicyModel("")).toBeNull();
+    expect(parsePolicyModel("noseparator")).toBeNull();
+    expect(parsePolicyModel("deepseek/")).toBeNull();
+    expect(parsePolicyModel("deepseek/deepseek-chat")).toEqual({
+      providerId: "deepseek",
+      modelId: "deepseek-chat",
+    });
+    expect(
+      policyModelChoice({ providerId: "deepseek", modelId: "deepseek-chat" })
+    ).toBe("deepseek/deepseek-chat");
+    expect(policyModelChoice()).toBe("default");
+  });
+
+  it("reads an Artifact by id from the content route", async () => {
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", async (path: string) => {
+      calls.push(String(path));
+      return new Response(
+        JSON.stringify({
+          artifact: { artifactId: "a1", title: "Goal report" },
+          content: "Everything passed.",
+        }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    });
+    const client = createAgentClient("test-token");
+
+    const result = await client.getArtifactContent("a1");
+
+    expect(calls).toEqual(["/v1/artifacts/a1/content"]);
+    expect(result).toEqual({
+      artifact: { artifactId: "a1", title: "Goal report" },
+      content: "Everything passed.",
+    });
+    client.close();
+  });
+
+  it("lists capabilities and diagnoses a container by resource id", async () => {
+    const calls: Array<{ path: string; method?: string; body?: string }> = [];
+    vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+      calls.push({
+        path: String(path),
+        method: init?.method,
+        body: typeof init?.body === "string" ? init.body : undefined,
+      });
+      const body = String(path).startsWith("/v1/diagnosis/")
+        ? { runId: "d1", status: "completed" }
+        : { capabilities: [], runId: "d1" };
+      return new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    });
+    const client = createAgentClient("test-token");
+
+    await client.listCapabilities();
+    await client.diagnoseContainer("ctr-emby", {
+      name: "emby",
+      provider: "arcane",
+      question: "  Why is it unhealthy?  ",
+    });
+    await client.diagnoseContainer("ctr-raw");
+    await client.getDiagnosis("d1");
+
+    expect(calls).toEqual([
+      { path: "/v1/capabilities", method: "GET", body: undefined },
+      {
+        path: "/v1/diagnosis",
+        method: "POST",
+        body: JSON.stringify({
+          resource: {
+            kind: "container",
+            id: "ctr-emby",
+            name: "emby",
+            provider: "arcane",
+          },
+          question: "Why is it unhealthy?",
+        }),
+      },
+      {
+        path: "/v1/diagnosis",
+        method: "POST",
+        body: JSON.stringify({
+          resource: { kind: "container", id: "ctr-raw", provider: "unknown" },
+        }),
+      },
+      { path: "/v1/diagnosis/d1", method: "GET", body: undefined },
+    ]);
+    client.close();
+  });
+
+  it("submits a diagnosis recommendation as an explicitly approved action", async () => {
+    const calls: Array<{ path: string; body?: string }> = [];
+    vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+      calls.push({
+        path: String(path),
+        body: typeof init?.body === "string" ? init.body : undefined,
+      });
+      return new Response(
+        JSON.stringify({ action: { status: "completed", id: "r1" } }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    });
+    const client = createAgentClient("test-token");
+
+    await client.runApprovedAction({
+      actionId: "container_restart",
+      resource: { kind: "container", id: "ctr-1", provider: "arcane" },
+      diagnosisRunId: "d1",
+      idempotencyKey: "web-1",
+    });
+
+    expect(calls).toEqual([
+      {
+        path: "/v1/action",
+        body: JSON.stringify({
+          actionId: "container_restart",
+          resource: { kind: "container", id: "ctr-1", provider: "arcane" },
+          diagnosisRunId: "d1",
+          idempotencyKey: "web-1",
+          approval: { approved: true, client: "web" },
+        }),
+      },
+    ]);
+    client.close();
+  });
+
+  it("calls integrations, security, skill directory, capability invoke, downloads, and personal routes", async () => {
+    const calls: Array<{ path: string; method: string; body?: string }> = [];
+    vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+      calls.push({
+        path: String(path),
+        method: init?.method ?? "GET",
+        body: typeof init?.body === "string" ? init.body : undefined,
+      });
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    });
+    const client = createAgentClient("test-token");
+
+    await client.getIntegrationsSettings();
+    await client.putIntegrationsSettings({ revision: "r1", services: {} });
+    await client.testIntegration("prowlarr");
+    await client.getSecuritySettings();
+    await client.reapIdleSessions();
+    await client.searchSkillDirectory("docker", 10);
+    await client.installRemoteSkill({ source: "owner/repo", name: "docker" });
+    await client.invokeCapability("containers/list", {
+      arguments: { all: true },
+      mode: "direct",
+    });
+    await client.listCapabilityRuns();
+    await client.listDownloads({
+      filter: "downloading",
+      engine: "qbittorrent",
+    });
+    await client.addDownload({ urls: ["magnet:?xt=urn:btih:1"] });
+    await client.pauseDownload("h1");
+    await client.resumeDownload("h1");
+    await client.removeDownload("h1", true);
+    await client.searchResources({ q: "dune", source: "prowlarr" });
+    await client.getPersonalStatus();
+
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
+      "GET /v1/settings/integrations",
+      "PUT /v1/settings/integrations",
+      "POST /v1/settings/integrations/test",
+      "GET /v1/settings/security",
+      "POST /v1/system/reap",
+      "GET /v1/skills/directory?q=docker&limit=10",
+      "POST /v1/skills/directory/install",
+      "POST /v1/capabilities/containers/list/invoke",
+      "GET /v1/capabilities/runs",
+      "GET /v1/downloads?filter=downloading&engine=qbittorrent",
+      "POST /v1/downloads",
+      "POST /v1/downloads/h1/pause",
+      "POST /v1/downloads/h1/resume",
+      "DELETE /v1/downloads/h1?deleteFiles=true",
+      "GET /v1/resources/search?q=dune&source=prowlarr",
+      "GET /v1/personal/status",
+    ]);
+    client.close();
+  });
+
+  it("calls system restart, plugins, files, and session bash routes", async () => {
+    const calls: Array<{ path: string; method: string; body?: string }> = [];
+    vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+      calls.push({
+        path: String(path),
+        method: init?.method ?? "GET",
+        body: typeof init?.body === "string" ? init.body : undefined,
+      });
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    });
+    const client = createAgentClient("test-token");
+
+    await client.restartSystem();
+    await client.getPlugins();
+    await client.setBuiltinPlugin("nas-codemode", true);
+    await client.installCommunityPlugin("npm:@earendil-works/pi-octop", "user");
+    await client.removeCommunityPlugin("npm:@earendil-works/pi-octop", "user");
+    await client.updateCommunityPlugins();
+    await client.listFileBackends();
+    await client.listFiles({ backend: "outputs", path: "/" });
+    await client.readFileText("/presentations/a.html", "outputs");
+    await client.mkdirFiles("/reports", "outputs");
+    await client.removeFiles("/reports", ["a.txt"], "outputs", true);
+    await client.runSessionBash("s-1", "uptime");
+
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
+      "POST /v1/system/restart",
+      "GET /v1/plugins",
+      "PATCH /v1/plugins/builtin/nas-codemode",
+      "POST /v1/plugins/install",
+      "DELETE /v1/plugins/packages",
+      "POST /v1/plugins/update",
+      "GET /v1/files/backends",
+      "GET /v1/files/list?backend=outputs&path=%2F",
+      "GET /v1/files/read?backend=outputs&path=%2Fpresentations%2Fa.html",
+      "POST /v1/files/mkdir",
+      "DELETE /v1/files",
+      "POST /v1/session/s-1/bash",
+    ]);
+    client.close();
   });
 });

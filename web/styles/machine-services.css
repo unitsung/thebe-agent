@@ -1,0 +1,362 @@
+.machine-services .machine-service {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.machine-services .machine-service + .machine-service {
+  padding-top: 14px;
+  border-top: 1px solid var(--semi-color-border);
+}
+
+.machine-service-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.machine-service-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  margin: 0;
+  font-size: 13px;
+}
+
+.machine-service-meta > div {
+  display: flex;
+  gap: 8px;
+}
+
+.machine-service-meta dt {
+  color: var(--semi-color-text-2);
+}
+
+.machine-service-meta dd {
+  margin: 0;
+}
+
+.machine-service details > ul {
+  margin: 6px 0;
+  padding-inline-start: 22px;
+}
+
+.machine-services .capability-list {
+  display: grid;
+  gap: 12px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.machine-services .capability-list > li {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.machine-services .capability-list > li + li {
+  padding-top: 12px;
+  border-top: 1px solid var(--semi-color-border);
+}
+
+.machine-services .capability-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.machine-services .capability-id {
+  font-size: 12px;
+  color: var(--semi-color-text-2);
+  overflow-wrap: anywhere;
+}
+
+/* Container operations ----------------------------------------------------- */
+
+.machine-services .ms-ops-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.machine-services .ms-ops {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.machine-services .ms-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+}
+
+.machine-services .ms-stats {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.machine-services .ms-stat {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 5px 11px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 999px;
+  background: var(--semi-color-fill-0);
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.machine-services .ms-stat-value {
+  color: var(--semi-color-text-0);
+  font-size: 14px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.machine-services .ms-stat-dot {
+  align-self: center;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--semi-color-text-3);
+}
+
+.machine-services .ms-stat.is-running .ms-stat-dot {
+  background: var(--semi-color-success);
+}
+
+.machine-services .ms-stat.is-paused .ms-stat-dot {
+  background: var(--semi-color-warning);
+}
+
+.machine-services .ms-stat.is-stopped .ms-stat-dot {
+  background: var(--semi-color-text-3);
+}
+
+.machine-services .ms-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+  gap: 12px;
+  min-width: 0;
+}
+
+.machine-services .ms-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  height: 100%;
+  padding: 14px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 14px;
+  background: var(--semi-color-bg-0);
+  transition:
+    border-color 140ms ease,
+    box-shadow 140ms ease,
+    transform 140ms ease;
+}
+
+.machine-services .ms-card:hover {
+  border-color: color-mix(
+    in srgb,
+    var(--semi-color-text-2) 30%,
+    var(--semi-color-border)
+  );
+  box-shadow: 0 8px 20px rgba(16, 24, 40, 0.06);
+  transform: translateY(-1px);
+}
+
+.machine-services .ms-card:focus-within {
+  border-color: color-mix(
+    in srgb,
+    var(--semi-color-primary) 45%,
+    var(--semi-color-border)
+  );
+}
+
+.machine-services .ms-card :focus-visible {
+  outline: 2px solid var(--semi-color-primary);
+  outline-offset: 2px;
+}
+
+.machine-services .ms-card-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+
+.machine-services .ms-card-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 42px;
+  height: 42px;
+  border-radius: 13px;
+  box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.08);
+}
+
+.machine-services .ms-card-icon svg {
+  display: block;
+}
+
+.machine-services .ms-card-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.machine-services .ms-card-name.semi-typography {
+  font-size: 14px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.machine-services .ms-card-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  min-width: 0;
+}
+
+.machine-services .ms-card-status .semi-tag {
+  margin: 0;
+}
+
+.machine-services .ms-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--semi-color-text-3);
+}
+
+.machine-services .ms-dot.is-running {
+  background: var(--semi-color-success);
+}
+
+.machine-services .ms-dot.is-paused {
+  background: var(--semi-color-warning);
+}
+
+.machine-services .ms-dot.is-stopped {
+  background: var(--semi-color-text-3);
+}
+
+.machine-services .ms-dot.is-dead {
+  background: var(--semi-color-danger);
+}
+
+.machine-services .ms-card-health {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.machine-services .ms-card-health .ms-dot {
+  width: 6px;
+  height: 6px;
+}
+
+.machine-services .ms-card-health.is-healthy .ms-dot {
+  background: var(--semi-color-success);
+}
+
+.machine-services .ms-card-health.is-unhealthy .ms-dot {
+  background: var(--semi-color-danger);
+}
+
+.machine-services .ms-card-health.is-transitional .ms-dot {
+  background: var(--semi-color-warning);
+}
+
+.machine-services .ms-card-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.machine-services .ms-card-image {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--semi-color-text-2);
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 12px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.machine-services .ms-card-run-status {
+  overflow: hidden;
+  color: var(--semi-color-text-3);
+  font-size: 12px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.machine-services .ms-card-stats {
+  align-self: flex-start;
+  margin-top: 2px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--semi-color-fill-0);
+  color: var(--semi-color-text-1);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.machine-services .ms-card-actions {
+  margin-top: auto;
+  padding-top: 2px;
+}
+
+.ms-log-view {
+  max-height: 60vh;
+  margin: 0;
+  padding: 12px;
+  overflow: auto;
+  border-radius: 8px;
+  background: #0b1120;
+  color: #e2e8f0;
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .machine-services .ms-card {
+    transition: none;
+  }
+
+  .machine-services .ms-card:hover {
+    transform: none;
+  }
+}

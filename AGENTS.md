@@ -31,6 +31,27 @@ Always use Context7 when library/API documentation, code generation, setup, or c
 
 Keep entry points thin. Put related implementation and its test in the same feature folder. Prefer moving dead or duplicated code into one authoritative module over adding a compatibility layer with no callers.
 
+## Web client and phone layout
+
+Every `web/` page must stay usable on a phone; desktop windows and the mobile
+shell render the same apps. Check each change at 375×812 with touch input, not
+only in a wide desktop window.
+
+- Use the `700px` breakpoint shared by `MobileShell`, `chat.css`, and the module
+  CSS files. Sidebars, rails, and tool panels collapse to overlay drawers
+  instead of shrinking the primary pane.
+- Touch targets are at least 40×40 px (44 px for primary actions); inputs that
+  can receive focus use `font-size: 16px` to stop iOS zoom, and textareas stay
+  reachable while the software keyboard is open.
+- Never rely on hover: `:hover` enhancements get an always-visible touch
+  equivalent, row actions included. Drag-and-drop always has a tap alternative
+  (`+` button, menu item).
+- Adapt per app, not just globally: chat keeps a bottom composer with safe-area
+  padding, the Supervisor rail is a drawer, media grids reflow to one column,
+  tables scroll horizontally or switch to cards.
+- Verify touch behavior in the browser at a phone viewport and report the
+  viewport used; desktop-only verification does not cover the phone layout.
+
 ## Runtime and safety invariants
 
 - Do not import Pi SDK implementation types outside `src/adapters/pi/`.

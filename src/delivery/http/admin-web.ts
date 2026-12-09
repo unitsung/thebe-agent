@@ -27,12 +27,42 @@ export function withAdminWeb(
   assetsDir: string,
   allowedHosts: Iterable<string>
 ): ReturnType<typeof createThebeHttpHandler> {
+  return createWebHandler(api, assetsDir, allowedHosts, false);
+}
+
+/**
+ * A dedicated web port: `/` opens the browser shell, so the port itself is the
+ * entry point. API routes are forwarded unchanged, keeping the shell's
+ * same-origin `/v1` calls working.
+ */
+export function withWebFrontDoor(
+  api: ReturnType<typeof createThebeHttpHandler>,
+  assetsDir: string,
+  allowedHosts: Iterable<string>
+): ReturnType<typeof createThebeHttpHandler> {
+  return createWebHandler(api, assetsDir, allowedHosts, true);
+}
+
+function createWebHandler(
+  api: ReturnType<typeof createThebeHttpHandler>,
+  assetsDir: string,
+  allowedHosts: Iterable<string>,
+  frontDoor: boolean
+): ReturnType<typeof createThebeHttpHandler> {
   const hosts = new Set(allowedHosts);
   return {
     async handle(request) {
       const url = new URL(request.url);
       const path = url.pathname;
-      if (path !== "/admin" && !path.startsWith("/admin/")) {
+      if (frontDoor && path === "/") {
+        return new Response(null, {
+          status: 308,
+          headers: { location: `/web/${url.search}` },
+        });
+      }
+      const isWeb = path === "/web" || path.startsWith("/web/");
+      const isLegacyAdmin = path === "/admin" || path.startsWith("/admin/");
+      if (!isWeb && !isLegacyAdmin) {
         return api.handle(request);
       }
       if (!requestHostAllowed(request.headers.get("host") ?? url.host, hosts)) {
@@ -44,15 +74,23 @@ export function withAdminWeb(
           headers: { allow: "GET, HEAD" },
         });
       }
-      if (path === "/admin") {
+      if (isLegacyAdmin) {
+        // Old bookmarks and docs keep working: every /admin path moves to /web.
+        const rest = path === "/admin" ? "/" : path.slice("/admin".length);
         return new Response(null, {
           status: 308,
-          headers: { location: "/admin/" },
+          headers: { location: `/web${rest}${url.search}` },
+        });
+      }
+      if (path === "/web") {
+        return new Response(null, {
+          status: 308,
+          headers: { location: `/web/${url.search}` },
         });
       }
 
-      const entryPage = path === "/admin/";
-      const filePath = entryPage ? "index.html" : path.slice("/admin/".length);
+      const entryPage = path === "/web/";
+      const filePath = entryPage ? "index.html" : path.slice("/web/".length);
       if (
         !entryPage &&
         (filePath.includes("..") ||

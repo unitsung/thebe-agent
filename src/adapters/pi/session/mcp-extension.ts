@@ -48,6 +48,7 @@ export function toPiMcpConfig(servers: readonly RuntimeMcpServer[]) {
         enabled: server.enabled,
         ...(server.description ? { description: server.description } : {}),
         ...(server.exposure ? { exposure: server.exposure } : {}),
+        ...(server.protocol ? { protocol: server.protocol } : {}),
       },
     })),
     errors: [] as string[],

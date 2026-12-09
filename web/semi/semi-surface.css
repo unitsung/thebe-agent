@@ -9,6 +9,10 @@
   line-height: 1.5;
 }
 
+svg.semi-lucide-icon {
+  fill: none;
+}
+
 .semi-surface .semi-descriptions table {
   width: 100%;
   table-layout: fixed;
@@ -27,6 +31,15 @@
   gap: 14px;
   overflow: auto;
   padding: 18px 20px 28px;
+}
+
+/*
+ * The panel is a flex column. Without this, a Card (overflow: hidden) is
+ * allowed to shrink below its content and clip it instead of letting the
+ * panel scroll, so long Ticket details become unreachable.
+ */
+.semi-surface.panel-scroll > * {
+  flex-shrink: 0;
 }
 
 .semi-surface .panel-heading {

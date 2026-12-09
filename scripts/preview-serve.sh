@@ -10,6 +10,7 @@ done
 export THEBE_RUNTIME=pi
 export THEBE_HOST=127.0.0.1
 export THEBE_PORT=18787
+export THEBE_WEB_PORT=18789
 export THEBE_TOKEN=1234
 export THEBE_AGENT_DIR="$tmp/agent"
 export THEBE_SESSION_DIR="$tmp/sessions"

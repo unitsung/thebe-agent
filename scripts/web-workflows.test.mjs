@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createThebeApp } from "../src/app/create.ts";
 import { createFakeRuntime } from "../src/testing/runtime/index.ts";
-import { createAgentClient } from "../web/agent-client.js";
+import { createAgentClient } from "../web/lib/agent-client.ts";
 
 const fixtures = [];
 
@@ -250,7 +250,7 @@ describe("Agent Web workflows through Core HTTP", () => {
 
 it("preserves the configured model when changing a schedule title", async () => {
   const { buildInput, formFromSchedule } =
-    await import("../web/schedule-form.js");
+    await import("../web/lib/schedule-form.ts");
   const form = formFromSchedule({
     title: "Original",
     goal: "Inspect the library",

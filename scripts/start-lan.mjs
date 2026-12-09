@@ -85,6 +85,7 @@ export function resolveLanConfig({
     envValue("THEBE_LAN_IP", env, localEnv) ?? addresses[0] ?? "127.0.0.1";
   const host = envValue("THEBE_HOST", env, localEnv) ?? "0.0.0.0";
   const port = envValue("THEBE_PORT", env, localEnv) ?? "8787";
+  const webPort = envValue("THEBE_WEB_PORT", env, localEnv) ?? "8789";
   const configuredHosts = envValue("THEBE_ALLOWED_HOSTS", env, localEnv);
   const discoveredHosts = [...new Set([...addresses, advertisedHost])];
   const allowedHosts =
@@ -95,6 +96,7 @@ export function resolveLanConfig({
     advertisedHost,
     host,
     port,
+    webPort,
     allowedHosts,
     token,
     generatedToken: existingToken === undefined,
@@ -132,6 +134,7 @@ function startServer(config) {
       ...process.env,
       THEBE_HOST: config.host,
       THEBE_PORT: config.port,
+      THEBE_WEB_PORT: config.webPort,
       THEBE_ALLOWED_HOSTS: config.allowedHosts,
       THEBE_TOKEN: config.token,
     },
@@ -154,7 +157,9 @@ export function run() {
     );
   }
   const baseURL = "http://" + config.advertisedHost + ":" + config.port;
+  const webURL = "http://" + config.advertisedHost + ":" + config.webPort;
   console.log("Thebe Core LAN: " + baseURL);
+  console.log("Thebe Web:      " + webURL + "/");
   console.log("API docs:       " + baseURL + "/docs");
   console.log("Allowed hosts:  " + config.allowedHosts);
   console.log("UI token:       " + config.token);

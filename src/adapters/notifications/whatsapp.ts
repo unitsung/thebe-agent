@@ -26,7 +26,7 @@ export function createWhatsAppNotificationAdapter(options: {
   timeoutMs?: number;
 }): NotificationAdapter {
   const send = options.fetch ?? fetch;
-  const version = options.apiVersion?.trim() || "v20.0";
+  const version = options.apiVersion?.trim() || "v26.0";
   return {
     id: "whatsapp",
     capabilities: { proactive: true, markdown: false, maxTextLength: MAX_TEXT },

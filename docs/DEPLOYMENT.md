@@ -143,6 +143,7 @@ enable it by default. This never pushes.
 | `THEBE_HOST`                                                                       | container: `0.0.0.0`     | Bind address; default `127.0.0.1`                                                                                                                                                                                   |
 | `THEBE_MCP_PORT` / `THEBE_MCP_HOST`                                                | no (off)                 | A second listener for `/mcp` and, when OAuth is enabled, its public protocol endpoints (`/v1`, `/openapi.json`, `/docs` answer `404`). Expose this one, not `THEBE_PORT`; `THEBE_MCP_HOST` defaults to `THEBE_HOST` |
 | `THEBE_PORT`                                                                       | no (8787)                | Bind port                                                                                                                                                                                                           |
+| `THEBE_WEB_PORT`                                                                   | no (off)                 | A dedicated listener where `/` opens the browser shell and API routes are forwarded on the same origin. `npm run start:lan` enables it on 8789 so the API and the Web UI use separate ports                         |
 | `THEBE_ALLOWED_HOSTS`                                                              | no                       | Extra Host-header names. Loopback, private addresses, `.local`, and Tailscale `.ts.net` names are trusted automatically; `*` accepts any Host (disables the DNS-rebinding check)                                    |
 | `THEBE_WORKSPACE_DIR`                                                              | container: `/workspace`  | Core file-tool authorization boundary. Runtime processes also see the writable `/data` mount; see §5.                                                                                                               |
 | `THEBE_CONFIG_DIR`, `THEBE_AGENT_DIR`, `THEBE_AGENT_STORE_DIR`, `THEBE_OUTPUT_DIR` | container: under `/data` | Durable state locations                                                                                                                                                                                             |
@@ -157,12 +158,16 @@ Request contract (verified by `scripts/smoke.mjs`):
 
 ```text
 /docs, /openapi.json, /swagger   readable without the token
-/admin/ and its static assets   readable on the main listener, on an allowed host
+/web/ and its static assets   readable on the main listener, on an allowed host
 every other route                401 without X-Thebe-Token (or Authorization: Bearer)
 mutating routes                  403 when the Host header is not allowlisted
 ```
 
-Open `/admin/` on the main Agent listener and enter the Agent token. The
+With `THEBE_WEB_PORT` set, a second listener on that port redirects `/` to the
+browser shell, serves `/web/` assets, and forwards every other path to the same
+Agent API, so the shell connects to `http://<host>:<WEB_PORT>/web/`.
+
+Open `/web/` on the main Agent listener (or the bare `THEBE_WEB_PORT` origin) and enter the Agent token. The
 browser keeps it in memory until you disconnect or reload. Chat opens the same
 Main Session used by other Thebe clients. Doctor reads the instance status and
 isolation report. Use an HTTPS origin when connecting from another device.

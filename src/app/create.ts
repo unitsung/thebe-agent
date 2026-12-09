@@ -80,6 +80,17 @@ export type ThebeAppSend = ThebeAppPrompt;
 export function createThebeApp(options: {
   runtime: AgentRuntime;
   provider: ContainerInfoProvider;
+  /** Reads history owned by a runtime other than the active one; see `CreateThebeAgentOptions`. */
+  foreignSessionMessages?: import("../agent/interface.ts").CreateThebeAgentOptions["foreignSessionMessages"];
+  /** Next-start runtime preference; absent when the host does not persist one. */
+  runtimeSettings?: import("./runtime-settings.ts").RuntimeSettings;
+  onRestart?: () => Promise<void> | void;
+  restartMode?: "respawn" | "exit";
+  extraTools?: () => import("../agent/runtime/interface.ts").CustomToolDefinition[];
+  plugins?: import("./plugins-service.ts").PluginsService;
+  files?: import("./files-service.ts").FilesService;
+  homelab?: () => import("../agent/capabilities/homelab.ts").HomelabProviders;
+  homelabService?: import("./homelab-service.ts").HomelabService;
   version?: string;
   token?:
     | string
@@ -462,6 +473,7 @@ export function createThebeApp(options: {
     },
     runtime: options.runtime,
     provider: options.provider,
+    foreignSessionMessages: options.foreignSessionMessages,
     auditPath: options.auditPath,
     agentStoreDir: options.agentStoreDir,
     sources: options.sources,
@@ -494,6 +506,8 @@ export function createThebeApp(options: {
     settingsStore: options.settingsStore,
     memoryStore: options.memoryStore,
     artifactStore: options.artifactStore,
+    extraTools: options.extraTools,
+    homelab: options.homelab,
     strmRepairProvider: options.strmRepairProvider,
     navidrome: options.navidrome,
     pipeline: options.pipeline,
@@ -624,6 +638,12 @@ export function createThebeApp(options: {
     version: options.version ?? "0.1.0",
     token: options.token,
     agent,
+    runtimeSettings: options.runtimeSettings,
+    onRestart: options.onRestart,
+    restartMode: options.restartMode,
+    plugins: options.plugins,
+    files: options.files,
+    homelab: options.homelabService,
     allowedHosts: options.allowedHosts ?? resolveAllowedHosts("127.0.0.1"),
     deviceRegistry,
     pushIdentity:

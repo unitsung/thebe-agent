@@ -20,6 +20,15 @@ describe("Agent runtime selection", () => {
     );
   });
 
+  it("uses the persisted runtime when the environment does not decide", () => {
+    expect(selectRuntimeName({}, "pi")).toBe("pi");
+    expect(selectRuntimeName({ THEBE_RUNTIME: "dsh" }, "pi")).toBe("dsh");
+  });
+
+  it("fails closed on an unknown persisted runtime", () => {
+    expect(() => selectRuntimeName({}, "codex")).toThrow(/config\.json/);
+  });
+
   it("does not let Pi provider credentials redirect the default DSH runtime", () => {
     expect(
       selectRuntimeBootstrap("dsh", undefined, {

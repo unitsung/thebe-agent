@@ -7,18 +7,100 @@ All notable changes to Thebe Core are documented here. The format is based on
 
 ### Added
 
+- Rebuild the Web chat on assistant-ui primitives (`Thread`, `Composer`,
+  `ThreadList`, message parts, branching, queue, quote, dictation, speech,
+  feedback, and selection toolbar) with a shared external-store runtime for the
+  Chat and Supervisor surfaces.
+- Replace the **Superagent** app with **主管** (`Supervisor`): a resident
+  conversation on the main session beside an operations rail for Tickets,
+  candidate decisions, subagents, and schedules, plus a corner panel on the
+  desktop for the same conversation. Regular chat remains a separate
+  session-based path with its own history.
+- Add a dedicated Web port (`THEBE_WEB_PORT`): `/` opens the browser shell and
+  API routes stay same-origin, so the API and Web UI can run on separate ports.
+  `npm run start:lan` enables it on 8789 and prints the Web URL.
+- Add DSH (`0.2.3-alpha.4`) first-class feature parity: `tool-registry-ptc` (`run_code`), `dsh-office-kit` + `tool-document` + `skill-office` (`outputDirectory`), `@deepseek-ai/dsh-llm-pi-ai/provider` multi-provider routing, per-session `ThinkingLevel` (`reasoningEffort`), and `@deepseek-ai/dsh-official-bundles` catalog/toggle/install via `POST /v1/plugins/dsh/toggle` and `POST /v1/plugins/install`.
+- Add Pi (`^1.8.0`) Code Mode mode selection (`on` / `only` with `models: true`, `PATCH /v1/plugins/codemode-mode`), MCP `2026-07-28` protocol metadata, and real `DefaultPackageManager` community extension loading.
+- Replace custom Office/PPT generators with plugin-first official Office skill packs (`TencentCloud/Octop` `office-documents`, `anthropics/skills` `pptx`/`docx`/`xlsx`/`pdf`) one-click installable in **Plugins** alongside `GET /v1/files/download` binary download (100 MB cap) and Office-skill PPT delegation in **Supervisor**.
+- Add Octop Expert Library (`src/agent/subagents/expert-library.ts`: 79 Octop Market experts + 272 Octop subagent profiles + `~/.thebe/agents/` install/CRUD via `/v1/subagents/library*` & `/v1/subagents/profiles`) and Octop 16 MBTI Personas & Prompt Presets (`src/agent/settings/personas.ts`, `/v1/subagents/personas`) integrated into **Supervisor** and **General** settings.
+- Restore pruned Homelab & container lifecycle capabilities (`src/agent/capabilities/homelab.ts`, `src/adapters/homelab/infra.ts`, `src/app/homelab-service.ts`, `/v1/homelab/*`): container `start`/`stop`/`restart`, stats, logs, dangling image prune, Proxmox VE, Portainer stack control, Beszel, UniFi Network, Pi-hole / AdGuard Home DNS pause, `media_subtitle_tracks`, and `navidrome_lyrics_search`.
+- Add configurable event watcher and eval rate-limit persistence (`GET/PUT /v1/settings/sources`, `src/app/sources-config.ts`), background token budget & sources controls in **Policy** settings, Subagent detail & Report Reader modals in **Supervisor**, sandbox warning & 4096-byte counter in **General** settings, and complete English (`en.ts`) translations.
+
+- Upgrade `@earendil-works/pi-*` to `^1.8.0` and `@deepseek-ai/dsh-sdk-client` to
+  `0.2.3-alpha.4`; expose Pi Code Mode (`codemode` tool) on Pi sessions with custom
+  or MCP tools and report active runtime feature/version metadata in
+  `GET /v1/runtime`.
+- Add graceful Core restart (`POST /v1/system/restart` with drain & respawn/exit
+  modes) and **重启 Core** actions in Web Settings (Providers, Security,
+  Integrations).
+- Expand the **主管** (`Supervisor`) Web UI with NAS goal templates, Mandate
+  options, inline attention/permission/placement resolution, pause/resume/retry/stop/note
+  controls, live SSE execution log modal, Policy toggle, Eval candidates, and
+  subagent delegation.
+- Add **插件中心** (`GET /v1/plugins`, `GET /v1/plugins/search`, `PATCH /v1/plugins/builtin/{id}`,
+  `POST /v1/plugins/install`, `DELETE /v1/plugins/packages`,
+  `POST /v1/plugins/update`) with runtime capability switches (`nas-codemode`,
+  `dsh-ptc`, `dsh-office-kit`), recommended Office skills, and Pi `DefaultPackageManager`
+  community package install/search/runtime loading.
+- Add **文件与产物** (`GET /v1/files/backends`, `GET /v1/files/list`,
+  `GET /v1/files/read`, `GET /v1/files/download`, `POST /v1/files/mkdir`, `DELETE /v1/files`) for
+  browsing `outputs` (with sandboxed HTML preview) and mounted NAS storage
+  backends, plus **受控终端** (`POST /v1/session/{id}/bash`) and
+  `docs/NAS-AGENT-SCOPE.md`.
 - Open approval and delivery history, notification channels, and App devices
   from the Web notification center. Manage HTTPS pairing invitations, device
   tests, ticket subscriptions, and Relay revocation there.
 - Group container, MCP, OpenAPI, and storage services by machine and check them
   in the Web desktop.
 - Open subagent runs, Ticket details, and session tools in the Web desktop.
+- Open the Supervisor app to hand over a goal, watch its executors and
+  subagents, answer what needs a person, and read recent reports in one place.
+- Follow a Ticket's execution log live and open its final report Artifact from
+  the Web Ticket detail.
+- Review proactive suggestions and edit the watching policy (off, observe, or
+  auto) from the Web inbox.
+- Watch executor load in the Web Subagents app: queued and running counts, the
+  concurrency limit, running sessions, and a pause/resume control for background
+  work.
+- Hand the chat draft to a background Ticket from the Chat top bar, so long work
+  keeps running while the conversation stays free.
+- Mark a conversation blocked on an approval with an amber dot in the Chat
+  session list, so it stands out from one that is merely running.
+- Browse every homelab capability in the **机器与服务** app, with category,
+  permission, approval, and write badges, and search them by name.
+- Diagnose any listed container from **机器与服务** and read its status,
+  observations, and approval-gated recommendations without leaving the browser.
+- Ask a read-only expert from the main conversation with `subagent_ask`. Only
+  read-only profiles are accepted; the expert receives just the question, its
+  answer is bounded, and work that changes the server still goes through a
+  Ticket.
+- Run an approval-gated diagnosis recommendation, such as restarting a
+  container, from the diagnosis modal after a Semi confirmation, with its
+  receipt shown in place.
+- Persist service integrations (qBittorrent, aria2, Prowlarr, CloudSaver,
+  SearXNG, SQMusic, NetEase, AutoBangumi, QMediaSync, Quark Auto Save, Radarr,
+  Sonarr, Seerr, and generic OpenAPI services) in `config.json` via
+  `GET/PUT /v1/settings/integrations` and `POST /v1/settings/integrations/test`,
+  with redacted credential views and a new **服务集成** Settings tab.
+- Enrich Core Web Settings with **自主策略** (`Policy`), **安全与系统**
+  (`GET /v1/settings/security`, quiesce toggle, idle session reap), sandbox
+  network allow/deny domain lists, and read-only runtime parameters overview.
+- Add remote skill directory discovery and installation (`GET /v1/skills/directory`,
+  `POST /v1/skills/directory/install`) to the **技能与工具** Web app.
+- Expose direct non-approval-gated capability invocation forms and capability
+  run history in the **机器与服务** Web app.
+- Add the **下载与资源** Web app and `/v1/downloads` + `/v1/resources/search`
+  routes for qBittorrent/aria2/OpenList download management and Prowlarr /
+  CloudSaver / SQMusic search and queuing.
+- Add the **媒体与自用服务** Web app and `/v1/personal/*` routes for CloudSaver,
+  AutoBangumi, QMediaSync, Quark Auto Save, and Radarr/Sonarr/Seerr.
 
 - Serve the Thebe Agent desktop at `/admin/` in a macOS-style desktop shell (top system status bar with live host CPU/GPU/memory/network telemetry via `GET /v1/system/telemetry`, desktop app icons, non-fixed icon dock, and floating windows), including `deepseek-ai/chat-demo`-based AI Chat (multi-session sidebar with context menus, voice input, image/file uploads, follow-up suggestion chips, live SSE streaming, thinking and tool timelines, inline tool approvals), Tickets, Skills & MCP extensions, Health Check, and fully localized Semi Design Settings (general agent behavior and permission policy, notification delivery, shared push quiet hours and devices, modal-based IM channels and bindings, background token budget).
 
-- Animate floating windows like macOS. Opening scales a window in from 94%
-  with a small rise, closing scales it out, maximize and restore glide between
-  sizes, and minimize keeps its genie or scale effect into the dock icon.
+- Animate floating windows like macOS. Opening scales a window in from 90%
+  with a spring-like ease-out and no slide, closing scales it back out, and
+  maximize and restore glide between sizes with the same curve; minimize keeps
+  its genie or scale effect into the dock icon.
 
 - Add a notification center drawer to the status bar clock. It lists pending
   approvals with allow-once/deny actions, recent activity from `GET /v1/activity`
@@ -105,8 +187,47 @@ All notable changes to Thebe Core are documented here. The format is based on
 - Trigger fan-out now delivers matching events to every live subscribed Ticket
   with frozen recipient sets and fan-out retention aligned to Trigger retention.
 
+- View sessions created by the other runtime. History from Pi sessions stays
+  readable after switching to DeepSeek Harness (and vice versa); those sessions
+  open read-only, and prompting one returns `session_runtime_mismatch` instead
+  of resuming an empty transcript.
+- Switch the runtime in place from Settings → 模型提供商. The active runtime is
+  rebuilt and the choice persists as `runtime` in `~/.thebe/config.json`, with no
+  Core restart; `THEBE_RUNTIME` still takes precedence and disables live
+  switching.
+- The Chat welcome screen lists recent conversations, marking sessions from
+  another runtime as 只读, and empty sessions explain why nothing was read.
+- Redesign the Web usage panel around one daily background-token limit, a
+  used/remaining hero, and a 14-day history, with copy that explains normal chat
+  is not counted.
+- Redesign the notification drawer and launchpad, and apply consistent thin
+  scrollbars across Web windows, modals, and panes.
+- MCP extension arguments use a multi-line text area, and Ticket details replace
+  the list in place with a back action instead of a separate 关闭详情 link.
+- Turn Chat's session tools into a resizable in-window inspector panel beside
+  the conversation. Drag, arrow-key, or double-click its left edge to resize;
+  the width and collapsed sections are remembered, and the session tree scrolls
+  and filters by title or ID.
+- Shorten English app names (Notifications, Machines, Skills, Schedules,
+  Diagnostics) so desktop labels stay inside their icons, use a compact
+  menu-bar clock, localize list separators, and style the launchpad search as
+  dark glass instead of a default white input.
+
 ### Changed
 
+- Redesign the Web desktop shell: flat, paper-soft app icons without gradients, a calmer focus highlight for desktop and Dock icons, and five switchable built-in wallpapers in **设置 → 桌面与程序坞**.
+- Give the status bar and Dock one liquid-glass treatment with shared frost tokens, a top highlight, and a magnification that stays inside the Dock frame.
+- Add custom wallpapers in **设置 → 桌面与程序坞**: paste an image URL or upload a file (up to 1.5 MB, at most eight), persisted in this browser with fallback to the default when one is removed.
+- Restructure **设置** into a left category sidebar with a scrolling content pane, spaced form rows, and a narrow-screen sidebar so ten categories stay reachable on a phone.
+- Rebuild **插件中心** cards with real brand icons, a GitHub repository pill, and star-count or npm-version pills served by the new `GET /v1/plugins/repo-meta` route, which fetches GitHub and npm figures server-side with a ten-minute cache so the page CSP never blocks a third-party badge host.
+- Split **媒体与自用服务** into **影视媒体** (AutoBangumi, QMediaSync, 影视请求) and **网盘服务** (CloudSaver, Quark Auto Save).
+- Open **收件箱** on pending suggestions and recent decisions, with the watch policy moved into a collapsed **收件箱配置 · 观察策略** section at the bottom.
+- Show brand icons in **服务集成** service cards and group headers, with hashed glyph fallbacks for services without a brand mark, and add a clickable empty state for generic OpenAPI services.
+- Rebuild **机器与服务** container operations as a card grid with brand tiles, status and health dots, summary chips, and inline log/start/stop/restart actions.
+- Show **文件与产物** entries as a card grid with type icons, size, time, and hover actions for preview, download, and delete.
+- Use a compact single-line search field with a small submit control in **下载与资源** instead of a full-width search button.
+- Replace the Launchpad start panel with Spotlight search opened from the Dock search button (⌘K unchanged), and rebuild the pinned-apps settings list with Semi List rows, drag reordering, and up/down controls.
+- Rebuild the Web notification center drawer and **审计日志** app with Semi Design lists, tables, and a record detail sheet, and rebuild **技能与工具** and **插件中心** around card-based catalogs.
 - Consolidate over-fragmented helper modules across `adapters/`, `agent/security/`, `agent/tools/`, `agent/capabilities/`, `agent/tickets/`, `delivery/http/`, and `delivery/tui/` into cohesive module files while preserving `agent/runtime/interface.ts` zero-dependency isolation and notification adapter separation.
 - OpenList credentials now come from the `storage` section when it exists and
   also power STRM repair, cloud transfer, and background tasks, so the file
@@ -146,6 +267,29 @@ All notable changes to Thebe Core are documented here. The format is based on
 
 ### Fixed
 
+- The Web **Terminal** app now uses the shared `web-page` padding so its warning
+  banner no longer bleeds edge-to-edge, shows its session select at the same
+  small size as the toolbar buttons, and renders the "view security settings"
+  action as a quiet borderless link. The in-panel title duplicate is gone; the
+  window title bar already names the app.
+- CloudSaver "测试连接" now logs in with the saved username/password (and retries
+  once when a saved token expired) before probing, instead of sending an
+  unauthenticated request that always failed with `HTTP 401`.
+- Diagnose a container from its own state, health, and log facts. A host summary
+  that counts zero exited containers or a log-only error no longer reports a
+  running container as stopped, and a failed log read no longer counts as a
+  running container with errors.
+- Keep the IM channel form's Add and Cancel actions pinned to the bottom of its
+  scrolling modal.
+- Web confirmations use Semi dialogs instead of the browser's native prompt,
+  the schedule editor keeps Save and Cancel in a fixed modal footer with a
+  neutral scrollbar, remaining native selects in session tools, providers, and
+  subagents use Semi selects, Memory edits use an autosizing textarea, the
+  notification drawer keeps its New and History row on one line, and app icons
+  each have a distinct color.
+- Floating Web windows and tall Semi modals keep their content inside the frame:
+  panels scroll instead of clipping, and the modal body is capped to the viewport
+  with its own scroll area.
 - Override transitive `minimatch` to `^11.0.8` (`11.0.10`) to resolve Dependabot security alerts (#36, #37 / CVE-2026-140008).
 - Core drops approval pushes refused by the relay's daily quota, keeps the
   approvals pending, and reports the active reset time in health across restarts.
@@ -195,6 +339,9 @@ All notable changes to Thebe Core are documented here. The format is based on
 - CI runs again on every push to `dev`, and the container job runs the restored
   `scripts/check-pi-resolution.mjs` against the pruned production install, so a pi-ai layout
   change fails the build instead of the release.
+- LINE notifications treat a repeated `X-Line-Retry-Key` (`409 Conflict`) as already delivered,
+  Discord notifications honour the `retry_after` body field on `429`, and the WhatsApp Cloud API
+  defaults to Graph `v26.0` instead of the retired `v20.0`.
 
 ### Added
 
