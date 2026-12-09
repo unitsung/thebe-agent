@@ -25,6 +25,34 @@ export interface ModelInfo extends ModelRef {
   available?: boolean;
 }
 
+export interface SourcesSettingsView {
+  sources: {
+    containerHealth: boolean;
+    downloadCompleted: boolean;
+    intervalMs: number;
+  };
+  evalMaxPerHour: number;
+  envOverridden: boolean;
+}
+
+export interface BackgroundBudgetView {
+  day: string;
+  dailyTokens: number;
+  thresholds: number[];
+  paused: boolean;
+  usage: {
+    counted: number;
+    remaining: number;
+    percentUsed: number;
+  };
+  suggestion?: {
+    id: string;
+    day: string;
+    message?: string;
+    recommendedDailyTokens?: number;
+  };
+}
+
 export interface RuntimeAttachment {
   mediaType?: string;
   name?: string;
@@ -142,7 +170,7 @@ export type TicketReplyInput =
   | { permissionId: string; permissionDecision: "allow" | "deny" }
   | { placementId: string; placementDecision: "allow" | "deny" }
   | { attentionId: string; answer: string }
-  | { attentionId: string; decision: "accept" | "reject" };
+  | { attentionId: string; decision: "accept" | "reject"; answer?: string };
 
 export interface SseParser {
   push(chunk: string): void;
@@ -983,11 +1011,32 @@ export function createAgentClient(token: string) {
     getAgentSettings: () => request("/v1/settings/agent"),
     patchAgentSettings: (input: Record<string, unknown>) =>
       patch("/v1/settings/agent", input),
+    getIntegrationsSettings: () => request("/v1/settings/integrations"),
+    putIntegrationsSettings: (input: Record<string, unknown>) =>
+      put("/v1/settings/integrations", input),
+    testIntegration: (service: string) =>
+      post("/v1/settings/integrations/test", { service }),
+    getSecuritySettings: () => request("/v1/settings/security"),
     getRuntime: () => request("/v1/runtime"),
     setRuntime: (runtime: string | null) => patch("/v1/runtime", { runtime }),
     getPermissionSettings: () => request("/v1/settings/permissions"),
     patchPermissionSettings: (mode: string) =>
       patch("/v1/settings/permissions", { mode }),
+    getSourcesSettings: () =>
+      request("/v1/settings/sources") as Promise<SourcesSettingsView>,
+    putSourcesSettings: (input: {
+      sources?: Partial<SourcesSettingsView["sources"]>;
+      evalMaxPerHour?: number;
+    }) =>
+      put("/v1/settings/sources", input) as Promise<
+        SourcesSettingsView & { restartRequired?: boolean }
+      >,
+    getBackgroundBudget: () =>
+      request("/v1/usage/budget") as Promise<BackgroundBudgetView>,
+    setBackgroundBudget: (input: {
+      dailyTokens?: number;
+      thresholds?: number[];
+    }) => put("/v1/usage/budget", input) as Promise<BackgroundBudgetView>,
     listTickets: () => request("/v1/tickets?view=execution"),
     getTicket: (id: string, signal?: AbortSignal) =>
       request(`/v1/tickets/${enc(id)}/execution`, { signal }),
@@ -1003,6 +1052,12 @@ export function createAgentClient(token: string) {
       task: string;
       title?: string;
       idempotencyKey?: string;
+      criteria?: string[];
+      maxIterations?: number;
+      observe?: boolean;
+      allowAsk?: boolean;
+      reviewBeforeDone?: boolean;
+      threads?: string[];
     }) => post("/v1/tickets", input),
     replyTicket: (id: string, input: TicketReplyInput) =>
       post(`/v1/tickets/${enc(id)}/reply`, input),
@@ -1027,6 +1082,53 @@ export function createAgentClient(token: string) {
       request("/v1/subagents", { signal }),
     listSubagentProfiles: (signal?: AbortSignal) =>
       request("/v1/subagents/profiles", { signal }),
+    listExpertLibrary: (
+      params: {
+        source?: "market" | "library";
+        locale?: "zh" | "en";
+        scene?: string;
+        q?: string;
+      } = {}
+    ) => {
+      const qs = new URLSearchParams();
+      if (params.source) qs.set("source", params.source);
+      if (params.locale) qs.set("locale", params.locale);
+      if (params.scene) qs.set("scene", params.scene);
+      if (params.q) qs.set("q", params.q);
+      const suffix = qs.toString();
+      return request(`/v1/subagents/library${suffix ? `?${suffix}` : ""}`, {
+        timeout: 15_000,
+      });
+    },
+    getExpertLibraryDetail: (params: {
+      source?: "market" | "library";
+      id: string;
+      locale?: "zh" | "en";
+    }) => {
+      const qs = new URLSearchParams();
+      if (params.source) qs.set("source", params.source);
+      qs.set("id", params.id);
+      if (params.locale) qs.set("locale", params.locale);
+      return request(`/v1/subagents/library/detail?${qs.toString()}`, {
+        timeout: 15_000,
+      });
+    },
+    installExpertFromLibrary: (input: {
+      source?: "market" | "library";
+      id: string;
+      locale?: "zh" | "en";
+    }) => post("/v1/subagents/library/install", input),
+    saveSubagentProfile: (input: {
+      name: string;
+      description: string;
+      systemPrompt: string;
+      tools?: string[];
+      maxTurns?: number;
+      allowWrites?: boolean;
+    }) => post("/v1/subagents/profiles", input),
+    deleteSubagentProfile: (name: string) =>
+      del(`/v1/subagents/profiles/${enc(name)}`),
+    listPersonas: () => request("/v1/subagents/personas"),
     getSubagent: (id: string, signal?: AbortSignal) =>
       request(workerPath(id), { signal }),
     startSubagent: (input: {
@@ -1041,6 +1143,8 @@ export function createAgentClient(token: string) {
       request("/v1/agent/running", { signal }),
     quiesceSystem: () => post("/v1/system/quiesce", {}),
     unquiesceSystem: () => post("/v1/system/unquiesce", {}),
+    reapIdleSessions: () => post("/v1/system/reap", {}),
+    restartSystem: () => post("/v1/system/restart", {}),
     getSession: (id: string, signal?: AbortSignal) =>
       request(sessionPath(id), { signal }),
     getSessionContext: (id: string, signal?: AbortSignal) =>
@@ -1078,6 +1182,13 @@ export function createAgentClient(token: string) {
     updateSkillContent: (name: string, content: string) =>
       put(`/v1/skills/${enc(name)}/content`, { content }),
     importSkill: (content: string) => post("/v1/skills", { content }),
+    searchSkillDirectory: (query: string, limit = 20) =>
+      request(`/v1/skills/directory?q=${enc(query)}&limit=${limit}`),
+    installRemoteSkill: (input: {
+      source: string;
+      path?: string;
+      name?: string;
+    }) => post("/v1/skills/directory/install", input),
     listSchedules: () => request("/v1/schedules"),
     createSchedule: (input: unknown) => post("/v1/schedules", input),
     updateSchedule: (id: string, input: unknown) =>
@@ -1112,7 +1223,282 @@ export function createAgentClient(token: string) {
     getStorageSettings: () => request("/v1/settings/storage"),
     putStorageSettings: (input: { backends: unknown[]; revision: string }) =>
       put("/v1/settings/storage", input),
+    listDownloads: (
+      params: {
+        filter?: string;
+        engine?: string;
+        category?: string;
+        limit?: number;
+      } = {}
+    ) => {
+      const qs = new URLSearchParams();
+      if (params.filter && params.filter !== "all")
+        qs.set("filter", params.filter);
+      if (params.engine && params.engine !== "all")
+        qs.set("engine", params.engine);
+      if (params.category?.trim()) qs.set("category", params.category.trim());
+      if (params.limit) qs.set("limit", String(params.limit));
+      const suffix = qs.toString();
+      return request(`/v1/downloads${suffix ? `?${suffix}` : ""}`);
+    },
+    addDownload: (input: {
+      urls: string[];
+      engine?: string;
+      savePath?: string;
+      category?: string;
+      paused?: boolean;
+      tool?: string;
+    }) => post("/v1/downloads", input),
+    pauseDownload: (hash: string) =>
+      post(`/v1/downloads/${enc(hash)}/pause`, {}),
+    resumeDownload: (hash: string) =>
+      post(`/v1/downloads/${enc(hash)}/resume`, {}),
+    removeDownload: (hash: string, deleteFiles = false) =>
+      del(
+        `/v1/downloads/${enc(hash)}?deleteFiles=${deleteFiles ? "true" : "false"}`
+      ),
+    searchResources: (params: {
+      q: string;
+      source?: string;
+      category?: string;
+      plugin?: string;
+      kind?: string;
+      limit?: number;
+    }) => {
+      const qs = new URLSearchParams({ q: params.q });
+      if (params.source) qs.set("source", params.source);
+      if (params.category) qs.set("category", params.category);
+      if (params.plugin) qs.set("plugin", params.plugin);
+      if (params.kind) qs.set("kind", params.kind);
+      if (params.limit) qs.set("limit", String(params.limit));
+      return request(`/v1/resources/search?${qs.toString()}`, {
+        timeout: 60_000,
+      });
+    },
+    listSqMusicPlugins: () => request("/v1/resources/sqmusic/plugins"),
+    downloadSqMusic: (input: {
+      plugin: string;
+      id: string;
+      query: string;
+      quality?: string;
+      kind?: "song" | "album";
+    }) => post("/v1/resources/sqmusic/download", input),
+    getPersonalStatus: () => request("/v1/personal/status"),
+    searchCloudSaver: (q: string, lastMessageId?: string) => {
+      const qs = new URLSearchParams({ q });
+      if (lastMessageId) qs.set("lastMessageId", lastMessageId);
+      return request(`/v1/personal/cloudsaver/search?${qs.toString()}`, {
+        timeout: 60_000,
+      });
+    },
+    getCloudSaverDouban: (
+      params: {
+        type?: string;
+        category?: string;
+        api?: string;
+        limit?: number;
+      } = {}
+    ) => {
+      const qs = new URLSearchParams();
+      if (params.type) qs.set("type", params.type);
+      if (params.category) qs.set("category", params.category);
+      if (params.api) qs.set("api", params.api);
+      if (params.limit) qs.set("limit", String(params.limit));
+      const suffix = qs.toString();
+      return request(
+        `/v1/personal/cloudsaver/douban${suffix ? `?${suffix}` : ""}`
+      );
+    },
+    getCloudSaverFolders: (cloudType: "115" | "quark", parentCid = "0") =>
+      request(
+        `/v1/personal/cloudsaver/folders?cloudType=${enc(cloudType)}&parentCid=${enc(parentCid)}`
+      ),
+    getCloudSaverShareInfo: (input: {
+      cloudType: "115" | "quark";
+      shareCode: string;
+      receiveCode?: string;
+    }) => post("/v1/personal/cloudsaver/share-info", input),
+    saveCloudSaverShare: (input: {
+      cloudType: "115" | "quark";
+      shareCode: string;
+      receiveCode: string;
+      folderId: string;
+      files: unknown[];
+    }) => post("/v1/personal/cloudsaver/save", input),
+    getAutoBangumiOverview: () => request("/v1/personal/autobangumi/overview"),
+    searchAutoBangumi: (q: string, site = "mikan") =>
+      request(`/v1/personal/autobangumi/search?q=${enc(q)}&site=${enc(site)}`, {
+        timeout: 30_000,
+      }),
+    addAutoBangumiRss: (input: {
+      url: string;
+      name?: string;
+      parser?: string;
+    }) => post("/v1/personal/autobangumi/rss", input),
+    toggleAutoBangumi: (id: number, archived: boolean) =>
+      post(`/v1/personal/autobangumi/bangumi/${id}/toggle`, { archived }),
+    refreshAutoBangumi: () => post("/v1/personal/autobangumi/refresh", {}),
+    getQMediaSyncOverview: () => request("/v1/personal/qmediasync/overview"),
+    triggerQMediaSync: (pathId: number) =>
+      post("/v1/personal/qmediasync/sync", { pathId }),
+    getQuarkAutoSaveTasks: () => request("/v1/personal/quark-autosave/tasks"),
+    addQuarkAutoSaveTask: (input: {
+      taskname: string;
+      shareurl: string;
+      savepath: string;
+      pattern?: string;
+      replace?: string;
+    }) => post("/v1/personal/quark-autosave/tasks", input),
+    runQuarkAutoSave: () =>
+      request("/v1/personal/quark-autosave/run", {
+        method: "POST",
+        body: {},
+        timeout: 60_000,
+      }),
+    searchArr: (service: "radarr" | "sonarr" | "seerr", q: string) =>
+      request(`/v1/personal/arr/search?service=${enc(service)}&q=${enc(q)}`),
+    getArrOptions: (service: "radarr" | "sonarr") =>
+      request(`/v1/personal/arr/options?service=${enc(service)}`),
+    submitArrRequest: (input: {
+      service: "radarr" | "sonarr" | "seerr";
+      mediaType: "movie" | "tv";
+      item: unknown;
+      rootFolderPath?: string;
+      qualityProfileId?: number;
+    }) => post("/v1/personal/arr/request", input),
     listCapabilities: () => request("/v1/capabilities"),
+    getPlugins: () => request("/v1/plugins"),
+    searchCommunityPlugins: (q = "") =>
+      request(`/v1/plugins/search?q=${enc(q)}`, { timeout: 15_000 }),
+    setBuiltinPlugin: (id: string, enabled: boolean) =>
+      patch(`/v1/plugins/builtin/${enc(id)}`, { enabled }),
+    setCodemodeMode: (mode: "on" | "only") =>
+      patch("/v1/plugins/codemode-mode", { mode }),
+    toggleDshBundle: (packageName: string, enabled: boolean) =>
+      post("/v1/plugins/dsh/toggle", { packageName, enabled }),
+    installCommunityPlugin: (
+      source: string,
+      scope: "user" | "project" = "user"
+    ) =>
+      request("/v1/plugins/install", {
+        method: "POST",
+        body: { source, scope },
+        timeout: 120_000,
+      }),
+    removeCommunityPlugin: (
+      source: string,
+      scope: "user" | "project" = "user"
+    ) =>
+      request("/v1/plugins/packages", {
+        method: "DELETE",
+        body: { source, scope },
+      }),
+    updateCommunityPlugins: (source?: string) =>
+      request("/v1/plugins/update", {
+        method: "POST",
+        body: source ? { source } : {},
+        timeout: 120_000,
+      }),
+    listFileBackends: () => request("/v1/files/backends"),
+    listFiles: (
+      input: {
+        backend?: string;
+        path?: string;
+        refresh?: boolean;
+      } = {}
+    ) => {
+      const q = new URLSearchParams();
+      if (input.backend) q.set("backend", input.backend);
+      if (input.path) q.set("path", input.path);
+      if (input.refresh) q.set("refresh", "1");
+      const suffix = q.toString();
+      return request(`/v1/files/list${suffix ? `?${suffix}` : ""}`);
+    },
+    readFileText: (path: string, backend = "outputs") =>
+      request(`/v1/files/read?backend=${enc(backend)}&path=${enc(path)}`),
+    downloadFile: async (path: string, backend = "outputs") => {
+      const headers: Record<string, string> = {};
+      if (token) headers["x-thebe-token"] = token;
+      const res = await fetch(
+        `/v1/files/download?backend=${enc(backend)}&path=${enc(path)}`,
+        { headers }
+      );
+      if (!res.ok) {
+        throw new Error(`Download failed (${res.status})`);
+      }
+      const blob = await res.blob();
+      const doc = (
+        globalThis as unknown as {
+          document?: {
+            createElement: (tag: string) => {
+              href: string;
+              download: string;
+              click: () => void;
+              remove: () => void;
+            };
+            body?: { appendChild: (el: unknown) => void };
+          };
+        }
+      ).document;
+      if (!doc?.body) return;
+      const url = URL.createObjectURL(blob);
+      const a = doc.createElement("a");
+      a.href = url;
+      a.download = path.split("/").pop() || "download";
+      doc.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    },
+    mkdirFiles: (path: string, backend = "outputs") =>
+      post("/v1/files/mkdir", { backend, path }),
+    removeFiles: (
+      dir: string,
+      names: string[],
+      backend = "outputs",
+      recursive = true
+    ) =>
+      request("/v1/files", {
+        method: "DELETE",
+        body: { backend, dir, names, recursive },
+      }),
+    runSessionBash: (sessionId: string, command: string, timeoutMs = 30_000) =>
+      request(`/v1/session/${enc(sessionId)}/bash`, {
+        method: "POST",
+        body: { command, timeoutMs },
+        timeout: Math.max(40_000, timeoutMs + 5_000),
+      }),
+    getHomelabOverview: () => request("/v1/homelab/overview"),
+    listHomelabContainers: () => request("/v1/homelab/containers"),
+    getHomelabContainerStats: (id: string) =>
+      request(`/v1/homelab/containers/${enc(id)}/stats`),
+    getHomelabContainerLogs: (id: string, tail = 100) =>
+      request(`/v1/homelab/containers/${enc(id)}/logs?tail=${tail}`),
+    runHomelabContainerAction: (
+      id: string,
+      action: "start" | "stop" | "restart"
+    ) => post(`/v1/homelab/containers/${enc(id)}/action`, { action }),
+    pruneHomelabImages: (danglingOnly = true) =>
+      post("/v1/homelab/containers/prune-images", { danglingOnly }),
+    runPortainerStackAction: (idOrName: string, action: "start" | "stop") =>
+      post(`/v1/homelab/portainer/stacks/${enc(idOrName)}/action`, { action }),
+    pauseHomelabDns: (service: "pihole" | "adguard", durationSeconds = 300) =>
+      post(`/v1/homelab/dns/${enc(service)}/pause`, { durationSeconds }),
+    invokeCapability: (
+      id: string,
+      input: {
+        arguments?: Record<string, unknown>;
+        mode?: "direct" | "background";
+        resource?: Record<string, unknown>;
+      }
+    ) =>
+      post(
+        `/v1/capabilities/${id.split("/").map(enc).join("/")}/invoke`,
+        input
+      ),
+    listCapabilityRuns: () => request("/v1/capabilities/runs"),
+    getCapabilityRun: (runId: string) =>
+      request(`/v1/capabilities/runs/${enc(runId)}`),
     /** A diagnosis may wait on the provider and then a model, so it needs its own deadline. */
     diagnoseContainer: (
       id: string,

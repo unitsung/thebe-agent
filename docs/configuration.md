@@ -142,7 +142,7 @@ export THEBE_WORKSPACE_DIR=/path/to/project
 export THEBE_OUTPUT_DIR=/path/to/project/.thebe/outputs
 ```
 
-- `THEBE_RUNTIME` 默认 `dsh`，通过官方 DeepSeek Harness SDK profile 运行。设为 `pi` 使用内嵌 Pi 兼容运行时。其它值会使启动失败。`~/.thebe/config.json` 的 `runtime` 字段可以持久化同一选择（Web 设置 → 模型提供商）；环境变量优先，二者都未设置时使用 `dsh`，修改后需重启 Core。
+- `THEBE_RUNTIME` 默认 `dsh`，通过官方 DeepSeek Harness SDK profile 运行。设为 `pi` 使用内嵌 Pi 兼容运行时。其它值会使启动失败。`~/.thebe/config.json` 的 `runtime` 字段可以持久化同一选择（Web 设置 → 模型提供商）；环境变量优先，二者都未设置时使用 `dsh`。Web 设置中的切换会立即重建运行时并持久化，无需重启 Core；`THEBE_RUNTIME` 固定运行时后，在线切换不可用，需修改环境变量并重启。
 - `DEEPSEEK_API_KEY` 是默认 `deepseek-official` DSH provider 使用的 API key。
 - `THEBE_DSH_PROVIDER` / `THEBE_DSH_MODEL` 设置 DSH provider 和初始模型，默认分别为 `deepseek-official` 与 `deepseek-flash`。
 - `THEBE_DSH_MODELS` 是逗号分隔的 DSH 模型列表；未设置 `THEBE_DSH_MODEL` 时第一项为默认值。

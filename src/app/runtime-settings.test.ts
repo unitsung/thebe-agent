@@ -23,15 +23,35 @@ describe("runtime settings", () => {
       env: {},
     });
 
-    expect(settings.get()).toEqual({
+    expect(settings.get()).toMatchObject({
       active: "dsh",
       configured: null,
       source: "default",
+      features: {
+        codemode: false,
+        ptc: false,
+        officeKit: true,
+        fork: false,
+        revert: false,
+        packages: true,
+        multiProvider: true,
+      },
     });
-    expect(settings.set("pi")).toEqual({
+    expect(settings.get().versions?.pi).toBeDefined();
+    expect(settings.get().versions?.dsh).toBeDefined();
+    expect(settings.set("pi")).toMatchObject({
       active: "dsh",
       configured: "pi",
       source: "config",
+      features: {
+        codemode: false,
+        ptc: false,
+        officeKit: true,
+        fork: false,
+        revert: false,
+        packages: true,
+        multiProvider: true,
+      },
     });
 
     const saved = JSON.parse(await readFile(path, "utf8"));
@@ -52,10 +72,16 @@ describe("runtime settings", () => {
       activeRuntimeId: "pi-coding-agent",
       env: { THEBE_RUNTIME: "pi" },
     });
-    expect(settings.get()).toEqual({
+    expect(settings.get()).toMatchObject({
       active: "pi",
       configured: "pi",
       source: "env",
+      features: {
+        codemode: true,
+        fork: true,
+        revert: true,
+        packages: true,
+      },
     });
   });
 });

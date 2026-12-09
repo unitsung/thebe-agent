@@ -14,6 +14,13 @@ import { createQBittorrentDownloadProviderFromEnv } from "../adapters/pipeline/q
 import { createAria2DownloadProviderFromEnv } from "../adapters/pipeline/aria2-downloads.ts";
 import { createDownloadHub } from "../adapters/pipeline/download-hub.ts";
 import { loadStorageConfig, StorageRegistry } from "./storage-config.ts";
+import { resolveActiveDshBundlePatches } from "../adapters/dsh/bundles.ts";
+import { createFilesService } from "./files-service.ts";
+import { createHomelabService } from "./homelab-service.ts";
+import { createHomelabProvidersFromEnv } from "../adapters/homelab/infra.ts";
+import { createPluginsService } from "./plugins-service.ts";
+import { loadSourcesConfig } from "./sources-config.ts";
+import { buildEffectiveIntegrationsEnv } from "./integrations-config.ts";
 import { createOpenListTransferProvider } from "../adapters/pipeline/openlist-transfer.ts";
 import { createFileJobStore } from "../agent/pipeline/job-store.ts";
 import { createProwlarrSearchProviderFromEnv } from "../adapters/pipeline/prowlarr-search.ts";
@@ -32,17 +39,26 @@ import { resolveThebeToken } from "../delivery/http/bind.ts";
 import { createTokenVerifier } from "../delivery/http/token-store.ts";
 import { createThebeApp } from "./create.ts";
 import { createForeignSessionReader } from "./foreign-sessions.ts";
-import { createRuntimeSettings } from "./runtime-settings.ts";
+import {
+  createRuntimeSettings,
+  RuntimeSwitchError,
+  type RuntimeSettings,
+  type RuntimeSettingsView,
+} from "./runtime-settings.ts";
 import { createNotificationAdapters } from "./notifications.ts";
 import { loadNotificationChannelConfig } from "../agent/notifications/channel-config.ts";
 import type { ThebeAgent } from "../agent/interface.ts";
 import type { ContainerInfoProvider } from "../agent/capabilities/containers.ts";
-import type { AgentRuntime } from "../agent/runtime/interface.ts";
+import type {
+  AgentRuntime,
+  RuntimeModelRef,
+} from "../agent/runtime/interface.ts";
 import { loadThebeUserConfig } from "../adapters/pi/config/provider-config.ts";
 import {
   selectDeepSeekHarnessModel,
   selectRuntimeBootstrap,
   selectRuntimeName,
+  type AgentRuntimeName,
 } from "./runtime-registry.ts";
 import { startInternalMcpBridge } from "./internal-mcp.ts";
 import {
@@ -66,11 +82,14 @@ import {
 } from "../delivery/http/oauth/service.ts";
 
 export type ThebeBootstrap = {
+  /** The runtime this process started with; HTTP requests follow live switches. */
   runtime: AgentRuntime;
   agent: ThebeAgent;
   prompt: (text: string) => Promise<{ text: string; tools: string[] }>;
   send: (text: string) => Promise<{ text: string; tools: string[] }>;
   handler: ReturnType<typeof createThebeApp>["handler"];
+  /** Stops background work on the bundle currently serving requests. */
+  quiesce: () => Promise<void>;
   version: string;
   model?: { providerId: string; modelId: string };
   workspacePath: string;
@@ -93,6 +112,8 @@ export type BootstrapOptions = {
   requireArcane?: boolean;
   model?: { providerId: string; modelId: string };
   allowedHosts?: string[];
+  onRestart?: () => Promise<void> | void;
+  restartMode?: "respawn" | "exit";
 };
 
 /**
@@ -152,14 +173,7 @@ export async function bootstrapThebe(
     failEnv("Missing ARCANE_BASE_URL or ARCANE_API_KEY", fromDir);
   }
 
-  const runtimeName = selectRuntimeName(process.env, userConfig.runtime);
-  const runtimeBootstrap = selectRuntimeBootstrap(
-    runtimeName,
-    options?.model,
-    process.env
-  );
-  let defaultModel = runtimeBootstrap.model;
-  const primaryApiKey = runtimeBootstrap.primaryApiKey;
+  const initialRuntimeName = selectRuntimeName(process.env, userConfig.runtime);
 
   const agentDir =
     process.env.THEBE_AGENT_DIR ??
@@ -177,35 +191,166 @@ export async function bootstrapThebe(
     options?.model?.modelId,
     process.env
   );
-  let runtime: AgentRuntime;
-  let mountDshCoreMcp: DeepSeekHarnessRuntime["mountCoreMcp"] | undefined;
-  if (runtimeName === "dsh") {
-    const provider = dshProvider;
-    const model = dshModel;
-    if (options?.model && options.model.providerId !== provider) {
-      throw new Error(
-        `THEBE_RUNTIME=dsh requires a ${provider} model, not ${options.model.providerId}.`
-      );
+
+  type RuntimeBuild = {
+    runtime: AgentRuntime;
+    model?: RuntimeModelRef;
+    mountDshCoreMcp?: DeepSeekHarnessRuntime["mountCoreMcp"];
+  };
+
+  // Used for startup and for live switches. Each runtime owns its own session
+  // store, so the incoming one can be built while the outgoing one is idle.
+  async function buildRuntime(
+    runtimeName: AgentRuntimeName
+  ): Promise<RuntimeBuild> {
+    const runtimeBootstrap = selectRuntimeBootstrap(
+      runtimeName,
+      options?.model,
+      process.env
+    );
+    let defaultModel = runtimeBootstrap.model;
+    const primaryApiKey = runtimeBootstrap.primaryApiKey;
+    if (runtimeName === "dsh") {
+      const provider = dshProvider;
+      const model = dshModel;
+      if (options?.model && options.model.providerId !== provider) {
+        throw new Error(
+          `THEBE_RUNTIME=dsh requires a ${provider} model, not ${options.model.providerId}.`
+        );
+      }
+      const { createDeepSeekHarnessRuntime } =
+        await import("../adapters/dsh/runtime.ts");
+      const dshRuntime = createDeepSeekHarnessRuntime({
+        cwd: workspacePath,
+        sessionRoot: dshSessionRoot,
+        outputDirectory,
+        provider,
+        model,
+        ...(deepseekKey ? { apiKey: deepseekKey } : {}),
+        disableDshSandbox: coreRunsInContainer(),
+        pluginOptions: () => {
+          let ptc = false;
+          let officeKit = true;
+          try {
+            const parsed = JSON.parse(
+              readFileSync(join(configDir, "config.json"), "utf8")
+            ) as { plugins?: { builtin?: Record<string, boolean> } };
+            ptc = parsed.plugins?.builtin?.["dsh-ptc"] === true;
+            officeKit = parsed.plugins?.builtin?.["dsh-office-kit"] !== false;
+          } catch {
+            // missing or invalid config.json uses defaults
+          }
+          return {
+            ptc,
+            officeKit,
+            extraPatches: resolveActiveDshBundlePatches(
+              join(configDir, "config.json"),
+              agentDir
+            ),
+          };
+        },
+        extraProviders: () => {
+          const extra: Array<{
+            providerId: string;
+            displayName?: string;
+            baseUrl?: string;
+            api?: string;
+            apiKey?: string;
+            models: Array<{
+              id: string;
+              name?: string;
+              contextWindow?: number;
+              supportsImages?: boolean;
+              supportsThinking?: boolean;
+            }>;
+          }> = [];
+          if (process.env.OPENAI_API_KEY?.trim()) {
+            extra.push({
+              providerId: "openai",
+              displayName: "OpenAI",
+              apiKey: process.env.OPENAI_API_KEY.trim(),
+              models: [
+                {
+                  id: "gpt-5.4",
+                  name: "GPT-5.4",
+                  supportsImages: true,
+                  supportsThinking: true,
+                },
+              ],
+            });
+          }
+          if (process.env.ANTHROPIC_API_KEY?.trim()) {
+            extra.push({
+              providerId: "anthropic",
+              displayName: "Anthropic",
+              apiKey: process.env.ANTHROPIC_API_KEY.trim(),
+              models: [
+                {
+                  id: "claude-sonnet-4-6",
+                  name: "Claude Sonnet 4.6",
+                  supportsImages: true,
+                  supportsThinking: true,
+                },
+              ],
+            });
+          }
+          try {
+            const modelsDoc = JSON.parse(
+              readFileSync(join(agentDir, "models.json"), "utf8")
+            ) as {
+              providers?: Record<
+                string,
+                {
+                  baseUrl?: string;
+                  api?: string;
+                  apiKey?: string;
+                  models?: Array<{
+                    id: string;
+                    name?: string;
+                    contextWindow?: number;
+                    reasoning?: boolean;
+                  }>;
+                }
+              >;
+            };
+            for (const [pid, cfg] of Object.entries(
+              modelsDoc.providers ?? {}
+            )) {
+              if (!cfg || pid === provider) continue;
+              extra.push({
+                providerId: pid,
+                displayName: pid,
+                ...(cfg.baseUrl ? { baseUrl: cfg.baseUrl } : {}),
+                ...(cfg.api ? { api: cfg.api } : {}),
+                ...(cfg.apiKey ? { apiKey: cfg.apiKey } : {}),
+                models: (cfg.models ?? []).map((m) => ({
+                  id: m.id,
+                  ...(m.name ? { name: m.name } : {}),
+                  ...(m.contextWindow
+                    ? { contextWindow: m.contextWindow }
+                    : {}),
+                  supportsImages: true,
+                  supportsThinking: Boolean(m.reasoning),
+                })),
+              });
+            }
+          } catch {
+            // missing or invalid models.json
+          }
+          return extra;
+        },
+      });
+      return {
+        runtime: dshRuntime,
+        model: { providerId: provider, modelId: model },
+        mountDshCoreMcp: dshRuntime.mountCoreMcp,
+      };
     }
-    const { createDeepSeekHarnessRuntime } =
-      await import("../adapters/dsh/runtime.ts");
-    const dshRuntime = createDeepSeekHarnessRuntime({
-      cwd: workspacePath,
-      sessionRoot: dshSessionRoot,
-      provider,
-      model,
-      ...(deepseekKey ? { apiKey: deepseekKey } : {}),
-      disableDshSandbox: coreRunsInContainer(),
-    });
-    runtime = dshRuntime;
-    mountDshCoreMcp = dshRuntime.mountCoreMcp;
-    defaultModel = { providerId: provider, modelId: model };
-  } else {
     const openaiKey = process.env.OPENAI_API_KEY;
     const anthropicKey = process.env.ANTHROPIC_API_KEY;
     const { createPiCodingAgentRuntime } =
       await import("../adapters/pi/runtime.ts");
-    runtime = await createPiCodingAgentRuntime({
+    const piRuntime = await createPiCodingAgentRuntime({
       cwd: workspacePath,
       sessionDir,
       agentDir,
@@ -214,13 +359,13 @@ export async function bootstrapThebe(
     });
 
     if (openaiKey) {
-      await applyThebeApiKey(runtime.auth(), "openai", openaiKey);
+      await applyThebeApiKey(piRuntime.auth(), "openai", openaiKey);
     }
     if (anthropicKey) {
-      await applyThebeApiKey(runtime.auth(), "anthropic", anthropicKey);
+      await applyThebeApiKey(piRuntime.auth(), "anthropic", anthropicKey);
     }
     if (!defaultModel) {
-      const available = await runtime.listAvailableModels();
+      const available = await piRuntime.listAvailableModels();
       const selected = available[0];
       if (selected)
         defaultModel = {
@@ -228,17 +373,8 @@ export async function bootstrapThebe(
           modelId: selected.modelId,
         };
     }
+    return { runtime: piRuntime, model: defaultModel };
   }
-
-  const foreignSessionMessages = createForeignSessionReader({
-    activeRuntimeId: runtime.runtimeId,
-    workspacePath,
-    sessionDir,
-    agentDir,
-    dshSessionRoot,
-    dshProvider,
-    dshModel,
-  });
 
   const arcaneEnvironmentId = arcaneEnvironmentIdFromEnv();
   // Container panel first; the Docker Engine API through a restricted proxy is
@@ -275,8 +411,9 @@ export async function bootstrapThebe(
   const strmRepairProvider = openList
     ? createOpenListStrmRepairProvider(openList)
     : undefined;
+  const effectiveEnv = buildEffectiveIntegrationsEnv(process.env);
   const navidrome = createNavidromeProviderFromEnv();
-  const releaseSearch = createProwlarrSearchProviderFromEnv();
+  const releaseSearch = createProwlarrSearchProviderFromEnv(effectiveEnv);
   const emby = createMediaBrowserProviderFromEnv("emby");
   const jellyfin = createMediaBrowserProviderFromEnv("jellyfin");
   const immich = createImmichProviderFromEnv();
@@ -296,131 +433,278 @@ export async function bootstrapThebe(
     createFeishuFromEnv(process.env),
   ].flatMap((integration) => (integration ? [integration] : []));
 
-  const app = createThebeApp({
-    runtime,
-    provider,
-    foreignSessionMessages,
-    runtimeSettings: createRuntimeSettings({
-      configPath: join(configDir, "config.json"),
-      activeRuntimeId: runtime.runtimeId,
-      env: process.env,
-    }),
-    version,
-    machines: {
-      configDir,
-      containerConnection:
-        baseUrl && arcaneKey
-          ? "arcane"
-          : dockerEngineProvider
-            ? "docker_proxy"
-            : undefined,
-    },
-    // The token file, `THEBE_TOKEN` and the per-device tokens are read as they change, so
-    // `thebe token` commands apply without a restart.
-    token: createTokenVerifier({ configDir, fallback: tokenResolution.token }),
-    agentStoreDir,
-    sources: parseSources(process.env),
-    sourceAdapters: eventIntegrations.map((integration) => integration.source),
-    channelAdapters: eventIntegrations.map(
-      (integration) => integration.channel
-    ),
-    evalMaxPerHour: parseEvalMaxPerHour(process.env),
-    dailyBackgroundTokenBudget: parseDailyBackgroundTokenBudget(process.env),
-    maxProactiveWords: parseMaxProactiveWords(process.env),
-    dailyBackgroundTokenBudgetThresholds:
-      parseDailyBackgroundTokenBudgetThresholds(process.env),
-    watchdog: userConfig.watchdog,
-    pushRelayUrl: process.env.THEBE_PUSH_RELAY_URL?.trim() || undefined,
-    pushPairingRequired:
-      process.env.THEBE_PUSH_RELAY_PAIRING?.trim() === "required",
-    notificationAdapters: createNotificationAdapters(
-      process.env,
-      notificationConfig
-    ),
-    notificationConfig: {
-      dir: configDir,
-      build: (config) => createNotificationAdapters(process.env, config),
-    },
-    im: { env: process.env },
-    auditPath:
-      process.env.THEBE_AUDIT_PATH ?? join(agentStoreDir, "audit.jsonl"),
-    model: defaultModel,
-    autoCompact: userConfig.autoCompact,
-    autoSummary: userConfig.autoSummary,
-    autoSummaryDelayMs: userConfig.autoSummaryDelayMs,
-    permissionMode: parsePermissionMode(userConfig.permissionMode),
-    maxSubagentConcurrency: userConfig.maxSubagentConcurrency,
-    maxSubagentsPerParent: userConfig.maxSubagentsPerParent,
-    workspacePath,
+  type ThebeAppBundle = {
+    name: AgentRuntimeName;
+    runtime: AgentRuntime;
+    model?: RuntimeModelRef;
+    app: ReturnType<typeof createThebeApp>;
+    settings: RuntimeSettings;
+    closeBridge: () => Promise<void>;
+  };
+
+  const configFilePath = join(configDir, "config.json");
+  let current: ThebeAppBundle;
+  let switching = false;
+  const filesService = createFilesService({
     outputDirectory,
-    allowedHosts,
-    settingsStore: createJsonAgentSettingsStore(join(configDir, "config.json")),
-    memoryStore: createJsonMemoryStore(join(configDir, "memory.json")),
-    strmRepairProvider,
-    navidrome,
-    pipeline: {
-      downloads: createDownloadHub(
-        [
-          createQBittorrentDownloadProviderFromEnv(),
-          createAria2DownloadProviderFromEnv(),
-        ].filter((engine) => engine !== undefined),
-        {
-          isIndexerAddress: (url) => releaseSearch?.ownsAddress(url) === true,
-        }
+    storage,
+  });
+  const resolveHomelab = () =>
+    createHomelabProvidersFromEnv(buildEffectiveIntegrationsEnv(process.env));
+  const homelabService = createHomelabService({
+    containers: () => provider,
+    homelab: resolveHomelab,
+  });
+  const pluginsService = createPluginsService({
+    configPath: configFilePath,
+    workspacePath,
+    agentDir,
+    outputDirectory,
+    runtimeSettings: () => current?.settings,
+  });
+
+  async function createBundle(
+    runtimeName: AgentRuntimeName
+  ): Promise<ThebeAppBundle> {
+    const built = await buildRuntime(runtimeName);
+    const foreignSessionMessages = createForeignSessionReader({
+      activeRuntimeId: built.runtime.runtimeId,
+      workspacePath,
+      sessionDir,
+      agentDir,
+      dshSessionRoot,
+      dshProvider,
+      dshModel,
+    });
+    const settings = createRuntimeSettings({
+      configPath: configFilePath,
+      activeRuntimeId: built.runtime.runtimeId,
+      env: process.env,
+    });
+    settings.apply = applyRuntime;
+    const bundleEnv = buildEffectiveIntegrationsEnv(process.env);
+    const bundleReleaseSearch = createProwlarrSearchProviderFromEnv(bundleEnv);
+    const sourcesCfg = loadSourcesConfig(configDir, process.env);
+    const effectiveSources =
+      parseSources(process.env) ??
+      (sourcesCfg.sources.containerHealth ||
+      sourcesCfg.sources.downloadCompleted
+        ? sourcesCfg.sources
+        : undefined);
+    const effectiveEvalMaxPerHour =
+      parseEvalMaxPerHour(process.env) ?? sourcesCfg.evalMaxPerHour;
+    const app = createThebeApp({
+      runtime: built.runtime,
+      provider,
+      foreignSessionMessages,
+      runtimeSettings: settings,
+      onRestart: options?.onRestart,
+      restartMode: options?.restartMode,
+      extraTools: () => pluginsService.activeTools(),
+      plugins: pluginsService,
+      files: filesService,
+      homelab: resolveHomelab,
+      homelabService,
+      version,
+      machines: {
+        configDir,
+        containerConnection:
+          baseUrl && arcaneKey
+            ? "arcane"
+            : dockerEngineProvider
+              ? "docker_proxy"
+              : undefined,
+      },
+      // The token file, `THEBE_TOKEN` and the per-device tokens are read as they change, so
+      // `thebe token` commands apply without a restart.
+      token: createTokenVerifier({
+        configDir,
+        fallback: tokenResolution.token,
+      }),
+      agentStoreDir,
+      sources: effectiveSources,
+      sourceAdapters: eventIntegrations.map(
+        (integration) => integration.source
       ),
-      transfer: openList ? createOpenListTransferProvider(openList) : undefined,
-      storage,
-      uploadRoots: [workspacePath, outputDirectory],
-      libraries: createLibraryRefreshProvidersFromEnv(),
-      search: releaseSearch,
-      media: { ...(emby ? { emby } : {}), ...(jellyfin ? { jellyfin } : {}) },
-      jobStore: createFileJobStore(join(agentStoreDir, "pipeline-jobs.json")),
-    },
-    musicResearch: createMusicResearchProvider(),
-    musicSources: createMusicSourcesFromEnv(),
-    webSearch: process.env.THEBE_WEB_SEARCH_URL?.trim()
-      ? createWebSearchProvider({ endpoint: process.env.THEBE_WEB_SEARCH_URL })
-      : undefined,
-    emby,
-    jellyfin,
-    immich,
-    serviceAPIProviders: createServiceAPIProvidersFromEnv(),
-    backgroundTaskProviders: [
-      ...(() => {
-        const provider = createQBittorrentBackgroundTaskProviderFromEnv();
-        return provider ? [provider] : [];
-      })(),
-      ...(arcaneBackgroundTaskProvider ? [arcaneBackgroundTaskProvider] : []),
-      ...(openListBackgroundTaskProvider
-        ? [openListBackgroundTaskProvider]
-        : []),
-    ],
-    oauth,
-  });
-  const internalMcpBridge = mountDshCoreMcp
-    ? await startInternalMcpBridge({
-        handler: app.handler,
+      channelAdapters: eventIntegrations.map(
+        (integration) => integration.channel
+      ),
+      evalMaxPerHour: effectiveEvalMaxPerHour,
+      dailyBackgroundTokenBudget: parseDailyBackgroundTokenBudget(process.env),
+      maxProactiveWords: parseMaxProactiveWords(process.env),
+      dailyBackgroundTokenBudgetThresholds:
+        parseDailyBackgroundTokenBudgetThresholds(process.env),
+      watchdog: userConfig.watchdog,
+      pushRelayUrl: process.env.THEBE_PUSH_RELAY_URL?.trim() || undefined,
+      pushPairingRequired:
+        process.env.THEBE_PUSH_RELAY_PAIRING?.trim() === "required",
+      notificationAdapters: createNotificationAdapters(
+        process.env,
+        notificationConfig
+      ),
+      notificationConfig: {
+        dir: configDir,
+        build: (config) => createNotificationAdapters(process.env, config),
+      },
+      im: { env: process.env },
+      auditPath:
+        process.env.THEBE_AUDIT_PATH ?? join(agentStoreDir, "audit.jsonl"),
+      model: built.model,
+      autoCompact: userConfig.autoCompact,
+      autoSummary: userConfig.autoSummary,
+      autoSummaryDelayMs: userConfig.autoSummaryDelayMs,
+      permissionMode: parsePermissionMode(userConfig.permissionMode),
+      maxSubagentConcurrency: userConfig.maxSubagentConcurrency,
+      maxSubagentsPerParent: userConfig.maxSubagentsPerParent,
+      workspacePath,
+      outputDirectory,
+      allowedHosts,
+      settingsStore: createJsonAgentSettingsStore(configFilePath),
+      memoryStore: createJsonMemoryStore(join(configDir, "memory.json")),
+      strmRepairProvider,
+      navidrome,
+      pipeline: {
+        downloads: createDownloadHub(
+          [
+            createQBittorrentDownloadProviderFromEnv(bundleEnv),
+            createAria2DownloadProviderFromEnv(bundleEnv),
+          ].filter((engine) => engine !== undefined),
+          {
+            isIndexerAddress: (url) =>
+              (bundleReleaseSearch ?? releaseSearch)?.ownsAddress(url) === true,
+          }
+        ),
+        transfer: openList
+          ? createOpenListTransferProvider(openList)
+          : undefined,
+        storage,
+        uploadRoots: [workspacePath, outputDirectory],
+        libraries: createLibraryRefreshProvidersFromEnv(),
+        search: bundleReleaseSearch ?? releaseSearch,
+        media: { ...(emby ? { emby } : {}), ...(jellyfin ? { jellyfin } : {}) },
+        jobStore: createFileJobStore(join(agentStoreDir, "pipeline-jobs.json")),
+      },
+      musicResearch: createMusicResearchProvider(),
+      musicSources: createMusicSourcesFromEnv(bundleEnv),
+      webSearch: bundleEnv.THEBE_WEB_SEARCH_URL?.trim()
+        ? createWebSearchProvider({ endpoint: bundleEnv.THEBE_WEB_SEARCH_URL })
+        : undefined,
+      emby,
+      jellyfin,
+      immich,
+      serviceAPIProviders: createServiceAPIProvidersFromEnv(bundleEnv),
+      backgroundTaskProviders: [
+        ...(() => {
+          const provider =
+            createQBittorrentBackgroundTaskProviderFromEnv(bundleEnv);
+          return provider ? [provider] : [];
+        })(),
+        ...(arcaneBackgroundTaskProvider ? [arcaneBackgroundTaskProvider] : []),
+        ...(openListBackgroundTaskProvider
+          ? [openListBackgroundTaskProvider]
+          : []),
+      ],
+      oauth,
+    });
+    let internalMcpBridge:
+      | Awaited<ReturnType<typeof startInternalMcpBridge>>
+      | undefined;
+    try {
+      internalMcpBridge = built.mountDshCoreMcp
+        ? await startInternalMcpBridge({
+            handler: app.handler,
+            token: tokenResolution.token,
+          })
+        : undefined;
+      built.mountDshCoreMcp?.({
         token: tokenResolution.token,
-      })
-    : undefined;
-  mountDshCoreMcp?.({
-    token: tokenResolution.token,
-    registerSession: internalMcpBridge!.registerSession,
-    unregisterSession: internalMcpBridge!.unregisterSession,
-  });
+        registerSession: internalMcpBridge!.registerSession,
+        unregisterSession: internalMcpBridge!.unregisterSession,
+      });
+    } catch (error) {
+      // The app already started its timers and channels; do not leak them when
+      // the incoming bundle cannot finish mounting.
+      await internalMcpBridge?.close().catch(() => {});
+      app.agent.closeMcp();
+      await app.agent.quiesce().catch(() => {});
+      throw error;
+    }
+    return {
+      name: runtimeName,
+      runtime: built.runtime,
+      model: built.model,
+      app,
+      settings,
+      closeBridge: async () => {
+        await internalMcpBridge?.close().catch(() => {});
+      },
+    };
+  }
+
+  async function applyRuntime(
+    value: AgentRuntimeName | null
+  ): Promise<RuntimeSettingsView> {
+    if (process.env.THEBE_RUNTIME?.trim()) {
+      throw new RuntimeSwitchError(
+        "THEBE_RUNTIME is set, so it overrides config.json. Unset it and restart Core to use the saved runtime.",
+        "restart_required"
+      );
+    }
+    if (switching) {
+      throw new RuntimeSwitchError(
+        "Another runtime switch is already in progress.",
+        "busy"
+      );
+    }
+    const nextName = value ?? "dsh";
+    if (nextName === current.name) {
+      return current.settings.set(value);
+    }
+    switching = true;
+    try {
+      await current.app.agent.quiesce();
+      let next: ThebeAppBundle | undefined;
+      try {
+        next = await createBundle(nextName);
+        next.settings.set(value);
+      } catch (error) {
+        await next?.app.agent.quiesce().catch(() => {});
+        await next?.closeBridge().catch(() => {});
+        await current.app.agent.unquiesce().catch(() => {});
+        throw error;
+      }
+      const previous = current;
+      current = next;
+      await previous.closeBridge();
+      previous.app.agent.closeMcp();
+      return next.settings.get();
+    } finally {
+      switching = false;
+    }
+  }
+
+  current = await createBundle(initialRuntimeName);
+
+  const handler: ReturnType<typeof createThebeApp>["handler"] = {
+    async handle(request: Request): Promise<Response> {
+      return current.app.handler.handle(request);
+    },
+  };
+  const quiesce = () => current.app.agent.quiesce();
   const disposeRuntimeBridge = async () => {
-    await internalMcpBridge?.close().catch(() => {});
+    await current.closeBridge();
     await disposeOsSandbox();
   };
 
   return {
-    runtime,
-    agent: app.agent,
-    prompt: app.prompt,
-    send: app.send,
-    handler: app.handler,
+    runtime: current.runtime,
+    agent: current.app.agent,
+    prompt: (text) => current.app.prompt(text),
+    send: (text) => current.app.send(text),
+    handler,
+    quiesce,
     version,
-    model: defaultModel,
+    model: current.model,
     workspacePath,
     outputDirectory,
     token: tokenResolution.token,

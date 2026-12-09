@@ -76,9 +76,20 @@ const SERVER_STATUS_META: Record<string, ServerStatusMeta> = {
   error: { label: "异常", color: "red" },
 };
 
-function SkillsList({ client }: { client: AgentClient }): React.JSX.Element {
+function SkillsList({
+  client,
+  refreshKey,
+}: {
+  client: AgentClient;
+  refreshKey: number;
+}): React.JSX.Element {
   const { t } = useI18n();
   const loader = useLoader<{ skills?: Skill[] }>(() => client.listSkills());
+
+  React.useEffect(() => {
+    if (refreshKey > 0) void loader.reload();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refreshKey]);
   const action = useAction();
   const [importOpen, setImportOpen] = useState(false);
   const [contentDraft, setContentDraft] = useState("");
@@ -556,6 +567,151 @@ function McpList({ client }: { client: AgentClient }): React.JSX.Element {
   );
 }
 
+interface RemoteSkillHit {
+  id: string;
+  name: string;
+  skillId: string;
+  description?: string;
+  source: string;
+  path?: string;
+  installs?: number;
+  url?: string;
+}
+
+function RemoteSkillDirectory({
+  client,
+  onInstalled,
+}: {
+  client: AgentClient;
+  onInstalled: () => void;
+}): React.JSX.Element {
+  const { t } = useI18n();
+  const action = useAction();
+  const [query, setQuery] = useState("");
+  const [hits, setHits] = useState<RemoteSkillHit[]>([]);
+  const [searched, setSearched] = useState(false);
+  const [searching, setSearching] = useState(false);
+  const [installingId, setInstallingId] = useState("");
+
+  async function search(event?: React.FormEvent) {
+    event?.preventDefault();
+    const trimmed = query.trim();
+    if (trimmed.length < 2) {
+      action.fail(t("请至少输入 2 个字符进行搜索。"));
+      return;
+    }
+    setSearching(true);
+    action.fail("");
+    try {
+      const data = (await client.searchSkillDirectory(trimmed, 20)) as {
+        hits?: RemoteSkillHit[];
+      };
+      setHits(Array.isArray(data?.hits) ? data.hits : []);
+      setSearched(true);
+    } catch (error) {
+      action.fail(connectionError(error));
+    } finally {
+      setSearching(false);
+    }
+  }
+
+  async function install(hit: RemoteSkillHit) {
+    setInstallingId(hit.id);
+    try {
+      const result = await action.run(
+        () =>
+          client.installRemoteSkill({
+            source: hit.source,
+            path: hit.path,
+            name: hit.skillId,
+          }),
+        t("已安装技能「{name}」", { name: hit.name })
+      );
+      if (result.ok) {
+        onInstalled();
+      }
+    } finally {
+      setInstallingId("");
+    }
+  }
+
+  return (
+    <div className="st-stack">
+      <Feedback message={action.message} error={action.error} />
+      <form className="st-row" onSubmit={(e) => void search(e)}>
+        <Input
+          value={query}
+          placeholder={t("搜索 skills.sh（例如：docker、react、ffmpeg）")}
+          disabled={searching}
+          onChange={setQuery}
+        />
+        <Button
+          htmlType="submit"
+          theme="solid"
+          type="primary"
+          loading={searching}
+          disabled={!query.trim()}
+        >
+          {t("搜索")}
+        </Button>
+      </form>
+      <Typography.Text type="tertiary" size="small">
+        {t(
+          "从 skills.sh 与 GitHub 仓库发现社区技能并一键导入到当前 Core 工作区。"
+        )}
+      </Typography.Text>
+
+      {hits.length > 0 ? (
+        <ul className="st-list">
+          {hits.map((hit) => (
+            <li key={hit.id} className="st-item">
+              <div className="st-item-main">
+                <div className="st-item-title">
+                  <Typography.Text strong>{hit.name}</Typography.Text>
+                  <Tag type="light">{hit.source}</Tag>
+                  {typeof hit.installs === "number" ? (
+                    <Tag color="blue" type="light">
+                      {t("{count} 次安装", { count: hit.installs })}
+                    </Tag>
+                  ) : null}
+                </div>
+                {hit.description ? (
+                  <Typography.Text type="tertiary" size="small">
+                    {hit.description}
+                  </Typography.Text>
+                ) : null}
+              </div>
+              <div className="st-item-actions">
+                {hit.url ? (
+                  <Button
+                    size="small"
+                    theme="borderless"
+                    onClick={() => window.open(hit.url, "_blank", "noopener")}
+                  >
+                    {t("详情")}
+                  </Button>
+                ) : null}
+                <Button
+                  size="small"
+                  theme="solid"
+                  type="primary"
+                  loading={installingId === hit.id}
+                  disabled={Boolean(installingId) || action.busy}
+                  onClick={() => void install(hit)}
+                >
+                  {t("安装")}
+                </Button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : searched && !searching ? (
+        <Empty description={t("未找到匹配的远程技能。")} />
+      ) : null}
+    </div>
+  );
+}
+
 export function Skills({
   client,
   bodyProps,
@@ -565,6 +721,7 @@ export function Skills({
 }): React.JSX.Element {
   const { t } = useI18n();
   const [tab, setTab] = useState("skills");
+  const [refreshKey, setRefreshKey] = useState(0);
   return (
     <SemiSurface bodyProps={bodyProps} className="settings-root">
       <Tabs
@@ -574,7 +731,13 @@ export function Skills({
         className="st-tabs-root"
       >
         <TabPane tab={t("技能")} itemKey="skills">
-          <SkillsList client={client} />
+          <SkillsList client={client} refreshKey={refreshKey} />
+        </TabPane>
+        <TabPane tab={t("远程技能商店")} itemKey="directory">
+          <RemoteSkillDirectory
+            client={client}
+            onInstalled={() => setRefreshKey((k) => k + 1)}
+          />
         </TabPane>
         <TabPane tab={t("MCP 扩展")} itemKey="mcp">
           <McpList client={client} />

@@ -37,6 +37,11 @@ export type ThebeHttpHandlerOptions = {
   im?: import("./context.ts").ThebeHttpContext["im"];
   workspacePath?: string;
   runtimeSettings?: ThebeHttpContext["runtimeSettings"];
+  onRestart?: ThebeHttpContext["onRestart"];
+  restartMode?: ThebeHttpContext["restartMode"];
+  plugins?: ThebeHttpContext["plugins"];
+  files?: ThebeHttpContext["files"];
+  homelab?: ThebeHttpContext["homelab"];
   machines?: MachineServices;
   /** Calls a minute a scoped token may make over `/mcp`; 0 is no limit. Default: `THEBE_MCP_RATE_LIMIT`, else 120. */
   mcpRateLimit?: number;
@@ -91,7 +96,14 @@ export function createThebeHttpHandler(options: ThebeHttpHandlerOptions) {
     notificationConfig: options.notificationConfig,
     im: options.im,
     workspacePath: options.workspacePath,
+    allowedHosts: options.allowedHosts,
+    tokenConfigured: Boolean(options.token),
     runtimeSettings: options.runtimeSettings,
+    onRestart: options.onRestart,
+    restartMode: options.restartMode,
+    plugins: options.plugins,
+    files: options.files,
+    homelab: options.homelab,
     machines: options.machines,
     mcpRateLimit: options.mcpRateLimit,
     oauth: options.oauth,

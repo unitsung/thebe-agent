@@ -1,5 +1,8 @@
 import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { DSH_RUNTIME_ID } from "../agent/runtime/interface.ts";
+import { readPiSdkVersion } from "../adapters/pi/packages.ts";
 import { writeFileAtomicSync } from "../atomic-write.ts";
 import {
   AGENT_RUNTIME_NAMES,
@@ -13,13 +16,47 @@ export type RuntimeSettingsView = {
   configured: AgentRuntimeName | null;
   /** Which input selected `active`; `THEBE_RUNTIME` wins over config.json. */
   source: "env" | "config" | "default";
+  /** Capabilities supported by the active runtime. */
+  features?: {
+    codemode: boolean;
+    ptc: boolean;
+    officeKit: boolean;
+    fork: boolean;
+    revert: boolean;
+    packages: boolean;
+    multiProvider: boolean;
+  };
+  /** Installed SDK version ranges / numbers. */
+  versions?: {
+    pi?: string;
+    dsh?: string;
+  };
 };
 
 export type RuntimeSettings = {
   get(): RuntimeSettingsView;
-  /** Persists the next-start runtime; the active process keeps its runtime. */
+  /** Persists the runtime preference in config.json. */
   set(value: AgentRuntimeName | null): RuntimeSettingsView;
+  /**
+   * Switches the running process to `value` and persists it. Hosts that cannot
+   * rebuild their agent leave this unset, so the change applies on restart.
+   */
+  apply?(value: AgentRuntimeName | null): Promise<RuntimeSettingsView>;
 };
+
+/** A runtime change that could not be applied in place. */
+export class RuntimeSwitchError extends Error {
+  readonly code: "restart_required" | "busy" | "runtime_switch_failed";
+
+  constructor(
+    message: string,
+    code: RuntimeSwitchError["code"] = "runtime_switch_failed"
+  ) {
+    super(message);
+    this.name = "RuntimeSwitchError";
+    this.code = code;
+  }
+}
 
 /** Persists the operator's runtime preference in config.json without touching other keys. */
 export function createRuntimeSettings(input: {
@@ -55,12 +92,30 @@ export function createRuntimeSettings(input: {
   }
 
   function get(): RuntimeSettingsView {
-    const configured = configuredOf(readConfig());
+    const config = readConfig();
+    const configured = configuredOf(config);
     const envValue = input.env.THEBE_RUNTIME?.trim().toLowerCase();
+    const pluginsCfg =
+      config.plugins && typeof config.plugins === "object"
+        ? (config.plugins as { builtin?: Record<string, boolean> })
+        : undefined;
+    const codemodeEnabled = pluginsCfg?.builtin?.["nas-codemode"] !== false;
+    const dshPtcEnabled = pluginsCfg?.builtin?.["dsh-ptc"] === true;
+    const dshOfficeEnabled = pluginsCfg?.builtin?.["dsh-office-kit"] !== false;
     return {
       active,
       configured,
       source: envValue ? "env" : configured ? "config" : "default",
+      features: {
+        codemode: active === "pi" && codemodeEnabled,
+        ptc: active === "dsh" && dshPtcEnabled,
+        officeKit: active === "dsh" && dshOfficeEnabled,
+        fork: active === "pi",
+        revert: active === "pi",
+        packages: true,
+        multiProvider: true,
+      },
+      versions: readSdkVersions(),
     };
   }
 
@@ -85,4 +140,38 @@ export function createRuntimeSettings(input: {
 
 export function activeRuntimeName(runtimeId: string): AgentRuntimeName {
   return runtimeId === DSH_RUNTIME_ID ? "dsh" : "pi";
+}
+
+let cachedSdkVersions: { pi?: string; dsh?: string } | undefined;
+
+function readSdkVersions(): { pi?: string; dsh?: string } {
+  if (cachedSdkVersions) return cachedSdkVersions;
+  let dir = dirname(fileURLToPath(import.meta.url));
+  for (let i = 0; i < 6; i += 1) {
+    try {
+      const pkg = JSON.parse(
+        readFileSync(join(dir, "package.json"), "utf8")
+      ) as {
+        name?: string;
+        dependencies?: Record<string, string>;
+      };
+      if (pkg.name === "thebe-core" && pkg.dependencies) {
+        const piVersion = readPiSdkVersion(pkg.dependencies);
+        cachedSdkVersions = {
+          ...(piVersion ? { pi: piVersion } : {}),
+          ...(pkg.dependencies["@deepseek-ai/dsh-sdk-client"]
+            ? { dsh: pkg.dependencies["@deepseek-ai/dsh-sdk-client"] }
+            : {}),
+        };
+        return cachedSdkVersions;
+      }
+    } catch {
+      // walk up
+    }
+    const parent = dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  cachedSdkVersions = {};
+  return cachedSdkVersions;
 }

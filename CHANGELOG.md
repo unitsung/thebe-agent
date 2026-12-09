@@ -7,6 +7,34 @@ All notable changes to Thebe Core are documented here. The format is based on
 
 ### Added
 
+- Add DSH (`0.2.3-alpha.4`) first-class feature parity: `tool-registry-ptc` (`run_code`), `dsh-office-kit` + `tool-document` + `skill-office` (`outputDirectory`), `@deepseek-ai/dsh-llm-pi-ai/provider` multi-provider routing, per-session `ThinkingLevel` (`reasoningEffort`), and `@deepseek-ai/dsh-official-bundles` catalog/toggle/install via `POST /v1/plugins/dsh/toggle` and `POST /v1/plugins/install`.
+- Add Pi (`^1.8.0`) Code Mode mode selection (`on` / `only` with `models: true`, `PATCH /v1/plugins/codemode-mode`), MCP `2026-07-28` protocol metadata, and real `DefaultPackageManager` community extension loading.
+- Replace custom Office/PPT generators with plugin-first official Office skill packs (`TencentCloud/Octop` `office-documents`, `anthropics/skills` `pptx`/`docx`/`xlsx`/`pdf`) one-click installable in **Plugins** alongside `GET /v1/files/download` binary download (100 MB cap) and Office-skill PPT delegation in **Superagent**.
+- Add Octop Expert Library (`src/agent/subagents/expert-library.ts`: 79 Octop Market experts + 272 Octop subagent profiles + `~/.thebe/agents/` install/CRUD via `/v1/subagents/library*` & `/v1/subagents/profiles`) and Octop 16 MBTI Personas & Prompt Presets (`src/agent/settings/personas.ts`, `/v1/subagents/personas`) integrated into **Superagent** and **General** settings.
+- Restore pruned Homelab & container lifecycle capabilities (`src/agent/capabilities/homelab.ts`, `src/adapters/homelab/infra.ts`, `src/app/homelab-service.ts`, `/v1/homelab/*`): container `start`/`stop`/`restart`, stats, logs, dangling image prune, Proxmox VE, Portainer stack control, Beszel, UniFi Network, Pi-hole / AdGuard Home DNS pause, `media_subtitle_tracks`, and `navidrome_lyrics_search`.
+- Add configurable event watcher and eval rate-limit persistence (`GET/PUT /v1/settings/sources`, `src/app/sources-config.ts`), background token budget & sources controls in **Policy** settings, Subagent detail & Report Reader modals in **Superagent**, sandbox warning & 4096-byte counter in **General** settings, and complete English (`en.ts`) translations.
+
+- Upgrade `@earendil-works/pi-*` to `^1.8.0` and `@deepseek-ai/dsh-sdk-client` to
+  `0.2.3-alpha.4`; expose Pi Code Mode (`codemode` tool) on Pi sessions with custom
+  or MCP tools and report active runtime feature/version metadata in
+  `GET /v1/runtime`.
+- Add graceful Core restart (`POST /v1/system/restart` with drain & respawn/exit
+  modes) and **重启 Core** actions in Web Settings (Providers, Security,
+  Integrations).
+- Expand **超级代理** (`Superagent`) Web UI with NAS goal templates, Mandate
+  options, inline attention/permission/placement resolution, pause/resume/retry/stop/note
+  controls, live SSE execution log modal, Policy toggle, Eval candidates, and
+  subagent delegation.
+- Add **插件中心** (`GET /v1/plugins`, `GET /v1/plugins/search`, `PATCH /v1/plugins/builtin/{id}`,
+  `POST /v1/plugins/install`, `DELETE /v1/plugins/packages`,
+  `POST /v1/plugins/update`) with runtime capability switches (`nas-codemode`,
+  `dsh-ptc`, `dsh-office-kit`), recommended Office skills, and Pi `DefaultPackageManager`
+  community package install/search/runtime loading.
+- Add **文件与产物** (`GET /v1/files/backends`, `GET /v1/files/list`,
+  `GET /v1/files/read`, `GET /v1/files/download`, `POST /v1/files/mkdir`, `DELETE /v1/files`) for
+  browsing `outputs` (with sandboxed HTML preview) and mounted NAS storage
+  backends, plus **受控终端** (`POST /v1/session/{id}/bash`) and
+  `docs/NAS-AGENT-SCOPE.md`.
 - Open approval and delivery history, notification channels, and App devices
   from the Web notification center. Manage HTTPS pairing invitations, device
   tests, ticket subscriptions, and Relay revocation there.
@@ -37,6 +65,23 @@ All notable changes to Thebe Core are documented here. The format is based on
 - Run an approval-gated diagnosis recommendation, such as restarting a
   container, from the diagnosis modal after a Semi confirmation, with its
   receipt shown in place.
+- Persist service integrations (qBittorrent, aria2, Prowlarr, CloudSaver,
+  SearXNG, SQMusic, NetEase, AutoBangumi, QMediaSync, Quark Auto Save, Radarr,
+  Sonarr, Seerr, and generic OpenAPI services) in `config.json` via
+  `GET/PUT /v1/settings/integrations` and `POST /v1/settings/integrations/test`,
+  with redacted credential views and a new **服务集成** Settings tab.
+- Enrich Core Web Settings with **自主策略** (`Policy`), **安全与系统**
+  (`GET /v1/settings/security`, quiesce toggle, idle session reap), sandbox
+  network allow/deny domain lists, and read-only runtime parameters overview.
+- Add remote skill directory discovery and installation (`GET /v1/skills/directory`,
+  `POST /v1/skills/directory/install`) to the **技能与工具** Web app.
+- Expose direct non-approval-gated capability invocation forms and capability
+  run history in the **机器与服务** Web app.
+- Add the **下载与资源** Web app and `/v1/downloads` + `/v1/resources/search`
+  routes for qBittorrent/aria2/OpenList download management and Prowlarr /
+  CloudSaver / SQMusic search and queuing.
+- Add the **媒体与自用服务** Web app and `/v1/personal/*` routes for CloudSaver,
+  AutoBangumi, QMediaSync, Quark Auto Save, and Radarr/Sonarr/Seerr.
 
 - Serve the Thebe Agent desktop at `/admin/` in a macOS-style desktop shell (top system status bar with live host CPU/GPU/memory/network telemetry via `GET /v1/system/telemetry`, desktop app icons, non-fixed icon dock, and floating windows), including `deepseek-ai/chat-demo`-based AI Chat (multi-session sidebar with context menus, voice input, image/file uploads, follow-up suggestion chips, live SSE streaming, thinking and tool timelines, inline tool approvals), Tickets, Skills & MCP extensions, Health Check, and fully localized Semi Design Settings (general agent behavior and permission policy, notification delivery, shared push quiet hours and devices, modal-based IM channels and bindings, background token budget).
 
@@ -134,9 +179,10 @@ All notable changes to Thebe Core are documented here. The format is based on
   readable after switching to DeepSeek Harness (and vice versa); those sessions
   open read-only, and prompting one returns `session_runtime_mismatch` instead
   of resuming an empty transcript.
-- Choose the next-start runtime in Settings → 模型提供商. The choice persists as
-  `runtime` in `~/.thebe/config.json`, `THEBE_RUNTIME` still takes precedence,
-  and a Core restart applies it.
+- Switch the runtime in place from Settings → 模型提供商. The active runtime is
+  rebuilt and the choice persists as `runtime` in `~/.thebe/config.json`, with no
+  Core restart; `THEBE_RUNTIME` still takes precedence and disables live
+  switching.
 - The Chat welcome screen lists recent conversations, marking sessions from
   another runtime as 只读, and empty sessions explain why nothing was read.
 - Redesign the Web usage panel around one daily background-token limit, a
@@ -200,6 +246,8 @@ All notable changes to Thebe Core are documented here. The format is based on
   that counts zero exited containers or a log-only error no longer reports a
   running container as stopped, and a failed log read no longer counts as a
   running container with errors.
+- Keep the IM channel form's Add and Cancel actions pinned to the bottom of its
+  scrolling modal.
 - Web confirmations use Semi dialogs instead of the browser's native prompt,
   the schedule editor keeps Save and Cancel in a fixed modal footer with a
   neutral scrollbar, remaining native selects in session tools, providers, and

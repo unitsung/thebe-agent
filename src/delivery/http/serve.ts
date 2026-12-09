@@ -1,8 +1,12 @@
+import { spawn } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadEnvLocal } from "../../app/config/env.ts";
 import { bootstrapThebe } from "../../app/bootstrap.ts";
-import { buildIsolationReport } from "../../agent/security/isolation.ts";
+import {
+  buildIsolationReport,
+  coreRunsInContainer,
+} from "../../agent/security/isolation.ts";
 import { resolveThebeListen } from "./bind.ts";
 import { drainThebeHttpServer } from "./http-helpers.ts";
 import { listenThebeHttp } from "./index.ts";
@@ -13,21 +17,34 @@ const here = dirname(fileURLToPath(import.meta.url));
 loadEnvLocal(here);
 
 const listen = resolveThebeListen(process.env);
+const explicitRestartMode =
+  process.env.THEBE_RESTART_MODE?.trim().toLowerCase();
+const restartMode: "respawn" | "exit" =
+  explicitRestartMode === "exit"
+    ? "exit"
+    : explicitRestartMode === "respawn"
+      ? "respawn"
+      : coreRunsInContainer()
+        ? "exit"
+        : "respawn";
+let restartCallback: (() => Promise<void>) | undefined;
 
 const {
   handler: app,
   runtime,
   version,
-  agent,
   token,
   tokenGenerated,
   tokenPath,
   workspacePath,
+  quiesce,
   disposeSandboxVms,
   oauth,
 } = await bootstrapThebe({
   fromDir: here,
   allowedHosts: listen.allowedHosts,
+  restartMode,
+  onRestart: () => restartCallback?.(),
 });
 
 const isolation = buildIsolationReport({
@@ -89,7 +106,7 @@ const shutdown = (signal: string) => {
   console.error(`received ${signal}; draining`);
   const force = setTimeout(() => process.exit(1), 8_000);
   force.unref?.();
-  void drainThebeHttpServer(server, () => agent.quiesce())
+  void drainThebeHttpServer(server, () => quiesce())
     .catch(() => {})
     .finally(() => gateway?.server.close())
     .finally(async () => {
@@ -102,3 +119,29 @@ const shutdown = (signal: string) => {
 };
 process.on("SIGTERM", () => shutdown("SIGTERM"));
 process.on("SIGINT", () => shutdown("SIGINT"));
+
+restartCallback = async () => {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.error(`restarting Core (mode=${restartMode})...`);
+  const force = setTimeout(() => process.exit(1), 8_000);
+  force.unref?.();
+  try {
+    await drainThebeHttpServer(server, () => quiesce());
+  } catch {
+    // ignore drain error on restart
+  }
+  gateway?.server.close();
+  await disposeSandboxVms().catch(() => {});
+  clearTimeout(force);
+  if (restartMode === "respawn") {
+    const child = spawn(process.execPath, process.argv.slice(1), {
+      cwd: process.cwd(),
+      env: process.env,
+      detached: true,
+      stdio: "ignore",
+    });
+    child.unref();
+  }
+  process.exit(0);
+};

@@ -406,6 +406,20 @@
   }
 }
 
+/*
+ * A modal form can be taller than the dialog. Keep its actions pinned to the
+ * bottom of the scroll area so Save/Cancel never scroll out of reach.
+ */
+.semi-modal .st-form .st-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  margin-top: 4px;
+  padding: 12px 0 4px;
+  background: var(--semi-color-bg-2);
+  border-top: 1px solid var(--semi-color-border);
+}
+
 /* Read-only key/value facts, used by audit record details. */
 .st-facts {
   display: grid;

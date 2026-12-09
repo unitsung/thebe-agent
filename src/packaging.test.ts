@@ -24,7 +24,7 @@ describe("Node packaging", () => {
       await readFile(join(root, "package.json"), "utf8")
     ) as { dependencies?: Record<string, string> };
     expect(pkg.dependencies?.["@earendil-works/pi-coding-agent"]).toBe(
-      "^1.6.0"
+      "^1.8.0"
     );
     expect(pkg.dependencies?.["@earendil-works/pi-agent-core"]).toBeUndefined();
     expect(pkg.dependencies?.["@earendil-works/pi-ai"]).toBeUndefined();
@@ -33,7 +33,7 @@ describe("Node packaging", () => {
     ) as { packages?: Record<string, { version?: string }> };
     expect(
       lock.packages?.["node_modules/@earendil-works/pi-coding-agent"]?.version
-    ).toBe("1.6.0");
+    ).toBe("1.8.0");
   });
 
   it("keeps sandbox runtime on the patched Zod release", async () => {

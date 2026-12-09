@@ -737,4 +737,69 @@ describe("DeepSeek Harness AgentRuntime", () => {
       )
     ).toContain("Use the demo workflow.");
   });
+
+  it("supports PTC mode, Office Kit, per-session thinking level, and extra multi-provider patches", async () => {
+    const root = await mkdtemp(join(tmpdir(), "thebe-dsh-advanced-"));
+    let patchPath: string | undefined;
+    let passedEffort: string | undefined;
+    let passedEnv: NodeJS.ProcessEnv | undefined;
+    const runtime = createDeepSeekHarnessRuntime({
+      cwd: root,
+      sessionRoot: join(root, "sessions"),
+      outputDirectory: join(root, "outputs"),
+      pluginOptions: () => ({
+        ptc: true,
+        officeKit: true,
+        extraPatches: ["/tmp/extra-bundle.patch.yml"],
+      }),
+      extraProviders: () => [
+        {
+          providerId: "openai",
+          displayName: "OpenAI",
+          apiKey: "sk-openai-test",
+          baseUrl: "https://api.openai.com/v1",
+          api: "openai-completions",
+          models: [
+            {
+              id: "gpt-5.4",
+              name: "GPT-5.4",
+              supportsThinking: true,
+            },
+          ],
+        },
+      ],
+      harnessFactory: (input) => {
+        patchPath = input.patches?.at(-1);
+        expect(input.patches?.[0]).toBe("/tmp/extra-bundle.patch.yml");
+        passedEffort = input.reasoningEffort;
+        passedEnv = input.env;
+        return fakeHarness().harness;
+      },
+    });
+
+    const providers = await runtime.listProviders();
+    expect(providers.map((p) => p.id)).toEqual(["deepseek-official", "openai"]);
+
+    const session = await runtime.createSession({
+      customTools: [],
+      model: { providerId: "openai", modelId: "gpt-5.4" },
+    });
+    expect(session.getThinkingInfo?.()).toMatchObject({
+      supportsThinking: true,
+      level: "off",
+    });
+    await session.setThinkingLevel?.("xhigh");
+    expect(session.getThinkingInfo?.().level).toBe("xhigh");
+
+    await session.prompt("generate a summary");
+    expect(passedEffort).toBe("max");
+    expect(passedEnv?.THEBE_EXT_PROVIDER_KEY).toBe("sk-openai-test");
+
+    const patch = await readFile(patchPath!, "utf8");
+    expect(patch).toContain("- id: tool-registry-ptc");
+    expect(patch).toContain("  disabled: false");
+    expect(patch).toContain("- id: office-kit");
+    expect(patch).toContain("@deepseek-ai/dsh-llm-pi-ai/provider");
+    expect(patch).not.toContain("sk-openai-test");
+  });
 });

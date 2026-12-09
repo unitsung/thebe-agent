@@ -17,6 +17,11 @@ import { Audit } from "../apps/Audit.tsx";
 import { Chat } from "../apps/Chat.tsx";
 import { Dock } from "./Dock.tsx";
 import { Doctor } from "../apps/Doctor.tsx";
+import { Downloads } from "../apps/Downloads.tsx";
+import { MediaHub } from "../apps/MediaHub.tsx";
+import { Plugins } from "../apps/Plugins.tsx";
+import { Files } from "../apps/Files.tsx";
+import { Terminal } from "../apps/Terminal.tsx";
 import { Memory } from "../apps/Memory.tsx";
 import { Schedules } from "../apps/Schedules.tsx";
 import { Settings } from "../apps/Settings.tsx";
@@ -51,15 +56,18 @@ import {
   en_US,
   IconActivity,
   IconApps,
+  IconArrowDown,
   IconBolt,
   IconBookmark,
   IconCalendar,
   IconCheckList,
   IconClose,
+  IconCode,
   IconComment,
   IconMaximize,
   IconMinimize,
   IconMinus,
+  IconPlay,
   IconSetting,
   IconUser,
   Input,
@@ -100,7 +108,26 @@ const apps: AppDescriptor[] = [
     offsetY: 4,
   },
   { id: "notifications", name: "通知中心", width: 880, height: 640 },
+  {
+    id: "downloads",
+    name: "下载与资源",
+    width: 960,
+    height: 680,
+    offsetX: -12,
+    offsetY: 10,
+  },
+  {
+    id: "mediahub",
+    name: "媒体与自用服务",
+    width: 980,
+    height: 680,
+    offsetX: 18,
+    offsetY: 14,
+  },
   { id: "machines", name: "机器与服务", width: 900, height: 640 },
+  { id: "plugins", name: "插件中心", width: 920, height: 660 },
+  { id: "files", name: "文件与产物", width: 940, height: 660 },
+  { id: "terminal", name: "受控终端", width: 900, height: 620 },
   { id: "subagents", name: "子代理", width: 880, height: 640 },
   {
     id: "chat",
@@ -175,7 +202,12 @@ const APP_ICONS: Record<string, typeof IconActivity> = {
   superagent: IconBolt,
   inbox: IconCheckList,
   notifications: IconActivity,
+  downloads: IconArrowDown,
+  mediahub: IconPlay,
   machines: IconApps,
+  plugins: IconApps,
+  files: IconBookmark,
+  terminal: IconCode,
   subagents: IconUser,
   chat: IconComment,
   tickets: IconCheckList,
@@ -868,6 +900,31 @@ function Desktop({
         />
       );
     }
+    if (appId === "downloads") {
+      return (
+        <Downloads
+          client={client}
+          bodyProps={bodyProps}
+          onOpenIntegrations={() => {
+            setSettingsTabReq({ tab: "integrations", seq: Date.now() });
+            show("settings");
+          }}
+          onOpenMediaHub={() => show("mediahub")}
+        />
+      );
+    }
+    if (appId === "mediahub") {
+      return (
+        <MediaHub
+          client={client}
+          bodyProps={bodyProps}
+          onOpenIntegrations={() => {
+            setSettingsTabReq({ tab: "integrations", seq: Date.now() });
+            show("settings");
+          }}
+        />
+      );
+    }
     if (appId === "machines")
       return (
         <Machines
@@ -876,6 +933,34 @@ function Desktop({
           onOpenMcp={() => show("skills")}
         />
       );
+    if (appId === "plugins") {
+      return (
+        <Plugins
+          client={client}
+          bodyProps={bodyProps}
+          onOpenFiles={() => show("files")}
+          onOpenProviders={() => {
+            setSettingsTabReq({ tab: "providers", seq: Date.now() });
+            show("settings");
+          }}
+        />
+      );
+    }
+    if (appId === "files") {
+      return <Files client={client} bodyProps={bodyProps} />;
+    }
+    if (appId === "terminal") {
+      return (
+        <Terminal
+          client={client}
+          bodyProps={bodyProps}
+          onOpenSecurity={() => {
+            setSettingsTabReq({ tab: "security", seq: Date.now() });
+            show("settings");
+          }}
+        />
+      );
+    }
     if (appId === "subagents")
       return (
         <Subagents

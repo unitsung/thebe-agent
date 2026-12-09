@@ -11,6 +11,9 @@ import { ImTab } from "../settings/Im.tsx";
 import { UsageTab } from "../settings/Usage.tsx";
 import { OAuthTab } from "../settings/OAuth.tsx";
 import { ProvidersTab } from "../settings/Providers.tsx";
+import { PolicyTab } from "../settings/Policy.tsx";
+import { IntegrationsTab } from "../settings/Integrations.tsx";
+import { SecurityTab } from "../settings/Security.tsx";
 
 interface AppDescriptor {
   id: string;
@@ -36,8 +39,11 @@ const tabs: Array<{
   { id: "push", label: "推送通知", Panel: PushTab },
   { id: "oauth", label: "配对与连接", Panel: OAuthTab },
   { id: "providers", label: "模型提供商", Panel: ProvidersTab },
+  { id: "policy", label: "自主策略", Panel: PolicyTab },
+  { id: "integrations", label: "服务集成", Panel: IntegrationsTab },
   { id: "im", label: "即时通讯", Panel: ImTab },
   { id: "usage", label: "用量", Panel: UsageTab },
+  { id: "security", label: "安全与系统", Panel: SecurityTab },
 ];
 
 export function Settings({

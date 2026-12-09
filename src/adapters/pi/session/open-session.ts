@@ -25,6 +25,10 @@ import {
   type NetworkDecision,
 } from "../../../agent/security/network-policy.ts";
 import { loadThebeUserConfig } from "../config/provider-config.ts";
+import {
+  loadPiPackageExtensions,
+  resolveInstalledPackageResources,
+} from "../packages.ts";
 import type { PiSession } from "./pi-tools.ts";
 import {
   createMcpGuardExtension,
@@ -116,6 +120,23 @@ export async function openPiSession(
   ];
   const hasMcp = Boolean(create.mcp);
   const hasDiscovery = hasMcp || create.customTools.length > 0;
+  const userConfig = loadThebeUserConfig() as Record<string, unknown>;
+  const pluginsCfg =
+    userConfig.plugins && typeof userConfig.plugins === "object"
+      ? (userConfig.plugins as {
+          builtin?: Record<string, boolean>;
+          codemodeMode?: string;
+        })
+      : undefined;
+  const nasCodemodeEnabled =
+    hasDiscovery && pluginsCfg?.builtin?.["nas-codemode"] !== false;
+  const codemodeMode = pluginsCfg?.codemodeMode === "only" ? "only" : "on";
+  const packageResources = args.agentDir
+    ? await resolveInstalledPackageResources({
+        cwd: create.cwd ?? cwd,
+        agentDir: args.agentDir,
+      })
+    : { extensionPaths: [], skillPaths: [] };
   const listeners = new Set<(event: NormalizedEvent) => void>();
   const permissionHandler = create.permissionHandler
     ? {
@@ -228,10 +249,17 @@ export async function openPiSession(
             createTransport: createMcpTransportFactory(sdk),
           }),
           "thebe://mcp"
-        ),
-        // Scripts run in Pi's QuickJS sandbox and reach tools only through the guarded pipeline.
-        await load(
-          sdk.createCodemodeExtension({ mode: "on", models: false }),
+        )
+      );
+    }
+    if (nasCodemodeEnabled) {
+      // Scripts run in Pi's QuickJS sandbox and reach both NAS custom tools and MCP tools through the guarded pipeline.
+      permissionExtension.push(
+        await sdk.loadExtensionFromFactory(
+          sdk.createCodemodeExtension({ mode: codemodeMode, models: true }),
+          create.cwd ?? cwd,
+          sdk.createEventBus(),
+          extensionRuntime,
           "thebe://codemode"
         )
       );
@@ -257,12 +285,31 @@ export async function openPiSession(
         "thebe://tool-result-hygiene"
       )
     );
+    if (packageResources.extensionPaths.length > 0) {
+      const communityExts = await loadPiPackageExtensions({
+        paths: packageResources.extensionPaths,
+        cwd: create.cwd ?? cwd,
+        eventBus: sdk.createEventBus(),
+        runtime: extensionRuntime,
+      });
+      permissionExtension.push(...(communityExts as never[]));
+    }
     return { extensions: permissionExtension, runtime: extensionRuntime };
   }
   const loadedExtensions = await loadSessionExtensions();
+  const baseResources = create.enabledResources ?? [];
+  const seenSkillSources = new Set(baseResources.map((r) => r.source));
+  const communitySkillResources = packageResources.skillPaths
+    .filter((p) => !seenSkillSources.has(p))
+    .map((p) => ({
+      kind: "skill" as const,
+      identity: p,
+      version: "pkg",
+      source: p,
+    }));
   const resourceLoader = createExplicitResourceLoader({
     systemPrompt: create.systemPrompt ?? "You are Thebe.",
-    enabledResources: create.enabledResources,
+    enabledResources: [...baseResources, ...communitySkillResources],
     sdk,
     extensions: loadedExtensions.extensions,
     extensionRuntime: loadedExtensions.runtime,
@@ -279,6 +326,7 @@ export async function openPiSession(
           defaultTools: [
             ...(create.builtinTools ?? PI_BUILTIN_TOOLS),
             "tool_search",
+            ...(nasCodemodeEnabled ? ["codemode"] : []),
           ],
         }
       : {}),

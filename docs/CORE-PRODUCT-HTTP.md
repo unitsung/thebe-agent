@@ -620,3 +620,41 @@ fault: it answers `502` with `code` `provider_auth_failed` (the provider returne
 `provider_error`, or `429` with `provider_rate_limited`, and `error` carries the provider's own
 sentence without its JSON envelope. Unknown routes answer `404` `not_found`, a missing or wrong
 token `401` `unauthorized`.
+
+## Web Console Integrations, Downloads, & Personal Services (2026-12-09)
+
+- **Service Integrations (`GET/PUT /v1/settings/integrations`, `POST /v1/settings/integrations/test`)**:
+  Persists redacted configuration for `qbittorrent`, `aria2`, `prowlarr`, `cloudsaver`, `webSearch`,
+  `sqmusic`, `netease`, `autobangumi`, `qmediasync`, `quarkAutoSave`, `radarr`, `sonarr`, `seerr`,
+  and `serviceApis` under `integrations` in `config.json` with HMAC `revision` optimistic locking,
+  preserving omitted secrets on edit and falling back to environment variables when unset. Writes
+  are refused while quiesced (`503`).
+- **Security Posture (`GET /v1/settings/security`)**:
+  Returns read-only host security & isolation facts (`remoteBashAllowed`, `mcpWritesAllowed`,
+  `allowedHosts`, `bindHost`, `bindPort`, `tokenConfigured`, `oauthEnabled`, `quiesced`, and
+  `isolation`).
+- **Remote Skill Directory (`GET /v1/skills/directory?q=&limit=`, `POST /v1/skills/directory/install`)**:
+  Queries `skills.sh/api/search` and imports validated `SKILL.md` files from `owner/repo` GitHub
+  repositories (enforcing `owner/repo` SSRF validation, 1 MB size cap, and YAML frontmatter).
+  Install refuses while quiesced.
+- **Downloads & Resource Search (`GET/POST /v1/downloads`, `POST /v1/downloads/{hash}/pause|resume`, `DELETE /v1/downloads/{hash}`, `GET /v1/resources/search`, `GET /v1/resources/sqmusic/plugins`, `POST /v1/resources/sqmusic/download`)**:
+  Lists and controls qBittorrent/aria2 downloads, submits magnet/direct/OpenList offline downloads,
+  searches across Prowlarr, CloudSaver, and SQMusic, and queues SQMusic song/album downloads. All
+  writes check `quiescedWrite`.
+- **Personal Self-Use Services (`GET /v1/personal/status`, `/v1/personal/cloudsaver/*`, `/v1/personal/autobangumi/*`, `/v1/personal/qmediasync/*`, `/v1/personal/quark-autosave/*`, `/v1/personal/arr/*`)**:
+  Proxies CloudSaver, AutoBangumi, QMediaSync, Quark Auto Save, and Radarr/Sonarr/Seerr for the
+  Core Web **媒体与自用服务** app. All mutations check `quiescedWrite`.
+- **Core Restart (`POST /v1/system/restart`)**:
+  Rejects scoped tokens (`403 token_scope`), returns `501` if host hook is absent, otherwise responds
+  `202` `{ ok: true, status: "restarting", mode }` and drains connections before exiting or respawning.
+- **Plugins & Curated Office Skills (`GET /v1/plugins`, `GET /v1/plugins/search`, `PATCH /v1/plugins/builtin/{id}`, `PATCH /v1/plugins/codemode-mode`, `POST /v1/plugins/dsh/toggle`, `POST /v1/plugins/install`, `DELETE /v1/plugins/packages`, `POST /v1/plugins/update`)**:
+  Manages runtime capability switches (`nas-codemode`, `dsh-ptc`, `dsh-office-kit`) persisted under `plugins` in `config.json`, exposes official/community Office `SKILL.md` recommendations (`TencentCloud/Octop` `office-documents`, `anthropics/skills` `pptx`/`docx`/`xlsx`/`pdf`) installable via `POST /v1/skills/directory/install`, toggles DSH official bundles (`@deepseek-ai/dsh-official-bundles`), switches Pi Code Mode between `on` and `only`, and queries/installs npm community packages.
+- **Octop Expert Library & Personas (`GET /v1/subagents/library`, `GET /v1/subagents/library/detail`, `POST /v1/subagents/library/install`, `GET /v1/subagents/personas`, `POST /v1/subagents/profiles`, `DELETE /v1/subagents/profiles/{name}`)**:
+  Lists and previews Octop Market experts (79) and Octop Role Library profiles (272), installs selected experts as local `~/.thebe/agents/*.md` subagent profiles, creates/removes custom subagent `.md` profiles, and serves 16 MBTI personas plus NAS/Office prompt presets.
+- **Files & Artifact Preview (`GET /v1/files/backends`, `GET /v1/files/list`, `GET /v1/files/read`, `GET /v1/files/download`, `POST /v1/files/mkdir`, `DELETE /v1/files`)**:
+  Lists/creates/deletes inside the confined local `outputs` root or mounted `StorageRegistry`
+  backends, reads up to 512 KB of local `outputs` HTML/Markdown/text artifacts for Web preview, and serves binary `.pptx`/artifact downloads up to 100 MB.
+- **Homelab Infrastructure & Container Lifecycle (`GET /v1/homelab/overview`, `GET /v1/homelab/containers`, `POST /v1/homelab/containers/{id}/{action}`, `GET /v1/homelab/containers/{id}/logs`, `POST /v1/homelab/images/prune`, `POST /v1/homelab/portainer/stacks/{id}/{action}`, `POST /v1/homelab/dns/pause`)**:
+  Exposes Docker/Arcane container lifecycle (`start`, `stop`, `restart`, logs, dangling image prune) and configured infrastructure telemetry/actions for Proxmox VE, Portainer, Beszel, UniFi Network, Pi-hole, and AdGuard Home.
+- **Background Event Watchers & Eval Cap (`GET/PUT /v1/settings/sources`)**:
+  Persists `sources` (`containerHealth`, `downloadCompleted`, `intervalMs`) and `evalMaxPerHour` in `config.json` (reporting `envOverridden` when `THEBE_SOURCES`, `THEBE_SOURCE_INTERVAL_MS`, or `THEBE_EVAL_MAX_PER_HOUR` are set). Mutations refuse while quiesced (`503`) and note `restartRequired: true`.

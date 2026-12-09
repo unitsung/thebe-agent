@@ -696,4 +696,108 @@ describe("agent-web Ticket workbench client", () => {
     ]);
     client.close();
   });
+
+  it("calls integrations, security, skill directory, capability invoke, downloads, and personal routes", async () => {
+    const calls: Array<{ path: string; method: string; body?: string }> = [];
+    vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+      calls.push({
+        path: String(path),
+        method: init?.method ?? "GET",
+        body: typeof init?.body === "string" ? init.body : undefined,
+      });
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    });
+    const client = createAgentClient("test-token");
+
+    await client.getIntegrationsSettings();
+    await client.putIntegrationsSettings({ revision: "r1", services: {} });
+    await client.testIntegration("prowlarr");
+    await client.getSecuritySettings();
+    await client.reapIdleSessions();
+    await client.searchSkillDirectory("docker", 10);
+    await client.installRemoteSkill({ source: "owner/repo", name: "docker" });
+    await client.invokeCapability("containers/list", {
+      arguments: { all: true },
+      mode: "direct",
+    });
+    await client.listCapabilityRuns();
+    await client.listDownloads({
+      filter: "downloading",
+      engine: "qbittorrent",
+    });
+    await client.addDownload({ urls: ["magnet:?xt=urn:btih:1"] });
+    await client.pauseDownload("h1");
+    await client.resumeDownload("h1");
+    await client.removeDownload("h1", true);
+    await client.searchResources({ q: "dune", source: "prowlarr" });
+    await client.getPersonalStatus();
+
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
+      "GET /v1/settings/integrations",
+      "PUT /v1/settings/integrations",
+      "POST /v1/settings/integrations/test",
+      "GET /v1/settings/security",
+      "POST /v1/system/reap",
+      "GET /v1/skills/directory?q=docker&limit=10",
+      "POST /v1/skills/directory/install",
+      "POST /v1/capabilities/containers/list/invoke",
+      "GET /v1/capabilities/runs",
+      "GET /v1/downloads?filter=downloading&engine=qbittorrent",
+      "POST /v1/downloads",
+      "POST /v1/downloads/h1/pause",
+      "POST /v1/downloads/h1/resume",
+      "DELETE /v1/downloads/h1?deleteFiles=true",
+      "GET /v1/resources/search?q=dune&source=prowlarr",
+      "GET /v1/personal/status",
+    ]);
+    client.close();
+  });
+
+  it("calls system restart, plugins, files, and session bash routes", async () => {
+    const calls: Array<{ path: string; method: string; body?: string }> = [];
+    vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+      calls.push({
+        path: String(path),
+        method: init?.method ?? "GET",
+        body: typeof init?.body === "string" ? init.body : undefined,
+      });
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    });
+    const client = createAgentClient("test-token");
+
+    await client.restartSystem();
+    await client.getPlugins();
+    await client.setBuiltinPlugin("nas-codemode", true);
+    await client.installCommunityPlugin("npm:@earendil-works/pi-octop", "user");
+    await client.removeCommunityPlugin("npm:@earendil-works/pi-octop", "user");
+    await client.updateCommunityPlugins();
+    await client.listFileBackends();
+    await client.listFiles({ backend: "outputs", path: "/" });
+    await client.readFileText("/presentations/a.html", "outputs");
+    await client.mkdirFiles("/reports", "outputs");
+    await client.removeFiles("/reports", ["a.txt"], "outputs", true);
+    await client.runSessionBash("s-1", "uptime");
+
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
+      "POST /v1/system/restart",
+      "GET /v1/plugins",
+      "PATCH /v1/plugins/builtin/nas-codemode",
+      "POST /v1/plugins/install",
+      "DELETE /v1/plugins/packages",
+      "POST /v1/plugins/update",
+      "GET /v1/files/backends",
+      "GET /v1/files/list?backend=outputs&path=%2F",
+      "GET /v1/files/read?backend=outputs&path=%2Fpresentations%2Fa.html",
+      "POST /v1/files/mkdir",
+      "DELETE /v1/files",
+      "POST /v1/session/s-1/bash",
+    ]);
+    client.close();
+  });
 });

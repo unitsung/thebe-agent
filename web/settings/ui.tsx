@@ -2,8 +2,10 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   connectionError,
   settingsSectionState,
+  type AgentClient,
   type SettingsSectionState,
 } from "../lib/agent-client.ts";
+import { confirmDialog } from "../semi/confirm.tsx";
 import { useI18n } from "../i18n/index.ts";
 import type { QuietHoursInput } from "./model.ts";
 import {
@@ -386,5 +388,72 @@ export function QuietHoursFields({
         />
       </Field>
     </div>
+  );
+}
+
+/** Triggers a graceful Core restart and polls `/v1/health` until Core comes back online. */
+export function RestartCoreButton({
+  client,
+  size = "default",
+  onRestarted,
+  onStatus,
+}: {
+  client: AgentClient;
+  size?: "small" | "default" | "large";
+  onRestarted?: () => void;
+  onStatus?: (message: string, isError?: boolean) => void;
+}): React.JSX.Element {
+  const { t } = useI18n();
+  const [busy, setBusy] = useState(false);
+
+  async function restart() {
+    if (
+      !(await confirmDialog({
+        title: t("重启 Core 服务？"),
+        content: t(
+          "Core 会等待当前 HTTP 请求排空后重启，正在进行的对话会中断。通常几秒内恢复。"
+        ),
+        okText: t("确认重启"),
+        cancelText: t("取消"),
+      }))
+    ) {
+      return;
+    }
+    setBusy(true);
+    onStatus?.(t("正在重启 Core，等待重新连接…"));
+    try {
+      await client.restartSystem();
+      const deadline = Date.now() + 30_000;
+      await new Promise((r) => setTimeout(r, 800));
+      while (Date.now() < deadline) {
+        try {
+          const health = (await client.health()) as { ok?: boolean };
+          if (health?.ok) {
+            onStatus?.(t("Core 已重启并重新上线"));
+            onRestarted?.();
+            return;
+          }
+        } catch {
+          // still restarting
+        }
+        await new Promise((r) => setTimeout(r, 750));
+      }
+      onStatus?.(t("重启已触发，请稍后刷新页面确认连接状态。"), true);
+    } catch (error) {
+      onStatus?.(connectionError(error), true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Button
+      size={size}
+      type="warning"
+      loading={busy}
+      onClick={() => void restart()}
+    >
+      {t("重启 Core")}
+    </Button>
   );
 }

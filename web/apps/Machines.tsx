@@ -2,17 +2,25 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Banner,
   Button,
+  Collapse,
   Empty,
   IconRefresh,
   Input,
   Modal,
+  Radio,
+  RadioGroup,
   Select,
   Space,
   Spin,
+  Switch,
+  TabPane,
+  Tabs,
   Tag,
   TextArea,
+  Tooltip,
   Typography,
 } from "../semi/index.ts";
+import { ContainersOpsPanel, HomelabInfraPanel } from "./HomelabPanels.tsx";
 import { SemiSurface } from "../semi/SemiSurface.tsx";
 import { useI18n } from "../i18n/index.ts";
 import { formatTimestamp } from "../settings/model.ts";
@@ -98,7 +106,48 @@ interface CapabilityInfo {
   approval?: string;
   service?: string;
   source?: string;
+  inputSchema?: {
+    type?: string;
+    properties?: Record<
+      string,
+      {
+        type?: string;
+        description?: string;
+        enum?: Array<string | number>;
+        default?: unknown;
+      }
+    >;
+    required?: string[];
+  };
+  background?: boolean;
+  execution?: string;
+  outputKind?: string;
+  destructive?: boolean;
 }
+
+interface CapabilityRunInfo {
+  runId: string;
+  capabilityId: string;
+  status: string;
+  artifactId?: string;
+  createdAt: string;
+  updatedAt?: string;
+  finishedAt?: string;
+  recovery?: string;
+  result?: unknown;
+  error?: string;
+}
+
+const CAPABILITY_RUN_STATUS_META: Record<
+  string,
+  { label: string; color: TagColorValue }
+> = {
+  queued: { label: "排队中", color: "grey" },
+  running: { label: "运行中", color: "blue" },
+  succeeded: { label: "已完成", color: "green" },
+  failed: { label: "失败", color: "red" },
+  interrupted: { label: "已中断", color: "amber" },
+};
 
 interface DiagnosisObservation {
   id: string;
@@ -195,6 +244,9 @@ export function Machines({
   const capabilities = useLoader<{ capabilities?: CapabilityInfo[] }>(() =>
     client.listCapabilities()
   );
+  const capabilityRuns = useLoader<{ runs?: CapabilityRunInfo[] }>(() =>
+    client.listCapabilityRuns()
+  );
   const action = useAction();
   const [assigning, setAssigning] = useState<{
     id: string;
@@ -203,6 +255,7 @@ export function Machines({
   const [checking, setChecking] = useState("");
   const [storageId, setStorageId] = useState<string | null | undefined>(null);
   const [capabilityFilter, setCapabilityFilter] = useState("");
+  const [invoking, setInvoking] = useState<CapabilityInfo | null>(null);
   const [diagnosis, setDiagnosis] = useState<DiagnosisState | null>(null);
   const visibleCapabilities = useMemo(() => {
     const needle = capabilityFilter.trim().toLowerCase();
@@ -315,101 +368,226 @@ export function Machines({
         </Space>
       </div>
       <Feedback error={action.error} message={action.message} />
-      <Loaded loader={loader} label={t("机器与服务")}>
-        {() =>
-          groupNames.length ? (
-            groupNames.map((name) => (
-              <Section
-                key={name === null ? "unassigned" : `machine:${name}`}
-                title={name ?? t("未分组的服务")}
-              >
-                {(groups.get(name) ?? []).map((service) => (
-                  <ServiceRow
-                    key={service.id}
-                    service={service}
-                    busy={action.busy}
-                    checking={checking === service.id}
-                    onCheck={() => void check(service)}
-                    onAssign={() =>
-                      setAssigning({
-                        id: service.id,
-                        name: service.machine ?? "",
-                      })
-                    }
-                    onToggleMcp={() => void toggleMcp(service)}
-                    onEditStorage={() => setStorageId(service.integrationId)}
-                    onDiagnose={(container) =>
-                      void diagnose(service, container)
-                    }
-                  />
-                ))}
-              </Section>
-            ))
-          ) : (
-            <Empty
-              description={t("Core 还没有配置容器、MCP、OpenAPI 或存储连接。")}
-            />
-          )
-        }
-      </Loaded>
-      <Section
-        title={t("可用能力（{count}）", {
-          count: capabilities.data?.capabilities?.length ?? 0,
-        })}
-      >
-        <Loaded loader={capabilities} label={t("可用能力")}>
-          {() => (
-            <>
-              <Input
-                value={capabilityFilter}
-                placeholder={t("搜索能力")}
-                onChange={setCapabilityFilter}
-              />
-              {visibleCapabilities.length ? (
-                <ul className="capability-list">
-                  {visibleCapabilities.map((capability) => (
-                    <li key={capability.id}>
-                      <div className="capability-head">
-                        <Typography.Text strong>
-                          {capability.name || capability.id}
-                        </Typography.Text>
-                        <Space wrap>
-                          {capability.category ? (
-                            <Tag type="light">{capability.category}</Tag>
-                          ) : null}
-                          {capability.permission ? (
-                            <Tag type="light" color="blue">
-                              {capability.permission}
-                            </Tag>
-                          ) : null}
-                          {capability.approval === "required" ? (
-                            <Tag type="light" color="amber">
-                              {t("需要审批")}
-                            </Tag>
-                          ) : null}
-                          {capability.effect === "write" ? (
-                            <Tag type="light" color="red">
-                              {t("写操作")}
-                            </Tag>
-                          ) : null}
-                        </Space>
-                      </div>
-                      {capability.description ? (
-                        <Typography.Text type="tertiary" size="small">
-                          {capability.description}
-                        </Typography.Text>
-                      ) : null}
-                      <code className="capability-id">{capability.id}</code>
-                    </li>
-                  ))}
-                </ul>
+      <Tabs type="line" defaultActiveKey="services">
+        <TabPane tab={t("服务与能力")} itemKey="services">
+          <Loaded loader={loader} label={t("机器与服务")}>
+            {() =>
+              groupNames.length ? (
+                groupNames.map((name) => (
+                  <Section
+                    key={name === null ? "unassigned" : `machine:${name}`}
+                    title={name ?? t("未分组的服务")}
+                  >
+                    {(groups.get(name) ?? []).map((service) => (
+                      <ServiceRow
+                        key={service.id}
+                        service={service}
+                        busy={action.busy}
+                        checking={checking === service.id}
+                        onCheck={() => void check(service)}
+                        onAssign={() =>
+                          setAssigning({
+                            id: service.id,
+                            name: service.machine ?? "",
+                          })
+                        }
+                        onToggleMcp={() => void toggleMcp(service)}
+                        onEditStorage={() =>
+                          setStorageId(service.integrationId)
+                        }
+                        onDiagnose={(container) =>
+                          void diagnose(service, container)
+                        }
+                      />
+                    ))}
+                  </Section>
+                ))
               ) : (
-                <Empty description={t("没有匹配的能力。")} />
+                <Empty
+                  description={t(
+                    "Core 还没有配置容器、MCP、OpenAPI 或存储连接。"
+                  )}
+                />
+              )
+            }
+          </Loaded>
+          <Section
+            title={t("可用能力（{count}）", {
+              count: capabilities.data?.capabilities?.length ?? 0,
+            })}
+          >
+            <Loaded loader={capabilities} label={t("可用能力")}>
+              {() => (
+                <>
+                  <Input
+                    value={capabilityFilter}
+                    placeholder={t("搜索能力")}
+                    onChange={setCapabilityFilter}
+                  />
+                  {visibleCapabilities.length ? (
+                    <ul className="capability-list">
+                      {visibleCapabilities.map((capability) => {
+                        const approvalBlocked =
+                          capability.approval === "required" ||
+                          capability.id === "container_restart";
+                        return (
+                          <li key={capability.id}>
+                            <div className="capability-head">
+                              <Typography.Text strong>
+                                {capability.name || capability.id}
+                              </Typography.Text>
+                              <Space wrap>
+                                {capability.category ? (
+                                  <Tag type="light">{capability.category}</Tag>
+                                ) : null}
+                                {capability.permission ? (
+                                  <Tag type="light" color="blue">
+                                    {capability.permission}
+                                  </Tag>
+                                ) : null}
+                                {capability.approval === "required" ? (
+                                  <Tag type="light" color="amber">
+                                    {t("需要审批")}
+                                  </Tag>
+                                ) : null}
+                                {capability.effect === "write" ? (
+                                  <Tag type="light" color="red">
+                                    {t("写操作")}
+                                  </Tag>
+                                ) : null}
+                                {approvalBlocked ? (
+                                  <Tooltip
+                                    content={t(
+                                      "此高风险能力受审批门控保护，请在对话中触发或在活动审批队列中确认执行。"
+                                    )}
+                                  >
+                                    <Button size="small" disabled>
+                                      {t("需审批")}
+                                    </Button>
+                                  </Tooltip>
+                                ) : (
+                                  <Button
+                                    size="small"
+                                    onClick={() => setInvoking(capability)}
+                                  >
+                                    {t("调用")}
+                                  </Button>
+                                )}
+                              </Space>
+                            </div>
+                            {capability.description ? (
+                              <Typography.Text type="tertiary" size="small">
+                                {capability.description}
+                              </Typography.Text>
+                            ) : null}
+                            <code className="capability-id">
+                              {capability.id}
+                            </code>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  ) : (
+                    <Empty description={t("没有匹配的能力。")} />
+                  )}
+                </>
               )}
-            </>
-          )}
-        </Loaded>
-      </Section>
+            </Loaded>
+          </Section>
+          <Section
+            title={t("能力运行记录（{count}）", {
+              count: capabilityRuns.data?.runs?.length ?? 0,
+            })}
+            actions={
+              <Button
+                size="small"
+                icon={<IconRefresh />}
+                loading={capabilityRuns.status === "loading"}
+                onClick={() => void capabilityRuns.reload()}
+              >
+                {t("刷新")}
+              </Button>
+            }
+          >
+            <Loaded loader={capabilityRuns} label={t("能力运行记录")}>
+              {(data) => {
+                const runs = data.runs ?? [];
+                if (runs.length === 0) {
+                  return <Empty description={t("暂无能力运行记录。")} />;
+                }
+                return (
+                  <Collapse>
+                    {runs.slice(0, 30).map((run) => {
+                      const statusMeta = CAPABILITY_RUN_STATUS_META[
+                        run.status
+                      ] ?? {
+                        label: run.status,
+                        color: "grey" as TagColorValue,
+                      };
+                      return (
+                        <Collapse.Panel
+                          key={run.runId}
+                          itemKey={run.runId}
+                          header={
+                            <Space wrap>
+                              <code>{run.capabilityId}</code>
+                              <Tag color={statusMeta.color} type="light">
+                                {t(statusMeta.label)}
+                              </Tag>
+                              <Typography.Text type="tertiary" size="small">
+                                {formatTimestamp(run.createdAt)}
+                              </Typography.Text>
+                            </Space>
+                          }
+                        >
+                          <div className="st-stack">
+                            <div className="st-item-title">
+                              <Typography.Text type="tertiary" size="small">
+                                {t("运行 ID：")}
+                                <code>{run.runId}</code>
+                              </Typography.Text>
+                              {run.artifactId ? (
+                                <Tag type="light">
+                                  {t("产物：{id}", { id: run.artifactId })}
+                                </Tag>
+                              ) : null}
+                            </div>
+                            {run.error ? (
+                              <Banner
+                                fullMode={false}
+                                bordered
+                                closeIcon={null}
+                                type="danger"
+                                description={run.error}
+                              />
+                            ) : null}
+                            {run.result !== undefined ? (
+                              <pre className="st-block">
+                                {typeof run.result === "string"
+                                  ? run.result
+                                  : JSON.stringify(run.result, null, 2)}
+                              </pre>
+                            ) : null}
+                          </div>
+                        </Collapse.Panel>
+                      );
+                    })}
+                  </Collapse>
+                );
+              }}
+            </Loaded>
+          </Section>
+        </TabPane>
+        <TabPane tab={t("容器运维")} itemKey="containers">
+          <ContainersOpsPanel client={client} />
+        </TabPane>
+        <TabPane
+          tab={t("基础设施 (PVE / Portainer / Beszel / UniFi / DNS)")}
+          itemKey="infra"
+        >
+          <HomelabInfraPanel client={client} />
+        </TabPane>
+      </Tabs>
       {assigning ? (
         <Modal
           visible
@@ -451,7 +629,255 @@ export function Machines({
           onClose={() => setDiagnosis(null)}
         />
       ) : null}
+      {invoking ? (
+        <CapabilityInvokeModal
+          client={client}
+          capability={invoking}
+          onClose={() => setInvoking(null)}
+          onInvoked={() => void capabilityRuns.reload()}
+        />
+      ) : null}
     </SemiSurface>
+  );
+}
+
+function CapabilityInvokeModal({
+  client,
+  capability,
+  onClose,
+  onInvoked,
+}: {
+  client: AgentClient;
+  capability: CapabilityInfo;
+  onClose: () => void;
+  onInvoked: () => void;
+}): React.JSX.Element {
+  const { t } = useI18n();
+  const properties = capability.inputSchema?.properties ?? {};
+  const propKeys = Object.keys(properties);
+  const required = new Set(capability.inputSchema?.required ?? []);
+
+  const [values, setValues] = useState<Record<string, unknown>>(() => {
+    const initial: Record<string, unknown> = {};
+    for (const key of propKeys) {
+      if (properties[key]?.default !== undefined) {
+        initial[key] = properties[key]!.default;
+      }
+    }
+    return initial;
+  });
+  const [rawMode, setRawMode] = useState(propKeys.length === 0);
+  const [rawJson, setRawJson] = useState("{}");
+  const [mode, setMode] = useState<"direct" | "background">("direct");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [result, setResult] = useState<unknown>(null);
+
+  async function submit() {
+    setError("");
+    let args: Record<string, unknown> = {};
+    if (rawMode) {
+      try {
+        const parsed = rawJson.trim() ? JSON.parse(rawJson) : {};
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+          setError(t("JSON 参数必须是对象。"));
+          return;
+        }
+        args = parsed as Record<string, unknown>;
+      } catch {
+        setError(t("参数 JSON 格式无效。"));
+        return;
+      }
+    } else {
+      for (const key of propKeys) {
+        const schema = properties[key];
+        const val = values[key];
+        if (val === undefined || val === "") {
+          if (required.has(key)) {
+            setError(t("请填写必填参数 {name}", { name: key }));
+            return;
+          }
+          continue;
+        }
+        if (schema?.type === "number" || schema?.type === "integer") {
+          const num = Number(val);
+          if (!Number.isFinite(num)) {
+            setError(t("参数 {name} 必须是数字", { name: key }));
+            return;
+          }
+          args[key] = schema.type === "integer" ? Math.trunc(num) : num;
+        } else if (schema?.type === "object" || schema?.type === "array") {
+          if (typeof val === "string") {
+            try {
+              args[key] = JSON.parse(val);
+            } catch {
+              setError(t("参数 {name} 需要有效的 JSON", { name: key }));
+              return;
+            }
+          } else {
+            args[key] = val;
+          }
+        } else {
+          args[key] = val;
+        }
+      }
+    }
+
+    setBusy(true);
+    try {
+      const response = await client.invokeCapability(capability.id, {
+        arguments: args,
+        ...(capability.background ? { mode } : {}),
+      });
+      setResult(response);
+      onInvoked();
+    } catch (failure) {
+      setError(connectionError(failure));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal
+      visible
+      title={t("调用能力：{name}", { name: capability.name || capability.id })}
+      okText={t("执行")}
+      cancelText={t("关闭")}
+      confirmLoading={busy}
+      onCancel={onClose}
+      onOk={() => void submit()}
+    >
+      <div className="st-form">
+        {capability.description ? (
+          <Typography.Text type="tertiary" size="small">
+            {capability.description}
+          </Typography.Text>
+        ) : null}
+
+        {capability.background ? (
+          <Field label={t("执行模式")}>
+            <RadioGroup
+              type="button"
+              value={mode}
+              onChange={(e) =>
+                setMode(e.target.value as "direct" | "background")
+              }
+            >
+              <Radio value="direct">{t("直接返回")}</Radio>
+              <Radio value="background">{t("后台运行")}</Radio>
+            </RadioGroup>
+          </Field>
+        ) : null}
+
+        {propKeys.length > 0 ? (
+          <div className="st-switch-row">
+            <Typography.Text size="small">
+              {t("原始 JSON 参数")}
+            </Typography.Text>
+            <Switch
+              checked={rawMode}
+              onChange={(checked) => {
+                if (checked) {
+                  setRawJson(JSON.stringify(values, null, 2));
+                }
+                setRawMode(checked);
+              }}
+            />
+          </div>
+        ) : null}
+
+        {rawMode ? (
+          <Field label={t("参数 JSON")}>
+            <TextArea
+              autosize={{ minRows: 4, maxRows: 10 }}
+              value={rawJson}
+              onChange={setRawJson}
+            />
+          </Field>
+        ) : (
+          propKeys.map((key) => {
+            const schema = properties[key]!;
+            const isRequired = required.has(key);
+            if (schema.type === "boolean") {
+              return (
+                <div key={key} className="st-switch-row">
+                  <div className="st-switch-copy">
+                    <Typography.Text strong>{key}</Typography.Text>
+                    {schema.description ? (
+                      <Typography.Text type="tertiary" size="small">
+                        {schema.description}
+                      </Typography.Text>
+                    ) : null}
+                  </div>
+                  <Switch
+                    checked={Boolean(values[key])}
+                    onChange={(next) =>
+                      setValues((prev) => ({ ...prev, [key]: next }))
+                    }
+                  />
+                </div>
+              );
+            }
+            if (Array.isArray(schema.enum) && schema.enum.length > 0) {
+              return (
+                <Field
+                  key={key}
+                  label={key}
+                  required={isRequired}
+                  hint={schema.description}
+                >
+                  <Select
+                    style={{ width: "100%" }}
+                    value={values[key] as string | number | undefined}
+                    optionList={schema.enum.map((opt) => ({
+                      value: opt,
+                      label: String(opt),
+                    }))}
+                    onChange={(next) =>
+                      setValues((prev) => ({ ...prev, [key]: next }))
+                    }
+                  />
+                </Field>
+              );
+            }
+            return (
+              <Field
+                key={key}
+                label={key}
+                required={isRequired}
+                hint={schema.description}
+              >
+                <Input
+                  value={values[key] === undefined ? "" : String(values[key])}
+                  inputMode={
+                    schema.type === "number" || schema.type === "integer"
+                      ? "numeric"
+                      : undefined
+                  }
+                  onChange={(next) =>
+                    setValues((prev) => ({ ...prev, [key]: next }))
+                  }
+                />
+              </Field>
+            );
+          })
+        )}
+
+        <Feedback error={error} />
+
+        {result !== null ? (
+          <div className="st-stack">
+            <Typography.Text strong>{t("调用结果")}</Typography.Text>
+            <pre className="st-block">
+              {typeof result === "string"
+                ? result
+                : JSON.stringify(result, null, 2)}
+            </pre>
+          </div>
+        ) : null}
+      </div>
+    </Modal>
   );
 }
 

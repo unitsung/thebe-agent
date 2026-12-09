@@ -4,6 +4,9 @@ import {
   Input,
   Radio,
   RadioGroup,
+  Select,
+  Space,
+  Tag,
   TextArea,
   Typography,
 } from "../semi/index.ts";
@@ -50,7 +53,32 @@ interface AgentSettings {
   autoSummaryDelayMs: number;
   autoSummary?: boolean;
   sandboxEnabled?: boolean;
+  sandboxAllowedDomains?: string[];
+  sandboxDeniedDomains?: string[];
+  workspacePath?: string;
+  outputDirectory?: string;
+  maxSubagentConcurrency?: number;
+  maxSubagentsPerParent?: number;
+  sources?: Record<string, string>;
   [key: string]: unknown;
+}
+
+const SETTING_SOURCE_LABEL: Record<string, string> = {
+  configured: "已配置",
+  default: "默认值",
+  environment: "环境变量",
+  derived: "派生",
+};
+
+function parseDomainLines(raw: string): string[] {
+  return [
+    ...new Set(
+      raw
+        .split(/[\n,]/)
+        .map((item) => item.trim())
+        .filter(Boolean)
+    ),
+  ];
 }
 
 interface PermissionSettings {
@@ -61,6 +89,27 @@ interface PermissionSettings {
 interface HealthInfo {
   runtimeId?: string;
   [key: string]: unknown;
+}
+
+interface PersonaData {
+  mbti?: Array<{
+    code: string;
+    nameZh: string;
+    nameEn: string;
+    summaryZh: string;
+    summaryEn: string;
+    promptZh: string;
+    promptEn: string;
+  }>;
+  templates?: Array<{
+    id: string;
+    nameZh: string;
+    nameEn: string;
+    descriptionZh: string;
+    descriptionEn: string;
+    promptZh: string;
+    promptEn: string;
+  }>;
 }
 
 export function GeneralTab({
@@ -76,10 +125,17 @@ export function GeneralTab({
     client.getPermissionSettings()
   );
   const health = useLoader<HealthInfo>(() => client.health());
+  const personasLoader = useLoader<PersonaData>(() => client.listPersonas());
   const action = useAction();
   const [instructions, setInstructions] = useState("");
   const [dirtyInstructions, setDirtyInstructions] = useState(false);
   const [summaryDelay, setSummaryDelay] = useState<string | null>(null);
+  const [allowedDomainsDraft, setAllowedDomainsDraft] = useState<string | null>(
+    null
+  );
+  const [deniedDomainsDraft, setDeniedDomainsDraft] = useState<string | null>(
+    null
+  );
 
   useEffect(() => {
     if (settingsLoader.status === "ready" && !dirtyInstructions) {
@@ -134,10 +190,57 @@ export function GeneralTab({
     if (result.ok) setSummaryDelay(null);
   }
 
+  const instructionBytes = new TextEncoder().encode(instructions).length;
+
+  async function toggleSandbox(next: boolean) {
+    if (
+      !next &&
+      !(await confirmDialog({
+        title: t("关闭系统沙箱隔离？"),
+        content: t("关闭后，助手执行命令时将不再受文件系统与网络边界限制。"),
+        okText: t("确认关闭"),
+        cancelText: t("取消"),
+      }))
+    ) {
+      return;
+    }
+    await patchAgent({ sandboxEnabled: next }, t("已更新沙箱设置"));
+  }
+
   async function saveInstructions(event: React.FormEvent) {
     event.preventDefault();
+    if (instructionBytes > 4096) {
+      action.fail(t("常驻指令不能超过 4096 字节。"));
+      return;
+    }
     const result = await patchAgent({ instructions }, t("常驻指令已保存"));
     if (result.ok) setDirtyInstructions(false);
+  }
+
+  async function saveNetworkPolicy(event: React.FormEvent) {
+    event.preventDefault();
+    const patch: Record<string, unknown> = {};
+    if (allowedDomainsDraft !== null) {
+      patch.sandboxAllowedDomains = parseDomainLines(allowedDomainsDraft);
+    }
+    if (deniedDomainsDraft !== null) {
+      patch.sandboxDeniedDomains = parseDomainLines(deniedDomainsDraft);
+    }
+    if (Object.keys(patch).length === 0) return;
+    const result = await patchAgent(patch, t("沙箱网络策略已保存"));
+    if (result.ok) {
+      setAllowedDomainsDraft(null);
+      setDeniedDomainsDraft(null);
+    }
+  }
+
+  function applyPromptSnippet(snippet: string, mode: "replace" | "append") {
+    const next =
+      mode === "append" && instructions.trim()
+        ? `${instructions.trim()}\n\n${snippet}`
+        : snippet;
+    setInstructions(next);
+    setDirtyInstructions(true);
   }
 
   return (
@@ -253,20 +356,67 @@ export function GeneralTab({
                     checked={Boolean(data.sandboxEnabled)}
                     label={t("系统沙箱隔离")}
                     disabled={action.busy || !mutable.has("sandboxEnabled")}
-                    onChange={(next) =>
-                      void patchAgent(
-                        { sandboxEnabled: next },
-                        t("已更新沙箱设置")
-                      )
-                    }
+                    onChange={(next) => void toggleSandbox(next)}
                   />
                 </div>
                 <form className="st-form" onSubmit={saveInstructions}>
+                  {personasLoader.status === "ready" && personasLoader.data ? (
+                    <Field
+                      label={t("Octop 人格与提示词预设")}
+                      hint={t(
+                        "选择 MBTI 人格风格或 NAS/Office 场景提示词模板，一键追加或替换下方常驻指令。"
+                      )}
+                    >
+                      <div className="st-stack" style={{ gap: 8 }}>
+                        <Select
+                          style={{ width: "100%" }}
+                          placeholder={t("选择场景提示词模板（点击即应用）")}
+                          disabled={action.busy || !mutable.has("instructions")}
+                          optionList={(personasLoader.data.templates ?? []).map(
+                            (tpl) => ({
+                              value: tpl.id,
+                              label: locale === "en" ? tpl.nameEn : tpl.nameZh,
+                            })
+                          )}
+                          onChange={(val) => {
+                            const tpl = (
+                              personasLoader.data?.templates ?? []
+                            ).find((x) => x.id === String(val));
+                            if (tpl) {
+                              applyPromptSnippet(
+                                locale === "en" ? tpl.promptEn : tpl.promptZh,
+                                "replace"
+                              );
+                            }
+                          }}
+                        />
+                        <Space wrap>
+                          {(personasLoader.data.mbti ?? []).map((m) => (
+                            <Tag
+                              key={m.code}
+                              size="small"
+                              color="blue"
+                              type="light"
+                              style={{ cursor: "pointer" }}
+                              onClick={() =>
+                                applyPromptSnippet(
+                                  locale === "en" ? m.promptEn : m.promptZh,
+                                  "append"
+                                )
+                              }
+                            >
+                              {m.code} · {locale === "en" ? m.nameEn : m.nameZh}
+                            </Tag>
+                          ))}
+                        </Space>
+                      </div>
+                    </Field>
+                  ) : null}
                   <Field
                     label={t("常驻指令")}
-                    hint={t(
+                    hint={`${t(
                       "附加到每次对话中的偏好说明，如回复风格或工作习惯。"
-                    )}
+                    )} (${instructionBytes} / 4096 bytes)`}
                   >
                     <TextArea
                       autosize={{ minRows: 3, maxRows: 8 }}
@@ -289,6 +439,7 @@ export function GeneralTab({
                       disabled={
                         action.busy ||
                         !dirtyInstructions ||
+                        instructionBytes > 4096 ||
                         !mutable.has("instructions")
                       }
                     >
@@ -325,6 +476,124 @@ export function GeneralTab({
               ))}
             </RadioGroup>
           )}
+        </Loaded>
+      </Section>
+
+      <Section
+        title={t("沙箱网络策略")}
+        hint={t("管理沙箱命令可访问或拒绝的域名列表，每行一个主机名或域名。")}
+      >
+        <Loaded loader={settingsLoader} label={t("沙箱网络策略")}>
+          {(data) => {
+            const mutable = new Set(data.mutable ?? []);
+            const canAllow = mutable.has("sandboxAllowedDomains");
+            const canDeny = mutable.has("sandboxDeniedDomains");
+            const allowedValue =
+              allowedDomainsDraft ??
+              (data.sandboxAllowedDomains ?? []).join("\n");
+            const deniedValue =
+              deniedDomainsDraft ??
+              (data.sandboxDeniedDomains ?? []).join("\n");
+            const dirty =
+              allowedDomainsDraft !== null || deniedDomainsDraft !== null;
+            return (
+              <form className="st-form" onSubmit={saveNetworkPolicy}>
+                <div className="st-form-row">
+                  <Field
+                    label={t("允许的域名")}
+                    hint={t("沙箱内的命令可直接连接这些域名。")}
+                  >
+                    <TextArea
+                      autosize={{ minRows: 3, maxRows: 8 }}
+                      value={allowedValue}
+                      disabled={action.busy || !canAllow}
+                      placeholder={t("例如：registry.npmjs.org")}
+                      onChange={(next) => setAllowedDomainsDraft(next)}
+                    />
+                  </Field>
+                  <Field
+                    label={t("拒绝的域名")}
+                    hint={t("命中拒绝列表的域名会在请求前直接拦截。")}
+                  >
+                    <TextArea
+                      autosize={{ minRows: 3, maxRows: 8 }}
+                      value={deniedValue}
+                      disabled={action.busy || !canDeny}
+                      placeholder={t("例如：internal.example.local")}
+                      onChange={(next) => setDeniedDomainsDraft(next)}
+                    />
+                  </Field>
+                </div>
+                <div className="st-actions">
+                  <Button
+                    htmlType="submit"
+                    theme="solid"
+                    type="primary"
+                    disabled={action.busy || !dirty || (!canAllow && !canDeny)}
+                  >
+                    {t("保存网络策略")}
+                  </Button>
+                  {dirty ? (
+                    <Button
+                      onClick={() => {
+                        setAllowedDomainsDraft(null);
+                        setDeniedDomainsDraft(null);
+                      }}
+                    >
+                      {t("重置")}
+                    </Button>
+                  ) : null}
+                </div>
+              </form>
+            );
+          }}
+        </Loaded>
+      </Section>
+
+      <Section
+        title={t("运行参数概览")}
+        hint={t("由 Core 启动配置或环境变量决定的只读运行参数。")}
+      >
+        <Loaded loader={settingsLoader} label={t("运行参数")}>
+          {(data) => {
+            const sources = data.sources ?? {};
+            const sourceText = (key: string) =>
+              sources[key]
+                ? t(SETTING_SOURCE_LABEL[sources[key]] ?? sources[key])
+                : "—";
+            return (
+              <dl className="st-facts">
+                <dt>{t("工作区目录")}</dt>
+                <dd>
+                  <code>{data.workspacePath || "—"}</code>{" "}
+                  <span className="st-muted">
+                    ({sourceText("workspacePath")})
+                  </span>
+                </dd>
+                <dt>{t("输出目录")}</dt>
+                <dd>
+                  <code>{data.outputDirectory || "—"}</code>{" "}
+                  <span className="st-muted">
+                    ({sourceText("outputDirectory")})
+                  </span>
+                </dd>
+                <dt>{t("子代理最大并发")}</dt>
+                <dd>
+                  {data.maxSubagentConcurrency ?? "—"}{" "}
+                  <span className="st-muted">
+                    ({sourceText("maxSubagentConcurrency")})
+                  </span>
+                </dd>
+                <dt>{t("单会话子代理上限")}</dt>
+                <dd>
+                  {data.maxSubagentsPerParent ?? "—"}{" "}
+                  <span className="st-muted">
+                    ({sourceText("maxSubagentsPerParent")})
+                  </span>
+                </dd>
+              </dl>
+            );
+          }}
         </Loaded>
       </Section>
     </div>

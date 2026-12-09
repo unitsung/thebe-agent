@@ -3,6 +3,7 @@ import {
   mandateAllows,
   mandateRefusal,
 } from "../tickets/mandate.ts";
+import { createHomelabTools } from "../tools/homelab-tools.ts";
 import type { TicketMandate } from "../tickets/types.ts";
 import { join, resolve } from "node:path";
 import { realpath } from "node:fs/promises";
@@ -960,6 +961,25 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
           emit: (event) => eventLog.appendEvent(sessionId, event),
         })
       );
+    }
+    if (options.homelab) {
+      const hlTools = createHomelabTools({
+        containers: options.provider,
+        homelab: options.homelab,
+        emby: options.emby,
+        jellyfin: options.jellyfin,
+        navidrome: options.navidrome,
+        musicSources: options.musicSources,
+      });
+      toolPolicy.registerTools(hlTools.map((tool) => tool.name));
+      tools.push(...hlTools);
+    }
+    if (options.extraTools) {
+      const extra = options.extraTools();
+      if (extra.length > 0) {
+        toolPolicy.registerTools(extra.map((tool) => tool.name));
+        tools.push(...extra);
+      }
     }
     return tools;
   }

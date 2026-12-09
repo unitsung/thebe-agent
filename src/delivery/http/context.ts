@@ -10,6 +10,9 @@ import type { TokenCaller } from "./token-store.ts";
 import type { PushInvitations } from "../../app/push/invitations.ts";
 import type { NotificationDeliveryRecord } from "../../agent/notifications/types.ts";
 import type { RuntimeSettings } from "../../app/runtime-settings.ts";
+import type { PluginsService } from "../../app/plugins-service.ts";
+import type { FilesService } from "../../app/files-service.ts";
+import type { HomelabService } from "../../app/homelab-service.ts";
 
 /** The shared seam between HTTP dispatch and focused route modules. */
 export type ThebeHttpContext = {
@@ -49,8 +52,18 @@ export type ThebeHttpContext = {
   mcpOAuth?: boolean;
   /** The authorization boundary, used by the isolation report. */
   workspacePath?: string;
+  /** Host allowlist configured on this Core listener. */
+  allowedHosts?: string[];
+  /** Whether token authentication is configured on this Core listener. */
+  tokenConfigured?: boolean;
   /** The next-start runtime preference persisted in config.json. */
   runtimeSettings?: RuntimeSettings;
+  /** Host restart hook for `/v1/system/restart`. */
+  onRestart?: () => Promise<void> | void;
+  restartMode?: "respawn" | "exit";
+  plugins?: PluginsService;
+  files?: FilesService;
+  homelab?: HomelabService;
 };
 
 export type ThebeHttpRoute = (
@@ -78,7 +91,14 @@ export function createThebeHttpContext(
     im?: ThebeHttpContext["im"];
     mcpOAuth?: boolean;
     workspacePath?: string;
+    allowedHosts?: string[];
+    tokenConfigured?: boolean;
     runtimeSettings?: RuntimeSettings;
+    onRestart?: () => Promise<void> | void;
+    restartMode?: "respawn" | "exit";
+    plugins?: PluginsService;
+    files?: FilesService;
+    homelab?: HomelabService;
   }
 ): ThebeHttpContext {
   const url = new URL(request.url);
@@ -100,7 +120,14 @@ export function createThebeHttpContext(
     im: options.im,
     mcpOAuth: options.mcpOAuth,
     workspacePath: options.workspacePath,
+    allowedHosts: options.allowedHosts,
+    tokenConfigured: options.tokenConfigured,
     runtimeSettings: options.runtimeSettings,
+    onRestart: options.onRestart,
+    restartMode: options.restartMode,
+    plugins: options.plugins,
+    files: options.files,
+    homelab: options.homelab,
   };
 }
 

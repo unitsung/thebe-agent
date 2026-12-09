@@ -2,8 +2,9 @@ import type { ThebeHttpContext } from "../context.ts";
 import { json, readJson } from "../http-helpers.ts";
 import { AGENT_RUNTIME_NAMES } from "../../../app/runtime-registry.ts";
 import type { AgentRuntimeName } from "../../../app/runtime-registry.ts";
+import { RuntimeSwitchError } from "../../../app/runtime-settings.ts";
 
-/** The next-start runtime preference; the active runtime changes only on restart. */
+/** Reads or switches the runtime the Core process runs. */
 export async function handleRuntimeRoutes(
   context: ThebeHttpContext
 ): Promise<Response | undefined> {
@@ -35,6 +36,25 @@ export async function handleRuntimeRoutes(
       },
       400
     );
+  }
+  if (settings.apply && settings.get().source !== "env") {
+    try {
+      const view = await settings.apply(value as AgentRuntimeName | null);
+      return json({ ok: true, ...view });
+    } catch (error) {
+      return json(
+        {
+          ok: false,
+          code:
+            error instanceof RuntimeSwitchError
+              ? error.code
+              : "runtime_switch_failed",
+          error: error instanceof Error ? error.message : String(error),
+          ...settings.get(),
+        },
+        409
+      );
+    }
   }
   const view = settings.set(value as AgentRuntimeName | null);
   return json(

@@ -1,5 +1,6 @@
 import type {
   AgentRuntime,
+  CustomToolDefinition,
   EnabledResource,
   ForkSessionOptions,
   NormalizedEvent,
@@ -17,6 +18,7 @@ import type {
   ThebeSessionContext,
 } from "./runtime/index.ts";
 import type { ContainerInfoProvider } from "./capabilities/containers.ts";
+import type { HomelabProviders } from "./capabilities/homelab.ts";
 import type { ServiceAPIProvider } from "./capabilities/service-api.ts";
 import type { GoalSchedule, GoalScheduleInput } from "./schedules/types.ts";
 import type { NavidromeProvider } from "./capabilities/navidrome.ts";
@@ -264,6 +266,10 @@ export type CreateThebeAgentOptions = {
   memoryStore?: AgentMemoryStore;
   /** Optional persistence boundary for product-facing Artifacts. */
   artifactStore?: ArtifactStore;
+  /** Optional dynamic built-in plugin tools resolved at session open. */
+  extraTools?: () => CustomToolDefinition[];
+  /** Optional Proxmox/Portainer/Beszel/UniFi/DNS homelab providers. */
+  homelab?: () => HomelabProviders;
 };
 
 /**

@@ -343,6 +343,7 @@ function AddChannelForm({
 
   return (
     <div className="st-section-body">
+      <Feedback message={action.message} error={action.error} />
       <form className="st-form" onSubmit={submit}>
         <Field label={t("平台")} required>
           <Select
@@ -409,7 +410,6 @@ function AddChannelForm({
           <Button onClick={onClose}>{t("取消")}</Button>
         </div>
       </form>
-      <Feedback message={action.message} error={action.error} />
       {login ? (
         <LoginPanel
           client={client}

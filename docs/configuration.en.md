@@ -51,7 +51,7 @@ export THEBE_WORKSPACE_DIR=/path/to/project
 export THEBE_OUTPUT_DIR=/path/to/project/.thebe/outputs
 ```
 
-- `THEBE_RUNTIME`: `dsh` by default, backed by the official DeepSeek Harness SDK profile. Set `pi` to use the embedded Pi compatibility runtime. Any other value fails startup. The `runtime` field in `~/.thebe/config.json` persists the same choice (Web Settings → Model providers); the environment variable wins, `dsh` applies when neither is set, and a Core restart is required.
+- `THEBE_RUNTIME`: `dsh` by default, backed by the official DeepSeek Harness SDK profile. Set `pi` to use the embedded Pi compatibility runtime. Any other value fails startup. The `runtime` field in `~/.thebe/config.json` persists the same choice (Web Settings → Model providers); the environment variable wins, and `dsh` applies when neither is set. A switch in Web settings rebuilds the runtime in place and persists the choice without a Core restart; when `THEBE_RUNTIME` pins the runtime, switch it in the environment and restart instead.
 - `DEEPSEEK_API_KEY`: API key used by the default `deepseek-official` DSH provider.
 - `THEBE_DSH_PROVIDER` / `THEBE_DSH_MODEL`: DSH provider and initial model. Defaults are `deepseek-official` and `deepseek-flash`.
 - `THEBE_DSH_MODELS`: optional comma-separated model ids exposed by the DSH runtime. The first is the default when `THEBE_DSH_MODEL` is unset.

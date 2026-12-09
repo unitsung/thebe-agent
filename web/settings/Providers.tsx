@@ -16,6 +16,7 @@ import {
   Feedback,
   Field,
   Loaded,
+  RestartCoreButton,
   Section,
   useAction,
   useLoader,
@@ -401,12 +402,24 @@ interface RuntimeInfo {
   active?: string;
   configured?: string;
   source?: string;
+  features?: {
+    codemode?: boolean;
+    fork?: boolean;
+    revert?: boolean;
+    packages?: boolean;
+  };
+  versions?: {
+    pi?: string;
+    dsh?: string;
+  };
 }
 
 function RuntimeSection({
   client,
+  onSwitched,
 }: {
   client: AgentClient;
+  onSwitched?: () => void;
 }): React.JSX.Element {
   const { t } = useI18n();
   const loader = useLoader<RuntimeInfo>(() => client.getRuntime());
@@ -419,16 +432,14 @@ function RuntimeSection({
 
   async function save() {
     const next = choice === "default" ? null : choice;
-    const result = await action.run(async () => {
-      try {
-        await client.setRuntime(next);
-      } catch (error) {
-        // The value is persisted; only the running process keeps the old runtime.
-        if ((error as { code?: string } | null)?.code !== "restart_required")
-          throw error;
-      }
-    }, t("已保存，重启 Core 后生效"));
-    if (result.ok) await loader.reload();
+    const result = await action.run(
+      () => client.setRuntime(next),
+      t("已切换运行时")
+    );
+    if (result.ok) {
+      await loader.reload();
+      onSwitched?.();
+    }
   }
 
   return (
@@ -446,8 +457,39 @@ function RuntimeSection({
               {t("当前运行时")}：{" "}
               <Tag color="blue">
                 {runtimeLabels[data.active ?? ""] ?? data.active}
-              </Tag>
+              </Tag>{" "}
+              {data.versions?.pi ? (
+                <Tag type="light">Pi {data.versions.pi}</Tag>
+              ) : null}{" "}
+              {data.versions?.dsh ? (
+                <Tag type="light">DSH {data.versions.dsh}</Tag>
+              ) : null}
             </p>
+            {data.features ? (
+              <Space wrap>
+                <Tag
+                  color={data.features.codemode ? "green" : "grey"}
+                  type="light"
+                >
+                  {data.features.codemode
+                    ? t("Code Mode 已就绪")
+                    : t("Code Mode 不可用")}
+                </Tag>
+                <Tag color={data.features.fork ? "green" : "grey"} type="light">
+                  {data.features.fork
+                    ? t("支持会话分叉/回退")
+                    : t("不支持会话分叉/回退")}
+                </Tag>
+                <Tag
+                  color={data.features.packages ? "green" : "grey"}
+                  type="light"
+                >
+                  {data.features.packages
+                    ? t("支持社区插件包")
+                    : t("仅支持内置插件")}
+                </Tag>
+              </Space>
+            ) : null}
             {data.source === "env" ? (
               <Banner
                 fullMode={false}
@@ -455,15 +497,16 @@ function RuntimeSection({
                 closeIcon={null}
                 type="warning"
                 description={t(
-                  "环境变量 THEBE_RUNTIME 已固定运行时，下面保存的选择不会生效。"
+                  "环境变量 THEBE_RUNTIME 已固定运行时；请修改环境变量后重启 Core 再切换。"
                 )}
               />
             ) : null}
             <label className="st-stack">
-              {t("下次启动使用")}
+              {t("切换运行时")}
               <Select
                 style={{ width: "100%" }}
                 value={choice}
+                disabled={data.source === "env"}
                 optionList={[
                   { value: "default", label: t("默认（DeepSeek Harness）") },
                   { value: "dsh", label: "DeepSeek Harness" },
@@ -472,19 +515,30 @@ function RuntimeSection({
                 onChange={(next) => setChoice(String(next))}
               />
             </label>
-            <div>
+            <div className="st-actions">
               <Button
                 theme="solid"
                 onClick={() => void save()}
                 loading={action.busy}
+                disabled={data.source === "env"}
               >
-                {t("保存")}
+                {t("切换")}
               </Button>
+              <RestartCoreButton
+                client={client}
+                onRestarted={() => {
+                  void loader.reload();
+                  onSwitched?.();
+                }}
+                onStatus={(msg, isErr) => {
+                  if (isErr) action.fail(msg);
+                }}
+              />
             </div>
             <Feedback message={action.message} error={action.error} />
             <Typography.Text type="tertiary" size="small">
               {t(
-                "DeepSeek Harness 只连接 DeepSeek 官方模型；Pi 支持多家提供商、OAuth 和自定义端点。切换后需要重启 Core，旧会话的历史仍可查看。"
+                "DeepSeek Harness 只连接 DeepSeek 官方模型；Pi 支持多家提供商、OAuth 和自定义端点。切换立即生效，正在进行的对话会结束；旧会话的历史仍可查看。"
               )}
             </Typography.Text>
           </div>
@@ -524,7 +578,7 @@ export function ProvidersTab({
 
   return (
     <div className="st-stack">
-      <RuntimeSection client={client} />
+      <RuntimeSection client={client} onSwitched={() => void loader.reload()} />
       <Section
         title={t("模型提供商")}
         actions={
