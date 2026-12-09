@@ -537,28 +537,31 @@
 }
 
 /*
- * Shared dialog form (DialogForm in ui.tsx): the fields scroll while the
- * action row stays pinned below one divider, so Save/Cancel never float in
- * the middle of the body.
+ * Shared dialog form (DialogForm in ui.tsx): the modal body scrolls while
+ * the action row stays pinned below one divider that bleeds to the dialog
+ * edges, so Save/Cancel never float in the middle of the body.
  */
 .st-dialog-body {
   display: flex;
   flex-direction: column;
   gap: 12px;
   min-width: 0;
-  max-height: min(52vh, 460px);
-  overflow-y: auto;
-  padding-right: 2px;
 }
 
-.st-dialog-actions {
+.semi-modal .st-form .st-dialog-actions {
   position: sticky;
   bottom: 0;
   z-index: 2;
-  margin-top: 4px;
-  padding: 12px 0 4px;
+  margin: 12px -20px 0;
+  padding: 12px 20px 16px;
   background: var(--semi-color-bg-2);
   border-top: 1px solid var(--semi-color-border);
+}
+
+/* The pinned row supplies the bottom spacing itself; a transparent padding
+   strip under it would let scrolled fields show through. */
+.semi-modal .semi-modal-body:has(.st-dialog-actions) {
+  padding-bottom: 0;
 }
 
 /* Service integrations: brand tiles, group headers, custom empty state. */

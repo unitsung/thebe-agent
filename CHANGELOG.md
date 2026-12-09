@@ -271,6 +271,10 @@ All notable changes to Thebe Core are documented here. The format is based on
 
 ### Fixed
 
+- Restore dialog styling (header, body, and footer padding, rounded corners,
+  mask) across every Web app. Semi's modal CSS loads in a lazy chunk that
+  injects after our stylesheet, so the dialog overrides are now scoped one level
+  deeper to win regardless of load order.
 - The Web **Terminal** app now uses the shared `web-page` padding so its warning
   banner no longer bleeds edge-to-edge, shows its session select at the same
   small size as the toolbar buttons, and renders the "view security settings"

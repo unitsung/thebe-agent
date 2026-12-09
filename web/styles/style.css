@@ -1431,12 +1431,18 @@ body {
   will-change: width, height;
 }
 
-.semi-modal-mask {
+/*
+ * Semi's own modal CSS ships in a lazily loaded chunk and is injected after
+ * this file, so every equal-specificity rule here used to lose to the
+ * framework defaults (no padding, square-ish corners). Each override is
+ * scoped one level deeper than Semi's selector to stay order-independent.
+ */
+.semi-portal .semi-modal-mask {
   background: rgba(12, 10, 26, 0.48);
   backdrop-filter: blur(4px);
 }
 
-.semi-modal {
+.semi-modal.semi-modal {
   max-width: calc(100vw - 32px);
 }
 
@@ -1444,7 +1450,7 @@ body {
  * Keep tall modals inside the viewport and scroll their body instead of
  * clipping the form (for example, adding a notification delivery target).
  */
-.semi-modal-content {
+.semi-modal .semi-modal-content {
   /* Semi gives the dialog 80px top and bottom margins. */
   max-height: calc(100dvh - 160px);
   padding: 0;
@@ -1456,42 +1462,27 @@ body {
     0 4px 16px rgba(15, 10, 44, 0.1);
 }
 
-.semi-modal-header {
+.semi-modal .semi-modal-header {
   margin: 0;
   padding: 16px 20px;
   border-bottom: 1px solid var(--semi-color-border);
 }
 
-.semi-modal-body,
-.semi-modal-body-wrapper {
+.semi-modal .semi-modal-body,
+.semi-modal .semi-modal-body-wrapper {
   min-height: 0;
 }
 
-.semi-modal-body {
+.semi-modal .semi-modal-body {
   padding: 18px 20px 20px;
   overflow-y: auto;
 }
 
-.semi-modal-footer {
+.semi-modal .semi-modal-footer {
   margin: 0;
   padding: 12px 20px 16px;
   border-top: 1px solid var(--semi-color-border);
   background: var(--semi-color-fill-0);
-}
-
-.semi-modal-confirm .semi-modal-header {
-  padding: 20px 24px 0;
-  border-bottom: 0;
-}
-
-.semi-modal-confirm .semi-modal-body {
-  padding: 10px 24px 16px;
-}
-
-.semi-modal-confirm .semi-modal-footer {
-  padding: 12px 24px 18px;
-  background: transparent;
-  border-top: 0;
 }
 
 .window[data-front="true"] {
