@@ -179,6 +179,8 @@ All notable changes to Thebe Agent are documented here. The format is based on
 
 - Use the same source polling configuration at Core startup and in settings.
 - Report unavailable container monitoring when Core has no container provider.
+- Show failed data reads in Lite Admin, label enabled MCP servers accurately,
+  and disable App pairing when Core cannot issue invitations.
 - `npm start` now builds the TypeScript server and Lite Admin assets before
   launching, preventing a branch switch from serving stale `dist/` files.
 - CloudSaver "测试连接" now logs in with the saved username/password (and retries
