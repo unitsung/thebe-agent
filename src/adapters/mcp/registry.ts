@@ -272,6 +272,23 @@ export function createMcpClientRegistry(
       sync();
       return [...states.values()].map(serverView);
     },
+    async checkServer(name: string): Promise<McpToolInfo[] | undefined> {
+      sync();
+      const state = states.get(name);
+      if (!state || serverDisabled(state.config, serverOverrides))
+        return undefined;
+      const connection = state.connection;
+      try {
+        return await loadTools(state);
+      } catch (error) {
+        if (state.connection === connection) {
+          connection.close();
+          state.connection = createConnection(state.config);
+          state.tools = [];
+        }
+        throw error;
+      }
+    },
     async setServerEnabled(
       name: string,
       enabled: boolean

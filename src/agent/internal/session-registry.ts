@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { AgentRuntime, RuntimeMessage } from "../runtime/index.ts";
 import type { AgentSessionMeta } from "../store.ts";
+import { httpError } from "../types.ts";
 import type { SessionState, OpenedSession } from "./session-state.ts";
 
 export const DEFAULT_SESSION_IDLE_TIMEOUT_MS = 30 * 60 * 1000;
@@ -19,6 +20,10 @@ export function createSessionRegistry(input: {
   cancelAutoSummary(thebeSessionId: string): void;
   removeEventLog(thebeSessionId: string): void;
   hasPending(thebeSessionId: string): boolean;
+  /** Reads a Session owned by a different runtime without resuming it here. */
+  foreignMessages?: (
+    meta: AgentSessionMeta
+  ) => Promise<RuntimeMessage[] | undefined>;
   idleTimeoutMs: number;
 }) {
   let lastActiveId: string | undefined;
@@ -55,6 +60,9 @@ export function createSessionRegistry(input: {
         return cached;
       }
       const meta = await input.lookup(thebeSessionId);
+      if (meta.runtimeId !== input.runtime.runtimeId) {
+        throw foreignSessionError(meta, input.runtime.runtimeId);
+      }
       const session = await input.runtime.resumeSession(
         meta.runtimeSessionId,
         input.createSessionOptions(meta.thebeSessionId, meta.builtinTools)
@@ -104,6 +112,11 @@ export function createSessionRegistry(input: {
     const cached = input.state.openedSessions.get(thebeSessionId);
     if (cached) return cached.session.messages();
     const meta = await input.lookup(thebeSessionId);
+    if (meta.runtimeId !== input.runtime.runtimeId) {
+      const messages = await input.foreignMessages?.(meta);
+      if (messages) return messages;
+      throw foreignSessionError(meta, input.runtime.runtimeId);
+    }
     const session = await input.runtime.resumeSession(
       meta.runtimeSessionId,
       input.createSessionOptions(meta.thebeSessionId, meta.builtinTools)
@@ -111,6 +124,18 @@ export function createSessionRegistry(input: {
     try {
       if (meta.leafId && session.navigateTo) {
         await session.navigateTo(meta.leafId);
+      }
+      // Keep the pin applied even for a read: the runtime may have reopened on
+      // its default model after a restart.
+      if (meta.model) {
+        const now = session.currentModel?.();
+        if (
+          !now ||
+          now.providerId !== meta.model.providerId ||
+          now.modelId !== meta.model.modelId
+        ) {
+          await session.setModel(meta.model).catch(() => {});
+        }
       }
       return session.messages();
     } finally {
@@ -164,6 +189,14 @@ export function createSessionRegistry(input: {
     readMessages,
     reapIdleSessions,
   };
+}
+
+function foreignSessionError(meta: AgentSessionMeta, runtimeId: string): Error {
+  return httpError(
+    409,
+    `Session ${meta.thebeSessionId} belongs to the ${meta.runtimeId} runtime; the active runtime is ${runtimeId}. Switch the runtime to continue it.`,
+    "session_runtime_mismatch"
+  );
 }
 
 export type SessionRegistry = ReturnType<typeof createSessionRegistry>;

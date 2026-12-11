@@ -1,4 +1,15 @@
 import {
+  OCTOP_MBTI_PERSONAS,
+  OCTOP_PROMPT_TEMPLATES,
+} from "../../../agent/settings/personas.ts";
+import {
+  deleteCustomSubagentProfile,
+  getOctopExpertDetail,
+  installOctopExpert,
+  listOctopExperts,
+  saveCustomSubagentProfile,
+} from "../../../agent/subagents/expert-library.ts";
+import {
   toProductSubagentProfile,
   toProductWorker,
 } from "../../../agent/subagents/product.ts";
@@ -15,14 +26,108 @@ import { workerEventStream } from "../protocol/sse.ts";
 type Agent = NonNullable<ThebeHttpContext["agent"]>;
 
 export async function handleSubagentRoutes(
-  context: ThebeHttpContext
+  context: ThebeHttpContext,
+  options: { homeDir?: string; fetchImpl?: typeof fetch } = {}
 ): Promise<Response | undefined> {
   if (!context.path.startsWith(PRODUCT_HTTP_PATH.subagents)) {
     return undefined;
   }
+  if (
+    context.request.method === "GET" &&
+    context.path === `${PRODUCT_HTTP_PATH.subagents}/personas`
+  ) {
+    return json({
+      mbti: OCTOP_MBTI_PERSONAS,
+      templates: OCTOP_PROMPT_TEMPLATES,
+    });
+  }
   if (!context.agent) return agentUnavailable();
   const { request, parts, agent, url } = context;
   try {
+    if (
+      request.method === "GET" &&
+      parts.length === 3 &&
+      parts[2] === "library"
+    ) {
+      const source =
+        url.searchParams.get("source") === "library" ? "library" : "market";
+      const locale = url.searchParams.get("locale") === "en" ? "en" : "zh";
+      const scene = url.searchParams.get("scene") ?? undefined;
+      const query = url.searchParams.get("q") ?? undefined;
+      const existing = await agent.listSubagentProfiles();
+      const installedNames = new Set(existing.map((p) => p.name));
+      const result = await listOctopExperts({
+        source,
+        locale,
+        scene,
+        query,
+        installedNames,
+        fetchImpl: options.fetchImpl,
+      });
+      return json(result);
+    }
+    if (
+      request.method === "GET" &&
+      parts.length === 4 &&
+      parts[2] === "library" &&
+      parts[3] === "detail"
+    ) {
+      const source =
+        url.searchParams.get("source") === "library" ? "library" : "market";
+      const locale = url.searchParams.get("locale") === "en" ? "en" : "zh";
+      const id = url.searchParams.get("id")?.trim() ?? "";
+      if (!id) return invalidBody("id is required");
+      const existing = await agent.listSubagentProfiles();
+      const installedNames = new Set(existing.map((p) => p.name));
+      const detail = await getOctopExpertDetail({
+        source,
+        id,
+        locale,
+        installedNames,
+        fetchImpl: options.fetchImpl,
+      });
+      return json({ ok: true, expert: detail });
+    }
+    if (
+      request.method === "POST" &&
+      parts.length === 4 &&
+      parts[2] === "library" &&
+      parts[3] === "install"
+    ) {
+      const blocked = quiescedWrite(context);
+      if (blocked) return blocked;
+      const body = await readJson(request);
+      const source = body.source === "library" ? "library" : "market";
+      const locale = body.locale === "en" ? "en" : "zh";
+      const id = typeof body.id === "string" ? body.id.trim() : "";
+      if (!id) return invalidBody("id is required");
+      const tools = Array.isArray(body.tools)
+        ? body.tools.filter((t): t is string => typeof t === "string")
+        : undefined;
+      const allowWrites =
+        typeof body.allowWrites === "boolean" ? body.allowWrites : undefined;
+      const maxTurns =
+        typeof body.maxTurns === "number" ? body.maxTurns : undefined;
+      const installed = await installOctopExpert({
+        source,
+        id,
+        locale,
+        homeDir: options.homeDir,
+        tools,
+        allowWrites,
+        maxTurns,
+        fetchImpl: options.fetchImpl,
+      });
+      return json(
+        {
+          ok: true,
+          name: installed.detail.slug,
+          expert: installed.detail,
+          filePath: installed.filePath,
+        },
+        201
+      );
+    }
     if (
       request.method === "GET" &&
       parts.length === 3 &&
@@ -32,6 +137,56 @@ export async function handleSubagentRoutes(
         toProductSubagentProfile
       );
       return json({ profiles });
+    }
+    if (
+      request.method === "POST" &&
+      parts.length === 3 &&
+      parts[2] === PRODUCT_HTTP_SEGMENT.profiles
+    ) {
+      const blocked = quiescedWrite(context);
+      if (blocked) return blocked;
+      const body = await readJson(request);
+      const name = typeof body.name === "string" ? body.name.trim() : "";
+      const description =
+        typeof body.description === "string" ? body.description.trim() : "";
+      const systemPrompt =
+        typeof body.systemPrompt === "string" ? body.systemPrompt.trim() : "";
+      if (!name || !systemPrompt) {
+        return invalidBody("name and systemPrompt are required");
+      }
+      const tools = Array.isArray(body.tools)
+        ? body.tools.filter((t): t is string => typeof t === "string")
+        : undefined;
+      const allowWrites =
+        typeof body.allowWrites === "boolean" ? body.allowWrites : false;
+      const maxTurns =
+        typeof body.maxTurns === "number" ? body.maxTurns : undefined;
+      const saved = await saveCustomSubagentProfile({
+        name,
+        description: description || name,
+        systemPrompt,
+        tools,
+        allowWrites,
+        maxTurns,
+        homeDir: options.homeDir,
+      });
+      return json({ ok: true, ...saved }, 201);
+    }
+    if (
+      request.method === "DELETE" &&
+      parts.length === 4 &&
+      parts[2] === PRODUCT_HTTP_SEGMENT.profiles
+    ) {
+      const blocked = quiescedWrite(context);
+      if (blocked) return blocked;
+      const profileName = decodeURIComponent(parts[3] ?? "").trim();
+      if (!profileName) return invalidBody("profile name is required");
+      const removed = await deleteCustomSubagentProfile(
+        profileName,
+        options.homeDir
+      );
+      if (!removed) return notFound("custom subagent profile not found");
+      return json({ ok: true, removed: profileName });
     }
     if (request.method === "GET" && parts.length === 2) {
       const parentSessionId =

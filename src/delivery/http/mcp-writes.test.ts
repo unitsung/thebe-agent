@@ -7,8 +7,9 @@ import type { ServiceAPIProvider } from "../../agent/capabilities/service-api.ts
 import type { NavidromeProvider } from "../../agent/capabilities/navidrome.ts";
 import type { McpRegistry } from "../../agent/extensions/mcp.ts";
 import { createThebeAgent } from "../../agent/index.ts";
+import type { CreateThebeAgentOptions } from "../../agent/interface.ts";
 import { createFakeRuntime } from "../../testing/runtime/index.ts";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createThebeHttpHandler } from "./handler.ts";
@@ -132,7 +133,11 @@ function setup(
   requests: string[] = [],
   playlists: string[] = [],
   token?: TokenVerifier,
-  auditPath?: string
+  auditPath?: string,
+  approvalOptions?: Pick<
+    CreateThebeAgentOptions,
+    "agentStoreDir" | "mcpWritesApproval" | "mcpCallerActive" | "now"
+  >
 ) {
   const calls: string[] = [];
   const provider = containers();
@@ -152,6 +157,7 @@ function setup(
     },
     mcpWritesAllowed,
     auditPath,
+    ...approvalOptions,
   });
   const handler = createThebeHttpHandler({ version: "0.1.0", agent, token });
   const call = async (
@@ -268,6 +274,166 @@ describe("/mcp write tools", () => {
     const reply = await call("container_restart", {});
     expect(reply.result?.isError).toBe(true);
     expect(provider.restarts).toEqual([]);
+  });
+});
+
+describe("/mcp write approvals", () => {
+  it("requires an operator and dispatches an allowed request once, or never if denied", async () => {
+    const configDir = await mkdtemp(join(tmpdir(), "thebe-mcp-approval-"));
+    try {
+      const credential = createDeviceToken({
+        configDir,
+        name: "connector",
+        scope: "mcp:irreversible",
+      });
+      expect(credential.ok).toBe(true);
+      if (!credential.ok) return;
+      const operator = "operator-token";
+      const verifier = createTokenVerifier({
+        configDir,
+        env: { THEBE_TOKEN: operator },
+      });
+      const { call, calls, handler } = setup(
+        true,
+        [],
+        [],
+        verifier,
+        undefined,
+        {
+          agentStoreDir: configDir,
+          mcpWritesApproval: true,
+        }
+      );
+      const tool = "mcp:radarr/delete_movie";
+      const requestApproval = async (id: number) =>
+        JSON.parse(text(await call(tool, { id }, credential.token)));
+      const decide = (
+        id: string,
+        response: "allow" | "deny",
+        bearer = operator
+      ) =>
+        handler.handle(
+          new Request(`http://127.0.0.1:8787/v1/mcp-approvals/${id}/resolve`, {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${bearer}`,
+              "content-type": "application/json",
+            },
+            body: JSON.stringify({ response }),
+          })
+        );
+
+      const pending = await requestApproval(1);
+      expect(pending.status).toBe("pending_approval");
+      expect(await requestApproval(1)).toEqual(pending);
+      expect(
+        (await decide(pending.approvalId, "allow", credential.token)).status
+      ).toBe(403);
+      expect(calls).toEqual([]);
+      const results = await Promise.all([
+        decide(pending.approvalId, "allow"),
+        decide(pending.approvalId, "allow"),
+      ]);
+      expect(results.map((response) => response.status).sort()).toEqual([
+        200, 409,
+      ]);
+      const allowed = results.find((response) => response.ok)!;
+      const view = (await allowed.json()) as {
+        status: string;
+        caller: unknown;
+      };
+      expect(view.status).toBe("succeeded");
+      expect(view.caller).not.toHaveProperty("fingerprint");
+      expect(view).not.toHaveProperty("result");
+      expect(calls).toEqual([tool]);
+      expect(text(await call(tool, { id: 1 }, credential.token))).toBe("done");
+      expect(calls).toEqual([tool]);
+
+      const denied = await requestApproval(2);
+      expect(
+        (
+          (await (await decide(denied.approvalId, "deny")).json()) as {
+            status: string;
+          }
+        ).status
+      ).toBe("denied");
+      expect((await requestApproval(2)).status).toBe("denied");
+      expect(calls).toEqual([tool]);
+    } finally {
+      await rm(configDir, { recursive: true, force: true, maxRetries: 3 });
+    }
+  });
+
+  it("persists the execution claim before checking the credential and never replays it on restart", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thebe-mcp-approval-"));
+    try {
+      let release!: (active: boolean) => void;
+      const active = new Promise<boolean>((resolve) => {
+        release = resolve;
+      });
+      const options = { agentStoreDir: dir, mcpWritesApproval: true };
+      const { call, agent, calls } = setup(
+        true,
+        [],
+        [],
+        createTokenVerifier({
+          configDir: dir,
+          env: { THEBE_TOKEN: "operator" },
+        }),
+        undefined,
+        { ...options, mcpCallerActive: () => active }
+      );
+      const pending = JSON.parse(
+        text(await call("mcp:radarr/delete_movie", { id: 1 }, "operator"))
+      );
+      const decision = agent.resolveMcpApproval(
+        pending.approvalId,
+        "allow",
+        "operator"
+      );
+      try {
+        const path = join(dir, "mcp-approvals", `${pending.approvalId}.json`);
+        expect(JSON.parse(await readFile(path, "utf8")).status).toBe(
+          "executing"
+        );
+        const restarted = setup(true, [], [], undefined, undefined, options);
+        expect(restarted.agent.getMcpApproval(pending.approvalId)?.status).toBe(
+          "unknown"
+        );
+        await expect(
+          restarted.agent.resolveMcpApproval(
+            pending.approvalId,
+            "allow",
+            "operator"
+          )
+        ).rejects.toMatchObject({ status: 409 });
+        expect(restarted.calls).toEqual([]);
+      } finally {
+        release(false);
+        await decision;
+      }
+      expect(agent.getMcpApproval(pending.approvalId)?.status).toBe("failed");
+      expect(calls).toEqual([]);
+    } finally {
+      await rm(dir, { recursive: true, force: true, maxRetries: 3 });
+    }
+  });
+
+  it("expires an unanswered request without dispatching it", async () => {
+    let now = new Date("2026-01-01T00:00:00.000Z");
+    const { call, agent, calls } = setup(true, [], [], undefined, undefined, {
+      mcpWritesApproval: true,
+      now: () => now,
+    });
+    const pending = JSON.parse(
+      text(await call("mcp:radarr/delete_movie", { id: 1 }))
+    );
+    now = new Date(pending.expiresAt);
+    expect(agent.getMcpApproval(pending.approvalId)?.status).toBe("expired");
+    await expect(
+      agent.resolveMcpApproval(pending.approvalId, "allow", "operator")
+    ).rejects.toMatchObject({ status: 409 });
+    expect(calls).toEqual([]);
   });
 });
 

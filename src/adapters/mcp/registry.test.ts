@@ -61,9 +61,13 @@ describe("external MCP client registry", () => {
       await expect(registry.listServers()).resolves.toEqual([
         expect.objectContaining({
           name: "notes",
+          configSource: "config",
           status: "configured",
           disabled: false,
         }),
+      ]);
+      await expect(registry.checkServer("notes")).resolves.toEqual([
+        expect.objectContaining({ id: "mcp:notes/echo" }),
       ]);
       await expect(registry.setServerEnabled("notes", false)).resolves.toEqual(
         expect.objectContaining({
@@ -73,6 +77,7 @@ describe("external MCP client registry", () => {
         })
       );
       await expect(registry.listTools()).resolves.toEqual([]);
+      await expect(registry.checkServer("notes")).resolves.toBeUndefined();
       await expect(registry.setServerEnabled("notes", true)).resolves.toEqual(
         expect.objectContaining({ name: "notes", disabled: false })
       );

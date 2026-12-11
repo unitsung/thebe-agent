@@ -702,6 +702,7 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
     candidates,
     routing: evalRouting,
     tickets: ticketControl,
+    experts: subagents,
     artifacts: artifactStore,
     backgroundBudget,
     usageDir: options.agentStoreDir

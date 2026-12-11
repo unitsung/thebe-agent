@@ -15,6 +15,59 @@ export async function handleNotificationRoutes(
 ): Promise<Response | undefined> {
   const { request, path, notifications } = context;
   if (!path.startsWith("/v1/notifications")) return undefined;
+  if (path === "/v1/notifications/approvals" && request.method === "GET") {
+    if (!context.agent)
+      return json({ ok: false, error: "agent unavailable" }, 503);
+    const [activity, denied, runtime] = await Promise.all([
+      context.agent.listActivity("recent"),
+      context.agent.listAudit({
+        method: "activity.approval_denied",
+        limit: 100,
+      }),
+      context.agent.listAudit({
+        method: "runtime.approval_resolved",
+        limit: 100,
+      }),
+    ]);
+    const items = [
+      ...activity.flatMap((row) =>
+        row.receiptId && row.approval?.required
+          ? [
+              {
+                id: row.id,
+                kind: "activity",
+                result: row.approval.approved ? "allowed" : "denied",
+                at: row.approval.approvedAt ?? row.updatedAt,
+                title: row.summary,
+                activityId: row.id,
+              },
+            ]
+          : []
+      ),
+      ...denied.entries.map((row) => ({
+        id: row.subjectId ?? row.id,
+        kind: "activity",
+        result: "denied",
+        at: row.timestamp,
+      })),
+      ...runtime.entries.map((row) => ({
+        id: row.subjectId ?? row.id,
+        kind: "runtime",
+        title: row.summary,
+        result:
+          row.source === "allow"
+            ? "allowed"
+            : row.source === "expired" || row.source === "cancelled"
+              ? row.source
+              : "denied",
+        at: row.timestamp,
+        sessionId: row.sessionId,
+      })),
+    ];
+    return json({
+      items: items.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 100),
+    });
+  }
   if (!notifications) {
     return json({ ok: false, error: "notifications unavailable" }, 503);
   }
@@ -105,6 +158,27 @@ export async function handleNotificationRoutes(
   }
   if (path === "/v1/notifications/status" && request.method === "GET") {
     return json(await notifications.status());
+  }
+  if (path === "/v1/notifications/history" && request.method === "GET") {
+    const limit = Number(context.url.searchParams.get("limit") ?? 100);
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
+      return json(
+        { ok: false, error: "limit must be an integer between 1 and 100" },
+        400
+      );
+    }
+    const items = [
+      ...(await notifications.history(limit)),
+      ...(context.pushOutbox?.history?.(limit) ?? []),
+    ];
+    return json({
+      items: items
+        .sort(
+          (left, right) =>
+            right.at.localeCompare(left.at) || left.id.localeCompare(right.id)
+        )
+        .slice(0, limit),
+    });
   }
   if (path === "/v1/notifications/test" && request.method === "POST") {
     const blocked = quiescedWrite(context);

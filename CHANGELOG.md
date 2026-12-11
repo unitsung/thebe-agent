@@ -1,11 +1,82 @@
 # Changelog
 
-All notable changes to Thebe Core are documented here. The format is based on
+All notable changes to Thebe Agent are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
 ### Added
+
+- Add an opt-in crash-safe approval queue for external MCP writes, with one-time
+  dispatch, credential and scope revalidation, expiry and an operator API.
+- Refresh Lite Admin with Semi Design, Chinese and English UI, operational
+  status cards, and search or status filters for schedules, skills, MCP, devices,
+  and OAuth connectors.
+- Organize Lite Admin pages and tests, remove unused desktop dependencies and
+  preview files, and pause automatic releases during development.
+- Replace the public Web shell with a form-based Lite Admin for
+  runtime status, schedules, skills, MCP servers, App pairing and OAuth grants.
+- Let administrators remove editable user-owned skills while keeping built-in
+  and out-of-workspace skill files protected.
+- Add a dedicated Web port (`THEBE_WEB_PORT`): `/` opens the Lite Admin shell and
+  API routes stay same-origin, so administration and the API can use separate ports.
+  `npm run start:lan` enables it on 8789 and prints the Web URL.
+- Add DSH (`0.2.3-alpha.4`) first-class feature parity: `tool-registry-ptc` (`run_code`), `dsh-office-kit` + `tool-document` + `skill-office` (`outputDirectory`), `@deepseek-ai/dsh-llm-pi-ai/provider` multi-provider routing, per-session `ThinkingLevel` (`reasoningEffort`), and `@deepseek-ai/dsh-official-bundles` catalog/toggle/install via `POST /v1/plugins/dsh/toggle` and `POST /v1/plugins/install`.
+- Add Pi (`^1.8.0`) Code Mode mode selection (`on` / `only` with `models: true`, `PATCH /v1/plugins/codemode-mode`), MCP `2026-07-28` protocol metadata, and real `DefaultPackageManager` community extension loading.
+- Add plugin-first official Office skill packs (`TencentCloud/Octop` `office-documents`, `anthropics/skills` `pptx`/`docx`/`xlsx`/`pdf`) and a Core API for binary downloads (100 MB cap).
+- Add the Octop Expert Library (`src/agent/subagents/expert-library.ts`: 79 Octop Market experts + 272 Octop subagent profiles + `~/.thebe/agents/` install/CRUD via `/v1/subagents/library*` & `/v1/subagents/profiles`) and 16 MBTI personas plus NAS/Office prompt presets (`src/agent/settings/personas.ts`, `/v1/subagents/personas`).
+- Restore pruned Homelab & container lifecycle capabilities (`src/agent/capabilities/homelab.ts`, `src/adapters/homelab/infra.ts`, `src/app/homelab-service.ts`, `/v1/homelab/*`): container `start`/`stop`/`restart`, stats, logs, dangling image prune, Proxmox VE, Portainer stack control, Beszel, UniFi Network, Pi-hole / AdGuard Home DNS pause, `media_subtitle_tracks`, and `navidrome_lyrics_search`.
+- Add configurable event watcher and eval rate-limit persistence (`GET/PUT /v1/settings/sources`, `src/app/sources-config.ts`) and Core APIs for background token budgets and sources.
+
+- Upgrade `@earendil-works/pi-*` to `^1.8.0` and `@deepseek-ai/dsh-sdk-client` to
+  `0.2.3-alpha.4`; expose Pi Code Mode (`codemode` tool) on Pi sessions with custom
+  or MCP tools and report active runtime feature/version metadata in
+  `GET /v1/runtime`.
+- Add graceful Core restart (`POST /v1/system/restart` with drain and respawn/exit
+  modes).
+- Add plugin-management APIs (`GET /v1/plugins`, `GET /v1/plugins/search`, `PATCH /v1/plugins/builtin/{id}`,
+  `POST /v1/plugins/install`, `DELETE /v1/plugins/packages`,
+  `POST /v1/plugins/update`) with runtime capability switches (`nas-codemode`,
+  `dsh-ptc`, `dsh-office-kit`), recommended Office skills, and Pi `DefaultPackageManager`
+  community package install/search/runtime loading.
+- Add file and artifact APIs (`GET /v1/files/backends`, `GET /v1/files/list`,
+  `GET /v1/files/read`, `GET /v1/files/download`, `POST /v1/files/mkdir`, `DELETE /v1/files`) for
+  listing and managing `outputs` and mounted NAS storage backends, plus
+  **受控终端** (`POST /v1/session/{id}/bash`) and `docs/NAS-AGENT-SCOPE.md`.
+- Ask a read-only expert from the main conversation with `subagent_ask`. Only
+  read-only profiles are accepted; the expert receives just the question, its
+  answer is bounded, and work that changes the server still goes through a
+  Ticket.
+- Persist service integrations (qBittorrent, aria2, Prowlarr, CloudSaver,
+  SearXNG, SQMusic, NetEase, AutoBangumi, QMediaSync, Quark Auto Save, Radarr,
+  Sonarr, Seerr, and generic OpenAPI services) in `config.json` via
+  `GET/PUT /v1/settings/integrations` and `POST /v1/settings/integrations/test`,
+  with redacted credential views.
+- Expose Core policy and security settings APIs, including quiesce controls,
+  idle session reap, sandbox network allow/deny lists, and runtime parameters.
+- Add remote skill directory discovery and installation (`GET /v1/skills/directory`,
+  `POST /v1/skills/directory/install`) through the Core HTTP API.
+- Expose direct capability invocation and run history through the Core HTTP API.
+- Add `/v1/downloads` and `/v1/resources/search` routes for qBittorrent/aria2/OpenList
+  download management and Prowlarr / CloudSaver / SQMusic search and queuing.
+- Add `/v1/personal/*` routes for CloudSaver,
+  AutoBangumi, QMediaSync, Quark Auto Save, and Radarr/Sonarr/Seerr.
+- Edit an installed workspace or user skill in place from the Lite Admin Skills
+  section with
+  `PUT /v1/skills/{name}/content`. The frontmatter name is locked, built-in and
+  virtual skill entries stay read-only, and an enabled skill's content hash is
+  refreshed before idle sessions reload. Skill responses now include an
+  `editable` flag so the web console only offers editing for files inside the
+  workspace or home skill folders.
+
+- Add schedule management to Lite Admin, including list, pause/resume, run now,
+  and schedule editing. `/v1/memory` remains available through the Core API.
+
+- Add a **Connectors** section to Lite Admin for MCP OAuth. It issues one-time pairing
+  codes with expiry, issuer, and resource details plus a copy button, lists
+  authorized connections with scopes and expiry, and revokes them. When the Core
+  has no `THEBE_OAUTH_ISSUER`, the tab explains how to enable pairing instead of
+  failing.
 
 - Report the last accepted approval push so clients can distinguish recovered delivery from an old failure.
 
@@ -56,6 +127,15 @@ All notable changes to Thebe Core are documented here. The format is based on
 - Trigger fan-out now delivers matching events to every live subscribed Ticket
   with frozen recipient sets and fan-out retention aligned to Trigger retention.
 
+- View sessions created by the other runtime. History from Pi sessions stays
+  readable after switching to DeepSeek Harness (and vice versa); those sessions
+  open read-only, and prompting one returns `session_runtime_mismatch` instead
+  of resuming an empty transcript.
+- Switch the runtime in place through the client runtime API. The active runtime
+  is rebuilt and the choice persists as `runtime` in `~/.thebe/config.json`, with no
+  Core restart; `THEBE_RUNTIME` still takes precedence and disables live
+  switching.
+
 ### Changed
 
 - Consolidate over-fragmented helper modules across `adapters/`, `agent/security/`, `agent/tools/`, `agent/capabilities/`, `agent/tickets/`, `delivery/http/`, and `delivery/tui/` into cohesive module files while preserving `agent/runtime/interface.ts` zero-dependency isolation and notification adapter separation.
@@ -97,6 +177,15 @@ All notable changes to Thebe Core are documented here. The format is based on
 
 ### Fixed
 
+- `npm start` now builds the TypeScript server and Lite Admin assets before
+  launching, preventing a branch switch from serving stale `dist/` files.
+- CloudSaver "测试连接" now logs in with the saved username/password (and retries
+  once when a saved token expired) before probing, instead of sending an
+  unauthenticated request that always failed with `HTTP 401`.
+- Diagnose a container from its own state, health, and log facts. A host summary
+  that counts zero exited containers or a log-only error no longer reports a
+  running container as stopped, and a failed log read no longer counts as a
+  running container with errors.
 - Override transitive `minimatch` to `^11.0.8` (`11.0.10`) to resolve Dependabot security alerts (#36, #37 / CVE-2026-140008).
 - Core drops approval pushes refused by the relay's daily quota, keeps the
   approvals pending, and reports the active reset time in health across restarts.
@@ -146,6 +235,9 @@ All notable changes to Thebe Core are documented here. The format is based on
 - CI runs again on every push to `dev`, and the container job runs the restored
   `scripts/check-pi-resolution.mjs` against the pruned production install, so a pi-ai layout
   change fails the build instead of the release.
+- LINE notifications treat a repeated `X-Line-Retry-Key` (`409 Conflict`) as already delivered,
+  Discord notifications honour the `retry_after` body field on `429`, and the WhatsApp Cloud API
+  defaults to Graph `v26.0` instead of the retired `v20.0`.
 
 ### Added
 

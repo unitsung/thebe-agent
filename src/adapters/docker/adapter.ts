@@ -1,8 +1,10 @@
 import {
   ProviderError,
   type ContainerDetail,
+  type ContainerImageSummary,
   type ContainerInfoProvider,
   type ContainerState,
+  type ContainerStatsSummary,
   type ContainerSummary,
   type HostStatusSummary,
 } from "../../agent/capabilities/containers.ts";
@@ -92,6 +94,92 @@ export class DockerEngineAdapter implements ContainerInfoProvider {
 
   async restartContainer(id: string): Promise<void> {
     await this.request("POST", `/containers/${encodeURIComponent(id)}/restart`);
+  }
+
+  async startContainer(id: string): Promise<void> {
+    await this.request("POST", `/containers/${encodeURIComponent(id)}/start`);
+  }
+
+  async stopContainer(id: string): Promise<void> {
+    await this.request("POST", `/containers/${encodeURIComponent(id)}/stop`);
+  }
+
+  async getContainerStats(id: string): Promise<ContainerStatsSummary> {
+    const raw = asObject(
+      await this.requestJson(
+        `/containers/${encodeURIComponent(id)}/stats?stream=false`
+      )
+    );
+    const cpuStats = asObject(raw.cpu_stats);
+    const preCpu = asObject(raw.precpu_stats);
+    const cpuUsage = asObject(cpuStats.cpu_usage);
+    const preUsage = asObject(preCpu.cpu_usage);
+    const cpuDelta =
+      Number(cpuUsage.total_usage ?? 0) - Number(preUsage.total_usage ?? 0);
+    const sysDelta =
+      Number(cpuStats.system_cpu_usage ?? 0) -
+      Number(preCpu.system_cpu_usage ?? 0);
+    const cpus = Number(cpuStats.online_cpus ?? 1) || 1;
+    const cpuPercent =
+      sysDelta > 0 && cpuDelta >= 0
+        ? Math.round((cpuDelta / sysDelta) * cpus * 1000) / 10
+        : undefined;
+    const memStats = asObject(raw.memory_stats);
+    const memoryBytes =
+      typeof memStats.usage === "number" ? memStats.usage : undefined;
+    const memoryLimitBytes =
+      typeof memStats.limit === "number" ? memStats.limit : undefined;
+    const nets = asObject(raw.networks);
+    let rx = 0;
+    let tx = 0;
+    for (const v of Object.values(nets)) {
+      const n = asObject(v);
+      rx += Number(n.rx_bytes ?? 0);
+      tx += Number(n.tx_bytes ?? 0);
+    }
+    return {
+      ...(cpuPercent !== undefined ? { cpuPercent } : {}),
+      ...(memoryBytes !== undefined ? { memoryBytes } : {}),
+      ...(memoryLimitBytes !== undefined ? { memoryLimitBytes } : {}),
+      networkRxBytes: rx,
+      networkTxBytes: tx,
+    };
+  }
+
+  async listImages(): Promise<ContainerImageSummary[]> {
+    const rows = await this.requestJson(`/images/json`);
+    if (!Array.isArray(rows)) return [];
+    return rows.map((r) => {
+      const obj = asObject(r);
+      const tags = Array.isArray(obj.RepoTags) ? obj.RepoTags : [];
+      return {
+        id: String(obj.Id ?? ""),
+        tag: String(tags[0] ?? "<none>"),
+        sizeBytes: Number(obj.Size ?? 0),
+        ...(typeof obj.Containers === "number"
+          ? { inUse: obj.Containers > 0 }
+          : {}),
+      };
+    });
+  }
+
+  async pruneImages(
+    danglingOnly = true
+  ): Promise<{ deletedCount: number; spaceReclaimedBytes: number }> {
+    const filters = encodeURIComponent(
+      JSON.stringify({ dangling: [danglingOnly ? "true" : "false"] })
+    );
+    const res = await this.request("POST", `/images/prune?filters=${filters}`);
+    const body = asObject(await res.json());
+    const deleted = Array.isArray(body.ImagesDeleted)
+      ? body.ImagesDeleted.filter(
+          (x) => asObject(x).Deleted || asObject(x).Untagged
+        ).length
+      : 0;
+    return {
+      deletedCount: deleted,
+      spaceReclaimedBytes: Number(body.SpaceReclaimed ?? 0),
+    };
   }
 
   async getStatusSummary(): Promise<HostStatusSummary> {

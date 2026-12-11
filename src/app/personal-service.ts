@@ -1,0 +1,80 @@
+import { ArrAdapter, type ArrServiceKind } from "../adapters/personal/arr.ts";
+import { AutoBangumiAdapter } from "../adapters/personal/autobangumi.ts";
+import {
+  CloudSaverAdapter,
+  type CloudSaverCloudType,
+  type CloudSaverShareFile,
+} from "../adapters/personal/cloudsaver.ts";
+import { QMediaSyncAdapter } from "../adapters/personal/qmediasync.ts";
+import { QuarkAutoSaveAdapter } from "../adapters/personal/quark-autosave.ts";
+import { loadIntegrationsConfig } from "./integrations-config.ts";
+
+export type { ArrServiceKind, CloudSaverCloudType, CloudSaverShareFile };
+
+export type ResolvePersonalServicesOptions = {
+  configPath?: string;
+  env?: Record<string, string | undefined>;
+  fetchImpl?: typeof fetch;
+  cloudsaver?: CloudSaverAdapter;
+  autobangumi?: AutoBangumiAdapter;
+  qmediasync?: QMediaSyncAdapter;
+  quarkAutoSave?: QuarkAutoSaveAdapter;
+  arrFactory?: (kind: ArrServiceKind) => ArrAdapter | undefined;
+};
+
+export type ResolvedPersonalServices = {
+  cloudsaver?: CloudSaverAdapter;
+  autobangumi?: AutoBangumiAdapter;
+  qmediasync?: QMediaSyncAdapter;
+  quarkAutoSave?: QuarkAutoSaveAdapter;
+  getArr: (kind: ArrServiceKind) => ArrAdapter | undefined;
+};
+
+export function resolvePersonalServices(
+  options: ResolvePersonalServicesOptions = {}
+): ResolvedPersonalServices {
+  const loaded = loadIntegrationsConfig({
+    ...(options.configPath ? { path: options.configPath } : {}),
+    env: options.env ?? process.env,
+  });
+  const { services } = loaded;
+  const fetchImpl = options.fetchImpl;
+
+  const cloudsaver =
+    options.cloudsaver ??
+    (services.cloudsaver
+      ? new CloudSaverAdapter({ ...services.cloudsaver, fetch: fetchImpl })
+      : undefined);
+  const autobangumi =
+    options.autobangumi ??
+    (services.autobangumi
+      ? new AutoBangumiAdapter({ ...services.autobangumi, fetch: fetchImpl })
+      : undefined);
+  const qmediasync =
+    options.qmediasync ??
+    (services.qmediasync
+      ? new QMediaSyncAdapter({ ...services.qmediasync, fetch: fetchImpl })
+      : undefined);
+  const quarkAutoSave =
+    options.quarkAutoSave ??
+    (services.quarkAutoSave
+      ? new QuarkAutoSaveAdapter({
+          ...services.quarkAutoSave,
+          fetch: fetchImpl,
+        })
+      : undefined);
+
+  const getArr = (kind: ArrServiceKind): ArrAdapter | undefined => {
+    if (options.arrFactory) return options.arrFactory(kind);
+    const cfg = services[kind];
+    return cfg ? new ArrAdapter({ kind, ...cfg, fetch: fetchImpl }) : undefined;
+  };
+
+  return {
+    cloudsaver,
+    autobangumi,
+    qmediasync,
+    quarkAutoSave,
+    getArr,
+  };
+}

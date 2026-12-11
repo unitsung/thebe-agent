@@ -9,6 +9,7 @@ import { validateRequestSecurity } from "./security.ts";
 import { bearerChallenge } from "./oauth/metadata.ts";
 import type { OAuthHttpIntegration } from "./oauth/service.ts";
 import type { NotificationChannelConfigService } from "../../agent/notifications/channel-config-service.ts";
+import type { MachineServices } from "../../app/machines.ts";
 import type {
   AsyncTokenVerifier,
   TokenCaller,
@@ -35,6 +36,13 @@ export type ThebeHttpHandlerOptions = {
   notificationConfig?: NotificationChannelConfigService;
   im?: import("./context.ts").ThebeHttpContext["im"];
   workspacePath?: string;
+  runtimeSettings?: ThebeHttpContext["runtimeSettings"];
+  onRestart?: ThebeHttpContext["onRestart"];
+  restartMode?: ThebeHttpContext["restartMode"];
+  plugins?: ThebeHttpContext["plugins"];
+  files?: ThebeHttpContext["files"];
+  homelab?: ThebeHttpContext["homelab"];
+  machines?: MachineServices;
   /** Calls a minute a scoped token may make over `/mcp`; 0 is no limit. Default: `THEBE_MCP_RATE_LIMIT`, else 120. */
   mcpRateLimit?: number;
   /** OAuth access-token verification and the public resource metadata for the gateway. */
@@ -88,6 +96,15 @@ export function createThebeHttpHandler(options: ThebeHttpHandlerOptions) {
     notificationConfig: options.notificationConfig,
     im: options.im,
     workspacePath: options.workspacePath,
+    allowedHosts: options.allowedHosts,
+    tokenConfigured: Boolean(options.token),
+    runtimeSettings: options.runtimeSettings,
+    onRestart: options.onRestart,
+    restartMode: options.restartMode,
+    plugins: options.plugins,
+    files: options.files,
+    homelab: options.homelab,
+    machines: options.machines,
     mcpRateLimit: options.mcpRateLimit,
     oauth: options.oauth,
   });
@@ -108,7 +125,8 @@ export function createThebeHttpHandler(options: ThebeHttpHandlerOptions) {
         !isDocumentationRequest(request) &&
         !options.oauth?.isPublicPath(path)
       ) {
-        caller = await identify(receivedToken(request));
+        const credential = receivedToken(request);
+        caller = await identify(credential);
         if (!caller) {
           return json(
             {
@@ -120,6 +138,12 @@ export function createThebeHttpHandler(options: ThebeHttpHandlerOptions) {
             401,
             oauthChallenge(options.oauth, path)
           );
+        }
+        if (path === "/mcp" && !caller.fingerprint) {
+          caller = {
+            ...caller,
+            fingerprint: createHash("sha256").update(credential).digest("hex"),
+          };
         }
         if (caller.scopes && path !== "/mcp") {
           // A valid token, but not one for this route: 403, so the caller can tell it from a bad token.

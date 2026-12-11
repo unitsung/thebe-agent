@@ -16,6 +16,8 @@ export type SkillInfo = {
   filePath: string;
   scope: "project" | "global" | "builtin";
   enabled: boolean;
+  /** True when the file lives in a folder the web console may edit. */
+  editable?: boolean;
   content?: string;
   contentHash?: string;
 };

@@ -26,6 +26,7 @@ const oauth: OAuthHttpIntegration = {
   }),
   listConnections: async () => [],
   revokeConnection: async () => false,
+  issuer: "https://home.example",
   resource: "https://home.example/mcp",
 };
 const oauthGateway = createMcpOnlyHandler(

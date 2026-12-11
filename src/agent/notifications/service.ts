@@ -162,6 +162,7 @@ export function createNotificationService(options: {
 
   return {
     notify,
+    history: outbox.history,
     notifyInput,
     test,
     status,

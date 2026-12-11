@@ -42,7 +42,7 @@ export function createWebSearchProvider(options: {
       url.search = new URLSearchParams({ q: query, format: "json" }).toString();
       const response = await request(url, {
         headers: {
-          "User-Agent": "Thebe/1.0 (https://github.com/unitsung/thebe-core)",
+          "User-Agent": "Thebe/1.0 (https://github.com/unitsung/thebe-agent)",
         },
         signal: AbortSignal.timeout(18_000),
       });

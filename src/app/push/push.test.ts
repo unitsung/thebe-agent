@@ -42,6 +42,78 @@ function publicKeyOf(raw: string) {
 }
 
 describe("push identity", () => {
+  it("issues an HTTPS-only invite that rejects expiry, fingerprint mismatch, and concurrent replay", async () => {
+    let now = new Date("2026-12-04T00:00:00Z");
+    const app = createThebeApp({
+      runtime: createFakeRuntime().runtime,
+      provider: switchableContainers([]).provider,
+      token: "owner",
+      now: () => now,
+      pushRelayUrl: "https://relay.example",
+      pushPairingRequired: true,
+      allowedHosts: ["core.example"],
+    });
+    apps.push(app);
+    const request = (
+      path: string,
+      body: object,
+      origin = "https://core.example"
+    ) =>
+      app.handler.handle(
+        new Request(`http://core.example/v1/push/${path}`, {
+          method: "POST",
+          headers: { "x-thebe-token": "owner", origin },
+          body: JSON.stringify(body),
+        })
+      );
+    expect(
+      (await request("invitations", {}, "http://core.example")).status
+    ).toBe(400);
+    const response = await request("invitations", {});
+    expect(response.status).toBe(201);
+    const { url, expiresAt } = (await response.json()) as {
+      url: string;
+      expiresAt: string;
+    };
+    const invite = new URL(url);
+    expect([...invite.searchParams.keys()].sort()).toEqual([
+      "core",
+      "fingerprint",
+      "invite",
+    ]);
+    expect(invite.searchParams.get("core")).toBe("https://core.example");
+    expect(expiresAt).toBe("2026-12-04T00:05:00.000Z");
+    const fields = {
+      challenge: Buffer.alloc(32).toString("base64url"),
+      invitationId: invite.searchParams.get("invite"),
+      fingerprint: invite.searchParams.get("fingerprint"),
+    };
+    expect(
+      (
+        await request("pairing-proof", {
+          ...fields,
+          fingerprint: "0".repeat(64),
+        })
+      ).status
+    ).toBe(403);
+    const responses = await Promise.all([
+      request("pairing-proof", fields),
+      request("pairing-proof", fields),
+    ]);
+    expect(responses.map((item) => item.status).sort()).toEqual([200, 410]);
+    const next = new URL(
+      ((await (await request("invitations", {})).json()) as { url: string }).url
+    );
+    now = new Date(expiresAt);
+    expect(
+      (
+        await request("pairing-proof", {
+          ...fields,
+          invitationId: next.searchParams.get("invite"),
+        })
+      ).status
+    ).toBe(410);
+  });
   it("keeps the same key across restarts and signs what the public half verifies", async () => {
     const dir = await tempDir();
     const first = createPushIdentity({ dir });
@@ -68,6 +140,183 @@ describe("push identity", () => {
 });
 
 describe("push notifier", () => {
+  it("distinguishes an offline Relay from an ambiguous send timeout", async () => {
+    const app = createThebeApp({
+      runtime: createFakeRuntime().runtime,
+      provider: switchableContainers([]).provider,
+      token: "owner",
+      pushRelayUrl: "https://relay.example",
+      pushPairingRequired: true,
+      pushFetch: async (_url, init) => {
+        const event = JSON.parse(String(init?.body));
+        if (event.relayDeviceId === Buffer.alloc(32, 1).toString("base64url")) {
+          throw new DOMException("no response", "TimeoutError");
+        }
+        throw new TypeError("connection refused");
+      },
+    });
+    apps.push(app);
+    const call = (path: string, body?: object) =>
+      app.handler.handle(
+        new Request(`http://127.0.0.1/v1/${path}`, {
+          method: body ? "POST" : "GET",
+          headers: { "x-thebe-token": "owner" },
+          ...(body ? { body: JSON.stringify(body) } : {}),
+        })
+      );
+    for (const code of [1, 2]) {
+      const device = {
+        platform: "ios",
+        relayDeviceId: Buffer.alloc(32, code).toString("base64url"),
+        token: `token-${code}`,
+      };
+      const { registrationId } = (await (
+        await call("devices", device)
+      ).json()) as { registrationId: string };
+      expect(
+        (await call(`push/devices/${registrationId}/test`, {})).status
+      ).toBe(202);
+    }
+    await vi.waitFor(async () => {
+      expect(await (await call("notifications/history")).json()).toEqual({
+        items: expect.arrayContaining([
+          expect.objectContaining({
+            status: "unknown",
+            reason: "relay_result_unknown",
+          }),
+          expect.objectContaining({
+            status: "failed",
+            reason: "relay_offline",
+          }),
+        ]),
+      });
+    });
+  });
+  it("stops queueing a revoked device while Relay is offline and retries after restart", async () => {
+    const dir = await tempDir();
+    const requests: string[] = [];
+    let online = false;
+    const makeApp = () => {
+      const app = createThebeApp({
+        runtime: createFakeRuntime().runtime,
+        provider: switchableContainers([]).provider,
+        token: "owner",
+        agentStoreDir: dir,
+        pushRelayUrl: "https://relay.example",
+        pushPairingRequired: true,
+        pushFetch: async (url) => {
+          requests.push(String(url));
+          if (!online) throw new TypeError("offline");
+          return new Response(null, { status: 204 });
+        },
+      });
+      apps.push(app);
+      return (path: string, method = "GET", body?: object) =>
+        app.handler.handle(
+          new Request(`http://127.0.0.1/v1/${path}`, {
+            method,
+            headers: { "x-thebe-token": "owner" },
+            ...(body ? { body: JSON.stringify(body) } : {}),
+          })
+        );
+    };
+    const call = makeApp();
+    const device = {
+      platform: "ios",
+      relayDeviceId: Buffer.alloc(32, 4).toString("base64url"),
+      token: "paired",
+      categories: ["thebe.permission"],
+    };
+    const { registrationId } = (await (
+      await call("devices", "POST", device)
+    ).json()) as { registrationId: string };
+    expect(
+      (await call(`push/devices/${registrationId}`, "DELETE")).status
+    ).toBe(202);
+    expect(await (await call("push/devices")).json()).toMatchObject({
+      devices: [
+        expect.objectContaining({ registrationId, revocation: "pending" }),
+      ],
+    });
+    expect(
+      (await call(`push/devices/${registrationId}/test`, "POST", {})).status
+    ).toBe(404);
+    expect(
+      (await call("devices", "POST", { ...device, token: "rotated" })).status
+    ).toBe(410);
+    await vi.waitFor(() =>
+      expect(requests).toEqual([
+        "https://relay.example/v1/registrations/revoke-by-core",
+      ])
+    );
+    await apps.at(-1)?.agent.quiesce();
+    online = true;
+    const restored = makeApp();
+    await vi.waitFor(async () =>
+      expect(await (await restored("push/devices")).json()).toMatchObject({
+        devices: [
+          expect.objectContaining({ registrationId, revocation: "complete" }),
+        ],
+      })
+    );
+    expect(requests).toHaveLength(2);
+  });
+  it("test-pushes only to the selected registration and retains it across token rotation", async () => {
+    const events: { relayDeviceId: string; category: string }[] = [];
+    const app = createThebeApp({
+      runtime: createFakeRuntime().runtime,
+      provider: switchableContainers([]).provider,
+      token: "owner",
+      pushRelayUrl: "https://relay.example",
+      pushPairingRequired: true,
+      pushFetch: async (_url, init) => {
+        events.push(JSON.parse(String(init?.body)));
+        return new Response("{}");
+      },
+    });
+    apps.push(app);
+    const call = (path: string, body?: object) =>
+      app.handler.handle(
+        new Request(`http://127.0.0.1/v1/${path}`, {
+          method: body ? "POST" : "GET",
+          headers: { "x-thebe-token": "owner" },
+          ...(body ? { body: JSON.stringify(body) } : {}),
+        })
+      );
+    const device = {
+      platform: "ios",
+      relayDeviceId: Buffer.alloc(32, 1).toString("base64url"),
+      token: "old-token",
+      categories: ["thebe.permission"],
+    };
+    const registered = (await (await call("devices", device)).json()) as {
+      registrationId: string;
+    };
+    await call("devices", {
+      ...device,
+      relayDeviceId: Buffer.alloc(32, 2).toString("base64url"),
+    });
+    const id = registered.registrationId;
+    const response = await call(`push/devices/${id}/test`, {});
+    expect(response.status).toBe(202);
+    await vi.waitFor(() =>
+      expect(events).toEqual([
+        expect.objectContaining({
+          relayDeviceId: device.relayDeviceId,
+          category: "thebe.push_test",
+        }),
+      ])
+    );
+    const rotated = await (
+      await call("devices", { ...device, token: "new-token" })
+    ).json();
+    expect(rotated).toMatchObject({ registrationId: id });
+    const listed = await (await call("devices")).json();
+    expect(listed).toMatchObject({
+      devices: [expect.any(Object), expect.any(Object)],
+    });
+    expect(JSON.stringify(listed)).not.toContain("new-token");
+  });
   it("retries ordinary relay rate limits and signs again with the original Activity time", async () => {
     vi.useFakeTimers();
     const createdAt = 1796030400;

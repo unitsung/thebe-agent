@@ -35,37 +35,16 @@ $THEBE_WORKSPACE → /workspace the Core file-tool boundary
 Everything durable lives under `/data`, so backup, upgrade, and rollback all
 operate on that one directory.
 
-### 1.1 Use the published image
+### 1.1 Development builds
 
-A multi-arch image (`linux/amd64` and `linux/arm64`) is built and pushed to
-GitHub Container Registry by `.github/workflows/publish-image.yml`, which runs
-on version tags (`v*`) and manual dispatch — not on every push. The package is
-private until the first public release; once it is public no login is needed.
-While it is private, authenticate first with a GitHub account that has access:
-
-```bash
-echo "$GHCR_TOKEN" | docker login ghcr.io -u <github-user> --password-stdin   # token needs read:packages
-```
-
-Point the compose file at it in `deploy/.env`:
-
-```bash
-THEBE_IMAGE=ghcr.io/unitsung/thebe-agent:latest   # or :1.2.3, :1.2, or a sha-* tag (git tag v1.2.3 gives :1.2.3)
-```
-
-```bash
-docker compose pull
-docker compose up -d
-```
-
-With `THEBE_IMAGE` set and the image present locally, `docker compose up` uses the
-pulled image and does not rebuild; add `--build` only to build the local source
-(§2) instead. Until Core is open-sourced there is no pullable public image.
+Image publishing is paused during development. Build from the checked-out
+branch with `docker compose up -d --build`. Leave `THEBE_IMAGE` unset in
+`deploy/.env` to use the default local image name.
 
 ### 1.2 NAS notes
 
-- **Architecture.** The same tag covers `linux/amd64` and `linux/arm64`, so an
-  Intel/AMD NAS and an ARM NAS pull the same reference.
+- **Architecture.** Build on the target NAS or build for its architecture with Docker Buildx.
+  The Dockerfile supports `linux/amd64` and `linux/arm64`.
 - **Workspace ownership.** The container runs as uid/gid 1000 (`node`), but the
   bind-mounted workspace keeps the host's ownership. On Linux,
   `chown -R 1000:1000 $THEBE_WORKSPACE` (or grant group write), or the agent
@@ -84,7 +63,7 @@ pulled image and does not rebuild; add `--build` only to build the local source
 
 | What    | Pin                                                                                                                                           |
 | ------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| Node    | Node 24 LTS (package `engines`: `>=24.0.0`); the Dockerfile pins the base image to `node:24.21.0-bookworm-slim` plus its manifest-list digest |
+| Node    | `^24.22.3` or `>=26.13.1` (package `engines`); the Dockerfile pins `node:24.22.3-bookworm-slim` plus its manifest-list digest |
 | Install | `npm ci`; runtime images add `--omit=dev`                                                                                                     |
 
 The release check calls the local binaries directly:
@@ -101,15 +80,15 @@ node_modules/.bin/vitest run
 ```
 
 Start without a container (development, or a host service on a machine you
-already harden). `npm start` now starts the existing build immediately; use
-`npm run start:build` when source changes must be compiled first:
+already harden). `npm start` builds the server and Lite Admin assets before it
+launches, so `dist/` matches the checked-out branch. `npm run start:build` is an
+alias for the same command:
 
 ```bash
-node_modules/.bin/tsdown            # produce dist/ first (or run the release check)
 THEBE_TOKEN="$(openssl rand -hex 32)" \
 THEBE_ALLOWED_HOSTS=thebe.local \
 THEBE_WORKSPACE_DIR=/path/to/work \
-  node dist/serve.js
+  npm start
 ```
 
 `dist/serve.js` prints `THEBE_LISTEN <url>`, then serves. When `THEBE_TOKEN` is
@@ -118,13 +97,15 @@ unset it generates one, persists it under the config dir, and prints it once
 
 ### 2.1 Build the container image on this host
 
-`.github/workflows/publish-image.yml` builds and pushes the multi-arch image and
-is the canonical source. `.github/workflows/ci.yml` builds the image and runs
-the container smoke test on pull requests. To reproduce that locally:
+`.github/workflows/publish-image.yml` runs the container smoke and dependency
+checks on version tags before pushing the multi-arch image. Pull requests and
+branch pushes run the npm build, tests, and Core smoke check. To reproduce the
+container checks locally, run:
 
 ```bash
 docker build -t thebe-core:local .
 docker run --rm --entrypoint node thebe-core:local scripts/smoke.mjs
+docker run --rm --entrypoint node thebe-core:local scripts/check-pi-resolution.mjs
 ```
 
 BuildKit is required (the Dockerfile mounts a cache); Docker 23+ and Compose v2
@@ -141,6 +122,7 @@ enable it by default. This never pushes.
 | `THEBE_HOST`                                                                       | container: `0.0.0.0`     | Bind address; default `127.0.0.1`                                                                                                                                                                                   |
 | `THEBE_MCP_PORT` / `THEBE_MCP_HOST`                                                | no (off)                 | A second listener for `/mcp` and, when OAuth is enabled, its public protocol endpoints (`/v1`, `/openapi.json`, `/docs` answer `404`). Expose this one, not `THEBE_PORT`; `THEBE_MCP_HOST` defaults to `THEBE_HOST` |
 | `THEBE_PORT`                                                                       | no (8787)                | Bind port                                                                                                                                                                                                           |
+| `THEBE_WEB_PORT`                                                                   | no (off)                 | A dedicated listener where `/` opens the browser shell and API routes are forwarded on the same origin. `npm run start:lan` enables it on 8789 so the API and the Web UI use separate ports                         |
 | `THEBE_ALLOWED_HOSTS`                                                              | no                       | Extra Host-header names. Loopback, private addresses, `.local`, and Tailscale `.ts.net` names are trusted automatically; `*` accepts any Host (disables the DNS-rebinding check)                                    |
 | `THEBE_WORKSPACE_DIR`                                                              | container: `/workspace`  | Core file-tool authorization boundary. Runtime processes also see the writable `/data` mount; see §5.                                                                                                               |
 | `THEBE_CONFIG_DIR`, `THEBE_AGENT_DIR`, `THEBE_AGENT_STORE_DIR`, `THEBE_OUTPUT_DIR` | container: under `/data` | Durable state locations                                                                                                                                                                                             |
@@ -155,9 +137,24 @@ Request contract (verified by `scripts/smoke.mjs`):
 
 ```text
 /docs, /openapi.json, /swagger   readable without the token
+/web/ and its static assets   readable on the main listener, on an allowed host
 every other route                401 without X-Thebe-Token (or Authorization: Bearer)
 mutating routes                  403 when the Host header is not allowlisted
 ```
+
+With `THEBE_WEB_PORT` set, a second listener on that port redirects `/` to the
+browser shell, serves `/web/` assets, and forwards every other path to the same
+Agent API, so the shell connects to `http://<host>:<WEB_PORT>/web/`.
+
+Open `/web/` on the main Agent listener (or the bare `THEBE_WEB_PORT` origin) and enter a full-access Core token. The
+administration page keeps it in memory until sign out or reload. It exposes
+runtime and redacted deployment status, schedules, skills, MCP server
+configuration, App push pairing and OAuth connector grants. Core remains the
+authority for permissions and approval; this page does not execute MCP tools.
+Pair an App over HTTPS with its five-minute invitation while the App remains
+authenticated to the same Core and confirms the Core fingerprint.
+Test push reports Core queue acceptance, not device receipt. Use an HTTPS origin
+when connecting from another device.
 
 Secret handling:
 
@@ -186,10 +183,23 @@ sends nothing and behaves as before. A relay that is down never fails a request.
 For the official approval relay, also set `THEBE_PUSH_RELAY_PAIRING=required`.
 The app reads the pairing requirement from Core, requests a relay challenge,
 and obtains Core's proof using a full-access Core token. In this mode Core
-sends only Activity approval pushes. The `thebe-push-v3` signature covers the
+sends Activity approvals and can send device tests and opted-in Ticket alerts
+with an updated Relay. The `thebe-push-v3` signature covers the
 original approval creation time as epoch seconds; retries sign with a fresh
 `ts` and preserve `createdAt` and the event id. Leave this setting unset for
 legacy registration and signing with `thebe-push-v2`.
+
+In the HTTPS Lite Admin, open **App push** to display a five-minute pairing QR
+code. Preserve the public browser Host header at the reverse proxy.
+Core discards outstanding invitations at restart. The App still needs an
+authenticated connection to that Core and must confirm its Ed25519 fingerprint.
+Deploy the updated Relay before enabling new device categories in Core. Roll
+out the updated App last. Keep existing in-App pairing available during rollout.
+
+The delivery history reports provider acceptance, failures, uncertain results,
+skips, and queued work. A provider acceptance does not confirm receipt on the
+device. Device revocation stops Core queueing immediately and retries Relay
+synchronization after restart until the Relay confirms it.
 
 When migrating to the official relay, preserve Core's device state and signing
 key. Update Core and the iOS app before switching the relay URL and enabling

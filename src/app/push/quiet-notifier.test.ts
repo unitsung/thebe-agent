@@ -29,6 +29,7 @@ async function setup(
     notify: async (notice) => void sent.push(notice.id),
     flush: async () => undefined,
     status: () => ({ pending: 0, consecutiveFailures: 0, dropped: 0 }),
+    history: () => [],
     close: () => undefined,
   };
   const notifier = createQuietHoursNotifier({

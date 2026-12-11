@@ -153,6 +153,7 @@ export type McpToolInfo = HomelabCapability;
 
 export type McpServerInfo = {
   name: string;
+  configSource?: "config" | "env";
   command?: string;
   url?: string;
   service?: string;
@@ -187,6 +188,7 @@ export type McpRegistry = {
   addServer?(input: McpServerRegistration): Promise<McpServerInfo>;
   listTools(): Promise<McpToolInfo[]>;
   listServers(): Promise<McpServerInfo[]>;
+  checkServer?(name: string): Promise<McpToolInfo[] | undefined>;
   setServerEnabled(
     name: string,
     enabled: boolean

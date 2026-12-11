@@ -119,3 +119,20 @@ describe("the /mcp-only gateway port", () => {
     ).toBe("127.0.0.1");
   });
 });
+
+describe("the dedicated web port", () => {
+  it("is off unless THEBE_WEB_PORT names a distinct valid port", () => {
+    expect(resolveThebeListen({}).webPort).toBeUndefined();
+    expect(
+      resolveThebeListen({ THEBE_WEB_PORT: "abc" }).webPort
+    ).toBeUndefined();
+    expect(
+      resolveThebeListen({ THEBE_PORT: "8787", THEBE_WEB_PORT: "8787" }).webPort
+    ).toBeUndefined();
+    expect(
+      resolveThebeListen({ THEBE_MCP_PORT: "8788", THEBE_WEB_PORT: "8788" })
+        .webPort
+    ).toBeUndefined();
+    expect(resolveThebeListen({ THEBE_WEB_PORT: "8789" }).webPort).toBe(8789);
+  });
+});

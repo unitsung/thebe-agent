@@ -8,6 +8,7 @@ export type ProductSkill = {
   description: string;
   scope: SkillInfo["scope"];
   enabled: boolean;
+  editable: boolean;
 };
 
 export function toProductSkill(skill: SkillInfo): ProductSkill {
@@ -16,6 +17,7 @@ export function toProductSkill(skill: SkillInfo): ProductSkill {
     description: skill.description,
     scope: skill.scope,
     enabled: skill.enabled,
+    editable: skill.editable === true,
   };
 }
 
@@ -28,6 +30,7 @@ export function toProductCapability(
 export function toProductMcpServer(server: McpServerInfo): McpServerInfo {
   return {
     name: server.name,
+    configSource: server.configSource,
     command: server.command,
     url: server.url,
     service: server.service,

@@ -33,9 +33,25 @@ export function createDiscordNotificationAdapter(
           headers: { "idempotency-key": input.idempotencyKey },
         }
       );
-      return classifyHttp(result);
+      const attempt = classifyHttp(result);
+      // Discord reports its rate limit as a body field in seconds; Retry-After is not always sent.
+      if (attempt.status === "retry" && result.kind === "response") {
+        const retry = retryAfterMs(result.body);
+        if (retry !== undefined) return { ...attempt, retryAfterMs: retry };
+      }
+      return attempt;
     },
   };
+}
+
+function retryAfterMs(body: unknown): number | undefined {
+  if (!body || typeof body !== "object" || Array.isArray(body))
+    return undefined;
+  const seconds = (body as Record<string, unknown>).retry_after;
+  if (typeof seconds !== "number" || !Number.isFinite(seconds) || seconds < 0) {
+    return undefined;
+  }
+  return Math.max(1_000, Math.min(seconds * 1_000, 5 * 60_000));
 }
 
 function render(input: NotificationSendInput): string {

@@ -142,7 +142,7 @@ export THEBE_WORKSPACE_DIR=/path/to/project
 export THEBE_OUTPUT_DIR=/path/to/project/.thebe/outputs
 ```
 
-- `THEBE_RUNTIME` 默认 `dsh`，通过官方 DeepSeek Harness SDK profile 运行。设为 `pi` 使用内嵌 Pi 兼容运行时。其它值会使启动失败。
+- `THEBE_RUNTIME` 默认 `dsh`，通过官方 DeepSeek Harness SDK profile 运行。设为 `pi` 使用内嵌 Pi 兼容运行时。其它值会使启动失败。`~/.thebe/config.json` 的 `runtime` 字段可以持久化同一选择；环境变量优先，二者都未设置时使用 `dsh`。客户端可在线切换并持久化运行时，无需重启 Core；`THEBE_RUNTIME` 固定运行时后，需修改环境变量并重启。
 - `DEEPSEEK_API_KEY` 是默认 `deepseek-official` DSH provider 使用的 API key。
 - `THEBE_DSH_PROVIDER` / `THEBE_DSH_MODEL` 设置 DSH provider 和初始模型，默认分别为 `deepseek-official` 与 `deepseek-flash`。
 - `THEBE_DSH_MODELS` 是逗号分隔的 DSH 模型列表；未设置 `THEBE_DSH_MODEL` 时第一项为默认值。
@@ -181,7 +181,7 @@ export THEBE_OUTPUT_DIR=/path/to/project/.thebe/outputs
   - 准入结果随 Trigger 持久化；工单范围（Mandate）和 Core 的审批检查仍是授权边界，来源身份不能扩大范围。
   - 两个适配器目前只有模拟 API 的自动化测试；接入生产账号前，先在测试 Core 上验证凭据和网络。
 
-- `THEBE_MCP_WRITES` 决定经 `/mcp` 连接的 agent 能否调用写工具：`container_restart`、Navidrome 歌单写操作、服务商 MCP 的写工具，以及已配置服务 API 的预览加确认调用。**默认开启。** 设为 `off`（或 `deny`/`false`/`0`/`no`）可让 `/mcp` 变成只读，客户端无法自己改这一项。这条路径上 Core 不会先问任何人。每个工具都带 `readOnlyHint` 和 `destructiveHint`，要不要问用户由调用方 agent 和它的客户端决定。服务商 MCP 的工具只要权限不是 `read` 就算写操作；`read` 只来自你在 `.thebe/mcp.json` 里为该服务器列出的 `readTools`，或服务器级的 `permission: "read"`，服务器自己声明的 `readOnlyHint` 不算。重启会留下普通回执，其审批来源为 `mcp_client`，每次写操作都记入审计日志。
+- `THEBE_MCP_WRITES` 决定经 `/mcp` 连接的 agent 能否调用写工具：`container_restart`、Navidrome 歌单写操作、服务商 MCP 的写工具，以及已配置服务 API 的预览加确认调用。**默认开启。** 设为 `off`（或 `deny`/`false`/`0`/`no`）可让 `/mcp` 变成只读，客户端无法自己改这一项。设为 `approval`（或 `ask`/`review`）则每次外部写入都要由人决定：调用先返回 `pending_approval` 且不产生副作用；操作员用完整访问 token 查看 `GET /v1/mcp-approvals`，再用 `POST /v1/mcp-approvals/{id}/resolve` 允许或拒绝。仅限 `/mcp` 的令牌无法访问审批接口。允许后 Core 重新检查写入仍启用、发起令牌和权限仍有效，再只执行一次。请求默认十分钟过期，可用 `THEBE_MCP_APPROVAL_TTL_MS` 调整；Core 重启中断的执行会标为 `unknown`，应先检查目标服务。Ticket 工具和服务 API 预览不进入此队列，真正执行的 `service_confirm` 会进入。服务 API 的预览令牌仍在五分钟后或 Core 重启时失效，失效后需要重新预览并提交。默认模式下调用方自行决定是否询问用户。每个工具都带 `readOnlyHint` 和 `destructiveHint`，要不要问用户由调用方 agent 和它的客户端决定。服务商 MCP 的工具只要权限不是 `read` 就算写操作；`read` 只来自你在 `.thebe/mcp.json` 里为该服务器列出的 `readTools`，或服务器级的 `permission: "read"`，服务器自己声明的 `readOnlyHint` 不算。重启会留下普通回执，其审批来源为 `mcp_client`，每次写操作都记入审计日志。
 - `THEBE_AUDIT_PATH` 设置只追加的审计日志（JSON 行：方法、参数哈希、结果、耗时；不含参数和输出内容）。默认是 agent store 目录下的 `audit.jsonl`，可由 `GET /v1/audit` 读取。
 
 ## OpenList STRM 修复 provider
@@ -264,7 +264,7 @@ id 执行 `storage add` 会替换该后端；省略某个密钥则保留已存�
 重新输入 token。WebDAV 可以 `--username` + `--password` 使用 Basic
 认证，也可以只用 `--token` 使用 Bearer。
 
-同一套配置通过产品 HTTP API 提供给 Web UI：
+同一套配置通过产品 HTTP API 提供给授权客户端：
 
 - `GET /v1/settings/storage` 返回后端列表、配置路径、来源、默认后端和问题列表；
   密钥会脱敏为 `hasToken`/`hasPassword`。

@@ -21,6 +21,7 @@ function pairingHandler(options: {
       })),
     listConnections: options.listConnections ?? (async () => []),
     revokeConnection: options.revokeConnection ?? (async () => false),
+    issuer: "https://home.example",
     resource: "https://home.example/mcp",
   };
   return createThebeHttpHandler({
@@ -95,6 +96,8 @@ describe("OAuth pairing route", () => {
       ok: true,
       code: "ABCDE-23456",
       expiresAt: "2026-11-09T10:05:00.000Z",
+      issuer: "https://home.example",
+      resource: "https://home.example/mcp",
     });
     expect(issued).toBe(1);
   });

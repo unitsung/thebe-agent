@@ -207,6 +207,7 @@ async function failIfConfiguredElsewhere(
 
 export type McpServerConfig = {
   name: string;
+  configSource?: "config" | "env";
   command?: string;
   args?: string[];
   url?: string;
@@ -301,6 +302,7 @@ export function listConfiguredMcpServersSync(options?: {
           // server, matching how skills and most MCP clients resolve scope.
           configs.set(name, {
             name,
+            configSource: "config",
             command: typeof s.command === "string" ? s.command : undefined,
             args: Array.isArray(s.args)
               ? s.args.filter((arg): arg is string => typeof arg === "string")
@@ -333,7 +335,8 @@ export function listConfiguredMcpServersSync(options?: {
   // Presets stand in for configuration files: an explicit entry of the same name wins, including a
   // disabled one, so an operator can turn the built-in attachment off without unsetting env.
   for (const preset of presetMcpServers(options?.env)) {
-    if (!configs.has(preset.name)) configs.set(preset.name, preset);
+    if (!configs.has(preset.name))
+      configs.set(preset.name, { ...preset, configSource: "env" });
   }
 
   return [...configs.values()];

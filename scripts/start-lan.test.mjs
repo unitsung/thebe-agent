@@ -44,6 +44,7 @@ describe("start:lan helpers", () => {
       advertisedHost: "192.168.5.10",
       host: "0.0.0.0",
       port: "8787",
+      webPort: "8789",
       allowedHosts: "192.168.5.10",
       token: "thebe-test",
       generatedToken: true,
@@ -55,6 +56,7 @@ describe("start:lan helpers", () => {
       resolveLanConfig({
         env: {
           THEBE_LAN_IP: "100.64.0.2",
+          THEBE_WEB_PORT: "9090",
           THEBE_ALLOWED_HOSTS: "100.64.0.2,thebe.local",
           THEBE_TOKEN: "from-process",
         },
@@ -67,6 +69,7 @@ describe("start:lan helpers", () => {
       })
     ).toMatchObject({
       advertisedHost: "100.64.0.2",
+      webPort: "9090",
       allowedHosts: "100.64.0.2,thebe.local",
       token: "from-process",
       generatedToken: false,

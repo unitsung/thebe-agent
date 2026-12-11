@@ -44,7 +44,7 @@ export function createMusicResearchProvider(
           const response = await request(url, {
             headers: {
               "User-Agent":
-                "Thebe/1.0 (https://github.com/unitsung/thebe-core)",
+                "Thebe/1.0 (https://github.com/unitsung/thebe-agent)",
             },
             signal: AbortSignal.timeout(18_000),
           });

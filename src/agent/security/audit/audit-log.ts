@@ -24,6 +24,7 @@ export type AuditRecord = {
   version?: string;
   source?: string;
   sessionId?: string;
+  subjectId?: string;
   result?: AuditResult;
   durationMs?: number;
 };
@@ -206,7 +207,13 @@ function parseAuditRecord(raw: string): AuditRecord | undefined {
     budgetConsumed: row.budgetConsumed,
     redactionFired: row.redactionFired,
   };
-  for (const key of ["identity", "version", "source", "sessionId"] as const) {
+  for (const key of [
+    "identity",
+    "version",
+    "source",
+    "sessionId",
+    "subjectId",
+  ] as const) {
     if (typeof row[key] === "string") record[key] = row[key];
   }
   if (typeof row.summary === "string") record.summary = row.summary;

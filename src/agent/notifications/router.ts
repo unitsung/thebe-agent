@@ -143,17 +143,6 @@ export function createNotificationRouter(options: {
     const settings = await options.settings.get();
     const target = settings.targets.find((row) => row.id === targetId);
     if (!target) return { found: false };
-    const adapter = adapters.get(target.channel.source);
-    if (!adapter) {
-      return {
-        found: true,
-        target,
-        attempt: {
-          status: "discard",
-          reason: `adapter_missing:${target.channel.source}`,
-        },
-      };
-    }
     const notification: Notification = {
       id: `notification-test-${randomUUID()}`,
       category: "pipeline",
@@ -163,15 +152,15 @@ export function createNotificationRouter(options: {
       deepLink: "thebe://core",
       createdAt: now().toISOString(),
     };
-    return {
-      found: true,
+    const attempt = await deliverToAdapters(adapters, {
       target,
-      attempt: await deliverToAdapters(adapters, {
-        target,
-        notification,
-        idempotencyKey: notification.id,
-      }),
-    };
+      notification,
+      idempotencyKey: notification.id,
+    });
+    await options.outbox
+      .recordTest(target, notification.id, attempt)
+      .catch((error) => options.onError?.(error));
+    return { found: true, target, attempt };
   }
 
   async function status(): Promise<NotificationStatus> {

@@ -71,6 +71,10 @@ export function createPermissionControl(input: {
   lookup(thebeSessionId: string): Promise<AgentSessionMeta>;
   persist(meta: AgentSessionMeta): Promise<void>;
   touchMeta(meta: AgentSessionMeta): AgentSessionMeta;
+  recordDecision?(
+    pending: PendingPermission,
+    result: "allow" | "deny" | "expired" | "cancelled"
+  ): Promise<void>;
 }) {
   let mode: PermissionMode = input.initialMode ?? "manual";
   const nonInteractiveRuns = new Set<string>();
@@ -121,15 +125,14 @@ export function createPermissionControl(input: {
     pendingPermissions.delete(permissionId);
     if (pending.timer) clearTimeout(pending.timer);
     pending.resolve("deny");
+    void input.recordDecision?.(pending, "cancelled");
     return true;
   }
 
   function rejectPendingFor(thebeSessionId: string): void {
     for (const [permissionId, pending] of pendingPermissions) {
       if (pending.thebeSessionId !== thebeSessionId) continue;
-      pendingPermissions.delete(permissionId);
-      if (pending.timer) clearTimeout(pending.timer);
-      pending.resolve("deny");
+      rejectPendingPermission(permissionId);
     }
   }
 
@@ -256,6 +259,7 @@ export function createPermissionControl(input: {
             if (!pending) return;
             pendingPermissions.delete(request.permissionId);
             pending.resolve("deny");
+            void input.recordDecision?.(pending, "expired");
           }, PERMISSION_TTL_MS);
           timer.unref?.();
           pendingPermissions.set(request.permissionId, {
@@ -297,6 +301,7 @@ export function createPermissionControl(input: {
         }
       }
       pending.resolve(decision.response);
+      await input.recordDecision?.(pending, decision.response);
       return;
     }
     if (decision.remember) {
@@ -315,6 +320,7 @@ export function createPermissionControl(input: {
       if (opened) opened.meta = meta;
     }
     pending.resolve(decision.response);
+    await input.recordDecision?.(pending, decision.response);
   }
 
   return {

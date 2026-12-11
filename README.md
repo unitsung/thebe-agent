@@ -33,7 +33,7 @@ Models, service URLs, and credentials are documented in the [configuration guide
 
 ## Quick start
 
-The container is the supported way to run Thebe Agent; see the [deployment guide](docs/DEPLOYMENT.md). Multi-arch images (`amd64` and `arm64`) are published to GitHub Container Registry (`ghcr.io/unitsung/thebe-agent`) when a `v*` tag is pushed (`v0.1.0` publishes the first image), or you can build locally from this repository:
+During development, build the container from this repository. See the [deployment guide](docs/DEPLOYMENT.md):
 
 ```bash
 cd deploy
@@ -43,12 +43,12 @@ TOKEN=$(sed -n 's/^THEBE_TOKEN=//p' .env)
 curl -s -H "X-Thebe-Token: $TOKEN" http://127.0.0.1:8787/v1/health
 ```
 
-From source, without Docker (Node.js 24 LTS, which bundles npm; a workspace directory is required):
+From source, without Docker (Node.js `^24.22.3` or `>=26.13.1`; npm is bundled, and a workspace directory is required):
 
 ```bash
 npm install
 cp .env.example .env
-THEBE_WORKSPACE_DIR=/srv/thebe-workspace npm run start:build
+THEBE_WORKSPACE_DIR=/srv/thebe-workspace npm start
 ```
 
 Thebe Agent does not ship a model. The default DeepSeek Harness runtime uses `DEEPSEEK_API_KEY` and `deepseek-official` models; the Pi compatibility runtime (`THEBE_RUNTIME=pi`) can sign in to its wider provider catalog from the terminal UI (`/settings`) or through `GET /v1/provider`. Connect services with the [configuration guide](docs/configuration.en.md).
@@ -73,7 +73,7 @@ Point your agent's MCP configuration at that URL with the same header. For a hos
 
 `thebe-mcp` reads newline-delimited JSON-RPC on stdin and writes protocol-only messages on stdout. It shares the same tool, write, irreversible, audit, and quiesce paths as `/mcp`; logs go to stderr.
 
-An agent connected either way can use write tools (restart a container, edit a playlist, or a provider's write tools). Thebe Agent does not prompt interactively on the MCP path: each tool carries `readOnlyHint` and `destructiveHint`, and asking the user is up to the calling agent and its client. Every write is recorded in the audit log. Set `THEBE_MCP_WRITES=off` to make `/mcp` read-only. To grant least-privilege access, issue a scoped token with `thebe token create <name> --scope mcp:read` (or `mcp:write`, or `mcp:irreversible` for destructive actions): that token works only on `/mcp`, and can be sent as `Authorization: Bearer <token>`. Repeat `--scope` to combine grants:
+An agent connected either way can use write tools (restart a container, edit a playlist, or a provider's write tools). Thebe Agent does not prompt interactively on the MCP path: each tool carries `readOnlyHint` and `destructiveHint`, and asking the user is up to the calling agent and its client. Every write is recorded in the audit log. Set `THEBE_MCP_WRITES=off` to make `/mcp` read-only, or `THEBE_MCP_WRITES=approval` to hold writes until a person decides them through `GET /v1/mcp-approvals` and `POST /v1/mcp-approvals/{id}/resolve`. Only a full-access token can decide; an `/mcp`-scoped token cannot approve its own request. To grant least-privilege access, issue a scoped token with `thebe token create <name> --scope mcp:read` (or `mcp:write`, or `mcp:irreversible` for destructive actions): that token works only on `/mcp`, and can be sent as `Authorization: Bearer <token>`. Repeat `--scope` to combine grants:
 
 ```bash
 thebe token create "Media reader" --scope mcp:read \

@@ -3,7 +3,7 @@
   "env": {
     "node": true
   },
-  "ignorePatterns": ["dist"],
+  "ignorePatterns": ["dist", "web/vendor"],
   "rules": {
     "no-control-regex": "off"
   }

@@ -101,7 +101,12 @@ export type TargetTokenScope =
 export type TokenScope = BroadTokenScope | TargetTokenScope;
 
 /** Whose token it is, and what it may do. No `scopes` means full access, as every token had before scopes. */
-export type TokenCaller = { name: string; scopes?: readonly TokenScope[] };
+export type TokenCaller = {
+  name: string;
+  /** Private credential identifier used to revalidate held approvals. */
+  fingerprint?: string;
+  scopes?: readonly TokenScope[];
+};
 
 const TARGET_SCOPE_PREFIXES = ["mcp:tool:", "mcp:service:"] as const;
 const TARGET_RE = /^[A-Za-z0-9_.:@+/-]{1,160}$/;

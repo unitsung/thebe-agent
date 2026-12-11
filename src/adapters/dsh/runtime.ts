@@ -74,6 +74,21 @@ export type DshHarnessLike = {
   close(): Promise<void>;
 };
 
+export type DshExtraProviderConfig = {
+  providerId: string;
+  displayName?: string;
+  baseUrl?: string;
+  api?: string;
+  apiKey?: string;
+  models: Array<{
+    id: string;
+    name?: string;
+    contextWindow?: number;
+    supportsImages?: boolean;
+    supportsThinking?: boolean;
+  }>;
+};
+
 export type DshHarnessFactory = (input: {
   sessionId: string;
   home: string;
@@ -81,6 +96,7 @@ export type DshHarnessFactory = (input: {
   provider: string;
   model: string;
   apiKey?: string;
+  reasoningEffort?: string;
   env: NodeJS.ProcessEnv;
   patches?: string[];
 }) => DshHarnessLike | Promise<DshHarnessLike>;
@@ -88,11 +104,18 @@ export type DshHarnessFactory = (input: {
 export type DeepSeekHarnessRuntimeOptions = {
   cwd: string;
   sessionRoot: string;
+  outputDirectory?: string;
   provider?: string;
   model?: string;
   models?: readonly string[];
   apiKey?: string;
   env?: NodeJS.ProcessEnv;
+  pluginOptions?: () => {
+    ptc?: boolean;
+    officeKit?: boolean;
+    extraPatches?: string[];
+  };
+  extraProviders?: () => DshExtraProviderConfig[];
   coreMcp?: {
     token: string;
     registerSession?: (
@@ -129,7 +152,8 @@ const DEFAULT_CONTEXT_WINDOW = 1_048_576;
 
 function disabledToolRows(
   builtinTools: readonly string[] | undefined,
-  hasSkills = false
+  hasSkills = false,
+  officeKit = false
 ): string[] {
   const builtin = new Set(builtinTools ?? PI_BUILTIN_TOOLS);
   const fs = ["read", "write", "edit"].some((tool) => builtin.has(tool));
@@ -142,7 +166,7 @@ function disabledToolRows(
     ["tool-plugin-manager", false],
     ["tool-web", false],
     ["tool-jobs", false],
-    ["tool-skill", hasSkills],
+    ["tool-skill", hasSkills || officeKit],
     ["tool-agent-team", false],
     ["tool-subagent", false],
     ["tool-subagent-control", false],
@@ -150,8 +174,10 @@ function disabledToolRows(
     ["tool-workflow", false],
     ["tool-goal", false],
     ["tool-todo", false],
-    ["tool-office", false],
-    ["present", false],
+    ["office-kit", officeKit],
+    ["tool-document", officeKit],
+    ["skill-office", officeKit],
+    ["present", officeKit],
     ["tool-schedule", false],
     ["tool-ask-user", false],
   ]);
@@ -274,12 +300,15 @@ async function promptBlocks(input: PromptInput): Promise<unknown[]> {
 class DshRuntimeSession implements RuntimeSession {
   readonly runtimeSessionId: string;
   readonly #provider: string;
+  readonly #isProviderAllowed: (providerId: string) => boolean;
+  readonly #modelSupportsThinking: (model: RuntimeModelRef) => boolean;
   readonly #createOptions: CreateRuntimeSessionOptions;
   readonly #transcriptPath: string;
   readonly #createHarness: (
     model: RuntimeModelRef,
     create: CreateRuntimeSessionOptions,
-    emit: (event: NormalizedEvent) => void
+    emit: (event: NormalizedEvent) => void,
+    thinkingLevel: ThinkingLevel
   ) => Promise<DshHarnessLike>;
   readonly #disposeSession?: () => void;
   readonly #listeners = new Set<(event: NormalizedEvent) => void>();
@@ -300,31 +329,43 @@ class DshRuntimeSession implements RuntimeSession {
   #cacheReadTokens = 0;
   #cacheWriteTokens = 0;
   #model: RuntimeModelRef;
+  #thinkingLevel: ThinkingLevel = "off";
   #generation = 0;
 
   constructor(input: {
     runtimeSessionId: string;
     transcriptPath: string;
     provider: string;
+    isProviderAllowed?: (providerId: string) => boolean;
+    modelSupportsThinking?: (model: RuntimeModelRef) => boolean;
     resume: boolean;
     create: CreateRuntimeSessionOptions;
     getModel: () => RuntimeModelRef;
     createHarness: (
       model: RuntimeModelRef,
       create: CreateRuntimeSessionOptions,
-      emit: (event: NormalizedEvent) => void
+      emit: (event: NormalizedEvent) => void,
+      thinkingLevel: ThinkingLevel
     ) => Promise<DshHarnessLike>;
     disposeSession?: () => void;
   }) {
     this.runtimeSessionId = input.runtimeSessionId;
     this.#transcriptPath = input.transcriptPath;
     this.#provider = input.provider;
+    this.#isProviderAllowed =
+      input.isProviderAllowed ?? ((id) => id === input.provider);
+    this.#modelSupportsThinking =
+      input.modelSupportsThinking ??
+      ((m) =>
+        m.modelId.includes("v4-pro") ||
+        m.modelId.includes("reasoner") ||
+        m.modelId.includes("think"));
     this.#createOptions = input.create;
     this.#createHarness = input.createHarness;
     this.#disposeSession = input.disposeSession;
     this.#resumePending = input.resume;
     this.#model = input.create.model ?? input.getModel();
-    if (this.#model.providerId !== this.#provider) {
+    if (!this.#isProviderAllowed(this.#model.providerId)) {
       throw new Error(
         `DeepSeek Harness runtime is configured for ${this.#provider}, not ${this.#model.providerId}.`
       );
@@ -455,7 +496,8 @@ class DshRuntimeSession implements RuntimeSession {
     const harness = await this.#createHarness(
       this.#model,
       this.#createOptions,
-      (event) => this.#emit(event)
+      (event) => this.#emit(event),
+      this.#thinkingLevel
     );
     const ensureNotCancelled = async () => {
       if (
@@ -658,7 +700,7 @@ class DshRuntimeSession implements RuntimeSession {
   async setModel(model: RuntimeModelRef): Promise<void> {
     if (this.#active)
       throw new Error("Cannot change model while a prompt is running.");
-    if (model.providerId !== this.#provider) {
+    if (!this.#isProviderAllowed(model.providerId)) {
       throw new Error(
         `DeepSeek Harness runtime is configured for ${this.#provider}, not ${model.providerId}.`
       );
@@ -672,15 +714,37 @@ class DshRuntimeSession implements RuntimeSession {
     this.#model = { ...model };
   }
 
-  async setThinkingLevel(_level: ThinkingLevel): Promise<void> {
-    throw unsupported("changing thinking level per session");
+  async setThinkingLevel(level: ThinkingLevel): Promise<void> {
+    if (this.#active) {
+      throw new Error(
+        "Cannot change thinking level while a prompt is running."
+      );
+    }
+    const info = this.getThinkingInfo();
+    if (!info.supportsThinking && level !== "off") {
+      throw new Error(
+        `Model ${this.#model.modelId} does not support reasoning effort adjustment.`
+      );
+    }
+    if (this.#thinkingLevel === level) return;
+    this.#thinkingLevel = level;
+    this.#generation += 1;
+    this.#harnessInitialization = undefined;
+    const harness = this.#harness;
+    this.#harness = undefined;
+    this.#resumePending = true;
+    await harness?.close().catch(() => {});
+    this.#emit({ type: "thinking_level_changed", level });
   }
 
   getThinkingInfo() {
+    const supportsThinking = this.#modelSupportsThinking(this.#model);
     return {
-      level: "off" as const,
-      availableLevels: ["off"] as ThinkingLevel[],
-      supportsThinking: false,
+      level: supportsThinking ? this.#thinkingLevel : ("off" as const),
+      availableLevels: supportsThinking
+        ? (["off", "low", "medium", "high", "xhigh", "max"] as ThinkingLevel[])
+        : (["off"] as ThinkingLevel[]),
+      supportsThinking,
     };
   }
 
@@ -833,20 +897,31 @@ export function createDeepSeekHarnessRuntime(
         model: input.model,
         approvalRequests: true,
         env: input.env,
+        ...(input.reasoningEffort
+          ? { reasoningEffort: input.reasoningEffort as never }
+          : {}),
         ...(input.patches ? { patches: input.patches } : {}),
         onUserQuestion: async () => ({ cancelled: true }),
       });
     });
+
+  function resolveExtraProviders(): DshExtraProviderConfig[] {
+    return options.extraProviders?.() ?? [];
+  }
 
   async function createHarness(
     runtimeSessionId: string,
     home: string,
     model: RuntimeModelRef,
     create: CreateRuntimeSessionOptions,
-    emit: (event: NormalizedEvent) => void
+    emit: (event: NormalizedEvent) => void,
+    thinkingLevel: ThinkingLevel = "off"
   ): Promise<DshHarnessLike> {
     const sessionCwd = resolve(create.cwd ?? cwd);
     await mkdir(home, { recursive: true, mode: 0o700 });
+    const pluginOpts = options.pluginOptions?.() ?? {};
+    const ptcEnabled = Boolean(pluginOpts.ptc);
+    const officeKitEnabled = Boolean(pluginOpts.officeKit);
     const skillsRoot = await materializeEnabledSkills(
       home,
       create.enabledResources
@@ -865,6 +940,9 @@ export function createDeepSeekHarnessRuntime(
       });
     }
     const bridgeTools = [...create.customTools, ...(externalMcp?.tools ?? [])];
+    const hasBuiltinTools =
+      (create.builtinTools ?? PI_BUILTIN_TOOLS).length > 0;
+    const hasAnyTools = bridgeTools.length > 0 || hasBuiltinTools;
     const patchLines = [
       "# Thebe keeps its own permission handler in control.",
       "- id: approval",
@@ -884,8 +962,27 @@ export function createDeepSeekHarnessRuntime(
       );
     }
     patchLines.push(
-      ...disabledToolRows(create.builtinTools, Boolean(skillsRoot))
+      ...disabledToolRows(
+        create.builtinTools,
+        Boolean(skillsRoot),
+        officeKitEnabled && hasAnyTools
+      )
     );
+    if (ptcEnabled && hasAnyTools) {
+      patchLines.push(
+        "- id: tool-registry-native",
+        "  disabled: true",
+        "- id: tool-registry-ptc",
+        "  disabled: false"
+      );
+    }
+    if (officeKitEnabled && options.outputDirectory && hasAnyTools) {
+      patchLines.push(
+        "- id: office-kit",
+        "  config:",
+        `    outputDirectory: ${JSON.stringify(join(resolve(options.outputDirectory), "office"))}`
+      );
+    }
     if (skillsRoot) {
       patchLines.push(
         "- id: skill-filesystem",
@@ -895,6 +992,45 @@ export function createDeepSeekHarnessRuntime(
         "    customSkillDirs:",
         `      - ${JSON.stringify(skillsRoot)}`
       );
+    }
+    let extraEnv: Record<string, string> = {};
+    if (model.providerId !== provider) {
+      const ext = resolveExtraProviders().find(
+        (p) => p.providerId === model.providerId
+      );
+      if (ext) {
+        const safeId = ext.providerId.replace(/[^a-z0-9_-]/gi, "-");
+        patchLines.push(
+          "- insert:",
+          `    - id: llm-pi-ai-${safeId}`,
+          "      name: '@deepseek-ai/dsh-llm-pi-ai/provider'",
+          "      config:",
+          `        provider: ${JSON.stringify(ext.providerId)}`,
+          `        displayName: ${JSON.stringify(ext.displayName || ext.providerId)}`
+        );
+        if (ext.apiKey) {
+          patchLines.push("        apiKeyEnv: THEBE_EXT_PROVIDER_KEY");
+          extraEnv = { THEBE_EXT_PROVIDER_KEY: ext.apiKey };
+        }
+        if (ext.api) {
+          patchLines.push(`        api: ${JSON.stringify(ext.api)}`);
+        }
+        if (ext.baseUrl) {
+          patchLines.push(`        baseURL: ${JSON.stringify(ext.baseUrl)}`);
+        }
+        if (ext.models.length > 0) {
+          patchLines.push("        models:");
+          for (const m of ext.models) {
+            patchLines.push(`          - id: ${JSON.stringify(m.id)}`);
+            if (m.name) {
+              patchLines.push(`            name: ${JSON.stringify(m.name)}`);
+            }
+            if (m.contextWindow) {
+              patchLines.push(`            contextWindow: ${m.contextWindow}`);
+            }
+          }
+        }
+      }
     }
     if (bridgeTools.length > 0) {
       if (!coreMcp?.registerSession) {
@@ -945,6 +1081,12 @@ export function createDeepSeekHarnessRuntime(
       encoding: "utf8",
       mode: 0o600,
     });
+    const reasoningEffort =
+      thinkingLevel === "off"
+        ? undefined
+        : thinkingLevel === "xhigh"
+          ? "max"
+          : thinkingLevel;
     return harnessFactory({
       sessionId: runtimeSessionId,
       home,
@@ -952,8 +1094,9 @@ export function createDeepSeekHarnessRuntime(
       provider: model.providerId,
       model: model.modelId,
       ...(apiKey ? { apiKey } : {}),
-      env: dshEnvironment(),
-      patches: [patch],
+      ...(reasoningEffort ? { reasoningEffort } : {}),
+      env: { ...dshEnvironment(), ...extraEnv },
+      patches: [...(pluginOpts.extraPatches ?? []), patch],
     });
   }
 
@@ -974,11 +1117,36 @@ export function createDeepSeekHarnessRuntime(
         runtimeSessionId,
         transcriptPath: join(home, "thebe-transcript.jsonl"),
         provider,
+        isProviderAllowed: (providerId) =>
+          providerId === provider ||
+          resolveExtraProviders().some((p) => p.providerId === providerId),
+        modelSupportsThinking: (modelRef) => {
+          if (modelRef.providerId === provider) {
+            return (
+              modelRef.modelId.includes("v4-pro") ||
+              modelRef.modelId.includes("reasoner") ||
+              modelRef.modelId.includes("think")
+            );
+          }
+          const ext = resolveExtraProviders().find(
+            (p) => p.providerId === modelRef.providerId
+          );
+          return Boolean(
+            ext?.models.find((m) => m.id === modelRef.modelId)?.supportsThinking
+          );
+        },
         resume,
         create,
         getModel: () => ({ ...currentModel }),
-        createHarness: (model, create, emit) =>
-          createHarness(runtimeSessionId, home, model, create, emit),
+        createHarness: (model, create, emit, thinkingLevel) =>
+          createHarness(
+            runtimeSessionId,
+            home,
+            model,
+            create,
+            emit,
+            thinkingLevel
+          ),
         disposeSession: () => {
           if (live.get(runtimeSessionId) === session) {
             live.delete(runtimeSessionId);
@@ -1010,15 +1178,30 @@ export function createDeepSeekHarnessRuntime(
   }
 
   function models(): RuntimeModel[] {
-    return modelIds.map((modelId) => ({
+    const baseModels: RuntimeModel[] = modelIds.map((modelId) => ({
       providerId: provider,
       modelId,
       displayName: modelDisplayName(modelId),
       contextWindow: DEFAULT_CONTEXT_WINDOW,
       supportsImages: true,
-      supportsThinking: false,
+      supportsThinking:
+        modelId.includes("v4-pro") ||
+        modelId.includes("reasoner") ||
+        modelId.includes("think"),
       available: Boolean(apiKey),
     }));
+    const extModels: RuntimeModel[] = resolveExtraProviders().flatMap((ext) =>
+      ext.models.map((m) => ({
+        providerId: ext.providerId,
+        modelId: m.id,
+        displayName: m.name || m.id,
+        contextWindow: m.contextWindow ?? DEFAULT_CONTEXT_WINDOW,
+        supportsImages: m.supportsImages ?? true,
+        supportsThinking: m.supportsThinking ?? false,
+        available: Boolean(ext.apiKey) || Boolean(ext.baseUrl),
+      }))
+    );
+    return [...baseModels, ...extModels];
   }
 
   const auth: RuntimeAuth = {
@@ -1050,13 +1233,21 @@ export function createDeepSeekHarnessRuntime(
       for (const session of live.values()) session.credentialsChanged();
     },
     async check(providerId: string) {
-      return {
-        ok:
-          ["deepseek", "deepseek-official", "dsh"].includes(providerId) &&
-          Boolean(apiKey),
-      };
+      if (["deepseek", "deepseek-official", "dsh"].includes(providerId)) {
+        return { ok: Boolean(apiKey) };
+      }
+      const ext = resolveExtraProviders().find(
+        (p) => p.providerId === providerId
+      );
+      return { ok: Boolean(ext && (ext.apiKey || ext.baseUrl)) };
     },
     async listProviders(): Promise<RuntimeProvider[]> {
+      const extra: RuntimeProvider[] = resolveExtraProviders().map((ext) => ({
+        id: ext.providerId,
+        displayName: ext.displayName || ext.providerId,
+        authMethods: ["apiKey"],
+        authStatus: ext.apiKey || ext.baseUrl ? "connected" : "missing",
+      }));
       return [
         {
           id: provider,
@@ -1064,15 +1255,27 @@ export function createDeepSeekHarnessRuntime(
           authMethods: ["apiKey"],
           authStatus: apiKey ? "connected" : "missing",
         },
+        ...extra,
       ];
     },
     async testProvider(providerId: string) {
-      return {
-        ok:
-          ["deepseek", "deepseek-official", "dsh"].includes(providerId) &&
-          Boolean(apiKey),
-        ...(!apiKey ? { message: "DEEPSEEK_API_KEY is not configured" } : {}),
-      };
+      if (["deepseek", "deepseek-official", "dsh"].includes(providerId)) {
+        return {
+          ok: Boolean(apiKey),
+          ...(!apiKey ? { message: "DEEPSEEK_API_KEY is not configured" } : {}),
+        };
+      }
+      const ext = resolveExtraProviders().find(
+        (p) => p.providerId === providerId
+      );
+      if (ext) {
+        const ok = Boolean(ext.apiKey || ext.baseUrl);
+        return {
+          ok,
+          ...(!ok ? { message: `${providerId} credentials missing` } : {}),
+        };
+      }
+      return { ok: false, message: `Unknown provider: ${providerId}` };
     },
   };
 

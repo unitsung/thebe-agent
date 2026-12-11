@@ -49,11 +49,12 @@ Thebe Agent (Thebe Core) is designed to run on your own hardware:
   `--scope mcp:read` or `--scope mcp:write`: it is refused on every other route. Deletes that cannot be
   undone (a download with its files, a playlist, an HTTP `DELETE` to a service) need the separate
   `--scope mcp:irreversible`; a `mcp:write` token is refused them at once.
-- **Writes over `/mcp` are on.** An agent connected over `/mcp` can restart
-  containers, edit playlists and use a provider's write tools, and Core does not
-  hold those calls for approval: the calling agent and its client decide whether
-  to ask. Anyone with a token can change things through `/mcp`. Set
-  `THEBE_MCP_WRITES=off` to make `/mcp` read-only. Every write is audited.
+- **Writes over `/mcp` are on by default.** An agent connected over `/mcp` can
+  restart containers, edit playlists and use a provider's write tools. Set
+  `THEBE_MCP_WRITES=off` to make `/mcp` read-only, or
+  `THEBE_MCP_WRITES=approval` to hold each write until a person approves it
+  through `/v1/mcp-approvals`. Only a full-access token can decide; a token
+  limited to `/mcp` cannot approve its own request. Every write is audited.
 - **Opting out of safety.** `bypassPermissions` lifts the command guard, the
   sandbox and approval for one session. Graphical clients and the TUI ask before turning it
   on; the HTTP API accepts it from any token holder.

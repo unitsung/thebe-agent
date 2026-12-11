@@ -174,6 +174,24 @@ describe("LINE notification adapter", () => {
       await adapter.send(input("line", { to: "U1234567890abcdef" }))
     ).toMatchObject({ status: "retry", retryAfterMs: 30_000 });
   });
+
+  it("treats an already-accepted retry key as sent", async () => {
+    const adapter = createLineNotificationAdapter({
+      channelAccessToken: "line-token",
+      fetch: async () =>
+        response(
+          409,
+          {
+            message: "The retry key is already accepted",
+            sentMessages: [{ id: "461230966842064897" }],
+          },
+          { "x-line-accepted-request-id": "accepted-1" }
+        ),
+    });
+    expect(
+      await adapter.send(input("line", { to: "U1234567890abcdef" }))
+    ).toEqual({ status: "sent" });
+  });
 });
 
 describe("Zalo notification adapter", () => {

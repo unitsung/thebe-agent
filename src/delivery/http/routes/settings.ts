@@ -1,4 +1,10 @@
 import {
+  defaultSourcesConfigDir,
+  loadSourcesConfig,
+  saveSourcesConfig,
+  type SourcesSettingsPatch,
+} from "../../../app/sources-config.ts";
+import {
   PERMISSION_MODES,
   parsePermissionMode,
 } from "../../../agent/runtime/interface.ts";
@@ -19,7 +25,8 @@ import {
 import { PRODUCT_HTTP_PATH } from "../http-helpers.ts";
 
 export async function handleSettingsRoutes(
-  context: ThebeHttpContext
+  context: ThebeHttpContext,
+  options: { configDir?: string; env?: NodeJS.ProcessEnv } = {}
 ): Promise<Response | undefined> {
   const isAgentSettings = context.path === PRODUCT_HTTP_PATH.agentSettings;
   const isPermissionSettings = context.path.startsWith(
@@ -27,8 +34,85 @@ export async function handleSettingsRoutes(
   );
   const isFullAccessSettings =
     context.path === PRODUCT_HTTP_PATH.fullAccessSettings;
-  if (!isAgentSettings && !isPermissionSettings && !isFullAccessSettings) {
+  const isSourcesSettings = context.path === PRODUCT_HTTP_PATH.sourcesSettings;
+  if (
+    !isAgentSettings &&
+    !isPermissionSettings &&
+    !isFullAccessSettings &&
+    !isSourcesSettings
+  ) {
     return undefined;
+  }
+
+  if (isSourcesSettings) {
+    const env = options.env ?? process.env;
+    const configDir = options.configDir ?? defaultSourcesConfigDir(env);
+    if (context.request.method === "GET") {
+      return json(loadSourcesConfig(configDir, env));
+    }
+    if (context.request.method === "PUT") {
+      const blocked = quiescedWrite(context);
+      if (blocked) return blocked;
+      let payload: Record<string, unknown>;
+      try {
+        payload = await readJson(context.request);
+      } catch (err) {
+        return invalidBody(
+          err instanceof Error ? err.message : "Request body must be valid JSON"
+        );
+      }
+      const patch: SourcesSettingsPatch = {};
+      if (payload.sources !== undefined) {
+        if (
+          typeof payload.sources !== "object" ||
+          payload.sources === null ||
+          Array.isArray(payload.sources)
+        ) {
+          return invalidBody("sources must be an object");
+        }
+        const s = payload.sources as Record<string, unknown>;
+        patch.sources = {};
+        if (s.containerHealth !== undefined) {
+          if (typeof s.containerHealth !== "boolean") {
+            return invalidBody("sources.containerHealth must be a boolean");
+          }
+          patch.sources.containerHealth = s.containerHealth;
+        }
+        if (s.downloadCompleted !== undefined) {
+          if (typeof s.downloadCompleted !== "boolean") {
+            return invalidBody("sources.downloadCompleted must be a boolean");
+          }
+          patch.sources.downloadCompleted = s.downloadCompleted;
+        }
+        if (s.intervalMs !== undefined) {
+          if (
+            typeof s.intervalMs !== "number" ||
+            !Number.isFinite(s.intervalMs) ||
+            s.intervalMs < 1000
+          ) {
+            return invalidBody("sources.intervalMs must be a number >= 1000");
+          }
+          patch.sources.intervalMs = s.intervalMs;
+        }
+      }
+      if (payload.evalMaxPerHour !== undefined) {
+        if (
+          typeof payload.evalMaxPerHour !== "number" ||
+          !Number.isInteger(payload.evalMaxPerHour) ||
+          payload.evalMaxPerHour < 0
+        ) {
+          return invalidBody("evalMaxPerHour must be an integer >= 0");
+        }
+        patch.evalMaxPerHour = payload.evalMaxPerHour;
+      }
+      const saved = saveSourcesConfig(configDir, patch, env);
+      return json({ ...saved, restartRequired: true });
+    }
+    return json(
+      { ok: false, error: "method not allowed", code: "method_not_allowed" },
+      405,
+      { allow: "GET, PUT" }
+    );
   }
   if (!context.agent) return agentUnavailable();
   const { request, agent } = context;

@@ -1,18 +1,19 @@
 # Thebe Agent — Roadmap
 
-> 中文速览：这是 Core 的路线图。0.1.0 已交付见 **Shipped**；0.1.0 后已接受的能力见
+> 中文速览：这是 Thebe Agent 的路线图。0.1.0 已交付见 **Shipped**；0.1.0 后已接受的能力见
 > **Accepted after 0.1.0**；首个 beta 待办见 **Next**；内测后见 **Later**；已识别但未排期的
-> 方向见 **Candidate directions**，其中包含**目前没有的 web 界面**；
-> 明确不做见 **Not planned**。Core 目前是 API-first：用终端、HTTP API 或 MCP 使用；除了 `/docs`
-> 的 API 参考页（Swagger UI），没有任何 web 界面。
+> 方向见 **Candidate directions**；明确不做见 **Not planned**。Thebe Agent 以 API 为主，
+> 并提供仅用于服务管理的 Lite Admin（`/web/`）；对话和内容工作流由 TUI、HTTP API、MCP
+> 或独立客户端承担。
 
 Status: living document. It reflects what `dev` contains (release 0.1.0 and after) and the remaining work named in
 `docs/CORE-PRODUCT-HTTP.md`. It is a plan, not a commitment, and nothing here is scheduled to a
 date.
 
-Core is used from the terminal, over the HTTP API, or through MCP. The only page it serves is
-the API reference at `/docs` (Swagger UI); it is not a client. Graphical clients are separate
-projects that use the same `/v1` API.
+Core is used from the terminal, over the HTTP API, through MCP, and from the Lite Admin at
+`/web/`. The Lite Admin covers server status, schedules, skills, MCP connections, App push
+pairing, and OAuth connectors. It is not a chat or media client. Other graphical clients are
+separate projects that use the same `/v1` API.
 
 ## Scope
 
@@ -153,13 +154,6 @@ Named after the first beta.
 
 ## Candidate directions (identified, not scheduled)
 
-- **Core Web settings.** Plan a standalone administration page for a Core instance.
-  Start with outbound notification credentials, destinations and policies, two-way IM setup
-  and bindings, and shared device push policy. Use the authenticated `/v1` API with existing
-  Host, browser origin and credential protections. The App's Core connection page links to
-  administration. Move the App's shared settings after the Web workflows cover existing
-  configurations. The App's notification page manages device permissions and preferences.
-- **Web chat and dashboard.** A browser client remains a separate product decision.
 - **New provider-native background-task producers.** OpenList, Arcane, and
   qBittorrent are already on the Activity source seam; another provider extends
   the same feed rather than adding a new lifecycle owner.
@@ -171,13 +165,16 @@ they are not re-raised as omissions:
 
 - A public Goal API (retired in favor of Tickets), a Goal identity rewrite, or
   `GET /v1/goals/{id}/runs`.
+- A full Web chat or media client; the public Web stays a Lite Admin for the
+  Core operator and does not duplicate the paid App's user-facing workflows.
 - Replacing raw `/mcp` for integrations.
 - Skill file or arbitrary extension code editing.
 - Arbitrary filesystem browsing, uploads, or unrestricted Artifact paths.
 - A chat-tool `/v1/approvals` collection (diagnose-restart uses `/v1/activity`;
   tool confirmations use `/v1/permissions`).
-- A Core-side approval queue for `/mcp` writes. The calling agent and its client ask their user,
-  while Core enforces token scopes, the host write switch, irreversible checks and audit.
+- A default Core-side approval queue for `/mcp` writes. By default the calling agent and its
+  client ask their user, while Core enforces token scopes, the host write switch, irreversible
+  checks and audit. A host can opt in to a Core queue with `THEBE_MCP_WRITES=approval`.
 - A second agent loop, or a Thebe-owned transcript store.
 - Client UI code (screens, DTOs) or native provider clients inside Core.
 - Self-hosted inference; external agent gateways or Python sidecars as dependencies.

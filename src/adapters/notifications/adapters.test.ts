@@ -293,4 +293,20 @@ describe("Discord notification adapter", () => {
     expect(payload?.allowed_mentions).toEqual({ parse: [] });
     expect(String(payload?.content)).toContain("Something needs you.");
   });
+
+  it("reads the rate-limit delay from the Discord response body", async () => {
+    const adapter = createDiscordNotificationAdapter({
+      fetch: async () =>
+        response(429, {
+          message: "You are being rate limited.",
+          retry_after: 1.75,
+          global: false,
+        }),
+    });
+    expect(
+      await adapter.send(
+        input("discord", { url: "https://discord.com/api/webhooks/x" })
+      )
+    ).toMatchObject({ status: "retry", retryAfterMs: 1_750 });
+  });
 });

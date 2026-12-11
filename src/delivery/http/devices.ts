@@ -6,6 +6,8 @@ export type DeviceRegistration = {
   registrationId: string;
   platform: string;
   deviceId?: string;
+  alias?: string;
+  revocation?: "pending" | "complete";
   /** The id the Push Relay gave this device; it is not a secret and is what Core addresses events to. */
   relayDeviceId?: string;
   categories: string[];
@@ -17,6 +19,7 @@ export type DeviceRegistrationInput = {
   token: string;
   platform: string;
   deviceId?: string;
+  alias?: string;
   relayDeviceId?: string;
   categories: string[];
 };
@@ -30,6 +33,7 @@ type DeviceStore = {
 };
 
 export type DeviceRegistry = ReturnType<typeof createDeviceRegistry>;
+export class DeviceRevokedError extends Error {}
 
 export type DeviceCategoriesResult =
   | { ok: true; categories: string[] }
@@ -112,7 +116,10 @@ export function createDeviceRegistry(
     await mkdir(options.dir, { recursive: true });
     const temporaryFile = join(options.dir, `.devices.${randomUUID()}.tmp`);
     try {
-      await writeFile(temporaryFile, `${JSON.stringify(store)}\n`, "utf8");
+      await writeFile(temporaryFile, `${JSON.stringify(store)}\n`, {
+        encoding: "utf8",
+        mode: 0o600,
+      });
       await rename(temporaryFile, file);
     } finally {
       await rm(temporaryFile, { force: true });
@@ -137,27 +144,51 @@ export function createDeviceRegistry(
         const tokenDigest = createHash("sha256")
           .update(input.token)
           .digest("hex");
-        const existing = store.devices.find(
-          (device) => device.tokenDigest === tokenDigest
-        );
+        const existing =
+          (input.relayDeviceId
+            ? store.devices.find(
+                (device) => device.relayDeviceId === input.relayDeviceId
+              )
+            : undefined) ??
+          store.devices.find(
+            (device) =>
+              device.tokenDigest === tokenDigest &&
+              (!input.relayDeviceId || !device.relayDeviceId)
+          );
         const timestamp = now().toISOString();
+        if (existing?.revocation)
+          throw new DeviceRevokedError("Device registration was revoked");
         const registration: StoredDeviceRegistration = existing
           ? {
               ...existing,
-              platform: input.platform,
-              deviceId: input.deviceId,
-              // A re-registration that leaves it out (the relay was unreachable) keeps the one it had.
-              relayDeviceId: input.relayDeviceId ?? existing.relayDeviceId,
-              categories: [...input.categories],
-              updatedAt: timestamp,
-            }
-          : {
-              registrationId: `ios_${tokenDigest.slice(0, 32)}`,
               tokenDigest,
               platform: input.platform,
               deviceId: input.deviceId,
+              alias: existing.alias ?? input.alias,
+              // A re-registration that leaves it out (the relay was unreachable) keeps the one it had.
+              relayDeviceId: input.relayDeviceId ?? existing.relayDeviceId,
+              categories: [
+                ...input.categories.filter(
+                  (category) => category !== "thebe.ticket"
+                ),
+                ...(existing.categories.includes("thebe.ticket")
+                  ? ["thebe.ticket"]
+                  : []),
+              ],
+              updatedAt: timestamp,
+            }
+          : {
+              registrationId: input.relayDeviceId
+                ? `ios_${randomUUID()}`
+                : `ios_${tokenDigest.slice(0, 32)}`,
+              tokenDigest,
+              platform: input.platform,
+              deviceId: input.deviceId,
+              alias: input.alias,
               relayDeviceId: input.relayDeviceId,
-              categories: [...input.categories],
+              categories: input.categories.filter(
+                (category) => category !== "thebe.ticket"
+              ),
               registeredAt: timestamp,
               updatedAt: timestamp,
             };
@@ -177,10 +208,57 @@ export function createDeviceRegistry(
       return enqueue(async () => {
         await load();
         return store.devices
+          .filter((device) => !device.revocation)
           .map(redact)
           .sort((left, right) =>
             left.registrationId.localeCompare(right.registrationId)
           );
+      });
+    },
+
+    async listManaged(): Promise<DeviceRegistration[]> {
+      return enqueue(async () => (await load()).devices.map(redact));
+    },
+
+    async update(
+      registrationId: string,
+      input: { alias?: string; ticketAlerts?: boolean }
+    ) {
+      return enqueue(async () => {
+        const current = (await load()).devices.find(
+          (device) =>
+            device.registrationId === registrationId && !device.revocation
+        );
+        if (!current) return undefined;
+        if (input.alias !== undefined) current.alias = input.alias || undefined;
+        if (input.ticketAlerts !== undefined) {
+          current.categories = current.categories.filter(
+            (category) => category !== "thebe.ticket"
+          );
+          if (input.ticketAlerts) current.categories.push("thebe.ticket");
+        }
+        current.updatedAt = now().toISOString();
+        await persist();
+        return redact(current);
+      });
+    },
+
+    async revoke(registrationId: string, synchronized = false) {
+      return enqueue(async () => {
+        const current = (await load()).devices.find(
+          (device) => device.registrationId === registrationId
+        );
+        if (!current) return undefined;
+        const revocation =
+          synchronized || !current.relayDeviceId
+            ? "complete"
+            : (current.revocation ?? "pending");
+        if (current.revocation !== revocation) {
+          current.revocation = revocation;
+          current.updatedAt = now().toISOString();
+          await persist();
+        }
+        return redact(current);
       });
     },
 
@@ -189,7 +267,8 @@ export function createDeviceRegistry(
         await load();
         const before = store.devices.length;
         store.devices = store.devices.filter(
-          (device) => device.registrationId !== registrationId
+          (device) =>
+            device.registrationId !== registrationId || device.revocation
         );
         if (store.devices.length === before) return false;
         await persist();
@@ -216,6 +295,10 @@ function isStoredDeviceRegistration(
     typeof value.tokenDigest === "string" &&
     typeof value.platform === "string" &&
     (value.deviceId === undefined || typeof value.deviceId === "string") &&
+    (value.alias === undefined || typeof value.alias === "string") &&
+    (value.revocation === undefined ||
+      value.revocation === "pending" ||
+      value.revocation === "complete") &&
     (value.relayDeviceId === undefined ||
       typeof value.relayDeviceId === "string") &&
     Array.isArray(value.categories) &&

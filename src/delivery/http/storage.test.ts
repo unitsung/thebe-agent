@@ -190,4 +190,29 @@ describe("Storage product HTTP", () => {
       );
     });
   });
+
+  it("rejects a stale revision without removing another client's storage", async () => {
+    await withConfigDir(async (dir) => {
+      const app = createThebeApp({
+        runtime: createFakeRuntime().runtime,
+        provider: provider(),
+      });
+      const path = "/v1/settings/storage";
+      const initial = await json(await request(app, path));
+      const save = (id: string) =>
+        request(app, path, {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            revision: initial.revision,
+            backends: [{ id, type: "local", roots: [dir] }],
+          }),
+        });
+      expect((await save("first")).status).toBe(200);
+      expect((await save("stale")).status).toBe(409);
+      expect(await json(await request(app, path))).toMatchObject({
+        backends: [{ id: "first" }],
+      });
+    });
+  });
 });

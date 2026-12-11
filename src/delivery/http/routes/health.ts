@@ -1,6 +1,6 @@
 import { json, readJson } from "../http-helpers.ts";
 import { quiescedWrite, type ThebeHttpContext } from "../context.ts";
-import { parseDeviceCategories } from "../devices.ts";
+import { DeviceRevokedError, parseDeviceCategories } from "../devices.ts";
 import { QuietHoursError } from "../../../agent/notifications/quiet-hours.ts";
 import { handleCompatibility } from "./compat.ts";
 
@@ -44,9 +44,13 @@ export async function handleHealthEventsCompatibility(
       publicKey: pushIdentity?.publicKey ?? null,
       relayUrl: pushIdentity?.relayUrl ?? null,
       ...(pushIdentity?.signPairingChallenge ? { pairingRequired: true } : {}),
+      ...(pushIdentity?.invitations ? { invitationsAvailable: true } : {}),
     });
   }
-  if (request.method === "POST" && path === "/v1/push/pairing-proof") {
+  if (
+    request.method === "POST" &&
+    (path === "/v1/push/pairing-proof" || path === "/v1/push/invitations")
+  ) {
     const { pushIdentity, caller } = context;
     if (!pushIdentity?.signPairingChallenge) return undefined;
     if (!caller || caller.scopes) {
@@ -61,7 +65,38 @@ export async function handleHealthEventsCompatibility(
     }
     const blocked = quiescedWrite(context);
     if (blocked) return blocked;
-    const { challenge } = await readJson(request);
+    if (path === "/v1/push/invitations") {
+      const origin = URL.parse(
+        request.headers.get("origin") ?? context.url.origin
+      );
+      const host = request.headers.get("host") ?? context.url.host;
+      if (
+        !origin ||
+        origin.protocol !== "https:" ||
+        origin.host !== host ||
+        origin.username ||
+        origin.password ||
+        origin.pathname !== "/" ||
+        origin.search ||
+        origin.hash ||
+        URL.parse(pushIdentity.relayUrl)?.protocol !== "https:"
+      ) {
+        return json(
+          {
+            ok: false,
+            error:
+              "Pairing invitations require the Core HTTPS origin and an HTTPS Relay",
+          },
+          400
+        );
+      }
+      if (!pushIdentity.invitations) return undefined;
+      const invite = pushIdentity.invitations.issue(origin.origin);
+      return invite
+        ? json(invite, 201, { "cache-control": "no-store" })
+        : json({ ok: false, error: "Too many active invitations" }, 429);
+    }
+    const { challenge, invitationId, fingerprint } = await readJson(request);
     if (
       typeof challenge !== "string" ||
       !/^[A-Za-z0-9_-]{43}$/.test(challenge) ||
@@ -76,6 +111,30 @@ export async function handleHealthEventsCompatibility(
         },
         400
       );
+    }
+    if (invitationId !== undefined || fingerprint !== undefined) {
+      if (
+        typeof invitationId !== "string" ||
+        !/^[A-Za-z0-9_-]{43}$/.test(invitationId) ||
+        typeof fingerprint !== "string" ||
+        !/^[a-f0-9]{64}$/.test(fingerprint)
+      ) {
+        return json({ ok: false, error: "Invalid pairing invitation" }, 400);
+      }
+      const result = pushIdentity.invitations?.consume(
+        invitationId,
+        fingerprint
+      );
+      if (result === "mismatch")
+        return json(
+          { ok: false, error: "Core fingerprint does not match" },
+          403
+        );
+      if (result !== "accepted")
+        return json(
+          { ok: false, error: "Pairing invitation expired or used" },
+          410
+        );
     }
     return json(
       {
@@ -117,6 +176,71 @@ export async function handleHealthEventsCompatibility(
       { ok: false, error: "Use GET or PUT", code: "method_not_allowed" },
       405
     );
+  }
+  if (
+    request.method === "POST" &&
+    parts.length === 5 &&
+    parts[1] === "push" &&
+    parts[2] === "devices" &&
+    parts[4] === "test"
+  ) {
+    const blocked = quiescedWrite(context);
+    if (blocked) return blocked;
+    if (!context.pushOutbox?.sendTest)
+      return json({ ok: false, error: "Device test unavailable" }, 503);
+    const device = (await deviceRegistry?.list())?.find(
+      (entry) => entry.registrationId === parts[3]
+    );
+    if (!device?.relayDeviceId)
+      return json({ ok: false, error: "Paired device not found" }, 404);
+    return json(
+      { id: await context.pushOutbox.sendTest(device.relayDeviceId) },
+      202
+    );
+  }
+  if (path === "/v1/push/devices" && request.method === "GET") {
+    return deviceRegistry
+      ? json({ devices: await deviceRegistry.listManaged() })
+      : json({ ok: false, error: "Device registry unavailable" }, 503);
+  }
+  if (
+    parts.length === 4 &&
+    parts[1] === "push" &&
+    parts[2] === "devices" &&
+    (request.method === "DELETE" || request.method === "PATCH")
+  ) {
+    const blocked = quiescedWrite(context);
+    if (blocked) return blocked;
+    if (!deviceRegistry)
+      return json({ ok: false, error: "Device registry unavailable" }, 503);
+    if (request.method === "DELETE") {
+      const device = await deviceRegistry.revoke(
+        parts[3] ?? "",
+        !context.pushOutbox?.syncRevocations
+      );
+      if (!device) return json({ ok: false, error: "Device not found" }, 404);
+      if (device.revocation === "pending")
+        void context.pushOutbox?.syncRevocations?.();
+      return json({ device }, device.revocation === "pending" ? 202 : 200);
+    }
+    const { alias, ticketAlerts } = await readJson(request);
+    if (
+      (alias !== undefined &&
+        (typeof alias !== "string" || alias.length > 80)) ||
+      (ticketAlerts !== undefined && typeof ticketAlerts !== "boolean")
+    ) {
+      return json({ ok: false, error: "Invalid device settings" }, 400);
+    }
+    if (ticketAlerts === true && !context.pushOutbox?.sendTest) {
+      return json({ ok: false, error: "Ticket push unavailable" }, 503);
+    }
+    const device = await deviceRegistry.update(parts[3] ?? "", {
+      alias: alias?.trim(),
+      ticketAlerts,
+    });
+    return device
+      ? json({ device })
+      : json({ ok: false, error: "Device not found" }, 404);
   }
   if (request.method === "GET" && path === "/v1/devices") {
     if (!deviceRegistry) {
@@ -166,14 +290,24 @@ export async function handleHealthEventsCompatibility(
     if (!deviceRegistry) {
       return json({ ok: false, error: "device registry unavailable" }, 503);
     }
-    const registration = await deviceRegistry.register({
-      token,
-      platform,
-      deviceId,
-      relayDeviceId,
-      categories: categoryResult.categories,
-    });
-    return json({ ok: true, registered: true, ...registration });
+    try {
+      const registration = await deviceRegistry.register({
+        token,
+        platform,
+        deviceId,
+        alias:
+          typeof body.alias === "string"
+            ? body.alias.trim().slice(0, 80) || undefined
+            : undefined,
+        relayDeviceId,
+        categories: categoryResult.categories,
+      });
+      return json({ ok: true, registered: true, ...registration });
+    } catch (error) {
+      if (error instanceof DeviceRevokedError)
+        return json({ ok: false, error: error.message }, 410);
+      throw error;
+    }
   }
   if (
     request.method === "DELETE" &&

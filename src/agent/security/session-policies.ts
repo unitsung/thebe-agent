@@ -48,6 +48,19 @@ export function mcpWritesAllowed(
   return value === undefined || !DISABLING_VALUES.has(value);
 }
 
+const APPROVAL_VALUES = new Set(["approval", "ask", "review"]);
+
+/**
+ * `THEBE_MCP_WRITES=approval` (or `ask`/`review`): `/mcp` writes are allowed only after a person
+ * approves each one through Core (`/v1/mcp-approvals`). The token that asked cannot approve.
+ */
+export function mcpWritesNeedApproval(
+  env: NodeJS.ProcessEnv = process.env
+): boolean {
+  const value = env[MCP_WRITES_ENV]?.trim().toLowerCase();
+  return value !== undefined && APPROVAL_VALUES.has(value);
+}
+
 // --- remote-bash.ts ---
 
 /**

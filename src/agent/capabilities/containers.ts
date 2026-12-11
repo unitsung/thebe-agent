@@ -1,3 +1,19 @@
+export type ContainerStatsSummary = {
+  cpuPercent?: number;
+  memoryBytes?: number;
+  memoryLimitBytes?: number;
+  networkRxBytes?: number;
+  networkTxBytes?: number;
+};
+
+export type ContainerImageSummary = {
+  id: string;
+  tag: string;
+  sizeBytes: number;
+  inUse?: boolean;
+  updateAvailable?: boolean;
+};
+
 export interface ContainerInfoProvider {
   listContainers(): Promise<ContainerSummary[]>;
   inspectContainer(id: string): Promise<ContainerDetail>;
@@ -5,6 +21,13 @@ export interface ContainerInfoProvider {
   getStatusSummary(): Promise<HostStatusSummary>;
   /** Write. Product action path only; never attached to the LLM tool loop. */
   restartContainer?(id: string): Promise<void>;
+  startContainer?(id: string): Promise<void>;
+  stopContainer?(id: string): Promise<void>;
+  getContainerStats?(id: string): Promise<ContainerStatsSummary>;
+  listImages?(updatesOnly?: boolean): Promise<ContainerImageSummary[]>;
+  pruneImages?(
+    danglingOnly?: boolean
+  ): Promise<{ deletedCount: number; spaceReclaimedBytes: number }>;
 }
 
 export type ProviderErrorCode =

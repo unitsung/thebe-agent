@@ -183,42 +183,111 @@ export function createSubagentApi(
   });
   registerSubagentParentCanceller(subagentRuns.cancelForParent);
 
+  async function spawnSubagentRun(spawn: {
+    profileName: string;
+    taskPrompt: string;
+    parentSessionId: string;
+    background?: boolean;
+  }): Promise<SubagentRun> {
+    checkNotQuiesced();
+    const profiles = await discoverSubagentProfiles({ cwd: workspacePath });
+    const profile = profiles.find((item) => item.name === spawn.profileName);
+    if (!profile)
+      throw httpError(404, `unknown subagent profile: ${spawn.profileName}`);
+    if (!spawn.taskPrompt.trim())
+      throw new Error("subagent task cannot be empty");
+    await lookup(spawn.parentSessionId);
+    if (spawn.background && (await backgroundBudget?.exhausted())) {
+      throw httpError(
+        409,
+        "today's background token budget is spent",
+        "background_budget_spent"
+      );
+    }
+    const run = subagentRuns.spawn({
+      profile,
+      task: spawn.taskPrompt,
+      parentSessionId: spawn.parentSessionId,
+      background: spawn.background,
+    });
+    if (run.status === "queued") {
+      await persistSubagentSnapshot(run);
+    }
+    await waitForSubagentPersistence(run.parentSessionId);
+    return run;
+  }
+
+  async function waitForExpert(runId: string): Promise<SubagentRun> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timedOut = new Promise<"timeout">((resolve) => {
+      timer = setTimeout(() => resolve("timeout"), EXPERT_ASK_TIMEOUT_MS);
+    });
+    try {
+      const result = await Promise.race([subagentRuns.wait(runId), timedOut]);
+      if (result === "timeout") {
+        await subagentRuns.cancel(runId);
+        throw httpError(
+          504,
+          `expert run ${runId} did not finish in time`,
+          "expert_timeout"
+        );
+      }
+      return result;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
   return {
     async listSubagentProfiles(): Promise<SubagentProfile[]> {
       return discoverSubagentProfiles({ cwd: workspacePath });
     },
-    async spawnSubagent(spawn: {
+    spawnSubagent: spawnSubagentRun,
+    /**
+     * One synchronous read-only expert call for a conversation that has no shell
+     * of its own. Only a read-only profile is eligible, and the run stays a
+     * normal subagent run so concurrency, approvals, and audit are unchanged.
+     */
+    async askExpert(input: {
       profileName: string;
-      taskPrompt: string;
+      question: string;
       parentSessionId: string;
-      background?: boolean;
-    }): Promise<SubagentRun> {
-      checkNotQuiesced();
+    }): Promise<{
+      runId: string;
+      profileName: string;
+      status: SubagentRun["status"];
+      text: string;
+    }> {
       const profiles = await discoverSubagentProfiles({ cwd: workspacePath });
-      const profile = profiles.find((item) => item.name === spawn.profileName);
+      const profile = profiles.find((item) => item.name === input.profileName);
       if (!profile)
-        throw httpError(404, `unknown subagent profile: ${spawn.profileName}`);
-      if (!spawn.taskPrompt.trim())
-        throw new Error("subagent task cannot be empty");
-      await lookup(spawn.parentSessionId);
-      if (spawn.background && (await backgroundBudget?.exhausted())) {
+        throw httpError(404, `unknown subagent profile: ${input.profileName}`);
+      if (!profile.readOnly)
+        throw httpError(
+          403,
+          `expert profile ${profile.name} is not read-only`,
+          "expert_read_only_required"
+        );
+      const run = await spawnSubagentRun({
+        profileName: profile.name,
+        taskPrompt: input.question,
+        parentSessionId: input.parentSessionId,
+      });
+      const finished = await waitForExpert(run.runId);
+      const text = expertText(finished);
+      if (finished.status !== "completed") {
         throw httpError(
           409,
-          "today's background token budget is spent",
-          "background_budget_spent"
+          text || `expert run ${finished.runId} ended ${finished.status}`,
+          `expert_${finished.status}`
         );
       }
-      const run = subagentRuns.spawn({
-        profile,
-        task: spawn.taskPrompt,
-        parentSessionId: spawn.parentSessionId,
-        background: spawn.background,
-      });
-      if (run.status === "queued") {
-        await persistSubagentSnapshot(run);
-      }
-      await waitForSubagentPersistence(run.parentSessionId);
-      return run;
+      return {
+        runId: finished.runId,
+        profileName: finished.profileName,
+        status: finished.status,
+        text,
+      };
     },
     async listSubagents(parentSessionId?: string): Promise<SubagentRun[]> {
       const metas = await ctx.listMetas();
@@ -269,6 +338,17 @@ export function createSubagentApi(
 }
 
 const MAX_WORKER_REPORT_LENGTH = 12_000;
+const MAX_EXPERT_TEXT_LENGTH = 8_000;
+/** A person is waiting on the answer, so a stuck expert yields a failure instead of blocking the turn. */
+const EXPERT_ASK_TIMEOUT_MS = 90_000;
+
+function expertText(run: SubagentRun): string {
+  const content = (run.result ?? run.responseText ?? "").trim();
+  if (!content) return run.error?.trim() ?? "";
+  return content.length <= MAX_EXPERT_TEXT_LENGTH
+    ? content
+    : `${content.slice(0, MAX_EXPERT_TEXT_LENGTH)}\n…`;
+}
 
 function workerReport(value: string | undefined): string | undefined {
   const content = value?.trim();

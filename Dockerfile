@@ -28,6 +28,7 @@ WORKDIR /app
 COPY package.json package-lock.json tsconfig.json tsdown.config.ts ./
 RUN --mount=type=cache,target=/root/.npm npm ci
 COPY src ./src
+COPY web ./web
 # Build, drop dev dependencies, and strip files the running process never reads:
 # sourcemaps, type declarations, TypeScript sources (the pi runtime rewrites
 # `.ts` imports to `.js` when loaded from built output) and tool caches. Markdown
