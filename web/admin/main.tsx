@@ -379,15 +379,22 @@ function App() {
             <Mcp
               servers={status.servers}
               tools={status.tools}
+              machineServices={status.machineServices}
               apiCall={apiCall}
               action={action}
               busy={busy}
             />
           )}
+          {status &&
+            ((section === "Schedules" && status.schedules === null) ||
+              (section === "Skills" && status.skills === null) ||
+              (section === "MCP" && status.servers === null)) && (
+              <p>{t("Unavailable")}</p>
+            )}
           {section === "App push" && status && (
             <Push
               devices={status.devices}
-              invitationsAvailable={status.invitationsAvailable}
+              pushIdentity={status.pushIdentity}
               apiCall={apiCall}
               action={action}
               busy={busy}

@@ -320,6 +320,8 @@ until it passes. Other `429` responses follow the normal retry schedule.
 With `THEBE_PUSH_RELAY_URL` set, `GET /v1/push/identity` returns the relay URL
 and Core's raw Ed25519 public key as unpadded base64url. It includes
 `pairingRequired: true` when `THEBE_PUSH_RELAY_PAIRING=required`.
+`invitationsAvailable: true` advertises QR invitations with an HTTPS relay.
+`testPushAvailable: true` advertises test delivery for paired devices.
 In that mode, `POST /v1/push/pairing-proof` requires an authenticated
 full-access Core token and accepts `{challenge}` with exactly 32 bytes encoded
 as canonical unpadded base64url. It returns `{publicKey, signature}`, signing

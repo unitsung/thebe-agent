@@ -14,7 +14,7 @@ export async function request(
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
-  const data: unknown = await response.json().catch(() => ({}));
+  const data: unknown = await response.json().catch(() => null);
   if (!response.ok) {
     const error =
       data &&
@@ -25,12 +25,10 @@ export async function request(
         : `Request failed (${response.status})`;
     throw new Error(error);
   }
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    throw new Error("Core returned an invalid response");
+  }
   return data as Json;
-}
-
-export function list<T>(data: Json | null, key: string): T[] {
-  const value = data?.[key];
-  return Array.isArray(value) ? (value as T[]) : [];
 }
 
 export function errorMessage(value: unknown): string {

@@ -1,4 +1,8 @@
 import type { GoalSchedule } from "../../../src/agent/schedules/types.ts";
+import type {
+  HomelabCapability,
+  McpServerInfo,
+} from "../../../src/agent/extensions/mcp.ts";
 
 export type Json = Record<string, unknown>;
 export type Skill = {
@@ -9,14 +13,11 @@ export type Skill = {
   enabled: boolean;
 };
 export type Schedule = GoalSchedule;
-export type McpServer = {
-  name: string;
-  command?: string;
-  url?: string;
-  status?: string;
-  disabled?: boolean;
-  configSource?: string;
-};
+export type McpTool = Pick<
+  HomelabCapability,
+  "id" | "name" | "description" | "serverName" | "permission"
+>;
+export type McpServer = McpServerInfo;
 export type MachineService = {
   id: string;
   canCheck: boolean;
@@ -29,6 +30,10 @@ export type Device = {
   categories: string[];
   relayDeviceId?: string;
   revocation?: string;
+};
+export type PushIdentity = {
+  invitationsAvailable: boolean;
+  testAvailable: boolean;
 };
 export type AdminApi = (
   path: string,

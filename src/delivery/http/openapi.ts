@@ -2091,6 +2091,7 @@ export function createOpenApiDocument(version: string): OpenApiDocument {
             relayUrl: { type: "string", nullable: true },
             pairingRequired: { type: "boolean", enum: [true] },
             invitationsAvailable: { type: "boolean", enum: [true] },
+            testPushAvailable: { type: "boolean", enum: [true] },
           },
         },
         PushPairingChallenge: {

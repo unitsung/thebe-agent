@@ -2,19 +2,24 @@ import { useEffect, useMemo, useState } from "react";
 import { Button, Card, Input, Modal, Table, Tag } from "@douyinfe/semi-ui-19";
 import { IconSearch } from "@douyinfe/semi-icons";
 import qrcode from "../../vendor/qrcode-generator/qrcode.mjs";
-import type { AdminAction, AdminApi, Device } from "../shared/types.ts";
+import type {
+  AdminAction,
+  AdminApi,
+  Device,
+  PushIdentity,
+} from "../shared/types.ts";
 import { pathName, when } from "../shared/types.ts";
 import { useAdminLocale } from "../shared/locale.tsx";
 
 export function Push({
   devices,
-  invitationsAvailable,
+  pushIdentity,
   apiCall,
   action,
   busy,
 }: {
   devices: Device[] | null;
-  invitationsAvailable: boolean;
+  pushIdentity: PushIdentity | null;
   apiCall: AdminApi;
   action: AdminAction;
   busy: boolean;
@@ -49,6 +54,8 @@ export function Push({
     );
   }, [devices, search]);
   const secureOrigin = location.protocol === "https:";
+  const canPair = pushIdentity?.invitationsAvailable === true;
+  const canTest = pushIdentity?.testAvailable === true;
 
   async function pair() {
     await action(async () => {
@@ -118,7 +125,10 @@ export function Push({
             theme="light"
             type="primary"
             disabled={
-              !device.relayDeviceId || Boolean(device.revocation) || busy
+              !canTest ||
+              !device.relayDeviceId ||
+              Boolean(device.revocation) ||
+              busy
             }
             onClick={() =>
               void action(
@@ -178,12 +188,16 @@ export function Push({
             type="primary"
             theme="solid"
             loading={busy}
-            disabled={!invitationsAvailable || !secureOrigin}
+            disabled={!canPair || !secureOrigin}
             onClick={() => void pair()}
           >
             {t("Create five minute pairing QR")}
           </Button>
-          {!invitationsAvailable ? (
+          {!pushIdentity ? (
+            <span className="help">
+              {t("Push capabilities could not be loaded.")}
+            </span>
+          ) : !canPair ? (
             <span className="help">
               {t("Pairing invitations are unavailable on this Core.")}
             </span>
@@ -211,6 +225,11 @@ export function Push({
           <div className="toolbar">
             <div>
               <p>{t("Review paired devices and test Core push delivery.")}</p>
+              {pushIdentity && !canTest && (
+                <p className="help">
+                  {t("Test push is unavailable on this Core.")}
+                </p>
+              )}
               <span className="toolbar-count">
                 {t("Total")}: {visibleDevices.length} ·{" "}
                 {devices.filter((device) => !device.revocation).length}{" "}

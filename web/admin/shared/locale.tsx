@@ -212,6 +212,10 @@ const chinese: Record<string, string> = {
   Failed: "失败",
   "Not tested": "尚未测试",
   "Connection test status is unavailable.": "无法读取连接测试状态。",
+  "Tools unavailable": "工具列表不可用",
+  "No matching tools": "没有匹配的工具",
+  "Push capabilities could not be loaded.": "无法读取推送能力。",
+  "Test push is unavailable on this Core.": "此 Core 不支持测试推送。",
   "Core returned an invalid connection test result.":
     "Core 返回的连接测试结果无效。",
   "Connection checks unavailable": "连接检查不可用",
