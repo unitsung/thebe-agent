@@ -8,11 +8,13 @@ import { useAdminLocale } from "../shared/locale.tsx";
 
 export function Push({
   devices,
+  invitationsAvailable,
   apiCall,
   action,
   busy,
 }: {
-  devices: Device[];
+  devices: Device[] | null;
+  invitationsAvailable: boolean;
   apiCall: AdminApi;
   action: AdminAction;
   busy: boolean;
@@ -35,7 +37,7 @@ export function Push({
 
   const visibleDevices = useMemo(() => {
     const normalized = search.trim().toLocaleLowerCase();
-    return devices.filter((device) =>
+    return devices?.filter((device) =>
       [
         device.alias,
         device.platform,
@@ -46,6 +48,7 @@ export function Push({
         .some((part) => part.toLocaleLowerCase().includes(normalized))
     );
   }, [devices, search]);
+  const secureOrigin = location.protocol === "https:";
 
   async function pair() {
     await action(async () => {
@@ -175,15 +178,23 @@ export function Push({
             type="primary"
             theme="solid"
             loading={busy}
-            disabled={location.protocol !== "https:"}
+            disabled={!invitationsAvailable || !secureOrigin}
             onClick={() => void pair()}
           >
             {t("Create five minute pairing QR")}
           </Button>
-          {location.protocol !== "https:" && (
+          {!invitationsAvailable ? (
             <span className="help">
-              {t("Use the HTTPS Core address to create a pairing invitation.")}
+              {t("Pairing invitations are unavailable on this Core.")}
             </span>
+          ) : (
+            !secureOrigin && (
+              <span className="help">
+                {t(
+                  "Use the HTTPS Core address to create a pairing invitation."
+                )}
+              </span>
+            )
           )}
         </div>
         {invitation && (
@@ -195,40 +206,44 @@ export function Push({
           </div>
         )}
       </Card>
-      <div className="toolbar">
-        <div>
-          <p>{t("Review paired devices and test Core push delivery.")}</p>
-          <span className="toolbar-count">
-            {t("Total")}: {visibleDevices.length} ·{" "}
-            {devices.filter((device) => !device.revocation).length}{" "}
-            {t("active")}
-          </span>
-        </div>
-        <Input
-          prefix={<IconSearch />}
-          showClear
-          value={search}
-          placeholder={t("Search devices")}
-          onChange={setSearch}
-          aria-label={t("Search devices")}
-        />
-      </div>
-      <div className="table-wrap">
-        <Table
-          rowKey="registrationId"
-          columns={columns}
-          dataSource={visibleDevices}
-          loading={busy}
-          pagination={{ pageSize: 10 }}
-          empty={
-            <p className="empty">
-              {devices.length
-                ? t("No matching items")
-                : t("No paired devices.")}
-            </p>
-          }
-        />
-      </div>
+      {devices && visibleDevices && (
+        <>
+          <div className="toolbar">
+            <div>
+              <p>{t("Review paired devices and test Core push delivery.")}</p>
+              <span className="toolbar-count">
+                {t("Total")}: {visibleDevices.length} ·{" "}
+                {devices.filter((device) => !device.revocation).length}{" "}
+                {t("active")}
+              </span>
+            </div>
+            <Input
+              prefix={<IconSearch />}
+              showClear
+              value={search}
+              placeholder={t("Search devices")}
+              onChange={setSearch}
+              aria-label={t("Search devices")}
+            />
+          </div>
+          <div className="table-wrap">
+            <Table
+              rowKey="registrationId"
+              columns={columns}
+              dataSource={visibleDevices}
+              loading={busy}
+              pagination={{ pageSize: 10 }}
+              empty={
+                <p className="empty">
+                  {devices.length
+                    ? t("No matching items")
+                    : t("No paired devices.")}
+                </p>
+              }
+            />
+          </div>
+        </>
+      )}
     </>
   );
 }

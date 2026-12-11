@@ -27,7 +27,7 @@ export function Mcp({
   busy,
 }: {
   servers: McpServer[];
-  tools: Json[];
+  tools: Json[] | null;
   apiCall: AdminApi;
   action: AdminAction;
   busy: boolean;
@@ -71,7 +71,7 @@ export function Mcp({
 
   const visibleTools = useMemo(() => {
     const normalized = search.trim().toLocaleLowerCase();
-    return tools.filter((tool) =>
+    return tools?.filter((tool) =>
       [tool.name, tool.description, tool.serverName]
         .filter((part): part is string => typeof part === "string")
         .some((part) => part.toLocaleLowerCase().includes(normalized))
@@ -145,6 +145,7 @@ export function Mcp({
             size="small"
             theme="light"
             type="primary"
+            disabled={busy}
             onClick={() =>
               void action(
                 () =>
@@ -159,7 +160,7 @@ export function Mcp({
               )
             }
           >
-            {server.disabled ? t("Connect") : t("Disconnect")}
+            {server.disabled ? t("Enable") : t("Disable")}
           </Button>
           {!server.disabled && (
             <Button
@@ -362,7 +363,9 @@ export function Mcp({
             "Tool names and permission metadata only. The public Web page does not execute tools."
           )}
         </p>
-        {visibleTools.length ? (
+        {!visibleTools ? (
+          <p className="empty">{t("Unavailable")}</p>
+        ) : visibleTools.length ? (
           <ul className="tool-list tool-catalog">
             {visibleTools.map((tool, index) => (
               <li key={`${String(tool.name)}-${index}`}>

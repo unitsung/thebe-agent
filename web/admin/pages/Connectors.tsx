@@ -14,7 +14,7 @@ export function Connectors({
   setError,
 }: {
   enabled: boolean;
-  connections: Json[];
+  connections: Json[] | null;
   apiCall: AdminApi;
   action: AdminAction;
   busy: boolean;
@@ -26,7 +26,7 @@ export function Connectors({
 
   const visibleConnections = useMemo(() => {
     const normalized = search.trim().toLocaleLowerCase();
-    return connections.filter((connection) => {
+    return connections?.filter((connection) => {
       const name = String(
         connection.clientName ?? connection.clientId ?? "Connector"
       );
@@ -156,42 +156,50 @@ export function Connectors({
           </div>
         )}
       </Card>
-      <div className="toolbar">
-        <div>
-          <p>{t("Review active OAuth grants and their permission scopes.")}</p>
-          <span className="toolbar-count">
-            {t("Total")}: {visibleConnections.length}
-          </span>
-        </div>
-        <Input
-          prefix={<IconSearch />}
-          showClear
-          value={search}
-          placeholder={t("Search connectors or scopes")}
-          onChange={setSearch}
-          aria-label={t("Search connectors or scopes")}
-        />
-      </div>
-      <div className="table-wrap">
-        <Table
-          rowKey={(connection) =>
-            String(
-              connection?.id ?? connection?.clientId ?? connection?.clientName
-            )
-          }
-          columns={columns}
-          dataSource={visibleConnections}
-          loading={busy}
-          pagination={{ pageSize: 10 }}
-          empty={
-            <p className="empty">
-              {connections.length
-                ? t("No matching items")
-                : t("No active connector grants.")}
-            </p>
-          }
-        />
-      </div>
+      {connections && visibleConnections && (
+        <>
+          <div className="toolbar">
+            <div>
+              <p>
+                {t("Review active OAuth grants and their permission scopes.")}
+              </p>
+              <span className="toolbar-count">
+                {t("Total")}: {visibleConnections.length}
+              </span>
+            </div>
+            <Input
+              prefix={<IconSearch />}
+              showClear
+              value={search}
+              placeholder={t("Search connectors or scopes")}
+              onChange={setSearch}
+              aria-label={t("Search connectors or scopes")}
+            />
+          </div>
+          <div className="table-wrap">
+            <Table
+              rowKey={(connection) =>
+                String(
+                  connection?.id ??
+                    connection?.clientId ??
+                    connection?.clientName
+                )
+              }
+              columns={columns}
+              dataSource={visibleConnections}
+              loading={busy}
+              pagination={{ pageSize: 10 }}
+              empty={
+                <p className="empty">
+                  {connections.length
+                    ? t("No matching items")
+                    : t("No active connector grants.")}
+                </p>
+              }
+            />
+          </div>
+        </>
+      )}
     </>
   );
 }

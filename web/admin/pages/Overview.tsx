@@ -17,10 +17,10 @@ export function Overview({
   apiCall: AdminApi;
   action: AdminAction;
   counts: {
-    schedules: number;
-    skills: number;
-    servers: number;
-    devices: number;
+    schedules: number | undefined;
+    skills: number | undefined;
+    servers: number | undefined;
+    devices: number | undefined;
   };
   onNavigate: (section: "Schedules" | "Skills" | "MCP" | "App push") => void;
 }) {
@@ -54,9 +54,9 @@ export function Overview({
     },
     { label: t("Enabled skills"), value: counts.skills, note: t("Enabled") },
     {
-      label: t("Connected MCP servers"),
+      label: t("Enabled MCP servers"),
       value: counts.servers,
-      note: t("Connected"),
+      note: t("Enabled"),
     },
     {
       label: t("Paired App devices"),
@@ -84,10 +84,10 @@ export function Overview({
             className={`metric-card metric-accent-${index}`}
           >
             <span className="metric-label">{metric.label}</span>
-            <strong className="metric-value">{metric.value}</strong>
+            <strong className="metric-value">{metric.value ?? "—"}</strong>
             <span className="metric-note">
               <span className="metric-dot" />
-              {metric.note}
+              {metric.value === undefined ? t("Unavailable") : metric.note}
             </span>
           </Card>
         ))}
@@ -159,7 +159,7 @@ export function Overview({
           {t("Values are returned by Core’s redacted security endpoint.")}
         </p>
         <pre>
-          {security ? JSON.stringify(security, null, 2) : t("Loading…")}
+          {security ? JSON.stringify(security, null, 2) : t("Unavailable")}
         </pre>
       </Card>
     </>

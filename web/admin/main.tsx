@@ -18,7 +18,7 @@ import {
 } from "@douyinfe/semi-icons";
 import "@douyinfe/semi-ui-19/dist/css/semi.css";
 import "./admin.css";
-import { errorMessage, list, request } from "./shared/api.ts";
+import { errorMessage, request } from "./shared/api.ts";
 import { Connectors } from "./pages/Connectors.tsx";
 import { Mcp } from "./pages/Mcp.tsx";
 import { Overview } from "./pages/Overview.tsx";
@@ -26,14 +26,8 @@ import { Push } from "./pages/Push.tsx";
 import { Schedules } from "./pages/Schedules.tsx";
 import { Skills } from "./pages/Skills.tsx";
 import { AdminLocaleProvider, useAdminLocale } from "./shared/locale.tsx";
-import type {
-  AdminApi,
-  Device,
-  Json,
-  McpServer,
-  Schedule,
-  Skill,
-} from "./shared/types.ts";
+import { loadAdminStatus, type AdminStatus } from "./shared/status.ts";
+import type { AdminApi } from "./shared/types.ts";
 
 type AdminSection =
   | "Overview"
@@ -58,20 +52,14 @@ function App() {
   const [connected, setConnected] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [version, setVersion] = useState<Json | null>(null);
-  const [security, setSecurity] = useState<Json | null>(null);
-  const [skills, setSkills] = useState<Skill[]>([]);
-  const [schedules, setSchedules] = useState<Schedule[]>([]);
-  const [servers, setServers] = useState<McpServer[]>([]);
-  const [tools, setTools] = useState<Json[]>([]);
-  const [devices, setDevices] = useState<Device[]>([]);
-  const [connections, setConnections] = useState<Json[]>([]);
+  const [status, setStatus] = useState<AdminStatus | null>(null);
   const [section, setSection] = useState<AdminSection>("Overview");
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const actionLock = useRef(false);
   const generation = useRef(0);
+  const refreshSequence = useRef(0);
   const apiCall: AdminApi = useCallback(
     (path, method, body) => request(token, path, method, body),
     [token]
@@ -79,42 +67,20 @@ function App() {
 
   async function refresh() {
     const requestedGeneration = generation.current;
+    const sequence = ++refreshSequence.current;
+    const isCurrent = () =>
+      requestedGeneration === generation.current &&
+      sequence === refreshSequence.current;
     setRefreshing(true);
     try {
-      const [
-        health,
-        status,
-        securityData,
-        skillData,
-        scheduleData,
-        serverData,
-        toolData,
-        deviceData,
-        oauthData,
-      ] = await Promise.all([
-        apiCall("/v1/health"),
-        apiCall("/v1/system/status"),
-        apiCall("/v1/settings/security").catch(() => null),
-        apiCall("/v1/skills").catch(() => null),
-        apiCall("/v1/schedules").catch(() => null),
-        apiCall("/v1/extensions/mcp/servers").catch(() => null),
-        apiCall("/v1/extensions/mcp/tools").catch(() => null),
-        apiCall("/v1/push/devices").catch(() => null),
-        apiCall("/v1/oauth/connections").catch(() => null),
-      ]);
-      if (requestedGeneration !== generation.current) return;
-      setVersion({ ...health, ...status });
-      if (securityData) setSecurity(securityData);
-      if (skillData) setSkills(list<Skill>(skillData, "skills"));
-      if (scheduleData) setSchedules(list<Schedule>(scheduleData, "schedules"));
-      if (serverData) setServers(list<McpServer>(serverData, "servers"));
-      if (toolData) setTools(list<Json>(toolData, "tools"));
-      if (deviceData) setDevices(list<Device>(deviceData, "devices"));
-      if (oauthData) setConnections(list<Json>(oauthData, "connections"));
+      const snapshot = await loadAdminStatus(apiCall);
+      if (!isCurrent()) return;
+      setStatus(snapshot);
       setLastUpdated(new Date());
-      setError("");
+    } catch (reason) {
+      if (isCurrent()) throw reason;
     } finally {
-      if (requestedGeneration === generation.current) setRefreshing(false);
+      if (isCurrent()) setRefreshing(false);
     }
   }
 
@@ -156,7 +122,7 @@ function App() {
       await run();
       if (generation.current !== actionGeneration) return false;
       setNotice(success);
-      if (refreshAfter) await refresh();
+      if (refreshAfter) await manualRefresh();
       return true;
     } catch (reason) {
       if (generation.current === actionGeneration)
@@ -172,14 +138,8 @@ function App() {
     generation.current += 1;
     setToken("");
     setConnected(false);
-    setVersion(null);
-    setSecurity(null);
-    setSkills([]);
-    setSchedules([]);
-    setServers([]);
-    setTools([]);
-    setDevices([]);
-    setConnections([]);
+    setStatus(null);
+    setRefreshing(false);
     setLastUpdated(null);
     setError("");
     setNotice("");
@@ -363,60 +323,80 @@ function App() {
               onClose={() => setNotice("")}
             />
           )}
-          {section === "Overview" && (
+          {status && status.errors.length > 0 && (
+            <Banner
+              className="page-banner"
+              fullMode={false}
+              type="warning"
+              title={t("Some Core data could not be loaded")}
+              description={
+                <ul>
+                  {status.errors.map((message) => (
+                    <li key={message}>{message}</li>
+                  ))}
+                </ul>
+              }
+            />
+          )}
+          {!status && refreshing && <p>{t("Loading…")}</p>}
+          {section === "Overview" && status && (
             <Overview
-              version={version}
-              security={security}
+              version={status.version}
+              security={status.security}
               busy={busy}
               apiCall={apiCall}
               action={action}
               counts={{
-                schedules: schedules.filter((schedule) => schedule.enabled)
+                schedules: status.schedules?.filter(
+                  (schedule) => schedule.enabled
+                ).length,
+                skills: status.skills?.filter((skill) => skill.enabled).length,
+                servers: status.servers?.filter((server) => !server.disabled)
                   .length,
-                skills: skills.filter((skill) => skill.enabled).length,
-                servers: servers.filter((server) => !server.disabled).length,
-                devices: devices.filter((device) => !device.revocation).length,
+                devices: status.devices?.filter((device) => !device.revocation)
+                  .length,
               }}
               onNavigate={setSection}
             />
           )}
-          {section === "Schedules" && (
+          {section === "Schedules" && status?.schedules && (
             <Schedules
-              schedules={schedules}
+              schedules={status.schedules}
               apiCall={apiCall}
               action={action}
               busy={busy}
             />
           )}
-          {section === "Skills" && (
+          {section === "Skills" && status?.skills && (
             <Skills
-              skills={skills}
+              skills={status.skills}
               apiCall={apiCall}
               action={action}
               busy={busy}
             />
           )}
-          {section === "MCP" && (
+          {section === "MCP" && status?.servers && (
             <Mcp
-              servers={servers}
-              tools={tools}
+              servers={status.servers}
+              tools={status.tools}
               apiCall={apiCall}
               action={action}
               busy={busy}
             />
           )}
-          {section === "App push" && (
+          {section === "App push" && status && (
             <Push
-              devices={devices}
+              devices={status.devices}
+              invitationsAvailable={status.invitationsAvailable}
               apiCall={apiCall}
               action={action}
               busy={busy}
             />
           )}
-          {section === "Connectors" && (
+          {section === "Connectors" && status && (
             <Connectors
-              enabled={security?.oauthEnabled === true}
-              connections={connections}
+              enabled={status.oauthEnabled}
+              connections={status.connections}
               apiCall={apiCall}
               action={action}
               busy={busy}
@@ -431,7 +411,9 @@ function App() {
             </span>
             <span>
               THEBE AGENT ·{" "}
-              {version?.version ? String(version.version) : "Core"}
+              {status?.version.version
+                ? String(status.version.version)
+                : "Core"}
             </span>
           </Layout.Footer>
         </Layout.Content>

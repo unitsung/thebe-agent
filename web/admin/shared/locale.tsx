@@ -20,6 +20,7 @@ const chinese: Record<string, string> = {
   Refresh: "刷新状态",
   "Refreshing…": "正在刷新…",
   "Loading…": "加载中…",
+  "Some Core data could not be loaded": "部分 Core 数据加载失败",
   "Sign out": "退出登录",
   "Last updated": "最近更新",
   "Not refreshed yet": "尚未刷新",
@@ -47,7 +48,7 @@ const chinese: Record<string, string> = {
     "管理运行状态、定时任务和扩展服务。",
   "Scheduled tasks": "定时任务",
   "Enabled skills": "已启用技能",
-  "Connected MCP servers": "已连接 MCP 服务",
+  "Enabled MCP servers": "已启用 MCP 服务",
   "Paired App devices": "已配对 App 设备",
   "Quick actions": "快捷入口",
   "Review scheduled work, integrations, and device pairing.":
@@ -124,8 +125,6 @@ const chinese: Record<string, string> = {
   "Discovered tools": "发现的工具",
   "MCP server enabled": "MCP 服务已启用",
   "MCP server disabled": "MCP 服务已停用",
-  Connect: "连接",
-  Disconnect: "断开连接",
   "Test connection": "测试连接",
   "Connection test completed": "连接测试已完成",
   "MCP server removed": "MCP 服务已移除",
@@ -142,6 +141,8 @@ const chinese: Record<string, string> = {
   "Open this page over HTTPS and keep the App authenticated to Core while scanning. The App confirms the server fingerprint.":
     "请通过 HTTPS 打开此页面，并确保 App 已登录 Core 后再扫码。App 会校验服务器指纹。",
   "Create five minute pairing QR": "生成 5 分钟有效的配对二维码",
+  "Pairing invitations are unavailable on this Core.":
+    "此 Core 暂无法生成配对邀请。",
   "Use the HTTPS Core address to create a pairing invitation.":
     "请使用 Core 的 HTTPS 地址生成配对邀请。",
   "Pairing QR ready": "配对二维码已生成",
