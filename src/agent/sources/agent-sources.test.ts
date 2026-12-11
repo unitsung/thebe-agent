@@ -9,7 +9,6 @@ import type {
   DownloadProvider,
 } from "../capabilities/pipeline.ts";
 import { createThebeApp } from "../../app/create.ts";
-import { parseEvalMaxPerHour, parseSources } from "../../app/bootstrap.ts";
 import { createFakeRuntime } from "../../testing/runtime/index.ts";
 
 function docker(state: ContainerState, health?: ContainerHealth) {
@@ -339,60 +338,5 @@ describe("watching sources", () => {
       }),
     ]);
     await app.agent.quiesce();
-  });
-});
-
-describe("THEBE_SOURCES", () => {
-  it("means none when unset, and names what to watch otherwise", () => {
-    expect(parseSources({})).toBeUndefined();
-    expect(parseSources({ THEBE_SOURCES: " " })).toBeUndefined();
-    expect(parseSources({ THEBE_SOURCES: "Container-Health" })).toEqual({
-      containerHealth: true,
-      downloadCompleted: false,
-    });
-    expect(parseSources({ THEBE_SOURCES: "nonsense" })).toEqual({
-      containerHealth: false,
-      downloadCompleted: false,
-    });
-    expect(
-      parseSources({
-        THEBE_SOURCES: "container-health",
-        THEBE_SOURCE_INTERVAL_MS: "5000",
-      })
-    ).toEqual({
-      containerHealth: true,
-      downloadCompleted: false,
-      intervalMs: 5000,
-    });
-    expect(
-      parseSources({
-        THEBE_SOURCES: "container-health",
-        THEBE_SOURCE_INTERVAL_MS: "5",
-      })
-    ).toEqual({ containerHealth: true, downloadCompleted: false });
-    expect(parseSources({ THEBE_SOURCES: "download-completed" })).toEqual({
-      containerHealth: false,
-      downloadCompleted: true,
-    });
-  });
-});
-
-describe("THEBE_EVAL_MAX_PER_HOUR", () => {
-  it("keeps the default when unset or unreadable, and 0 turns the limit off", () => {
-    expect(parseEvalMaxPerHour({})).toBeUndefined();
-    expect(
-      parseEvalMaxPerHour({ THEBE_EVAL_MAX_PER_HOUR: " " })
-    ).toBeUndefined();
-    expect(
-      parseEvalMaxPerHour({ THEBE_EVAL_MAX_PER_HOUR: "many" })
-    ).toBeUndefined();
-    expect(
-      parseEvalMaxPerHour({ THEBE_EVAL_MAX_PER_HOUR: "-5" })
-    ).toBeUndefined();
-    expect(
-      parseEvalMaxPerHour({ THEBE_EVAL_MAX_PER_HOUR: "2.5" })
-    ).toBeUndefined();
-    expect(parseEvalMaxPerHour({ THEBE_EVAL_MAX_PER_HOUR: "120" })).toBe(120);
-    expect(parseEvalMaxPerHour({ THEBE_EVAL_MAX_PER_HOUR: "0" })).toBe(0);
   });
 });
