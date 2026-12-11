@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { GoalRun } from "../types.ts";
 import type { Ticket } from "./types.ts";
 import type { TicketStore } from "./store.ts";
-import { recoverInterruptedTicketGoals } from "./helpers.ts";
+import { recoverInterruptedTicketGoals } from "./recovery.ts";
 
 function ticket(id: string, goalId?: string): Ticket {
   return {

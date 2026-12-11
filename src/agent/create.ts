@@ -4,9 +4,9 @@ import { join } from "node:path";
 import { createActionApi } from "./action/service.ts";
 import { createTicketStore } from "./tickets/store.ts";
 import { createTicketControlApi } from "./tickets/control.ts";
-import { createTicketExecutionLog } from "./tickets/helpers.ts";
+import { createTicketExecutionLog, ticketIdFor } from "./tickets/helpers.ts";
 import { isTerminalGoalStatus } from "./goals/product.ts";
-import { recoverInterruptedTicketGoals } from "./tickets/helpers.ts";
+import { recoverTicketExecution } from "./tickets/recovery.ts";
 import type { Ticket } from "./tickets/types.ts";
 import {
   createTicketChannelNotifier,
@@ -30,7 +30,6 @@ import { createCandidateApi } from "./eval/candidates.ts";
 import { createEvalRoutingApi } from "./eval/routing.ts";
 import { executorTask } from "./eval/executor-task.ts";
 import { prepareForEval } from "./eval/preparation.ts";
-import { ticketIdFor } from "./tickets/helpers.ts";
 import {
   inferScope,
   mandateAllows,
@@ -603,10 +602,7 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
     .catch(() => {
       // A later explicit requeue retries; restart recovery must not block Core.
     });
-  // The recovery promise is created after this API, but every caller reaches its reads only after
-  // composition finishes, so the placeholder is never observed. Gating inside the API covers HTTP,
-  // MCP tools, and the main Session with one rule instead of trusting each call site to wait.
-  let ticketReady: Promise<unknown> = Promise.resolve();
+  // All Ticket entry points wait for the same startup recovery.
   const ticketControl = createTicketControlApi({
     store: ticketStore,
     placements: (id) =>
@@ -619,65 +615,16 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
     goals,
     sessions,
     now: ctx.now,
-    ready: () => ticketReady,
+    ready: () => ticketRecovery,
   });
-  // A Ticket whose executor was mid-checkpoint when the previous process ended continues without
-  // waiting for the person; a paused, stopped, or attention-waiting Ticket is deliberately left alone.
-  const placementRecovery =
-    ctx.pipelineBook?.recoverPlacements() ?? Promise.resolve();
-  const ticketRecovery = placementRecovery
-    .catch(() => {
-      // A placement whose outcome cannot be persisted still cannot dispatch twice.
-    })
-    .then(() =>
-      recoverInterruptedTicketGoals({
-        tickets: ticketStore,
-        lookup: (goalId) => ctx.lookup(goalId),
-        restore: (goal, events) => goals.restoreGoal(goal, events),
-        revalidate: async (goalId) => {
-          const ticket = await ticketStore.getByGoal(goalId);
-          const waitingForPlacement = ctx.pipelineBook
-            ?.status()
-            .some(
-              (job) =>
-                job.ticketId === ticket?.id &&
-                job.placement &&
-                (job.placement.stoppedAt ||
-                  ["pending", "dispatching", "uncertain", "denied"].includes(
-                    job.placement.state
-                  ))
-            );
-          if (waitingForPlacement)
-            return {
-              allowed: false,
-              reason: "Placement is awaiting an operator",
-            };
-          return revalidateTicketGoal(goalId);
-        },
-        resume: async (goalId, goal, ticketId) => {
-          const assignment = await ticketStore.recoverAssignment(ticketId, {
-            executorId: goalId,
-            executorCreatedAt: goal.createdAt,
-            acceptedAssignmentId: goal.recoveryAssignmentId,
-            at: ctx.now().toISOString(),
-          });
-          if (!assignment)
-            throw new Error("Ticket disappeared during recovery");
-          const resumed = await goals.resumeGoal(goalId, assignment.id);
-          if (resumed.recoveryAssignmentId === assignment.id) {
-            await ticketStore.updateAssignment(ticketId, assignment.id, {
-              state: "running",
-              startedAt: assignment.createdAt,
-            });
-          }
-        },
-        onError: () => {
-          // The Ticket stays paused and its view carries the error; startup must not fail.
-        },
-      })
-    )
-    .catch(() => []);
-  ticketReady = ticketRecovery;
+  const ticketRecovery = recoverTicketExecution({
+    tickets: ticketStore,
+    pipeline: ctx.pipelineBook,
+    goals,
+    lookup: ctx.lookup,
+    revalidateMandate: revalidateTicketGoal,
+    now: ctx.now,
+  });
   const candidates = createCandidateApi({
     decisions: decisionStore,
     dispositions: evalDispositions,
