@@ -1,8 +1,10 @@
 import { useMemo, useState } from "react";
 import { Button, Input, Modal, Select, Table, Tag } from "@douyinfe/semi-ui-19";
 import { IconSearch } from "@douyinfe/semi-icons";
-import type { GoalScheduleInput } from "../../../src/agent/schedules/types.ts";
-import { buildAdminScheduleInput } from "./schedule-payload.ts";
+import {
+  buildAdminScheduleInput,
+  localScheduleDate,
+} from "./schedule-payload.ts";
 import type { AdminAction, AdminApi, Schedule } from "../shared/types.ts";
 import { pathName, when } from "../shared/types.ts";
 import { useAdminLocale } from "../shared/locale.tsx";
@@ -50,17 +52,13 @@ export function Schedules({
   async function save(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!draft) return;
-    const input: GoalScheduleInput = buildAdminScheduleInput(
-      new FormData(event.currentTarget),
-      draft
-    );
-    const saved = await action(
-      () =>
-        draft.id
-          ? apiCall(`/v1/schedules/${pathName(draft.id)}`, "PUT", input)
-          : apiCall("/v1/schedules", "POST", input),
-      t("Schedule saved")
-    );
+    const values = new FormData(event.currentTarget);
+    const saved = await action(() => {
+      const input = buildAdminScheduleInput(values, draft);
+      return draft.id
+        ? apiCall(`/v1/schedules/${pathName(draft.id)}`, "PUT", input)
+        : apiCall("/v1/schedules", "POST", input);
+    }, t("Schedule saved"));
     if (saved) setDraft(null);
   }
 
@@ -265,7 +263,7 @@ export function Schedules({
               <input
                 type="datetime-local"
                 name="startAt"
-                defaultValue={localDate(draft.startAt)}
+                defaultValue={localScheduleDate(draft.startAt)}
                 required
               />
             </label>
@@ -303,7 +301,7 @@ export function Schedules({
                 name="maxIterations"
                 type="number"
                 min="1"
-                defaultValue={draft.maxIterations ?? 8}
+                defaultValue={draft.maxIterations}
               />
             </label>
             <label>
@@ -350,11 +348,4 @@ export function Schedules({
       </Modal>
     </>
   );
-}
-
-function localDate(value?: string) {
-  const date = value ? new Date(value) : new Date(Date.now() + 300000);
-  return new Date(date.getTime() - date.getTimezoneOffset() * 60000)
-    .toISOString()
-    .slice(0, 16);
 }
