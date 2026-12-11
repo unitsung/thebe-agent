@@ -21,8 +21,8 @@ Core is a homelab tool server with approvals and an audit log, plus an agent for
 It is not a general agent platform or a chat gateway. That shapes the plan:
 
 - Reach other agents through `/mcp` rather than replacing them. Write tools, host gating,
-  irreversible checks, audit, and target-scoped tokens are shipped. The calling agent and
-  its client ask their user; a Core-side approval queue is not planned.
+  irreversible checks, audit, and target-scoped tokens are shipped. Hosts can also
+  enable the [Core approval queue](docs/CORE-PRODUCT-HTTP.md#mcp-write-approvals).
 - The built-in agent loop stays for background work, the terminal, and people who have no other
   agent. Do not grow it into a second general-purpose agent harness.
 - Keep `/v1` and `/mcp` stable; clients built on them should not need Core-specific changes.
@@ -39,14 +39,14 @@ It is not a general agent platform or a chat gateway. That shapes the plan:
 
 **Conversations and durable work**
 
-- Sessions, prompts, Goals, Workers/subagents, schedules, and normalized
+- Sessions, prompts, Tickets, Workers/subagents, schedules, and normalized
   events. Pi supports the full create/resume/fork/compact/export/steer/
   follow-up/model-selection/revert surface. The current DSH SDK adapter
   supports create, resume, prompt, steer, follow-up, compaction, model selection
   between launches, export of observed events, and normalized tool/text events.
   DSH-protocol gaps such as fork, revert, and per-tool cancellation fail
   explicitly.
-- Product HTTP: capability runs, Activity feed, Goals, Workers, pending
+- Product HTTP: capability runs, Activity feed, Tickets, Workers, pending
   permissions, Skills, MCP lifecycle, enabled resources, permission mode, Agent
   settings, Artifacts, audit, push device registration, and provider OAuth
   renewal, each with OpenAPI schemas.
@@ -93,7 +93,7 @@ It is not a general agent platform or a chat gateway. That shapes the plan:
 
 - Diagnosis `POST /v1/diagnosis` and `ActionReceipt` (slice 02: `container_restart`).
 - Durable Artifacts (`diagnosis`, `report`, `resource_list`, `operation_receipt`,
-  `task_output`), capability-run / Goal / Worker recovery, and the Activity read
+  `task_output`), capability-run / Ticket / Worker recovery, and the Activity read
   model with cursor and source/status/time filters.
 
 **Deployment**

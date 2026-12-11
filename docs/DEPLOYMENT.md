@@ -61,10 +61,10 @@ branch with `docker compose up -d --build`. Leave `THEBE_IMAGE` unset in
 
 ## 2. Reproducible install, build, and start
 
-| What    | Pin                                                                                                                                           |
-| ------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| What    | Pin                                                                                                                           |
+| ------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | Node    | `^24.22.3` or `>=26.13.1` (package `engines`); the Dockerfile pins `node:24.22.3-bookworm-slim` plus its manifest-list digest |
-| Install | `npm ci`; runtime images add `--omit=dev`                                                                                                     |
+| Install | `npm ci`; runtime images add `--omit=dev`                                                                                     |
 
 The release check calls the local binaries directly:
 
@@ -230,28 +230,16 @@ visible message. Keep the relay's `RELAY_DATA_DIR` across upgrades so its
 
 ### 3.2 Background Sources, Eval, and the Goal Watchdog
 
-Sources are off unless `THEBE_SOURCES` names them. Use a comma-separated list;
-`THEBE_SOURCE_INTERVAL_MS` sets the poll interval (default 30000, minimum 1000):
+To enable the built-in Sources through the environment:
 
 ```bash
 export THEBE_SOURCES=container-health,download-completed
 ```
 
-`container-health` emits container state Triggers and emits
-`container.unhealthy` when a running container's Docker healthcheck starts
-failing; it emits `container.recovered` when that healthcheck returns to healthy.
-`download-completed` requires the same download provider configuration as the
-media pipeline, establishes a baseline on its first read, and emits
-`download.completed` when a download moves into `completed`. If any engine in a
-multi-engine listing is unreachable, Core does not advance that Source's cursor.
-A requested download Source with no provider configured stays visible as failing
-rather than being omitted.
-
-`GET /v1/health` reports `capabilities: [..., "sources"]` and a `sources` array
-while Sources are enabled. Each entry has `state` (`starting`, `healthy`, or
-`failing`), `consecutiveFailures`, and the latest timestamps/error. Alert on a
-Source that remains `failing`; one failed read is retried on the next interval.
-The core process remains live and other Sources continue to run.
+See [Event sources and Eval](configuration.en.md#event-sources-and-eval) for
+file settings, environment overrides and provider requirements. After startup,
+check `GET /v1/health` and alert on Sources that remain `failing`. Core retries
+a failed read on the next interval while the other Sources continue to run.
 
 Eval uses `THEBE_EVAL_MAX_PER_HOUR` (default 60, `0` for no limit) for its model
 questions. Provider failures, unusable replies, and the hourly limit are kept as

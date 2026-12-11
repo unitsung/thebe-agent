@@ -28,10 +28,8 @@ Ticket ID. Request SSE with `Accept: text/event-stream` or `?follow=true`.
 Pass the returned `next` value to `?after=` to read newer events. SSE resumes
 after the supplied `Last-Event-ID`. Core retains the most recent 50 events.
 
-For the App cutover, deploy the Core version with these Ticket endpoints
-first, then update the App. Existing task notification links resolve the
-original session ID through the Ticket catalogue. Retire the legacy Goal
-routes after deployed clients use the Ticket API.
+Existing task notification links resolve the original session ID through
+the Ticket catalogue.
 
 ### Acquisition placement approval
 
@@ -352,11 +350,11 @@ requests expire after ten minutes by default; set
 `THEBE_MCP_APPROVAL_TTL_MS` to change that. A request interrupted during a Core
 restart is reported as `unknown` and must be checked at the external service.
 
-| HTTP                                  | Behavior                                                                                   |
-| ------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `GET /v1/mcp-approvals`               | Lists held writes, newest first, with redacted arguments and confirmation preview.          |
-| `GET /v1/mcp-approvals/{id}`          | Reads one held write and its outcome.                                                       |
-| `POST /v1/mcp-approvals/{id}/resolve` | `{"response":"allow"}` or `{"response":"deny"}`; a second decision returns `409`.       |
+| HTTP                                  | Behavior                                                                           |
+| ------------------------------------- | ---------------------------------------------------------------------------------- |
+| `GET /v1/mcp-approvals`               | Lists held writes, newest first, with redacted arguments and confirmation preview. |
+| `GET /v1/mcp-approvals/{id}`          | Reads one held write and its outcome.                                              |
+| `POST /v1/mcp-approvals/{id}/resolve` | `{"response":"allow"}` or `{"response":"deny"}`; a second decision returns `409`.  |
 
 These routes require a full-access Core token. A token scoped to `/mcp` cannot
 read or decide the queue.
