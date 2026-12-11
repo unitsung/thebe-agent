@@ -323,6 +323,8 @@ export type RuntimeMcpServer = {
   description?: string;
   /** Tool visibility for the model; the runtime's default is `codemode`. */
   exposure?: "codemode" | "deferred" | "direct" | "hidden";
+  /** Optional MCP protocol revision (e.g. Pi 1.8 stateless `"2026-07-28"`). */
+  protocol?: string;
   /** Calls beyond `read` need approval. Without it the tool's own annotations decide. */
   permission?: "read" | "confirm" | "admin";
   /** The tools (by the server's own name) the operator confirmed as read. */

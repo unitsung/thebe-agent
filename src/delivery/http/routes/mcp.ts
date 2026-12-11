@@ -312,6 +312,7 @@ function scopedCaller(
   if (!caller?.scopes) {
     return {
       name: caller?.name,
+      fingerprint: caller?.fingerprint,
       writes: true,
       irreversible: true,
     };
@@ -319,6 +320,8 @@ function scopedCaller(
   if (!tool) {
     return {
       name: caller.name,
+      fingerprint: caller.fingerprint,
+      scopes: caller.scopes,
       writes: false,
       irreversible: false,
       scopeError: `The token may not call unknown MCP tool ${requestedName}.`,
@@ -327,6 +330,8 @@ function scopedCaller(
   if (tool.name === SERVICE_API_CONFIRM_TOOL_NAME) {
     return {
       name: caller.name,
+      fingerprint: caller.fingerprint,
+      scopes: caller.scopes,
       writes:
         tokenMayWrite(caller) ||
         caller.scopes.some(
@@ -361,6 +366,8 @@ function scopedCaller(
         : mayIrreversible;
   return {
     name: caller.name,
+    fingerprint: caller.fingerprint,
+    scopes: caller.scopes,
     writes: mayWrite,
     irreversible: mayIrreversible,
     scopeAllows: (name, level, service) =>

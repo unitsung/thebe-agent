@@ -131,6 +131,7 @@ describe("main Session", () => {
       "ticket_reply",
       "ticket_note",
       "ticket_control",
+      "subagent_ask",
     ]);
     expect(state.toolsRequiringApproval).toEqual(
       expect.arrayContaining([
@@ -494,6 +495,7 @@ describe("main Session", () => {
       "ticket_reply",
       "ticket_note",
       "ticket_control",
+      "subagent_ask",
     ]);
     await expect(second.app.agent.loadMessages("thebe-main")).resolves.toEqual(
       expect.arrayContaining([

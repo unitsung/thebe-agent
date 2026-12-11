@@ -1,3 +1,4 @@
+import { createHmac, randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute } from "node:path";
 import type {
@@ -12,6 +13,7 @@ import { WebDavFilesProvider } from "../adapters/pipeline/webdav-files.ts";
 import { thebeUserConfigPath } from "../adapters/pi/config/provider-config.ts";
 
 const BACKEND_ID = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
+const storageRevisionKey = randomBytes(32);
 
 export type StorageBackendType = "openlist" | "local" | "webdav";
 
@@ -65,6 +67,7 @@ export type StorageConfigView = {
   default?: string;
   backends: StorageBackendView[];
   issues: string[];
+  revision: string;
 };
 
 export function thebeStorageConfigPath(): string {
@@ -160,7 +163,14 @@ export function storageConfigView(
     default: loaded.defaultId,
     backends: loaded.backends.map(backendView),
     issues: loaded.issues.map((issue) => issue.message),
+    revision: storageConfigRevision(loaded),
   };
+}
+
+export function storageConfigRevision(config: LoadedStorageConfig): string {
+  return createHmac("sha256", storageRevisionKey)
+    .update(JSON.stringify(config))
+    .digest("base64url");
 }
 
 /**

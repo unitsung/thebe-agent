@@ -1,5 +1,6 @@
 import type {
   AgentRuntime,
+  CustomToolDefinition,
   EnabledResource,
   ForkSessionOptions,
   NormalizedEvent,
@@ -17,6 +18,7 @@ import type {
   ThebeSessionContext,
 } from "./runtime/index.ts";
 import type { ContainerInfoProvider } from "./capabilities/containers.ts";
+import type { HomelabProviders } from "./capabilities/homelab.ts";
 import type { ServiceAPIProvider } from "./capabilities/service-api.ts";
 import type { GoalSchedule, GoalScheduleInput } from "./schedules/types.ts";
 import type { NavidromeProvider } from "./capabilities/navidrome.ts";
@@ -67,6 +69,7 @@ import type {
   MainSessionInfo,
   MainSessionPromptOptions,
 } from "./main-session/service.ts";
+import type { McpApprovalView } from "./control/mcp-approvals.ts";
 import type { Source, Trigger } from "./sources/types.ts";
 import type { ChannelAdapter } from "./channels/types.ts";
 import type { SourceHealth } from "./sources/runner.ts";
@@ -118,6 +121,15 @@ export type PermissionResolution = {
 export type CreateThebeAgentOptions = {
   runtime: AgentRuntime;
   provider: ContainerInfoProvider;
+  /**
+   * Reads a Session owned by another runtime through that runtime's own
+   * transcript store. History stays viewable after switching runtimes; prompts
+   * still go through `runtime` and are refused for foreign Sessions.
+   */
+  foreignSessionMessages?: (meta: {
+    runtimeId: string;
+    runtimeSessionId: string;
+  }) => Promise<RuntimeMessage[] | undefined>;
   auditPath?: string;
   agentStoreDir?: string;
   /**
@@ -224,6 +236,19 @@ export type CreateThebeAgentOptions = {
    * sets it to `off`.
    */
   mcpWritesAllowed?: boolean;
+  /**
+   * Require a person to approve each write over `/mcp`. Defaults to `THEBE_MCP_WRITES=approval`.
+   * Only meaningful while writes are allowed.
+   */
+  mcpWritesApproval?: boolean;
+  /** How long an `/mcp` write waits for a decision. Default ten minutes. */
+  mcpApprovalTtlMs?: number;
+  /** Whether the submitting credential and grants are still valid when a held write is approved. */
+  mcpCallerActive?: (
+    name: string,
+    fingerprint?: string,
+    scopes?: readonly string[]
+  ) => boolean | Promise<boolean>;
   maxSubagentConcurrency?: number;
   maxSubagentsPerParent?: number;
   workspacePath?: string;
@@ -255,6 +280,10 @@ export type CreateThebeAgentOptions = {
   memoryStore?: AgentMemoryStore;
   /** Optional persistence boundary for product-facing Artifacts. */
   artifactStore?: ArtifactStore;
+  /** Optional dynamic built-in plugin tools resolved at session open. */
+  extraTools?: () => CustomToolDefinition[];
+  /** Optional Proxmox/Portainer/Beszel/UniFi/DNS homelab providers. */
+  homelab?: () => HomelabProviders;
 };
 
 /**
@@ -264,6 +293,10 @@ export type CreateThebeAgentOptions = {
 export type McpCaller = {
   /** The token's name, recorded in the audit log; absent when no token is configured. */
   name?: string;
+  /** Private credential identifier; never the bearer credential itself. */
+  fingerprint?: string;
+  /** The current grant snapshot for scope-limited tokens. */
+  scopes?: readonly string[];
   writes: boolean;
   irreversible: boolean;
   /** A target-scope refusal prepared by the authenticated HTTP caller, audited by invokeMcpTool. */
@@ -396,6 +429,9 @@ export interface ThebeAgent {
     input: import("./extensions/mcp.ts").McpServerRegistration
   ): Promise<McpServerInfo>;
   getSkill(name: string): Promise<SkillInfo | undefined>;
+  /** Rewrites an existing editable SKILL.md in place; the frontmatter name must not change. */
+  updateSkillContent(name: string, content: string): Promise<SkillInfo>;
+  removeSkill(name: string): Promise<void>;
   enableSkill(name: string): Promise<void>;
   disableSkill(name: string): Promise<void>;
   listCapabilities(): Promise<HomelabCapability[]>;
@@ -415,6 +451,17 @@ export interface ThebeAgent {
     parentSessionId: string;
     background?: boolean;
   }): Promise<SubagentRun>;
+  /** Runs one read-only expert synchronously for a conversation without a shell, and returns its bounded text. */
+  askExpert(input: {
+    profileName: string;
+    question: string;
+    parentSessionId: string;
+  }): Promise<{
+    runId: string;
+    profileName: string;
+    status: SubagentRun["status"];
+    text: string;
+  }>;
   listSubagents(parentSessionId?: string): Promise<SubagentRun[]>;
   restoreSubagents(parentSessionId: string, restoredRuns: SubagentRun[]): void;
   getSubagent(runId: string): SubagentRun | undefined;
@@ -556,6 +603,18 @@ export interface ThebeAgent {
     args: unknown,
     caller: McpCaller
   ): Promise<{ text: string; isError: boolean }>;
+  /** Writes held for a person's decision under `THEBE_MCP_WRITES=approval`, newest first. */
+  listMcpApprovals(): McpApprovalView[];
+  getMcpApproval(id: string): McpApprovalView | undefined;
+  /**
+   * Decides one held write. Allow dispatches it exactly once, after rechecking that writes are
+   * still on and the requesting token still exists. `approver` is recorded in the audit log.
+   */
+  resolveMcpApproval(
+    id: string,
+    response: "allow" | "deny",
+    approver: string
+  ): Promise<McpApprovalView>;
   invokeCapability(
     id: string,
     input?: CapabilityInvokeInput

@@ -143,6 +143,7 @@ export function createQuietHoursNotifier(options: {
     status() {
       return options.inner.status();
     },
+    history: options.inner.history,
     close() {
       stopped = true;
       if (timer) clearTimeout(timer);

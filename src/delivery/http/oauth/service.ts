@@ -52,6 +52,7 @@ export type OAuthHttpIntegration = {
   issuePairingCode(): IssuedPairingCode;
   listConnections(): Promise<OAuthConnection[]>;
   revokeConnection(grantId: string): Promise<boolean>;
+  readonly issuer: string;
   resource: string;
 };
 
@@ -699,6 +700,7 @@ async function verifyAccessToken(
     const claimedName = stringValue(payload.client_name);
     return {
       name: claimedName ?? options.config.clientNames.get(clientId) ?? clientId,
+      fingerprint: `oauth:${jti}`,
       scopes,
     };
   } catch {

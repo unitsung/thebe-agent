@@ -1,8 +1,8 @@
-# Thebe Core — Agent Guide
+# Thebe Agent — Agent Guide
 
 ## Mission
 
-Build and maintain Thebe Core: a terminal-first coding and homelab agent whose conversation loop is supplied by the Pi runtime behind the `AgentRuntime` interface. Deliver the requested behavior completely, preserve unrelated user work, and leave the tree easier to understand than you found it.
+Build and maintain Thebe Agent: a terminal-first coding and homelab agent whose conversation loop is supplied by the runtime behind the `AgentRuntime` interface. Deliver the requested behavior completely, preserve unrelated user work, and leave the tree easier to understand than you found it.
 
 `CONTEXT.md` is the authoritative vocabulary and architecture reference. Read it before changing an unfamiliar subsystem. Read the relevant document in `docs/` before changing configuration, sessions, summaries, security, MCP, skills, or subagents.
 
@@ -31,6 +31,21 @@ Always use Context7 when library/API documentation, code generation, setup, or c
 
 Keep entry points thin. Put related implementation and its test in the same feature folder. Prefer moving dead or duplicated code into one authoritative module over adding a compatibility layer with no callers.
 
+## Web Admin
+
+`web/` is the Lite Admin client for server configuration and operations. Keep
+it form-based and limited to Core administration; do not add chat, media,
+conversation, or other App-facing screens. Preserve responsive layouts and
+usable touch controls when changing an admin workflow.
+
+Keep the Lite Admin shell in `web/admin/main.tsx`, feature pages in
+`web/admin/pages/`, and shared API, locale, and types in `web/admin/shared/`.
+Put Lite Admin unit tests in `web/tests/`. Keep HTTP serving tests with the
+HTTP delivery code and client compatibility tests under `src/testing/web-compat/`.
+
+Branch from `dev` for development and target it when merging day to day changes.
+`main` holds the shared baseline until the project resumes releases.
+
 ## Runtime and safety invariants
 
 - Do not import Pi SDK implementation types outside `src/adapters/pi/`.
@@ -52,4 +67,4 @@ Use `apply_patch` for edits. Preserve existing uncommitted changes. Avoid destru
 - Conventional commits (`@commitlint/config-conventional`): a scoped imperative subject (`core: …`, `fix: …`, `chore: …`) and body lines of at most 100 characters. Include concise `- ...` bullets in the commit body and update `CHANGELOG.md` (`## [Unreleased]`) for user-visible features or bug fixes; run `npm run changelog:draft` when cutting a release.
 - One focused change per commit. Do not bundle unrelated features, and never commit another process's uncommitted work.
 - The pre-commit hook runs lint-staged (oxfmt on staged files, oxlint on staged JS/TS), then typecheck, a full lint, and the tests affected by the change. lint-staged re-stages formatted files, which flattens a partial `git add -p`. Split those commits with `git commit --no-verify` and run `npm run typecheck`, `npx vitest run` and `npm run lint` yourself.
-- For pull requests, require the event-driven `Codex review` check on the current head. GitHub's native thread-resolution rule enforces findings: fix or explicitly reject each one with evidence, resolve its thread, and request another review after changes. Do not merge on CI alone.
+- Follow [the PR workflow](CONTRIBUTING.md#pull-requests) when opening, reviewing, or merging PRs.

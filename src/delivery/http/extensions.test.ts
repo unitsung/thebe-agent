@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -83,6 +83,184 @@ describe("skills / MCP / resources / permission-mode product HTTP", () => {
     );
     app.agent.closeMcp();
     recreated.agent.closeMcp();
+  });
+
+  it("edits a project skill in place and refuses a renamed frontmatter or unknown skill", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thebe-skill-edit-"));
+    await mkdir(join(dir, ".thebe", "skills"), { recursive: true });
+    const filePath = join(dir, ".thebe", "skills", "demo.md");
+    await writeFile(
+      filePath,
+      "---\nname: demo\ndescription: Demo skill\n---\nold body\n"
+    );
+    const externalDir = await mkdtemp(join(tmpdir(), "thebe-skill-external-"));
+    const externalFile = join(externalDir, "linked", "SKILL.md");
+    await mkdir(join(externalDir, "linked"));
+    await writeFile(
+      externalFile,
+      "---\nname: linked\ndescription: Linked skill\n---\nbody\n"
+    );
+    const linkedSkillDir = join(dir, ".thebe", "skills", "linked");
+    await mkdir(linkedSkillDir, { recursive: true });
+    await symlink(externalFile, join(linkedSkillDir, "SKILL.md"));
+    const settingsPath = join(dir, "config.json");
+    await writeFile(
+      settingsPath,
+      JSON.stringify({
+        enabledResources: [
+          {
+            identity: "demo",
+            version: "1",
+            source: filePath,
+            kind: "skill",
+          },
+          {
+            identity: "linked",
+            version: "1",
+            source: externalFile,
+            kind: "skill",
+          },
+          {
+            identity: "builtin",
+            version: "1",
+            source: "thebe://skills/builtin",
+            kind: "skill",
+          },
+        ],
+      })
+    );
+    const app = createThebeApp({
+      runtime: createFakeRuntime().runtime,
+      provider: provider(),
+      workspacePath: dir,
+      settingsStore: createJsonAgentSettingsStore(settingsPath),
+    });
+    const put = (name: string, content: string) =>
+      app.handler.handle(
+        new Request(
+          `http://127.0.0.1:8787/v1/skills/${encodeURIComponent(name)}/content`,
+          {
+            method: "PUT",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ content }),
+          }
+        )
+      );
+    const removeSkill = (name: string) =>
+      app.handler.handle(
+        new Request(
+          `http://127.0.0.1:8787/v1/skills/${encodeURIComponent(name)}`,
+          {
+            method: "DELETE",
+          }
+        )
+      );
+    const updated = await json(
+      await put(
+        "demo",
+        "---\nname: demo\ndescription: Demo skill v2\n---\nnew body\n"
+      )
+    );
+    expect(updated).toMatchObject({
+      name: "demo",
+      description: "Demo skill v2",
+      scope: "project",
+      editable: true,
+    });
+    expect(await readFile(filePath, "utf8")).toContain("new body");
+    const listed = await json(
+      await app.handler.handle(
+        new Request("http://127.0.0.1:8787/v1/skills", { method: "GET" })
+      )
+    );
+    expect(
+      (listed.skills as Array<Record<string, unknown>>).find(
+        (skill) => skill.name === "demo"
+      )
+    ).toMatchObject({ editable: true });
+    const listedLinked = await json(
+      await app.handler.handle(
+        new Request("http://127.0.0.1:8787/v1/skills", { method: "GET" })
+      )
+    );
+    expect(
+      (listedLinked.skills as Array<Record<string, unknown>>).find(
+        (skill) => skill.name === "linked"
+      )
+    ).toMatchObject({ editable: false });
+    expect(
+      (
+        await put(
+          "linked",
+          "---\nname: linked\ndescription: Linked skill\n---\nchanged\n"
+        )
+      ).status
+    ).toBe(403);
+    expect(await readFile(externalFile, "utf8")).toContain("body");
+    expect(await readFile(externalFile, "utf8")).not.toContain("changed");
+    expect(
+      (
+        await put(
+          "demo",
+          "---\nname: other\ndescription: Demo skill\n---\nnew body\n"
+        )
+      ).status
+    ).toBe(400);
+    expect(
+      (await put("demo", "---\nname: demo\ndescription: Demo skill\n---\n"))
+        .status
+    ).toBe(400);
+    expect(
+      (
+        await put(
+          "missing",
+          "---\nname: missing\ndescription: Demo skill\n---\nbody\n"
+        )
+      ).status
+    ).toBe(404);
+    const quiescedApp = createThebeApp({
+      runtime: createFakeRuntime().runtime,
+      provider: provider(),
+      workspacePath: dir,
+    });
+    await quiescedApp.agent.quiesce();
+    expect(
+      (
+        await quiescedApp.handler.handle(
+          new Request("http://127.0.0.1:8787/v1/skills/demo/content", {
+            method: "PUT",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              content:
+                "---\nname: demo\ndescription: Demo skill\n---\nblocked body\n",
+            }),
+          })
+        )
+      ).status
+    ).toBe(503);
+    expect(await readFile(filePath, "utf8")).toContain("new body");
+    quiescedApp.agent.closeMcp();
+    expect((await removeSkill("linked")).status).toBe(403);
+    expect((await removeSkill("builtin")).status).toBe(404);
+    expect(await readFile(externalFile, "utf8")).toContain("body");
+    expect(await json(await removeSkill("demo"))).toEqual({ ok: true });
+    await expect(readFile(filePath, "utf8")).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+    expect(
+      JSON.parse(await readFile(settingsPath, "utf8")).enabledResources
+    ).toEqual([
+      expect.objectContaining({ identity: "linked", source: externalFile }),
+      expect.objectContaining({
+        identity: "builtin",
+        source: "thebe://skills/builtin",
+      }),
+    ]);
+    expect((await removeSkill("demo")).status).toBe(404);
+    await app.agent.quiesce();
+    expect((await removeSkill("linked")).status).toBe(503);
+    expect(await readFile(externalFile, "utf8")).toContain("body");
+    app.agent.closeMcp();
   });
 
   it("adds durable disabled MCP servers without leaking credentials or replacing existing configuration", async () => {
@@ -313,7 +491,7 @@ describe("skills / MCP / resources / permission-mode product HTTP", () => {
         ];
       },
       async listServers() {
-        return [{ name: "notes", command: "notes-mcp" }];
+        return [{ name: "notes", command: "notes-mcp", configSource: "env" }];
       },
       async setServerEnabled(name: string, enabled: boolean) {
         return {
@@ -339,7 +517,11 @@ describe("skills / MCP / resources / permission-mode product HTTP", () => {
       )
     );
     expect(servers.servers).toEqual([
-      expect.objectContaining({ name: "notes", command: "notes-mcp" }),
+      expect.objectContaining({
+        name: "notes",
+        command: "notes-mcp",
+        configSource: "env",
+      }),
     ]);
     const tools = await json(
       await handler.handle(

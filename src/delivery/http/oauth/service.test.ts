@@ -224,6 +224,7 @@ describe("OAuth service", () => {
       ]);
       await expect(fixture.oauth.verify(tokens.access_token)).resolves.toEqual({
         name: "Test client",
+        fingerprint: expect.stringMatching(/^oauth:/),
         scopes: ["mcp:read", "mcp:write"],
       });
 

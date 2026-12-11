@@ -10,6 +10,7 @@ import { dirname, join } from "node:path";
 import type { DeviceRegistry } from "../../delivery/http/devices.ts";
 import type { PushOutboxStatus } from "../../delivery/http/http-helpers.ts";
 import { pushEventMessage, type PushIdentity } from "./identity.ts";
+import type { NotificationDeliveryRecord } from "../../agent/notifications/types.ts";
 
 export type PushNotice = {
   /** `thebe.activity` or `thebe.permission`, the categories the App registers. */
@@ -26,6 +27,9 @@ export type PushNotice = {
    * for one device and carry a sequence number to sort by. Without one, a notice stands alone.
    */
   ticket?: string;
+  /** The selected Relay registration for an explicit device test. */
+  relayDeviceId?: string;
+  createdAt?: number;
 };
 
 export type PushNotifier = {
@@ -37,6 +41,7 @@ export type DurablePushNotifier = PushNotifier & {
   /** Attempts everything that is due now and waits for those attempts to finish. */
   flush(): Promise<void>;
   status(): PushOutboxStatus;
+  history(limit: number): NotificationDeliveryRecord[];
   /** Stops the retry timer. Queued notices stay on disk. */
   close(): void;
 };
@@ -57,6 +62,10 @@ type OutboxEntry = {
   /** Failures where the relay answered with a transient error; three of them drop the notice. */
   transientFailures: number;
   nextAttemptAt: number;
+  createdAt?: number;
+  lastAttemptAt?: number;
+  lastOutcome?: "failed" | "unknown";
+  lastReason?: "relay_offline";
 };
 
 type Finished = {
@@ -64,6 +73,7 @@ type Finished = {
   device: string;
   id: string;
   outcome: "delivered" | "dropped";
+  status?: "failed" | "skipped" | "unknown";
   reason?: string;
   at: number;
 };
@@ -125,7 +135,7 @@ export function createPushNotifier(options: {
   timeoutMs?: number;
   /** Resolve original approval time or an eligibility failure before each delivery. */
   prepare?: (
-    notice: Pick<PushNotice, "id" | "category">
+    notice: Pick<PushNotice, "id" | "category" | "createdAt">
   ) => Promise<{ dropReason?: string; createdAt?: number } | undefined>;
 }): DurablePushNotifier {
   const send = options.fetch ?? fetch;
@@ -237,7 +247,8 @@ export function createPushNotifier(options: {
   function finish(
     entry: OutboxEntry,
     outcome: Finished["outcome"],
-    reason?: string
+    reason?: string,
+    status?: Finished["status"]
   ): void {
     state.entries = state.entries.filter((candidate) => candidate !== entry);
     state.finished.push({
@@ -245,6 +256,7 @@ export function createPushNotifier(options: {
       device: entry.device,
       id: entry.id,
       outcome,
+      status,
       reason,
       at: now().getTime(),
     });
@@ -287,6 +299,7 @@ export function createPushNotifier(options: {
       failures: 0,
       transientFailures: 0,
       nextAttemptAt: now().getTime(),
+      createdAt: notice.createdAt ?? now().getTime(),
     });
   }
 
@@ -327,7 +340,12 @@ export function createPushNotifier(options: {
   async function deliver(entry: OutboxEntry): Promise<void> {
     const outcome = await attempt(entry);
     if (outcome.kind === "obsolete") {
-      finish(entry, "dropped", outcome.reason);
+      finish(
+        entry,
+        "dropped",
+        outcome.reason,
+        entry.lastOutcome === "unknown" ? "unknown" : "skipped"
+      );
     } else if (outcome.kind === "quota") {
       state.consecutiveFailures = 0;
       if (outcome.resetsAt !== undefined) {
@@ -336,22 +354,37 @@ export function createPushNotifier(options: {
           outcome.resetsAt
         );
       }
-      finish(entry, "dropped", "push_quota_exceeded");
+      finish(entry, "dropped", "push_quota_exceeded", "skipped");
     } else if (outcome.kind === "delivered" || outcome.kind === "permanent") {
       state.consecutiveFailures = 0;
       if (outcome.kind === "delivered") finish(entry, "delivered");
-      else finish(entry, "dropped", outcome.reason);
+      else
+        finish(
+          entry,
+          "dropped",
+          outcome.reason,
+          entry.lastOutcome === "unknown" ? "unknown" : "failed"
+        );
     } else {
       state.consecutiveFailures += 1;
       state.lastError = outcome.reason;
       state.lastFailureAt = now().getTime();
+      entry.lastAttemptAt = state.lastFailureAt;
+      entry.lastOutcome =
+        outcome.reason === "relay response timed out" ||
+        entry.lastOutcome === "unknown"
+          ? "unknown"
+          : "failed";
+      entry.lastReason =
+        outcome.reason === "relay unreachable" ? "relay_offline" : undefined;
       entry.failures += 1;
       if (outcome.kind === "transient") entry.transientFailures += 1;
       if (entry.transientFailures >= MAX_TRANSIENT_FAILURES) {
         finish(
           entry,
           "dropped",
-          `${entry.transientFailures} transient failures, last: ${outcome.reason}`
+          `${entry.transientFailures} transient failures, last: ${outcome.reason}`,
+          entry.lastOutcome
         );
       } else {
         const seconds = Math.min(
@@ -371,6 +404,7 @@ export function createPushNotifier(options: {
         const prepared = await options.prepare({
           id: entry.id,
           category: entry.category,
+          createdAt: entry.createdAt,
         });
         if (prepared?.dropReason)
           return { kind: "obsolete", reason: prepared.dropReason };
@@ -381,6 +415,21 @@ export function createPushNotifier(options: {
           reason: "push notice validity check failed",
         };
       }
+    }
+    try {
+      const devices = await options.devices.list();
+      if (
+        !devices.some(
+          (device) =>
+            device.relayDeviceId === entry.device &&
+            (entry.category === "thebe.push_test" ||
+              device.categories.includes(entry.category))
+        )
+      ) {
+        return { kind: "obsolete", reason: "device no longer subscribed" };
+      }
+    } catch {
+      return { kind: "unavailable", reason: "device registry unavailable" };
     }
     // Signed afresh each time: the relay refuses events older than five minutes, while `id` stays.
     const event = {
@@ -409,7 +458,11 @@ export function createPushNotifier(options: {
     } catch (error) {
       return {
         kind: "unavailable",
-        reason: `relay unreachable: ${(error as Error).message || "error"}`,
+        reason:
+          error instanceof Error &&
+          (error.name === "TimeoutError" || error.name === "AbortError")
+            ? "relay response timed out"
+            : "relay unreachable",
       };
     }
     if (response.ok) return { kind: "delivered" };
@@ -436,6 +489,9 @@ export function createPushNotifier(options: {
             )
           : undefined;
       return { kind: "quota", resetsAt };
+    }
+    if (relayCode === "apns_result_unknown") {
+      return { kind: "unavailable", reason: "relay response timed out" };
     }
     if (status === 408 || status === 429) {
       return { kind: "unavailable", reason: `relay busy (${status})${detail}` };
@@ -468,7 +524,9 @@ export function createPushNotifier(options: {
       for (const device of devices) {
         if (
           device.relayDeviceId &&
-          device.categories.includes(notice.category)
+          (notice.relayDeviceId
+            ? device.relayDeviceId === notice.relayDeviceId
+            : device.categories.includes(notice.category))
         ) {
           enqueue(notice, device.relayDeviceId);
         }
@@ -479,6 +537,59 @@ export function createPushNotifier(options: {
     async flush() {
       kick();
       while (inflight.size > 0) await Promise.allSettled(inflight);
+    },
+    history(limit) {
+      const pending: NotificationDeliveryRecord[] = state.entries.map(
+        (entry) => ({
+          id: `app:${entry.device}:${entry.id}`,
+          eventId: entry.id,
+          targetId: entry.device,
+          transport: "app",
+          at: new Date(
+            entry.lastAttemptAt ?? entry.createdAt ?? entry.nextAttemptAt
+          ).toISOString(),
+          status: entry.lastOutcome ?? "queued",
+          ...(entry.lastOutcome
+            ? {
+                reason:
+                  entry.lastOutcome === "unknown"
+                    ? "relay_result_unknown"
+                    : entry.lastReason === "relay_offline"
+                      ? "relay_offline"
+                      : "retry_pending",
+              }
+            : {}),
+        })
+      );
+      const finished: NotificationDeliveryRecord[] = state.finished.map(
+        (entry) => ({
+          id: `app:${entry.device}:${entry.id}`,
+          eventId: entry.id,
+          targetId: entry.device,
+          transport: "app",
+          at: new Date(entry.at).toISOString(),
+          status:
+            entry.outcome === "delivered"
+              ? "accepted"
+              : (entry.status ?? "failed"),
+          ...(entry.reason
+            ? {
+                reason:
+                  entry.status === "skipped"
+                    ? "routing_skipped"
+                    : entry.status === "unknown"
+                      ? "relay_result_unknown"
+                      : "provider_rejected",
+              }
+            : {}),
+        })
+      );
+      return [...pending, ...finished]
+        .sort(
+          (left, right) =>
+            right.at.localeCompare(left.at) || left.id.localeCompare(right.id)
+        )
+        .slice(0, limit);
     },
     status() {
       const dropped = state.finished.filter(

@@ -1192,9 +1192,11 @@ describe("GET /v1/activity", () => {
   });
 
   it("denies a pending approval and removes it from activity", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thebe-approval-history-"));
     const app = createThebeApp({
       runtime: createFakeRuntime().runtime,
       provider: provider(),
+      auditPath: join(dir, "audit.jsonl"),
     });
     const diagnosed = await json(
       await app.handler.handle(
@@ -1225,6 +1227,18 @@ describe("GET /v1/activity", () => {
       await app.handler.handle(new Request("http://127.0.0.1:8787/v1/activity"))
     );
     expect(listed.items).toEqual([]);
+    const history = await app.handler.handle(
+      new Request("http://127.0.0.1:8787/v1/notifications/approvals")
+    );
+    expect(history.status).toBe(200);
+    expect((await json(history)).items).toEqual([
+      expect.objectContaining({
+        id: diagnosed.approvalId,
+        kind: "activity",
+        result: "denied",
+        at: expect.any(String),
+      }),
+    ]);
   });
 });
 

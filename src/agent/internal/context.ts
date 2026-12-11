@@ -3,6 +3,7 @@ import {
   mandateAllows,
   mandateRefusal,
 } from "../tickets/mandate.ts";
+import { createHomelabTools } from "../tools/homelab-tools.ts";
 import type { TicketMandate } from "../tickets/types.ts";
 import { join, resolve } from "node:path";
 import { realpath } from "node:fs/promises";
@@ -29,7 +30,10 @@ import { commandGuardPreflight } from "../security/command-risk.ts";
 import { acceptEditsApproves } from "../security/session-policies.ts";
 import { buildIsolationReport } from "../security/isolation.ts";
 import { remoteBashAllowed as remoteBashHostAllowed } from "../security/session-policies.ts";
-import { mcpWritesAllowed as mcpWritesHostAllowed } from "../security/session-policies.ts";
+import {
+  mcpWritesAllowed as mcpWritesHostAllowed,
+  mcpWritesNeedApproval as mcpWritesHostNeedApproval,
+} from "../security/session-policies.ts";
 import {
   resolveHostSecurity,
   sandboxForcedOff,
@@ -252,6 +256,10 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
     options.remoteBashAllowed ?? remoteBashHostAllowed();
   // Host-only gate for write tools over /mcp (THEBE_MCP_WRITES).
   const mcpWritesAllowed = options.mcpWritesAllowed ?? mcpWritesHostAllowed();
+  // THEBE_MCP_WRITES=approval: each /mcp write waits for a person at /v1/mcp-approvals.
+  const mcpWritesApproval =
+    mcpWritesAllowed &&
+    (options.mcpWritesApproval ?? mcpWritesHostNeedApproval());
   // Critical commands (storage destruction, disk writes, container breakouts)
   // never reach approval: policy denies them. Dangerous ones still ask, with the
   // risk raised for the approval UI, and everything else falls through to the
@@ -520,6 +528,23 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
 
   const permissions = createPermissionControl({
     initialMode: options.permissionMode,
+    async recordDecision(pending, result) {
+      const { permissionId, toolName } = pending.request;
+      await audit
+        ?.append({
+          method: "runtime.approval_resolved",
+          subjectId: permissionId,
+          sessionId: pending.thebeSessionId,
+          parameterHash: hashParameters({ permissionId }),
+          summary: toolName,
+          source: result,
+          responseBytes: 0,
+          budgetConsumed: 0,
+          redactionFired: false,
+          result: result === "allow" ? "ok" : "denied",
+        })
+        .catch(() => {});
+    },
     sessionMode: sessionModeOf,
     autoApprove: (request) =>
       acceptEditsApproves(request, {
@@ -944,6 +969,24 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
         })
       );
     }
+    if (options.homelab) {
+      const hlTools = createHomelabTools({
+        containers: options.provider,
+        homelab: options.homelab,
+        emby: options.emby,
+        jellyfin: options.jellyfin,
+        navidrome: options.navidrome,
+      });
+      toolPolicy.registerTools(hlTools.map((tool) => tool.name));
+      tools.push(...hlTools);
+    }
+    if (options.extraTools) {
+      const extra = options.extraTools();
+      if (extra.length > 0) {
+        toolPolicy.registerTools(extra.map((tool) => tool.name));
+        tools.push(...extra);
+      }
+    }
     return tools;
   }
 
@@ -1073,6 +1116,7 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
     cancelAutoSummary: autoSummary.cancel,
     removeEventLog: eventLog.removeSession,
     hasPending: permissions.hasPendingFor,
+    foreignMessages: options.foreignSessionMessages,
     idleTimeoutMs:
       options.sessionIdleTimeoutMs === undefined
         ? DEFAULT_SESSION_IDLE_TIMEOUT_MS
@@ -1276,6 +1320,7 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
     getFullAccessSupport,
     remoteBashAllowed,
     mcpWritesAllowed,
+    mcpWritesApproval,
     remoteCommandDecision,
     setSessionFullAccess,
     setSessionPermissionMode,

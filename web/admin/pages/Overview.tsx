@@ -1,0 +1,167 @@
+import { Button, Card, Modal, Tag } from "@douyinfe/semi-ui-19";
+import type { AdminAction, AdminApi, Json } from "../shared/types.ts";
+import { useAdminLocale } from "../shared/locale.tsx";
+
+export function Overview({
+  version,
+  security,
+  busy,
+  apiCall,
+  action,
+  counts,
+  onNavigate,
+}: {
+  version: Json | null;
+  security: Json | null;
+  busy: boolean;
+  apiCall: AdminApi;
+  action: AdminAction;
+  counts: {
+    schedules: number;
+    skills: number;
+    servers: number;
+    devices: number;
+  };
+  onNavigate: (section: "Schedules" | "Skills" | "MCP" | "App push") => void;
+}) {
+  const { t } = useAdminLocale();
+  const oauthEnabled = Boolean(
+    version?.capabilities &&
+    Array.isArray(version.capabilities) &&
+    version.capabilities.includes("mcp-oauth")
+  );
+  const restart = () => {
+    Modal.confirm({
+      title: t("Restart Core"),
+      content: t("Restart Core now? Active requests will drain first."),
+      okText: t("Restart Core"),
+      cancelText: t("Cancel"),
+      okType: "danger",
+      onOk: () =>
+        action(
+          () => apiCall("/v1/system/restart", "POST", {}),
+          t("Graceful restart accepted; Core is draining active requests."),
+          false
+        ),
+    });
+  };
+
+  const metrics = [
+    {
+      label: t("Scheduled tasks"),
+      value: counts.schedules,
+      note: t("Enabled"),
+    },
+    { label: t("Enabled skills"), value: counts.skills, note: t("Enabled") },
+    {
+      label: t("Connected MCP servers"),
+      value: counts.servers,
+      note: t("Connected"),
+    },
+    {
+      label: t("Paired App devices"),
+      value: counts.devices,
+      note: t("Active"),
+    },
+  ];
+  const shortcuts = [
+    { title: t("View schedules"), section: "Schedules" as const, icon: "01" },
+    { title: t("Manage skills"), section: "Skills" as const, icon: "02" },
+    { title: t("Check MCP services"), section: "MCP" as const, icon: "03" },
+    {
+      title: t("Pair an App device"),
+      section: "App push" as const,
+      icon: "04",
+    },
+  ];
+
+  return (
+    <>
+      <div className="metric-grid">
+        {metrics.map((metric, index) => (
+          <Card
+            key={metric.label}
+            className={`metric-card metric-accent-${index}`}
+          >
+            <span className="metric-label">{metric.label}</span>
+            <strong className="metric-value">{metric.value}</strong>
+            <span className="metric-note">
+              <span className="metric-dot" />
+              {metric.note}
+            </span>
+          </Card>
+        ))}
+      </div>
+
+      <div className="overview-grid">
+        <Card className="overview-runtime" title={t("Runtime")}>
+          <div className="runtime-status-row">
+            <div>
+              <span className="runtime-version-label">{t("Core version")}</span>
+              <strong className="runtime-version">
+                {String(version?.version ?? "—")}
+              </strong>
+            </div>
+            <Tag color={version?.quiesced ? "orange" : "green"}>
+              <span className="status-dot" />
+              {version?.quiesced ? t("Quiesced") : t("Active")}
+            </Tag>
+          </div>
+          <dl className="runtime-details">
+            <div>
+              <dt>{t("Runtime")}</dt>
+              <dd>{String(version?.runtimeId ?? t("Unavailable"))}</dd>
+            </div>
+            <div>
+              <dt>{t("OAuth connector")}</dt>
+              <dd>
+                <Tag color={oauthEnabled ? "green" : "grey"}>
+                  {oauthEnabled ? t("Enabled") : t("Unavailable")}
+                </Tag>
+              </dd>
+            </div>
+          </dl>
+          <div className="runtime-actions">
+            <Button
+              type="danger"
+              theme="light"
+              disabled={busy}
+              onClick={restart}
+            >
+              {t("Restart Core")}
+            </Button>
+          </div>
+        </Card>
+
+        <Card className="quick-card" title={t("Quick actions")}>
+          <p className="card-description">
+            {t("Review scheduled work, integrations, and device pairing.")}
+          </p>
+          <div className="quick-links">
+            {shortcuts.map((shortcut) => (
+              <button
+                type="button"
+                className="quick-link"
+                key={shortcut.section}
+                onClick={() => onNavigate(shortcut.section)}
+              >
+                <span className="quick-index">{shortcut.icon}</span>
+                <span>{shortcut.title}</span>
+                <span className="quick-arrow">↗</span>
+              </button>
+            ))}
+          </div>
+        </Card>
+      </div>
+
+      <Card className="diagnostic-card" title={t("Deployment diagnostics")}>
+        <p className="card-description">
+          {t("Values are returned by Core’s redacted security endpoint.")}
+        </p>
+        <pre>
+          {security ? JSON.stringify(security, null, 2) : t("Loading…")}
+        </pre>
+      </Card>
+    </>
+  );
+}

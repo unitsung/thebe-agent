@@ -150,6 +150,22 @@ export class ArcaneAdapter implements ContainerInfoProvider {
     );
   }
 
+  async startContainer(id: string): Promise<void> {
+    const style = await this.style();
+    await this.requestJson(
+      containerActionPath(style, this.environmentId, id, "start"),
+      { method: "POST" }
+    );
+  }
+
+  async stopContainer(id: string): Promise<void> {
+    const style = await this.style();
+    await this.requestJson(
+      containerActionPath(style, this.environmentId, id, "stop"),
+      { method: "POST" }
+    );
+  }
+
   async getStatusSummary(): Promise<HostStatusSummary> {
     const style = await this.style();
     const body = await this.requestJson(

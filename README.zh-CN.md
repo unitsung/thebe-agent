@@ -33,7 +33,7 @@
 
 ## 快速开始
 
-容器是受支持的运行方式，见[部署文档](docs/DEPLOYMENT.md)。推送 `v*` 标签时，工作流会构建 `amd64` 和 `arm64` 多架构镜像并推送到 GitHub Container Registry（`ghcr.io/unitsung/thebe-agent`，`v0.1.0` 发布首个镜像），你也可以随时从本仓库自行构建：
+开发阶段请从本仓库构建容器，见[部署文档](docs/DEPLOYMENT.md)：
 
 ```bash
 cd deploy
@@ -43,12 +43,12 @@ TOKEN=$(sed -n 's/^THEBE_TOKEN=//p' .env)
 curl -s -H "X-Thebe-Token: $TOKEN" http://127.0.0.1:8787/v1/health
 ```
 
-不使用 Docker 时，从源码运行（需要 Node.js 24 LTS，自带 npm；必须指定工作区目录）：
+不使用 Docker 时，从源码运行（需要 Node.js `^24.22.3` 或 `>=26.13.1`，自带 npm；必须指定工作区目录）：
 
 ```bash
 npm install
 cp .env.example .env
-THEBE_WORKSPACE_DIR=/srv/thebe-workspace npm run start:build
+THEBE_WORKSPACE_DIR=/srv/thebe-workspace npm start
 ```
 
 Thebe Agent 不自带模型。默认 DeepSeek Harness 运行时使用 `DEEPSEEK_API_KEY` 和 `deepseek-official` 模型；Pi 兼容运行时（`THEBE_RUNTIME=pi`）可在终端界面里用 `/settings` 或通过 `GET /v1/provider` 接入更多模型服务商。然后按[配置指南](docs/configuration.md)连接你的服务。

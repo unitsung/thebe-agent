@@ -81,7 +81,19 @@ export function createActionApi(options: {
       return options.activityStore?.get(id);
     },
     async denyActivity(id: string) {
-      return options.activityStore?.removePending(id) ?? false;
+      if (!(await options.activityStore?.removePending(id))) return false;
+      await options.audit
+        ?.append({
+          method: "activity.approval_denied",
+          subjectId: id,
+          parameterHash: hashParameters({ id }),
+          responseBytes: 0,
+          budgetConsumed: 0,
+          redactionFired: false,
+          result: "denied",
+        })
+        .catch(() => {});
+      return true;
     },
     async executeApprovedAction(
       request: ActionRequest

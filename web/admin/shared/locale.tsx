@@ -1,0 +1,286 @@
+import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import type { ReactNode } from "react";
+import { LocaleProvider } from "@douyinfe/semi-ui-19";
+import zhCN from "@douyinfe/semi-ui-19/lib/es/locale/source/zh_CN";
+import enUS from "@douyinfe/semi-ui-19/lib/es/locale/source/en_US";
+
+export type AdminLanguage = "zh-CN" | "en-US";
+
+const chinese: Record<string, string> = {
+  "Thebe Agent administration": "Thebe Agent 管理台",
+  "Core administration": "Core 管理",
+  Administration: "管理控制台",
+  Overview: "运行概览",
+  Schedules: "定时任务",
+  Skills: "Skills 技能",
+  MCP: "MCP 服务",
+  "App push": "App 配对与推送",
+  Connectors: "外部连接器",
+  Connected: "已连接",
+  Refresh: "刷新状态",
+  "Refreshing…": "正在刷新…",
+  "Loading…": "加载中…",
+  "Sign out": "退出登录",
+  "Last updated": "最近更新",
+  "Not refreshed yet": "尚未刷新",
+  "Agent administration": "Agent 管理",
+  "Sign in with a full access Core token. The token stays in this page session.":
+    "使用 Core 完整访问令牌登录。令牌仅保存在当前页面会话中。",
+  "Core token": "Core 访问令牌",
+  "Sign in": "登录",
+  "AGENT ADMIN": "Agent 管理",
+  "Core status and essential operations": "Core 状态与基础运维",
+  "Monitor and manage the services connected to this Core instance.":
+    "查看并管理此 Core 实例连接的服务。",
+  "Core version": "Core 版本",
+  Runtime: "运行时",
+  "System status": "系统状态",
+  "OAuth connector": "OAuth 连接器",
+  Active: "运行中",
+  Quiesced: "已暂停",
+  Unavailable: "不可用",
+  Enabled: "已启用",
+  Disabled: "已停用",
+  Paused: "已暂停",
+  "Core administration only": "仅用于 Core 管理",
+  "Manage runtime configuration, scheduled tasks, and extensions.":
+    "管理运行状态、定时任务和扩展服务。",
+  "Scheduled tasks": "定时任务",
+  "Enabled skills": "已启用技能",
+  "Connected MCP servers": "已连接 MCP 服务",
+  "Paired App devices": "已配对 App 设备",
+  "Quick actions": "快捷入口",
+  "Review scheduled work, integrations, and device pairing.":
+    "快速查看任务、扩展连接和设备配对状态。",
+  "View schedules": "查看定时任务",
+  "Manage skills": "管理 Skills",
+  "Check MCP services": "检查 MCP 服务",
+  "Pair an App device": "配对 App 设备",
+  "Deployment diagnostics": "部署诊断",
+  "Values are returned by Core’s redacted security endpoint.":
+    "以下信息由 Core 安全接口脱敏后提供。",
+  "Graceful restart": "平滑重启",
+  "Core drains active requests before stopping. The host runner must support restart.":
+    "Core 会先处理完正在执行的请求，再停止服务；宿主进程管理器需支持自动重启。",
+  "Restart Core": "重启 Core",
+  "Restart Core now? Active requests will drain first.":
+    "现在重启 Core？系统会先处理完正在执行的请求。",
+  "Graceful restart accepted; Core is draining active requests.":
+    "已接受重启请求，Core 正在处理当前请求。",
+  "Administration actions are authenticated by Core. Keep this page on a trusted network.":
+    "管理操作由 Core 鉴权，请仅在可信网络中使用此页面。",
+  "Manage recurring and one time jobs.": "管理周期任务和一次性任务。",
+  "New schedule": "新建任务",
+  Name: "名称",
+  State: "状态",
+  "Last attempt / status": "上次执行",
+  "Next run": "下次执行",
+  Actions: "操作",
+  Edit: "编辑",
+  Pause: "暂停",
+  Resume: "恢复",
+  "Run now": "立即运行",
+  Delete: "删除",
+  "Schedule saved": "任务已保存",
+  "Schedule paused": "任务已暂停",
+  "Schedule resumed": "任务已恢复",
+  "Run requested": "已提交运行请求",
+  "Schedule deleted": "任务已删除",
+  "No schedules yet.": "还没有定时任务。",
+  "Edit schedule": "编辑定时任务",
+  Goal: "目标",
+  "Acceptance criteria, one per line": "验收条件（每行一项）",
+  "First run": "首次运行时间",
+  "Repeat interval in minutes": "重复间隔（分钟）",
+  "Leave blank for one time": "留空表示仅运行一次",
+  "Cron schedule": "Cron 表达式",
+  "Time zone": "时区",
+  "Maximum iterations": "最大执行轮数",
+  "Run mode": "运行模式",
+  Automatic: "自动执行",
+  "Observe only": "仅观察",
+  "Allow the worker to ask a question": "允许任务执行者提出问题",
+  "Require review before completion": "完成前需要人工审核",
+  Cancel: "取消",
+  "Save schedule": "保存任务",
+  "Built in skills are read only. Only editable skills can be changed or removed.":
+    "内置技能为只读。仅可修改或删除可编辑技能。",
+  "Import skill": "导入 Skill",
+  "Import SKILL.md": "导入 SKILL.md",
+  "Skill imported": "Skill 已导入",
+  "Skill saved": "Skill 已保存",
+  "Save skill": "保存 Skill",
+  Scope: "范围",
+  "Skill disabled": "Skill 已停用",
+  "Skill enabled": "Skill 已启用",
+  Disable: "停用",
+  Enable: "启用",
+  Remove: "移除",
+  "Skill removed": "Skill 已移除",
+  "No skills found.": "没有找到 Skill。",
+  "Add MCP server": "添加 MCP 服务",
+  Server: "服务",
+  Connection: "连接状态",
+  "Discovered tools": "发现的工具",
+  "MCP server enabled": "MCP 服务已启用",
+  "MCP server disabled": "MCP 服务已停用",
+  Connect: "连接",
+  Disconnect: "断开连接",
+  "Test connection": "测试连接",
+  "Connection test completed": "连接测试已完成",
+  "MCP server removed": "MCP 服务已移除",
+  "Remove MCP server?": "确认移除此 MCP 服务？",
+  "Configured by environment": "由环境变量配置",
+  "Connection checks": "连接检查",
+  "not tested": "尚未测试",
+  disabled: "已停用",
+  "Available tools": "可用工具清单",
+  "Tool names and permission metadata only. The public Web page does not execute tools.":
+    "这里只显示工具名称和权限信息，不会执行工具。",
+  "permission unknown": "权限未知",
+  "No paired devices.": "尚无已配对设备。",
+  "Open this page over HTTPS and keep the App authenticated to Core while scanning. The App confirms the server fingerprint.":
+    "请通过 HTTPS 打开此页面，并确保 App 已登录 Core 后再扫码。App 会校验服务器指纹。",
+  "Create five minute pairing QR": "生成 5 分钟有效的配对二维码",
+  "Use the HTTPS Core address to create a pairing invitation.":
+    "请使用 Core 的 HTTPS 地址生成配对邀请。",
+  "Pairing QR ready": "配对二维码已生成",
+  "App pairing QR code": "App 配对二维码",
+  "Relay status": "推送中继状态",
+  Device: "设备",
+  "No categories": "未订阅分类",
+  "Registered with Relay": "已注册到中继服务",
+  "Registration pending": "等待注册",
+  "Test push": "发送测试推送",
+  "Test push queued by Core; device receipt is not confirmed.":
+    "Core 已提交测试推送，尚未确认设备是否收到。",
+  Revoke: "撤销",
+  "Revocation requested": "已请求撤销",
+  "Revoke this device pairing?": "确认撤销此设备配对？",
+  "Device revocation requested": "已提交设备撤销请求",
+  "External connector pairing": "外部连接器配对",
+  "Issue a one time code for the configured HTTPS OAuth issuer.":
+    "为已配置的 HTTPS OAuth 服务签发一次性配对码。",
+  "Issue pairing code": "生成配对码",
+  "OAuth issuer is not configured for this Core instance.":
+    "此 Core 实例尚未配置 OAuth 服务地址。",
+  Connector: "连接器",
+  Scopes: "授权范围",
+  Expires: "过期时间",
+  "One time pairing code issued": "一次性配对码已生成",
+  "No active connector grants.": "暂无有效连接器授权。",
+  "Revoke this connector grant?": "确认撤销此连接器授权？",
+  "Connector revoked": "连接器授权已撤销",
+  "Restart Core now?": "确认立即重启 Core？",
+  Search: "搜索",
+  "No matching items": "没有匹配的项目",
+  "All statuses": "全部状态",
+  "Filter by status": "按状态筛选",
+  Total: "总数",
+  "Request failed": "请求失败",
+  "Operation complete": "操作完成",
+  Skill: "Skill",
+  "With errors": "有错误",
+  Dispatching: "正在派发",
+  "Dispatch failed or skipped": "派发失败或已跳过",
+  Requested: "已提交",
+  "Not run": "尚未运行",
+  "Delete schedule?": "确认删除此任务？",
+  "Search server or tool": "搜索服务或工具",
+  "Search devices": "搜索设备",
+  "Search connectors or scopes": "搜索连接器或授权范围",
+  "Search schedules": "搜索定时任务",
+  "Search skills": "搜索技能",
+  "MCP server added": "MCP 服务已添加",
+  "Server name": "服务名称",
+  "Server URL": "服务地址",
+  Description: "描述",
+  "Tools confirmed read only, one per line": "确认只读的工具名称（每行一项）",
+  "Add server": "添加服务",
+  "Server credentials and environment managed entries are not shown here. Writes still follow Core permissions and approval policy.":
+    "此处不会展示服务凭据或环境变量管理的条目。变更仍受 Core 权限和审批策略约束。",
+  servers: "个服务",
+  tools: "个工具",
+  "Review server availability and the tools Core has discovered.":
+    "查看服务连接状态和 Core 发现的工具。",
+  Configured: "已配置",
+  Online: "在线",
+  Unauthorized: "未授权",
+  Offline: "离线",
+  "No schema": "无工具定义",
+  Failed: "失败",
+  "Not tested": "尚未测试",
+  "Connection test status is unavailable.": "无法读取连接测试状态。",
+  "Core returned an invalid connection test result.":
+    "Core 返回的连接测试结果无效。",
+  "Connection checks unavailable": "连接检查不可用",
+  Checked: "检查时间",
+  "capabilities discovered": "项能力已发现",
+  "No MCP servers configured.": "尚未配置 MCP 服务。",
+  "Add an MCP server to run a connection check.":
+    "添加 MCP 服务后即可执行连接检查。",
+  "No tools discovered yet.": "尚未发现工具。",
+  "Review paired devices and test Core push delivery.":
+    "查看已配对设备并测试 Core 推送。",
+  active: "台有效设备",
+  Revocation: "撤销状态",
+  "Core did not return a pairing invitation": "Core 未返回配对邀请",
+  "Review active OAuth grants and their permission scopes.":
+    "查看有效 OAuth 授权及其权限范围。",
+  "One time pairing code": "一次性配对码",
+  "Could not load skill content": "无法读取 Skill 内容",
+  "Unable to open skill": "无法打开 Skill",
+  "Edit skill instructions and metadata.": "编辑 Skill 的说明和元数据。",
+  "Skill content": "Skill 内容",
+  "Remove skill?": "确认移除此 Skill？",
+  "The Core schedules jobs on this server.": "任务由 Core 在此服务器上调度。",
+};
+
+type LocaleContextValue = {
+  language: AdminLanguage;
+  setLanguage: (language: AdminLanguage) => void;
+  t: (copy: string) => string;
+};
+
+const LocaleContext = createContext<LocaleContextValue | null>(null);
+
+export function AdminLocaleProvider({ children }: { children: ReactNode }) {
+  const [language, setLanguage] = useState<AdminLanguage>(() => {
+    if (typeof window === "undefined") return "zh-CN";
+    return window.localStorage.getItem("thebe-admin-language") === "en-US"
+      ? "en-US"
+      : "zh-CN";
+  });
+
+  useEffect(() => {
+    window.localStorage.setItem("thebe-admin-language", language);
+    document.documentElement.lang = language;
+    document.title =
+      language === "zh-CN"
+        ? "Thebe Agent 管理台"
+        : "Thebe Agent administration";
+  }, [language]);
+
+  const value = useMemo(
+    () => ({
+      language,
+      setLanguage,
+      t: (copy: string) =>
+        language === "zh-CN" ? (chinese[copy] ?? copy) : copy,
+    }),
+    [language]
+  );
+
+  return (
+    <LocaleProvider locale={language === "zh-CN" ? zhCN : enUS}>
+      <LocaleContext.Provider value={value}>{children}</LocaleContext.Provider>
+    </LocaleProvider>
+  );
+}
+
+export function useAdminLocale(): LocaleContextValue {
+  const locale = useContext(LocaleContext);
+  if (!locale)
+    throw new Error("useAdminLocale must be used within its provider");
+  return locale;
+}

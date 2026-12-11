@@ -55,6 +55,11 @@ export function createLineNotificationAdapter(options: {
           },
         }
       );
+      // A repeated X-Line-Retry-Key is answered with 409 and the already-accepted message, so the
+      // earlier attempt delivered this notice; treat the conflict as success, never as a refusal.
+      if (result.kind === "response" && result.response.status === 409) {
+        return { status: "sent" };
+      }
       return classifyHttp(result);
     },
   };
