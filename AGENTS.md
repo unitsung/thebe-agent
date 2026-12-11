@@ -83,7 +83,11 @@ Use `apply_patch` for edits. Preserve existing uncommitted changes. Avoid destru
 
 ## Commits
 
-- Conventional commits (`@commitlint/config-conventional`): a scoped imperative subject (`core: …`, `fix: …`, `chore: …`) and body lines of at most 100 characters. Include concise `- ...` bullets in the commit body and update `CHANGELOG.md` (`## [Unreleased]`) for user-visible features or bug fixes; run `npm run changelog:draft` when cutting a release.
+- Use a scoped, imperative Conventional Commit subject and body lines of at most 100 characters.
+  Describe user-visible features and fixes with concise `- ...` bullets in the commit body.
+- For release notes, run `npm run changelog:draft` and review the generated entries before adding
+  them to `CHANGELOG.md`. Use `-- --since <ref>` when the last changelog commit is outside the
+  intended draft range.
 - One focused change per commit. Do not bundle unrelated features, and never commit another process's uncommitted work.
 - The pre-commit hook runs lint-staged (oxfmt on staged files, oxlint on staged JS/TS), then typecheck, a full lint, and the tests affected by the change. lint-staged re-stages formatted files, which flattens a partial `git add -p`. Split those commits with `git commit --no-verify` and run `npm run typecheck`, `npx vitest run` and `npm run lint` yourself.
 - Follow [the PR workflow](CONTRIBUTING.md#pull-requests) when opening, reviewing, or merging PRs.
