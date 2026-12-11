@@ -15,10 +15,7 @@ import {
   type ServiceAPIOperation,
   type ServiceAPIProvider,
 } from "../capabilities/service-api.ts";
-import {
-  NAVIDROME_WRITE_TOOL_NAMES,
-  redactNavidromeQueueForStorage,
-} from "../capabilities/navidrome.ts";
+import { NAVIDROME_WRITE_TOOL_NAMES } from "../capabilities/navidrome.ts";
 import { hashParameters } from "../../agent/security/audit/audit-log.ts";
 import type {
   RuntimeExport,
@@ -53,18 +50,11 @@ import {
 import {
   CAPABILITY_INVOKE_MODE_BACKGROUND,
   CAPABILITY_INVOKE_MODE_DIRECT,
-  CAPABILITY_INVOKE_TYPE_RESULT,
-  CAPABILITY_INVOKE_TYPE_RUN,
-  CAPABILITY_RUN_STATUS_FAILED,
-  CAPABILITY_RUN_STATUS_RUNNING,
-  CAPABILITY_RUN_STATUS_SUCCEEDED,
-  parseCapabilityResult,
   type CapabilityInvokeInput,
   type CapabilityInvokeResult,
-  type CapabilityRun,
 } from "../capabilities/misc.ts";
 import { createMcpApprovalApi } from "./mcp-approval-service.ts";
-import { createCapabilityRunStore } from "../capabilities/runs.ts";
+import { createCapabilityExecution } from "../capabilities/execution.ts";
 import type { ArtifactStore } from "../artifacts/store.ts";
 import { redactToolOutput } from "../security/redaction.ts";
 import { REMOTE_BASH_OUTPUT_LIMIT } from "../security/session-policies.ts";
@@ -160,64 +150,15 @@ export function createControlApi(
       taskArtifactFlights.delete(key);
     }
   }
-  const capabilityRuns = new Map<string, CapabilityRun>();
-  const capabilityRunListeners = new Map<
-    string,
-    Set<(run: CapabilityRun) => void>
-  >();
-  const capabilityRunStore = createCapabilityRunStore({
-    dir: options.agentStoreDir
-      ? join(options.agentStoreDir, "capability-runs")
-      : undefined,
-    now,
-    ownerId: randomUUID(),
-  });
-  let capabilityRunsLoaded = false;
-  let capabilityRunsLoadPromise: Promise<void> | undefined;
-
-  async function ensureCapabilityRunsLoaded(): Promise<void> {
-    if (capabilityRunsLoaded) return;
-    capabilityRunsLoadPromise ??= (async () => {
-      for (const run of await capabilityRunStore.list()) {
-        capabilityRuns.set(run.runId, run);
-      }
-      capabilityRunsLoaded = true;
-    })();
-    await capabilityRunsLoadPromise;
-  }
-
-  async function updateCapabilityRun(
-    runId: string,
-    patch: Partial<
-      Pick<
-        CapabilityRun,
-        "status" | "finishedAt" | "result" | "error" | "artifactId"
-      >
-    >
-  ): Promise<void> {
-    const current = capabilityRuns.get(runId);
-    if (!current) return;
-    const updated: CapabilityRun = {
-      ...current,
-      ...patch,
-      updatedAt: now().toISOString(),
-    };
-    await capabilityRunStore.save(updated);
-    capabilityRuns.set(runId, updated);
-    notifyCapabilityRun(updated);
-  }
-
-  function notifyCapabilityRun(run: CapabilityRun): void {
-    const listeners = capabilityRunListeners.get(run.runId);
-    if (!listeners) return;
-    for (const listener of listeners) {
-      try {
-        listener({ ...run });
-      } catch {
-        // A disconnected product client must not affect run persistence.
-      }
-    }
-  }
+  const { startCapabilityRun, invokeCapabilityDirect, ...capabilityRuns } =
+    createCapabilityExecution({
+      dir: options.agentStoreDir
+        ? join(options.agentStoreDir, "capability-runs")
+        : undefined,
+      now,
+      artifactStore,
+      invokeTool,
+    });
 
   async function invokeTool(name: string, args: unknown): Promise<string> {
     return (await invokeToolDetailed(name, args)).text;
@@ -1013,138 +954,19 @@ export function createControlApi(
             "invalid_body"
           );
         }
-        const runId = randomUUID();
-        const createdAt = now().toISOString();
-        const run: CapabilityRun = {
-          runId,
-          capabilityId: capability.id,
-          status: CAPABILITY_RUN_STATUS_RUNNING,
-          createdAt,
-          updatedAt: createdAt,
-          resource: input.resource,
-        };
-        await ensureCapabilityRunsLoaded();
-        capabilityRuns.set(runId, run);
-        try {
-          await capabilityRunStore.save(run);
-        } catch (error) {
-          capabilityRuns.delete(runId);
-          throw error;
-        }
-        notifyCapabilityRun(run);
-        void (async () => {
-          try {
-            const text = await invokeTool(capability.id, invocationArgs);
-            const result = parseCapabilityResult(text);
-            const artifact = artifactStore
-              ? await artifactStore.create({
-                  kind: "report",
-                  title: `Capability report: ${capability.id}`,
-                  runId,
-                  resource: resourceRef(input.resource),
-                  contentType: "application/json",
-                  content: JSON.stringify({
-                    version: 1,
-                    runId,
-                    capabilityId: capability.id,
-                    result,
-                  }),
-                })
-              : undefined;
-            await updateCapabilityRun(runId, {
-              status: CAPABILITY_RUN_STATUS_SUCCEEDED,
-              result,
-              artifactId: artifact?.artifactId,
-              finishedAt: now().toISOString(),
-            });
-          } catch (error) {
-            const errorMessage = redactToolOutput(
-              error instanceof Error ? error.message : String(error)
-            );
-            let artifactId: string | undefined;
-            try {
-              const artifact = artifactStore
-                ? await artifactStore.create({
-                    kind: "report",
-                    title: `Capability report: ${capability.id}`,
-                    runId,
-                    resource: resourceRef(input.resource),
-                    contentType: "application/json",
-                    content: JSON.stringify({
-                      version: 1,
-                      runId,
-                      capabilityId: capability.id,
-                      status: CAPABILITY_RUN_STATUS_FAILED,
-                      error: errorMessage,
-                    }),
-                  })
-                : undefined;
-              artifactId = artifact?.artifactId;
-            } catch {
-              // A report persistence failure must not hide the failed run.
-            }
-            await updateCapabilityRun(runId, {
-              status: CAPABILITY_RUN_STATUS_FAILED,
-              error: errorMessage,
-              artifactId,
-              finishedAt: now().toISOString(),
-            }).catch(() => {});
-          }
-        })();
-        return { type: CAPABILITY_INVOKE_TYPE_RUN, runId };
+        return startCapabilityRun(
+          capability.id,
+          invocationArgs,
+          input.resource
+        );
       }
-      const text = await invokeTool(capability.id, invocationArgs);
-      const result = parseCapabilityResult(text);
-      const artifactResult =
-        capability.id === "navidrome_queue"
-          ? redactNavidromeQueueForStorage(result)
-          : result;
-      const artifact = artifactStore
-        ? await artifactStore.create({
-            kind: "report",
-            title: `Capability report: ${capability.id}`,
-            resource: resourceRef(input.resource),
-            contentType: "application/json",
-            content: JSON.stringify({
-              version: 1,
-              capabilityId: capability.id,
-              result: artifactResult,
-            }),
-          })
-        : undefined;
-      return {
-        type: CAPABILITY_INVOKE_TYPE_RESULT,
-        result,
-        artifactId: artifact?.artifactId,
-      };
+      return invokeCapabilityDirect(
+        capability.id,
+        invocationArgs,
+        input.resource
+      );
     },
-    async getCapabilityRun(runId: string): Promise<CapabilityRun | undefined> {
-      await ensureCapabilityRunsLoaded();
-      const run = capabilityRuns.get(runId);
-      return run ? { ...run } : undefined;
-    },
-    async listCapabilityRuns(): Promise<CapabilityRun[]> {
-      await ensureCapabilityRunsLoaded();
-      return [...capabilityRuns.values()]
-        .sort((left, right) => {
-          const a = left.updatedAt ?? left.createdAt;
-          const b = right.updatedAt ?? right.createdAt;
-          return a < b ? 1 : a > b ? -1 : 0;
-        })
-        .map((run) => ({ ...run }));
-    },
-    subscribeCapabilityRun(
-      runId: string,
-      listener: (run: CapabilityRun) => void
-    ): () => void {
-      const listeners = capabilityRunListeners.get(runId) ?? new Set();
-      listeners.add(listener);
-      capabilityRunListeners.set(runId, listeners);
-      return () => {
-        listeners.delete(listener);
-        if (listeners.size === 0) capabilityRunListeners.delete(runId);
-      };
-    },
+    ...capabilityRuns,
     async getContext(thebeSessionId: string): Promise<ThebeSessionContext> {
       const opened = await openSession(thebeSessionId);
       return opened.session.getContextUsage();
@@ -1392,21 +1214,6 @@ function asTicketToolName(name: string): TicketToolName | undefined {
   return (TICKET_TOOL_NAMES as readonly string[]).includes(name)
     ? (name as TicketToolName)
     : undefined;
-}
-
-function resourceRef(
-  resource: Record<string, unknown> | undefined
-): { kind: string; id: string } | undefined {
-  if (
-    !resource ||
-    typeof resource.kind !== "string" ||
-    typeof resource.id !== "string" ||
-    !resource.kind.trim() ||
-    !resource.id.trim()
-  ) {
-    return undefined;
-  }
-  return { kind: resource.kind, id: resource.id };
 }
 
 /** A stand-in capability so per-operation ids share the one direct-invoke path. */
