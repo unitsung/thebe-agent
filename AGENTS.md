@@ -62,8 +62,9 @@ Keep the Lite Admin shell in `web/admin/main.tsx`, feature pages in
 Put Lite Admin unit tests in `web/tests/`. Keep HTTP serving tests with the
 HTTP delivery code and client compatibility tests under `src/testing/web-compat/`.
 
-Branch from `dev` for development and target it when merging day to day changes.
-`main` holds the shared baseline until the project resumes releases.
+Use `dev` for day-to-day development. Maintainers can push tested, signed-off
+commits directly, and CI runs after the push. Merge changes into `main` through
+the protected pull request workflow.
 
 ## Runtime and safety invariants
 
