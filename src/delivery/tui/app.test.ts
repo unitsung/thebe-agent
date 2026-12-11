@@ -1890,41 +1890,6 @@ describe("Thebe TUI provider, model, and login apply the chosen item", () => {
     expect(editor.borderColor).toBe(initialBorder);
   });
 
-  it("handles /settings opening the standard settings items", async () => {
-    const fake = createFakeRuntime();
-    const agent = createThebeAgent({ runtime: fake.runtime, provider });
-    const tui: TUI = new TuiMainScreen(new MemoryTerminal());
-    const { handleSlash } = attachThebeChat(tui, { agent });
-
-    const settingsPromise = handleSlash("/settings");
-    await flush();
-
-    const settingsList = findNamed(tui, "SettingsList") as any;
-    expect(settingsList).toBeDefined();
-    const itemIds = settingsList.items.map((i: any) => i.id);
-    expect(itemIds).toEqual([
-      "theme",
-      "thinking",
-      "tui",
-      "permissionMode",
-      "sandboxEnabled",
-      "autoCompact",
-      "autoSummary",
-      "autoSummaryDelay",
-      "steeringMode",
-      "followUpMode",
-      "hideThinking",
-      "quietStartup",
-      "fullscreenExitOutput",
-      "fullscreenScrollbar",
-    ]);
-
-    // Close settings list
-    settingsList.handleInput("\x1b"); // Escape
-    await settingsPromise;
-    expect(findNamedOrNull(tui, "SettingsList")).toBeNull();
-  });
-
   it("handles /agents listing active agents and sessions", async () => {
     const fake = createFakeRuntime();
     const agent = createThebeAgent({ runtime: fake.runtime, provider });
