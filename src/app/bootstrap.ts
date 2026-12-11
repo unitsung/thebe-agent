@@ -395,7 +395,7 @@ export async function bootstrapThebe(
             ? { environmentId: arcaneEnvironmentId }
             : {}),
         })
-      : (dockerEngineProvider ?? stubProvider());
+      : (dockerEngineProvider ?? unconfiguredContainerProvider());
   // Storage is re-read on every file tool call; environment variables remain a
   // fallback only until config.json gains a storage section.
   const storage = new StorageRegistry();
@@ -490,15 +490,10 @@ export async function bootstrapThebe(
     settings.apply = applyRuntime;
     const bundleEnv = buildEffectiveIntegrationsEnv(process.env);
     const bundleReleaseSearch = createProwlarrSearchProviderFromEnv(bundleEnv);
-    const sourcesCfg = loadSourcesConfig(configDir, process.env);
-    const effectiveSources =
-      parseSources(process.env) ??
-      (sourcesCfg.sources.containerHealth ||
-      sourcesCfg.sources.downloadCompleted
-        ? sourcesCfg.sources
-        : undefined);
-    const effectiveEvalMaxPerHour =
-      parseEvalMaxPerHour(process.env) ?? sourcesCfg.evalMaxPerHour;
+    const { sources, evalMaxPerHour } = loadSourcesConfig(
+      configDir,
+      process.env
+    );
     const app = createThebeApp({
       runtime: built.runtime,
       provider,
@@ -532,7 +527,9 @@ export async function bootstrapThebe(
       mcpCallerActive: async (name, fingerprint, scopes) => {
         if (!fingerprint) return false;
         if (fingerprint.startsWith("oauth:")) {
-          return !!(await oauth?.provider.AccessToken.find(fingerprint.slice(6)));
+          return !!(await oauth?.provider.AccessToken.find(
+            fingerprint.slice(6)
+          ));
         }
         const fingerprintOf = (value: string) =>
           createHash("sha256").update(value).digest("hex");
@@ -545,7 +542,8 @@ export async function bootstrapThebe(
           try {
             token = readFileSync(tokenFilePath(configDir), "utf8").trim();
           } catch (error) {
-            if ((error as NodeJS.ErrnoException).code !== "ENOENT") return false;
+            if ((error as NodeJS.ErrnoException).code !== "ENOENT")
+              return false;
             // Match the verifier fallback for an initially unwritable token file.
             token = tokenResolution.path ? undefined : tokenResolution.token;
           }
@@ -562,20 +560,24 @@ export async function bootstrapThebe(
         const expected = [...scopes].sort();
         return (
           activeScopes.length === expected.length &&
-          activeScopes.map((scope) => scope as string).sort().every(
-            (scope, index) => scope === expected[index]
-          )
+          activeScopes
+            .map((scope) => scope as string)
+            .sort()
+            .every((scope, index) => scope === expected[index])
         );
       },
       agentStoreDir,
-      sources: effectiveSources,
+      sources:
+        sources.containerHealth || sources.downloadCompleted
+          ? sources
+          : undefined,
       sourceAdapters: eventIntegrations.map(
         (integration) => integration.source
       ),
       channelAdapters: eventIntegrations.map(
         (integration) => integration.channel
       ),
-      evalMaxPerHour: effectiveEvalMaxPerHour,
+      evalMaxPerHour,
       dailyBackgroundTokenBudget: parseDailyBackgroundTokenBudget(process.env),
       maxProactiveWords: parseMaxProactiveWords(process.env),
       dailyBackgroundTokenBudgetThresholds:
@@ -777,28 +779,17 @@ function failEnv(message: string, fromDir: string): never {
   process.exit(1);
 }
 
-function stubProvider(): ContainerInfoProvider {
-  const notConfigured =
-    "No container provider is configured (set ARCANE_BASE_URL/ARCANE_API_KEY, or THEBE_DOCKER_PROXY_URL for the Docker Engine API)";
+function unconfiguredContainerProvider(): ContainerInfoProvider {
+  async function unavailable(): Promise<never> {
+    throw new Error(
+      "No container provider is configured (set ARCANE_BASE_URL/ARCANE_API_KEY, or THEBE_DOCKER_PROXY_URL for the Docker Engine API)"
+    );
+  }
   return {
-    async listContainers() {
-      return [];
-    },
-    async inspectContainer() {
-      throw new Error(notConfigured);
-    },
-    async getContainerLogs() {
-      throw new Error(notConfigured);
-    },
-    async getStatusSummary() {
-      return {
-        totalContainers: 0,
-        runningContainers: 0,
-        pausedContainers: 0,
-        exitedContainers: 0,
-        lastUpdated: Date.now(),
-      };
-    },
+    listContainers: unavailable,
+    inspectContainer: unavailable,
+    getContainerLogs: unavailable,
+    getStatusSummary: unavailable,
   };
 }
 
@@ -822,46 +813,6 @@ function readPackageVersion(fromDir: string): string {
     dir = parent;
   }
   return "0.1.0";
-}
-
-/**
- * `THEBE_SOURCES` is a comma list of the Sources Core watches: `container-health`,
- * `download-completed`. Unset or empty means none, so nothing is read in the background.
- * `THEBE_SOURCE_INTERVAL_MS` sets the poll interval.
- */
-export function parseSources(env: NodeJS.ProcessEnv):
-  | {
-      containerHealth: boolean;
-      downloadCompleted: boolean;
-      intervalMs?: number;
-    }
-  | undefined {
-  const names = (env.THEBE_SOURCES ?? "")
-    .split(",")
-    .map((name) => name.trim().toLowerCase())
-    .filter(Boolean);
-  if (names.length === 0) return undefined;
-  const interval = Number(env.THEBE_SOURCE_INTERVAL_MS);
-  return {
-    containerHealth: names.includes("container-health"),
-    downloadCompleted: names.includes("download-completed"),
-    ...(Number.isFinite(interval) && interval >= 1000
-      ? { intervalMs: interval }
-      : {}),
-  };
-}
-
-/**
- * `THEBE_EVAL_MAX_PER_HOUR`: how many times an hour Eval may ask the model. Unset or not a whole number
- * of at least 0 keeps Core's default (60); `0` turns the limit off.
- */
-export function parseEvalMaxPerHour(
-  env: NodeJS.ProcessEnv
-): number | undefined {
-  const raw = env.THEBE_EVAL_MAX_PER_HOUR?.trim();
-  if (!raw) return undefined;
-  const value = Number(raw);
-  return Number.isInteger(value) && value >= 0 ? value : undefined;
 }
 
 /**
