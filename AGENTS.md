@@ -59,8 +59,8 @@ usable touch controls when changing an admin workflow.
 
 Keep the Lite Admin shell in `web/admin/main.tsx`, feature pages in
 `web/admin/pages/`, and shared API, locale, and types in `web/admin/shared/`.
-Put Lite Admin unit tests in `web/tests/`. Keep HTTP serving tests with the
-HTTP delivery code and client compatibility tests under `src/testing/web-compat/`.
+Put Lite Admin unit tests in `web/tests/`. Keep HTTP serving and client
+contract tests with the HTTP delivery code.
 
 Use `dev` for day-to-day development. Maintainers can push tested, signed-off
 commits directly, and CI runs after the push. Merge changes into `main` through
