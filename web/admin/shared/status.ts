@@ -1,9 +1,12 @@
-import { errorMessage, list } from "./api.ts";
+import { errorMessage } from "./api.ts";
 import type {
   AdminApi,
   Device,
   Json,
+  MachineService,
   McpServer,
+  McpTool,
+  PushIdentity,
   Schedule,
   Skill,
 } from "./types.ts";
@@ -18,13 +21,21 @@ export async function loadAdminStatus(apiCall: AdminApi) {
     health.capabilities.includes("mcp-oauth");
   const errors: string[] = [];
 
-  async function load(path: string) {
+  async function load<T>(path: string, read: (data: Json) => T) {
     try {
-      return await apiCall(path);
+      return read(await apiCall(path));
     } catch (reason) {
       errors.push(`${path} · ${errorMessage(reason)}`);
       return null;
     }
+  }
+
+  function loadList<T>(path: string, key: string) {
+    return load(path, (data) => {
+      const rows = data[key];
+      if (!Array.isArray(rows)) throw new Error(`Core did not return ${key}`);
+      return rows as T[];
+    });
   }
 
   const [
@@ -33,30 +44,36 @@ export async function loadAdminStatus(apiCall: AdminApi) {
     schedules,
     servers,
     tools,
+    machineServices,
     devices,
     pushIdentity,
     oauth,
   ] = await Promise.all([
-    load("/v1/settings/security"),
-    load("/v1/skills"),
-    load("/v1/schedules"),
-    load("/v1/extensions/mcp/servers"),
-    load("/v1/extensions/mcp/tools"),
-    load("/v1/push/devices"),
-    load("/v1/push/identity"),
-    oauthEnabled ? load("/v1/oauth/connections") : null,
+    load("/v1/settings/security", (data) => data),
+    loadList<Skill>("/v1/skills", "skills"),
+    loadList<Schedule>("/v1/schedules", "schedules"),
+    loadList<McpServer>("/v1/extensions/mcp/servers", "servers"),
+    loadList<McpTool>("/v1/extensions/mcp/tools", "tools"),
+    loadList<MachineService>("/v1/machines/services", "services"),
+    loadList<Device>("/v1/push/devices", "devices"),
+    load<PushIdentity>("/v1/push/identity", (data) => ({
+      invitationsAvailable: data.invitationsAvailable === true,
+      testAvailable: data.testPushAvailable === true,
+    })),
+    oauthEnabled ? loadList<Json>("/v1/oauth/connections", "connections") : null,
   ]);
   return {
     version: { ...health, ...system },
     security,
-    skills: skills && list<Skill>(skills, "skills"),
-    schedules: schedules && list<Schedule>(schedules, "schedules"),
-    servers: servers && list<McpServer>(servers, "servers"),
-    tools: tools && list<Json>(tools, "tools"),
-    devices: devices && list<Device>(devices, "devices"),
-    invitationsAvailable: pushIdentity?.invitationsAvailable === true,
+    skills,
+    schedules,
+    servers,
+    tools,
+    machineServices,
+    devices,
+    pushIdentity,
     oauthEnabled,
-    connections: oauth && list<Json>(oauth, "connections"),
+    connections: oauth,
     errors,
   };
 }

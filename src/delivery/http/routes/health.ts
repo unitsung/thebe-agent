@@ -38,13 +38,18 @@ export async function handleHealthEventsCompatibility(
   }
   if (request.method === "GET" && path === "/v1/push/identity") {
     const { pushIdentity } = context;
+    const invitationsAvailable =
+      pushIdentity?.signPairingChallenge &&
+      pushIdentity.invitations &&
+      URL.parse(pushIdentity.relayUrl)?.protocol === "https:";
     return json({
       ok: true,
       available: pushIdentity !== undefined,
       publicKey: pushIdentity?.publicKey ?? null,
       relayUrl: pushIdentity?.relayUrl ?? null,
       ...(pushIdentity?.signPairingChallenge ? { pairingRequired: true } : {}),
-      ...(pushIdentity?.invitations ? { invitationsAvailable: true } : {}),
+      ...(invitationsAvailable ? { invitationsAvailable: true } : {}),
+      ...(context.pushOutbox?.sendTest ? { testPushAvailable: true } : {}),
     });
   }
   if (

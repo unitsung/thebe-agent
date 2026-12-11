@@ -12,8 +12,9 @@ page session. The page exposes these sections:
   Built-in and protected skills stay read-only.
 - **MCP** adds and manages remote MCP servers, checks connections, and lists
   tool names and permission metadata. The page does not run tools.
-- **App push** creates a five-minute pairing QR code over HTTPS, tests paired
-  devices, and requests device revocation.
+- **App push** creates a five-minute pairing QR code when Core and its pairing
+  relay use HTTPS, tests paired devices when Core offers test delivery, and
+  requests device revocation.
 - **Connectors** issues OAuth pairing codes and reviews or revokes connector
   grants.
 
