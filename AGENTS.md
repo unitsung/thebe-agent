@@ -4,7 +4,7 @@
 
 Build and maintain Thebe Agent: a terminal-first coding and homelab agent whose conversation loop is supplied by the runtime behind the `AgentRuntime` interface. Deliver the requested behavior completely, preserve unrelated user work, and leave the tree easier to understand than you found it.
 
-`CONTEXT.md` is the authoritative vocabulary and architecture reference. Read it before changing an unfamiliar subsystem. Read the relevant document in `docs/` before changing configuration, sessions, summaries, security, MCP, skills, or subagents.
+`CONTEXT.md` records domain vocabulary and architecture decisions. Read it before changing an unfamiliar subsystem. Read the relevant document in `docs/` before changing configuration, sessions, summaries, security, MCP, skills, or subagents.
 
 For client-facing runtime/API work, read **`docs/CORE-PRODUCT-HTTP.md`** for shipped routes and non-goals before starting a new product capability.
 
@@ -30,6 +30,25 @@ Always use Context7 when library/API documentation, code generation, setup, or c
 - `src/testing/` contains test-only Adapters.
 
 Keep entry points thin. Put related implementation and its test in the same feature folder. Prefer moving dead or duplicated code into one authoritative module over adding a compatibility layer with no callers.
+
+## Let the code express intent
+
+- Name directories for the features they own, files for their responsibilities, and functions for
+  the actions they perform. Put code that changes for the same reason together. Keep entry points
+  focused on startup, protocol translation, and wiring.
+- Define valid inputs, states, and results in the TypeScript module that owns the rule. Validate
+  HTTP bodies, configuration, persisted records, and external responses at their boundaries.
+  Narrow untrusted values before passing them into the domain. Put rules used by multiple entry
+  points in a shared implementation owned by the feature.
+- Encode defaults, precedence, state transitions, and errors in the code that runs. Distinguish
+  empty results, unavailable configuration, and failed operations when callers act differently.
+  Verify observable behavior through the same entry points production callers use.
+- Clarify intent first through names, types, and module structure. Use comments for reasons a
+  reader cannot infer from the code, such as an external protocol requirement, a compatibility
+  constraint, or an ordering dependency. Update or remove those comments when the reason changes.
+- When a description, test, and implementation disagree, trace the normal entry point and verify
+  the behavior. Resolve the discrepancy against the confirmed product requirement and existing
+  caller contract, then align the implementation, tests, and any relevant documentation.
 
 ## Web Admin
 
