@@ -108,6 +108,15 @@ describe("resident main Session", () => {
     await second.resident.enqueue([one, two]);
     await second.resident.pollOnce();
     expect(second.prompts).toEqual([]);
+
+    const next = { ...one, id: "6".repeat(32) };
+    second.rows.set(next.id, next);
+    await second.resident.enqueue([one, next, two]);
+    await second.resident.pollOnce();
+    expect(second.prompts).toHaveLength(1);
+    expect(second.prompts[0]).toContain(next.id);
+    expect(second.prompts[0]).not.toContain(one.id);
+    expect(second.prompts[0]).not.toContain(two.id);
     await second.resident.stop();
   });
 
@@ -131,6 +140,9 @@ describe("resident main Session", () => {
     await second.resident.pollOnce();
     expect(second.prompts).toHaveLength(1);
     expect(second.prompts[0]).toContain(row.id);
+    await second.resident.enqueue([row]);
+    await second.resident.pollOnce();
+    expect(second.prompts).toHaveLength(1);
     await second.resident.stop();
   });
 
@@ -150,12 +162,17 @@ describe("resident main Session", () => {
     state.rows.set(row.id, row);
     await state.resident.enqueue([row]);
     await state.resident.pollOnce();
+    await state.resident.enqueue([row]);
+    await state.resident.pollOnce();
     expect(state.prompts).toEqual([]);
 
     state.setExhausted(false);
     await state.resident.pollOnce();
     expect(state.prompts).toHaveLength(1);
-    expect(state.prompts[0]).toContain(row.id);
+    expect(state.prompts[0]?.match(new RegExp(row.id, "g"))).toEqual([row.id]);
+    await state.resident.enqueue([row]);
+    await state.resident.pollOnce();
+    expect(state.prompts).toHaveLength(1);
     await state.resident.stop();
   });
 
