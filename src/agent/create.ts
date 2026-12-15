@@ -499,7 +499,10 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
     );
   }
 
+  let ticketRecovery: Promise<void> = Promise.resolve();
+
   async function dispatchTriggers(triggers: readonly Trigger[]): Promise<void> {
+    await ticketRecovery.catch(() => {});
     await correlationStore.record(triggers);
     const unattached: Trigger[] = [];
     const explicit: Trigger[] = [];
@@ -563,6 +566,7 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
   });
   async function recoverSourceTriggers(): Promise<void> {
     if (enabledSources.length === 0) return;
+    await ticketRecovery.catch(() => {});
     const rows = await triggerStore.list();
     await correlationStore.record(rows);
     const unattached: Trigger[] = [];
@@ -617,7 +621,7 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
     now: ctx.now,
     ready: () => ticketRecovery,
   });
-  const ticketRecovery = recoverTicketExecution({
+  ticketRecovery = recoverTicketExecution({
     tickets: ticketStore,
     pipeline: ctx.pipelineBook,
     goals,

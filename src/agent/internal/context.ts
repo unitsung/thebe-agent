@@ -436,6 +436,18 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
         book: pipelineBook,
         intervalMs: PIPELINE_ADVANCE_INTERVAL_MS,
         isQuiesced: () => options.runtime.isQuiesced(),
+        onError: (error) =>
+          void audit
+            ?.append({
+              method: "pipeline.advancer_error",
+              parameterHash: hashParameters({
+                message: error instanceof Error ? error.message : String(error),
+              }),
+              responseBytes: 0,
+              budgetConsumed: 0,
+              redactionFired: false,
+            })
+            .catch(() => {}),
       })
     : undefined;
 
