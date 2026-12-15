@@ -1011,7 +1011,8 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
     eventSessionId = explicitSessionId,
     sessionPolicy = policy,
     sessionCallerId = callerId,
-    sessionStop?: () => void | Promise<void>
+    sessionStop?: () => void | Promise<void>,
+    forceTools = false
   ) {
     const decoration = explicitSessionId
       ? decorateSessionOptions?.(explicitSessionId)
@@ -1022,6 +1023,7 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
     const effectiveBuiltinTools = sessionBuiltinTools ?? builtinTools;
     const usesIsolatedTools = decoration !== undefined;
     const isChatOnly =
+      !forceTools &&
       effectiveBuiltinTools.length === 0 &&
       (decoration?.customTools.length ?? 0) === 0;
     const homeTools = isChatOnly
@@ -1047,7 +1049,7 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
       explicitSessionId ?? getActive()?.meta.thebeSessionId;
     return {
       model: sessionModel ?? options.model,
-      ...(!isChatOnly && !usesIsolatedTools && sessionCallerId === callerId
+      ...(!isChatOnly && !usesIsolatedTools
         ? (() => {
             const runtimeMcp = createRuntimeMcpOptions(mcp, {
               policy: sessionPolicy,
