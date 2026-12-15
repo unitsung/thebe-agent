@@ -35,7 +35,7 @@ import {
   mandateAllows,
   revalidateMandate,
 } from "./tickets/mandate.ts";
-import { httpError } from "./types.ts";
+import { httpError, type GoalRun } from "./types.ts";
 import { createActivityStore } from "./activity/store.ts";
 import { createDiagnosisApi } from "./diagnosis/service.ts";
 import { createGoalApi } from "./goals/service.ts";
@@ -82,10 +82,16 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
     reportInbox,
     backgroundBudget
   );
+  let checkTicketActive:
+    | ((ticket: Ticket) => Promise<boolean> | boolean)
+    | undefined;
+  let syncGoalTicket: ((run: GoalRun) => Promise<void>) | undefined;
+  let recordScheduledGoal: ((run: GoalRun) => Promise<void>) | undefined;
   const ticketStore = createTicketStore({
     dir: options.agentStoreDir
       ? join(options.agentStoreDir, "tickets")
       : undefined,
+    isActive: (ticket) => checkTicketActive?.(ticket) ?? false,
   });
   const channelNotifier = createTicketChannelNotifier({
     tickets: ticketStore,
@@ -180,6 +186,7 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
         void channelNotifier.flush().catch(() => {});
       }
     },
+    onGoalPersisted: (run) => syncGoalTicket?.(run),
     onNeedsPerson: async (notice) => {
       if (options.onGoalNeedsPerson) {
         // The app-level notification layer owns both the owner targets and the Ticket's channels.
@@ -231,6 +238,7 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
       : undefined,
     now: ctx.now,
     goals: { ...sessions, ...goals },
+    onGoalStarted: (run) => recordScheduledGoal?.(run),
     checkWritable: ctx.checkNotQuiesced,
     isQuiesced: () => options.runtime.isQuiesced(),
     backgroundBudget,
@@ -621,6 +629,15 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
     now: ctx.now,
     ready: () => ticketRecovery,
   });
+  checkTicketActive = (ticket) => {
+    const latest = ticket.assignments.at(-1);
+    if (!latest || latest.state !== "ended") return true;
+    return isTicketLive(ticket);
+  };
+  syncGoalTicket = (run) => ticketControl.syncGoal(run);
+  recordScheduledGoal = async (run) => {
+    await ticketControl.recordGoal(run, { requester: "schedule" });
+  };
   ticketRecovery = recoverTicketExecution({
     tickets: ticketStore,
     pipeline: ctx.pipelineBook,

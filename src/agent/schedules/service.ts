@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { httpError } from "../types.ts";
 import { redactToolOutput } from "../security/redaction.ts";
 import type { ThebeAgent } from "../interface.ts";
+import type { GoalRun } from "../types.ts";
 import type { GoalSchedule, GoalScheduleInput } from "./types.ts";
 import { isValidTimeZone, nextCronRun, parseCron } from "./cron.ts";
 import type { BackgroundBudgetService } from "../usage/budget.ts";
@@ -16,6 +17,10 @@ export function createScheduleApi(options: {
   dir?: string;
   now: () => Date;
   goals: GoalPort;
+  onGoalStarted?: (
+    run: GoalRun,
+    schedule: GoalSchedule
+  ) => Promise<void> | void;
   checkWritable: () => void;
   isQuiesced: () => boolean;
   backgroundBudget?: Pick<BackgroundBudgetService, "exhausted">;
@@ -144,7 +149,7 @@ export function createScheduleApi(options: {
       });
       reserved.lastSessionId = session.thebeSessionId;
       await save({ ...reserved });
-      await options.goals.startGoal({
+      const run = await options.goals.startGoal({
         thebeSessionId: session.thebeSessionId,
         goal: row.goal,
         criteria: row.criteria,
@@ -153,6 +158,7 @@ export function createScheduleApi(options: {
         ...(row.allowAsk ? { allowAsk: true } : {}),
         ...(row.reviewBeforeDone ? { reviewBeforeDone: true } : {}),
       });
+      await options.onGoalStarted?.(run, reserved);
       await save({ ...reserved, dispatching: false });
     } catch (error) {
       await save({

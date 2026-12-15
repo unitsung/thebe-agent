@@ -252,13 +252,22 @@ export function createTicketControlApi(options: {
     };
   }
 
-  async function reconcileAssignment(
+  type AssignmentPatch = {
+    state?: AssignmentState;
+    executorId?: string;
+    startedAt?: string;
+    endedAt?: string;
+    endedReason?: string;
+    report?: AssignmentReport;
+  };
+
+  function computeAssignmentPatch(
     ticket: Ticket,
     assignment: Assignment,
     goal: GoalRun | undefined,
     retryStarted = false
-  ): Promise<Ticket> {
-    if (!goal) return ticket;
+  ): AssignmentPatch | undefined {
+    if (!goal) return undefined;
     const state = assignmentStateFromGoal(goal);
     const endedReason = goal.status === "cancelled" ? "stopped" : goal.status;
     if (assignment.state === "ended") {
@@ -271,15 +280,8 @@ export function createTicketControlApi(options: {
         !assignment.endedAt ||
         assignment.endedAt !== (goal.finishedAt ?? goal.updatedAt)
       )
-        return ticket;
-      const updated = await options.store.updateAssignment(
-        ticket.id,
-        assignment.id,
-        {
-          report: terminalReport(goal, assignment.endedAt),
-        }
-      );
-      return updated?.ticket ?? ticket;
+        return undefined;
+      return { report: terminalReport(goal, assignment.endedAt) };
     }
     if (
       assignment.state === "pending" &&
@@ -291,17 +293,12 @@ export function createTicketControlApi(options: {
         state === "ended" &&
         previous?.report?.at === (goal.finishedAt ?? goal.updatedAt)
       ) {
-        if (restartFlights.has(ticket.id)) return ticket;
-        const updated = await options.store.updateAssignment(
-          ticket.id,
-          assignment.id,
-          {
-            state: "ended",
-            endedReason: "retry_interrupted",
-            endedAt: options.now().toISOString(),
-          }
-        );
-        return updated?.ticket ?? ticket;
+        if (restartFlights.has(ticket.id)) return undefined;
+        return {
+          state: "ended",
+          endedReason: "retry_interrupted",
+          endedAt: options.now().toISOString(),
+        };
       }
     }
     const startedAt = assignment.startedAt ?? assignment.createdAt;
@@ -315,39 +312,23 @@ export function createTicketControlApi(options: {
       assignment.startedAt === startedAt &&
       assignment.endedAt === endedAt
     ) {
-      return ticket;
+      return undefined;
     }
-    const updated = await options.store.updateAssignment(
-      ticket.id,
-      assignment.id,
-      {
-        state,
-        executorId: goal.thebeSessionId,
-        ...(startedAt ? { startedAt } : {}),
-        ...(endedAt
-          ? { endedAt, endedReason, report: terminalReport(goal, endedAt) }
-          : {}),
-      }
-    );
-    return updated?.ticket ?? ticket;
+    return {
+      state,
+      executorId: goal.thebeSessionId,
+      ...(startedAt ? { startedAt } : {}),
+      ...(endedAt
+        ? { endedAt, endedReason, report: terminalReport(goal, endedAt) }
+        : {}),
+    };
   }
 
-  /**
-   * A Ticket persisted before Assignments existed gets one from its legacy Goal. The backfill is
-   * idempotent and happens before any read or control, so callers never see an unassigned Ticket
-   * that actually has work.
-   */
-  async function ensureAssignmentFor(
-    ticket: Ticket,
-    goal: GoalRun | undefined
-  ): Promise<Ticket> {
-    const current = latestAssignment(ticket);
-    if (current) return reconcileAssignment(ticket, current, goal);
-    if (!ticket.links.legacyGoalId) return ticket;
+  function initialAssignmentInput(ticket: Ticket, goal: GoalRun | undefined) {
     const state = assignmentStateFromGoal(goal);
     const at = goal?.createdAt ?? ticket.createdAt;
-    const ensured = await options.store.ensureAssignment(ticket.id, {
-      executorId: ticket.links.legacyGoalId,
+    return {
+      executorId: ticket.links.legacyGoalId!,
       at,
       state,
       ...(state === "pending" ? {} : { startedAt: at }),
@@ -368,7 +349,85 @@ export function createTicketControlApi(options: {
               : {}),
           }
         : {}),
-    });
+    };
+  }
+
+  function projectTicketForView(
+    ticket: Ticket,
+    goal: GoalRun | undefined
+  ): Ticket {
+    let projected = ticket;
+    let current = latestAssignment(projected);
+    if (!current) {
+      if (!projected.links.legacyGoalId) return projected;
+      const spec = initialAssignmentInput(projected, goal);
+      const initial: Assignment = {
+        id: key("assignment", projected.id, "0"),
+        state: spec.state,
+        executorId: spec.executorId,
+        createdAt: spec.at,
+        ...(spec.startedAt ? { startedAt: spec.startedAt } : {}),
+        ...(spec.endedAt ? { endedAt: spec.endedAt } : {}),
+        ...(spec.endedReason ? { endedReason: spec.endedReason } : {}),
+        ...(spec.report ? { report: { ...spec.report } } : {}),
+      };
+      projected = {
+        ...projected,
+        assignments: [...projected.assignments, initial],
+      };
+      current = initial;
+    }
+    const patch = computeAssignmentPatch(projected, current, goal);
+    if (!patch) return projected;
+    const patched: Assignment = {
+      ...current,
+      ...(current.state === "ended" ? {} : patch),
+      ...(patch.report ? { report: { ...patch.report } } : {}),
+    };
+    return {
+      ...projected,
+      assignments: projected.assignments.map((item) =>
+        item.id === current.id ? patched : item
+      ),
+    };
+  }
+
+  async function reconcileAssignment(
+    ticket: Ticket,
+    assignment: Assignment,
+    goal: GoalRun | undefined,
+    retryStarted = false
+  ): Promise<Ticket> {
+    const patch = computeAssignmentPatch(
+      ticket,
+      assignment,
+      goal,
+      retryStarted
+    );
+    if (!patch) return ticket;
+    const updated = await options.store.updateAssignment(
+      ticket.id,
+      assignment.id,
+      patch
+    );
+    return updated?.ticket ?? ticket;
+  }
+
+  /**
+   * A Ticket persisted before Assignments existed gets one from its legacy Goal. The backfill is
+   * idempotent and persists on startup, goal transitions, or control writes rather than GET reads.
+   */
+  async function ensureAssignmentFor(
+    ticket: Ticket,
+    goal: GoalRun | undefined
+  ): Promise<Ticket> {
+    const current = latestAssignment(ticket);
+    if (current) return reconcileAssignment(ticket, current, goal);
+    if (!ticket.links.legacyGoalId) return ticket;
+    const ensured = await options.store.ensureAssignment(
+      ticket.id,
+      initialAssignmentInput(ticket, goal)
+    );
     if (!ensured) return ticket;
     return reconcileAssignment(ensured.ticket, ensured.assignment, goal);
   }
@@ -591,7 +650,7 @@ export function createTicketControlApi(options: {
       : ticket.links.legacyGoalId
         ? pendingFor(ticket.links.legacyGoalId)
         : [];
-    return view(await ensureAssignmentFor(ticket, goal), goal, pending);
+    return view(projectTicketForView(ticket, goal), goal, pending);
   }
 
   async function list(
@@ -660,9 +719,16 @@ export function createTicketControlApi(options: {
             (permission) => permission.sessionId === goal.thebeSessionId
           )
         : [];
-      views.push(view(await ensureAssignmentFor(ticket, goal), goal, pending));
+      views.push(view(projectTicketForView(ticket, goal), goal, pending));
     }
     return views;
+  }
+
+  async function syncGoal(goal: GoalRun): Promise<void> {
+    await readyToRead();
+    const ticket = await options.store.getByGoal(goal.thebeSessionId);
+    if (!ticket) return;
+    await ensureAssignmentFor(ticket, goal);
   }
 
   async function delegateFrom(
@@ -1122,6 +1188,8 @@ export function createTicketControlApi(options: {
     if (action === "retry") {
       return restartAssignment(ticket, goal, options.goals.retryGoal);
     }
+    const nextGoal = await goalFor(ticket);
+    await ensureAssignmentFor(ticket, nextGoal);
     return (await get(ticketId))!;
   }
 
@@ -1237,6 +1305,7 @@ export function createTicketControlApi(options: {
     reopenForInput,
     recordGoal,
     backfillGoals,
+    syncGoal,
   };
 }
 

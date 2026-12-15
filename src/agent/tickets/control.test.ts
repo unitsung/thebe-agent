@@ -628,4 +628,58 @@ describe("Ticket startup recovery gate", () => {
     expect(pauses).toBe(1);
     expect(guidance).toEqual(["keep an eye"]);
   });
+
+  it("does not trigger store persistence writes when calling get() or list()", async () => {
+    const store = createTicketStore({});
+    const ticket = await store.recordDirect({
+      thread: "chat",
+      triggerId: "read-pure",
+      kind: "goal-start",
+      at: "2026-11-10T00:00:00.000Z",
+      title: "Pure read ticket",
+      requester: "chat",
+      goalId: "goal-read-pure",
+    });
+    await store.ensureAssignment(ticket.id, {
+      executorId: "goal-read-pure",
+      at: "2026-11-10T00:00:00.000Z",
+      state: "ended",
+      endedAt: "2026-11-10T00:01:00.000Z",
+      endedReason: "completed",
+    });
+    const run = goal("goal-read-pure", "completed", "2026-11-10T00:01:00.000Z");
+    const unused = async () => {
+      throw new Error("unused");
+    };
+    const ensureSpy = vi.spyOn(store, "ensureAssignment");
+    const updateSpy = vi.spyOn(store, "updateAssignment");
+
+    const api = createTicketControlApi({
+      store,
+      goals: {
+        startGoal: unused,
+        getGoal: () => run,
+        listGoals: async () => [run],
+        answerGoal: unused,
+        addGoalGuidance: unused,
+        pauseGoal: unused,
+        resumeGoal: unused,
+        stopGoal: unused,
+        retryGoal: unused,
+      },
+      sessions: {
+        createSession: unused,
+        listPendingPermissions: () => [],
+        resolvePendingPermission: unused,
+      },
+      now: () => new Date("2026-11-10T01:00:00.000Z"),
+    });
+
+    const single = await api.get(ticket.id);
+    const listed = await api.list();
+    expect(single?.stage).toBe("completed");
+    expect(listed).toHaveLength(1);
+    expect(ensureSpy).not.toHaveBeenCalled();
+    expect(updateSpy).not.toHaveBeenCalled();
+  });
 });
