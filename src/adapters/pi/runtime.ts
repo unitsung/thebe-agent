@@ -2,7 +2,11 @@ import { existsSync, mkdirSync } from "node:fs";
 import { unlink } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
-import type { AgentRuntime } from "../../agent/runtime/interface.ts";
+import type {
+  AgentRuntime,
+  CreateRuntimeSessionOptions,
+  NormalizedEvent,
+} from "../../agent/runtime/interface.ts";
 import { PI_RUNTIME_ID } from "../../agent/runtime/interface.ts";
 import { createPiRuntimeAuth } from "./auth/oauth.ts";
 import {
@@ -17,7 +21,12 @@ import { createProviderConfigurationStore } from "./config/provider-config.ts";
 import { thebeUserConfigPath } from "./config/provider-config.ts";
 import { discoverProviderModels } from "./config/model-config.ts";
 import { loadPiSdk, type PiSdk } from "./sdk/load-pi.ts";
-import { openPiSession, toolControllersFor } from "./session/open-session.ts";
+import {
+  createSessionBashOperations,
+  openPiSession,
+  toolControllersFor,
+  workspaceFor,
+} from "./session/open-session.ts";
 import { wrapSession as wrapPiSession } from "./session/wrap-session.ts";
 import type { PiSession } from "./session/pi-tools.ts";
 import {
@@ -147,6 +156,31 @@ export async function createPiCodingAgentRuntime(
     });
   }
 
+  function wrapExistingSession(
+    session: PiSession,
+    create: CreateRuntimeSessionOptions
+  ) {
+    const listeners = new Set<(event: NormalizedEvent) => void>();
+    const tasks = backgroundTasksFor(session.sessionId);
+    return wrapPiSession(
+      session,
+      create,
+      listeners,
+      resolveModelRef,
+      async () => {
+        await modelRuntime.refresh({ allowNetwork: false }).catch(() => {});
+      },
+      toolControllersFor(session),
+      tasks,
+      createSessionBashOperations(sdk, {
+        create,
+        workspacePath: create.cwd ?? workspaceFor(session) ?? cwd,
+        backgroundTasks: tasks,
+        listeners,
+      })
+    );
+  }
+
   return {
     runtimeId: PI_RUNTIME_ID,
     async loadSkillDirectory(directory) {
@@ -203,20 +237,7 @@ export async function createPiCodingAgentRuntime(
     async resumeSession(runtimeSessionId, create) {
       const existing = live.get(runtimeSessionId);
       if (existing) {
-        return wrapPiSession(
-          existing,
-          create,
-          undefined,
-          resolveModelRef,
-          async () => {
-            await modelRuntime.refresh({ allowNetwork: false }).catch(() => {});
-          },
-          toolControllersFor(existing),
-          backgroundTasksFor(runtimeSessionId),
-          backgroundTasksFor(runtimeSessionId).wrap(
-            sdk.createLocalBashOperations()
-          )
-        );
+        return wrapExistingSession(existing, create);
       }
       let info: { id: string; path: string } | undefined;
       if (!inMemory) {
@@ -375,27 +396,12 @@ export async function createPiCodingAgentRuntime(
     },
     async forkSession(runtimeSessionId, create, fork) {
       const parent = live.get(runtimeSessionId);
-      const wrapLive = (session: PiSession) =>
-        wrapPiSession(
-          session,
-          create,
-          undefined,
-          resolveModelRef,
-          async () => {
-            await modelRuntime.refresh({ allowNetwork: false }).catch(() => {});
-          },
-          toolControllersFor(session),
-          backgroundTasksFor(session.sessionId),
-          backgroundTasksFor(session.sessionId).wrap(
-            sdk.createLocalBashOperations()
-          )
-        );
       if (fork?.mode === "branch_in_place") {
         if (parent) {
           if (fork.atEntryId) {
             await parent.navigateTree(fork.atEntryId);
           }
-          return wrapLive(parent);
+          return wrapExistingSession(parent, create);
         }
         const listed = inMemory
           ? []
