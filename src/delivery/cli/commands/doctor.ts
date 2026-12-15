@@ -15,17 +15,28 @@ import { selectRuntimeName } from "../../../app/runtime-registry.ts";
  * or when the workspace is missing. A `THEBE_SANDBOX` value other than `off`
  * is ignored.
  */
-export async function runDoctor(): Promise<number> {
+export type DoctorOptions = {
+  env?: NodeJS.ProcessEnv;
+  write?: (text: string) => void;
+  inContainer?: boolean;
+  dependencies?: NonNullable<
+    Parameters<typeof buildIsolationReport>[0]
+  >["dependencies"];
+};
+
+export async function runDoctor(options: DoctorOptions = {}): Promise<number> {
   loadEnvLocal();
+  const env = options.env ?? process.env;
   const config = await loadThebeConfig().catch(() => undefined);
   const workspacePath =
-    config?.workspacePath?.trim() ||
-    process.env.THEBE_WORKSPACE_DIR?.trim() ||
-    null;
-  const runtimeName = selectRuntimeName(process.env);
+    config?.workspacePath?.trim() || env.THEBE_WORKSPACE_DIR?.trim() || null;
+  const runtimeName = selectRuntimeName(env, config?.runtime);
   const report = buildIsolationReport({
+    env,
     workspacePath,
     runtimeId: runtimeName === "dsh" ? DSH_RUNTIME_ID : PI_RUNTIME_ID,
+    inContainer: options.inContainer,
+    dependencies: options.dependencies,
   });
   const { sandbox, workspace } = report;
 
@@ -88,6 +99,7 @@ export async function runDoctor(): Promise<number> {
     lines.push("✓ isolation looks correct for this host.");
   }
 
-  process.stdout.write(`${lines.join("\n")}\n`);
+  const write = options.write ?? ((text: string) => process.stdout.write(text));
+  write(`${lines.join("\n")}\n`);
   return exitCode;
 }
