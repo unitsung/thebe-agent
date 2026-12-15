@@ -1354,4 +1354,139 @@ describe("PiCodingAgentRuntime sessions", () => {
 
     expect(outcome).toMatchObject({ cancelled: true });
   });
+
+  it("routes permission_requested and permissionHandler to surviving branch_in_place wrapper after opener disposes", async () => {
+    const { faux, runtime } = await piWithFaux();
+    const ran: string[] = [];
+    const parentRequest = vi.fn(async () => "deny" as const);
+    const childRequest = vi.fn(async () => "allow" as const);
+    faux.setResponses([
+      fauxAssistantMessage([
+        fauxToolCall("tool_search", { query: "restart", limit: 1 }),
+      ]),
+      fauxAssistantMessage([fauxToolCall("acme_restart", { name: "web" })]),
+      fauxAssistantMessage("done"),
+    ]);
+
+    const customTool = {
+      name: "acme.restart",
+      label: "Restart",
+      description: "Restart a service.",
+      parameters: {
+        type: "object",
+        properties: { name: { type: "string" } },
+      } as never,
+      execute: async () => {
+        ran.push("restarted");
+        return {
+          content: [{ type: "text" as const, text: "restarted" }],
+          details: {},
+        };
+      },
+    };
+
+    const opener = await runtime.createSession({
+      customTools: [customTool],
+      builtinTools: ["read"],
+      toolsRequiringApproval: ["acme.restart"],
+      permissionHandler: { request: parentRequest },
+    });
+    const branched = await runtime.forkSession(
+      opener.runtimeSessionId,
+      {
+        customTools: [customTool],
+        builtinTools: ["read"],
+        toolsRequiringApproval: ["acme.restart"],
+        permissionHandler: { request: childRequest },
+      },
+      { mode: "branch_in_place" }
+    );
+    opener.dispose();
+
+    const branchedEvents: string[] = [];
+    branched.subscribe((event) => branchedEvents.push(event.type));
+    try {
+      await branched.prompt("restart web");
+      expect(parentRequest).not.toHaveBeenCalled();
+      expect(childRequest).toHaveBeenCalledTimes(1);
+      expect(branchedEvents).toContain("permission_requested");
+      expect(ran).toEqual(["restarted"]);
+    } finally {
+      branched.dispose();
+    }
+  });
+
+  it("keeps shared session alive across multiple liveness callbacks and cleans wrappers when reaped", async () => {
+    const { faux, runtime } = await piWithFaux();
+    faux.setResponses([
+      fauxAssistantMessage("still-active"),
+      fauxAssistantMessage("never-delivered"),
+    ]);
+    const opener = await runtime.createSession({ customTools: [] });
+    const branched = await runtime.forkSession(
+      opener.runtimeSessionId,
+      { customTools: [] },
+      { mode: "branch_in_place" }
+    );
+    const branchedEvents: string[] = [];
+    branched.subscribe((event) => branchedEvents.push(event.type));
+
+    const openerActive = false;
+    let branchedActive = true;
+    const unregBranched = runtime.registerSessionLiveness?.(
+      branched.runtimeSessionId,
+      () => branchedActive
+    );
+    const unregOpener = runtime.registerSessionLiveness?.(
+      opener.runtimeSessionId,
+      () => openerActive
+    );
+
+    expect(runtime.reapInactiveSessions?.()).toBe(0);
+    await branched.prompt("turn 1");
+    expect(branchedEvents).toContain("session_end");
+
+    branchedEvents.length = 0;
+    branchedActive = false;
+    expect(runtime.reapInactiveSessions?.()).toBe(1);
+    await branched.prompt("turn 2").catch(() => {});
+    expect(branchedEvents).toEqual([]);
+    opener.dispose();
+    branched.dispose();
+    unregOpener?.();
+    unregBranched?.();
+  });
+
+  it("navigates to fork.atEntryId on cold branch_in_place fork", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thebe-pi-cold-branch-"));
+    try {
+      const { faux, runtime } = await piWithFaux(dir);
+      faux.setResponses([
+        fauxAssistantMessage("first"),
+        fauxAssistantMessage("second"),
+      ]);
+      const opener = await runtime.createSession({ customTools: [] });
+      await opener.prompt("q1");
+      const firstLeaf = opener.getLeafId?.();
+      await opener.prompt("q2");
+      const secondLeaf = opener.getLeafId?.();
+      expect(firstLeaf).toBeTruthy();
+      expect(secondLeaf).not.toBe(firstLeaf);
+      const runtimeId = opener.runtimeSessionId;
+      opener.dispose();
+
+      const branched = await runtime.forkSession(
+        runtimeId,
+        { customTools: [] },
+        { mode: "branch_in_place", atEntryId: firstLeaf! }
+      );
+      try {
+        expect(branched.getLeafId?.()).toBe(firstLeaf);
+      } finally {
+        branched.dispose();
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
 });
