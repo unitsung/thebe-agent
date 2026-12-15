@@ -104,6 +104,36 @@ function defaultFiles(providers: PipelineProviders): FilesProvider | undefined {
   return fileState(providers).default;
 }
 
+function requireDefaultFiles(providers: PipelineProviders): FilesProvider {
+  const backend = defaultFiles(providers);
+  if (!backend) {
+    throw httpError(
+      503,
+      "No storage backend is configured; add one with `thebe storage add`",
+      "storage_unavailable"
+    );
+  }
+  return backend;
+}
+
+/**
+ * Live FilesProvider view over PipelineProviders so acquisition jobs resolve
+ * the current default StorageRegistry backend on each step without restarts.
+ */
+export function resolvePipelineFiles(
+  providers: PipelineProviders
+): FilesProvider {
+  return {
+    get service() {
+      return requireDefaultFiles(providers).service;
+    },
+    list: (input) => requireDefaultFiles(providers).list(input),
+    mkdir: (path) => requireDefaultFiles(providers).mkdir(path),
+    copy: (input) => requireDefaultFiles(providers).copy(input),
+    move: (input) => requireDefaultFiles(providers).move(input),
+  };
+}
+
 const canRunJobs = (providers: PipelineProviders) =>
   !!(defaultFiles(providers) && (providers.downloads || providers.transfer));
 
@@ -262,7 +292,7 @@ export function createPipelineTools(
           {
             downloads: providers.downloads,
             transfer: providers.transfer,
-            files: defaultFiles(providers)!,
+            files: resolvePipelineFiles(providers),
             libraries: providers.libraries,
             media: providers.media,
           },
