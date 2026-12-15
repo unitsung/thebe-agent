@@ -96,6 +96,19 @@ describe("schedule product HTTP", () => {
     };
     expect(run.lastSessionId).toEqual(expect.any(String));
     expect(run.enabled).toBe(false);
+    // Scheduled Goal must appear in /v1/tickets immediately without waiting for Core restart.
+    const ticketsRes = await router.handle(
+      new Request("http://127.0.0.1:8787/v1/tickets")
+    );
+    expect(ticketsRes.status).toBe(200);
+    const ticketsBody = (await ticketsRes.json()) as {
+      tickets: Array<{ links: { legacyGoalId?: string }; title: string }>;
+    };
+    expect(
+      ticketsBody.tickets.some(
+        (row) => row.links.legacyGoalId === run.lastSessionId
+      )
+    ).toBe(true);
     await agent.waitGoal(run.lastSessionId);
     expect(
       (await agent.listGoals()).some(

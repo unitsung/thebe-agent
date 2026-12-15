@@ -74,6 +74,7 @@ export type GoalApiOptions = {
   revalidateMandate?: (goalId: string) => Promise<MandateRevalidation>;
   ticketInputs?: (goalId: string) => Promise<GoalCheckpointInput[]>;
   onSourceFollowUp?: Parameters<typeof executeGoal>[1]["onSourceFollowUp"];
+  onGoalPersisted?: (run: GoalRun) => Promise<void> | void;
   onNeedsPerson?: (notice: GoalNeedsPersonNotice) => Promise<void> | void;
   onCompleted?: (notice: GoalCompletedNotice) => Promise<void> | void;
 };
@@ -317,6 +318,8 @@ export function createGoalApi(
           goalEvents: run ? events.slice(-MAX_GOAL_EVENTS) : undefined,
         })
       );
+      if (run)
+        void Promise.resolve(options.onGoalPersisted?.(run)).catch(() => {});
     } catch {
       // A persistence failure must not turn a completed Goal into a failure.
     }
