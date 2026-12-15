@@ -36,9 +36,19 @@ describe("validateRequestSecurity host allowlist", () => {
   });
 
   it("rejects a public host that is not listed", () => {
-    expect(
-      validateRequestSecurity(post({ host: "evil.com" }), allowed).ok
-    ).toBe(false);
+    for (const host of [
+      "evil.com",
+      "fc-evil.com",
+      "fd-attacker.example",
+      "feedback.evil.com",
+      "fe80-host.com",
+      "999.168.1.1",
+      "10.0.0.999",
+    ]) {
+      expect(validateRequestSecurity(post({ host }), allowed).ok, host).toBe(
+        false
+      );
+    }
   });
 
   it("accepts any Host when the allowlist is the wildcard", () => {
