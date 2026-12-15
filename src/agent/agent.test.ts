@@ -672,4 +672,245 @@ describe("Thebe agent", () => {
       await thebe.quiesce();
     }
   });
+
+  it("preserves promptLocks and nonInteractiveRuns across 409, queueOnly followUp, and idle steer/followUp", async () => {
+    let releaseGate!: () => void;
+    let gateHit!: () => void;
+    let reloadGate: Promise<void> | undefined;
+    let releaseReload!: () => void;
+    let reloadHit!: () => void;
+    const fake = createFakeRuntime();
+    const wrappedRuntime: typeof fake.runtime = {
+      ...fake.runtime,
+      async createSession(opts) {
+        const s = await fake.runtime.createSession(opts);
+        const origReload = s.reloadResources?.bind(s);
+        s.reloadResources = async () => {
+          reloadHit?.();
+          await reloadGate;
+          await origReload?.();
+        };
+        return s;
+      },
+      async resumeSession(id, opts) {
+        const s = await fake.runtime.resumeSession(id, opts);
+        const origReload = s.reloadResources?.bind(s);
+        s.reloadResources = async () => {
+          reloadHit?.();
+          await reloadGate;
+          await origReload?.();
+        };
+        return s;
+      },
+    };
+    const gateProvider: ContainerInfoProvider = {
+      ...emptyProvider(),
+      listContainers: () =>
+        new Promise((resolve) => {
+          gateHit?.();
+          releaseGate = () => resolve([]);
+        }),
+    };
+    const thebe = createThebeAgent({
+      runtime: wrappedRuntime,
+      provider: gateProvider,
+    });
+    try {
+      const sessionA = await thebe.createSession({ title: "A" });
+      await thebe.setSessionPermissionMode(
+        sessionA.thebeSessionId,
+        "bypassPermissions"
+      );
+
+      // 1) Active nonInteractive run paused on container_list before a write tool
+      const entered = new Promise<void>((resolve) => {
+        gateHit = resolve;
+      });
+      fake.queueTurns([
+        {
+          kind: "tools",
+          calls: [
+            { name: "container_list", args: {} },
+            { name: "write", args: { path: "note.txt", content: "hi" } },
+          ],
+        },
+        { kind: "text", text: "finished-A" },
+      ]);
+      const runA = thebe.prompt("start non-interactive", {
+        thebeSessionId: sessionA.thebeSessionId,
+        nonInteractive: true,
+      });
+      await entered;
+
+      // Active-session 409 (no explicit thebeSessionId -> resolves active sessionA)
+      await expect(thebe.prompt("overlap")).rejects.toMatchObject({
+        status: 409,
+      });
+      // Mark resourcesNeedingReload on streaming sessionA for step 3 (!queueOnly pre-streaming lock)
+      await thebe.enableResource({
+        kind: "skill",
+        identity: "lock-test",
+        source: "/tmp/lock-test",
+        version: "1",
+      });
+      // queueOnly followUp while A is streaming
+      await thebe.prompt("queued note", {
+        thebeSessionId: sessionA.thebeSessionId,
+        mode: "followUp",
+      });
+
+      releaseGate();
+      await runA;
+
+      // write tool must still have seen nonInteractiveRuns intact and been denied
+      const aMsgs = await thebe.loadMessages(sessionA.thebeSessionId);
+      const writeResult = aMsgs.find(
+        (m) => m.role === "tool" && m.toolName === "write"
+      );
+      expect(writeResult?.text).toBe("denied by user");
+
+      // 3) Idle (!queueOnly) steer/followUp holds promptLocks even before streaming starts
+      const enteredReload = new Promise<void>((resolve) => {
+        reloadHit = resolve;
+      });
+      reloadGate = new Promise<void>((resolve) => {
+        releaseReload = resolve;
+      });
+      fake.queueTurns([{ kind: "text", text: "idle-followup-done" }]);
+      const followUpRun = thebe.prompt("idle followUp", {
+        thebeSessionId: sessionA.thebeSessionId,
+        mode: "followUp",
+      });
+      await enteredReload;
+
+      await expect(
+        thebe.prompt("concurrent prompt", {
+          thebeSessionId: sessionA.thebeSessionId,
+        })
+      ).rejects.toMatchObject({ status: 409 });
+
+      releaseReload();
+      await expect(followUpRun).resolves.toMatchObject({
+        text: "idle-followup-done",
+      });
+
+      // 2) After runs end cleanly, normal interactive prompt works and respects bypassPermissions
+      fake.queueTurns([
+        {
+          kind: "tools",
+          calls: [{ name: "write", args: { path: "ok.txt", content: "ok" } }],
+        },
+        { kind: "text", text: "interactive-ok" },
+      ]);
+      await expect(
+        thebe.prompt("interactive write", {
+          thebeSessionId: sessionA.thebeSessionId,
+        })
+      ).resolves.toMatchObject({ text: "interactive-ok" });
+      const latestWrite = (await thebe.loadMessages(sessionA.thebeSessionId))
+        .filter((m) => m.role === "tool" && m.toolName === "write")
+        .at(-1);
+      expect(latestWrite?.text).not.toBe("denied by user");
+    } finally {
+      releaseGate?.();
+      releaseReload?.();
+      await thebe.quiesce();
+    }
+  });
+
+  it("aborts only the main session on resident pauseForPerson when another session ran later", async () => {
+    const fake = createFakeRuntime();
+    let release!: () => void;
+    let readStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      readStarted = resolve;
+    });
+    const event = {
+      id: "d".repeat(32),
+      source: "direct-events",
+      kind: "message.created",
+      at: "2026-11-12T10:00:00.000Z",
+      threads: ["conversation:7"],
+      payload: { text: "Check logs" },
+      actor: { source: "direct-events", id: "person-2" },
+      human: true,
+      addressed: "direct" as const,
+      channel: {
+        source: "direct-events",
+        thread: "conversation:7",
+        address: { conversationId: "7" },
+      },
+    };
+    const source: Source = {
+      id: "direct-events",
+      scope: "one conversation",
+      assessedKinds: ["message.created"],
+      admit: () => "explicit",
+      read: async (cursor) => {
+        if (cursor) return { triggers: [], cursor };
+        await new Promise<void>((resolve) => {
+          release = resolve;
+          readStarted();
+        });
+        return { triggers: [event], cursor: "offset-1" };
+      },
+    };
+    const thebe = createThebeAgent({
+      runtime: fake.runtime,
+      provider: emptyProvider(),
+      sourceAdapters: [source],
+    });
+
+    let s2Id: string | undefined;
+    try {
+      await started;
+      fake.queueTurns([{ kind: "text", text: "main initialized" }]);
+      await thebe.askMainSession("hello");
+      const mainInfo = await thebe.getMainSession();
+
+      // Resident turn starts on main session and hangs until interrupted
+      fake.queueTurns([{ kind: "hang" }]);
+      release();
+      await vi.waitFor(async () => {
+        const s = await thebe.getMainSession();
+        expect(s?.streaming).toBe(true);
+      });
+
+      // Another session opens and streams AFTER resident turn began
+      const s2 = await thebe.createSession({ title: "unrelated" });
+      s2Id = s2.thebeSessionId;
+      fake.queueTurns([{ kind: "hang" }]);
+      const s2Prompt = thebe
+        .prompt("unrelated task", { thebeSessionId: s2Id })
+        .catch(() => "s2-aborted");
+      await vi.waitFor(async () => {
+        const s2Status = (await thebe.sessionStatus()).find(
+          (s) => s.thebeSessionId === s2Id
+        );
+        expect(s2Status?.streaming).toBe(true);
+      });
+
+      // Person sends message to main session -> aborts ONLY thebe-main, leaves S2 alive
+      fake.queueTurns([{ kind: "text", text: "person response" }]);
+      const outcome = await Promise.race([
+        thebe.askMainSession("interrupt background"),
+        new Promise<"timed-out">((resolve) =>
+          setTimeout(() => resolve("timed-out"), 300)
+        ),
+      ]);
+      expect(outcome).toMatchObject({ text: "person response" });
+      const s2After = (await thebe.sessionStatus()).find(
+        (s) => s.thebeSessionId === s2Id
+      );
+      expect(s2After?.streaming).toBe(true);
+      expect(mainInfo?.thebeSessionId).toBe("thebe-main");
+      await thebe.interrupt(s2Id);
+      await s2Prompt;
+    } finally {
+      release();
+      await thebe.interrupt("thebe-main").catch(() => {});
+      if (s2Id) await thebe.interrupt(s2Id).catch(() => {});
+      await thebe.quiesce();
+    }
+  });
 });

@@ -1138,25 +1138,31 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
         "session is streaming; use steer or followUp",
         "session_running"
       );
+    let lockedId: string | undefined;
+    let markedNonInteractiveId: string | undefined;
     const acquirePromptLock = (id: string) => {
       if (state.streaming.has(id) || state.promptLocks.has(id))
         throw sessionRunning();
       state.promptLocks.add(id);
+      lockedId = id;
     };
     if (lockId && mode === "prompt") acquirePromptLock(lockId);
-    let thebeSessionId = lockId;
     try {
       const opened = await registry.openSession(promptOptions.thebeSessionId);
       const sid = opened.meta.thebeSessionId;
-      autoSummary.cancel(sid);
-      thebeSessionId = sid;
-      if (mode === "prompt") {
-        if (!lockId) acquirePromptLock(sid);
-        if (state.streaming.has(sid)) throw sessionRunning();
-      }
-      if (promptOptions.nonInteractive) permissions.nonInteractiveRuns.add(sid);
       const queueOnly =
         (mode === "steer" || mode === "followUp") && state.streaming.has(sid);
+      if (!queueOnly) {
+        if (!lockedId) acquirePromptLock(sid);
+        autoSummary.cancel(sid);
+        if (
+          promptOptions.nonInteractive &&
+          !permissions.nonInteractiveRuns.has(sid)
+        ) {
+          permissions.nonInteractiveRuns.add(sid);
+          markedNonInteractiveId = sid;
+        }
+      }
       if (!queueOnly && resourcesNeedingReload.has(sid)) {
         await opened.session.reloadResources?.();
         resourcesNeedingReload.delete(sid);
@@ -1206,7 +1212,6 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
             })
             .catch(() => {}),
       });
-      registry.requestStop = () => opened.session.abort();
       const unsub = opened.session.subscribe((event) => {
         eventLog.appendEvent(sid, event);
         if (
@@ -1246,14 +1251,14 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
         guard.dispose();
         policy.endRun(sid);
         eventLog.sessionLog(sid).listeners.delete(captureRunEvent);
-        permissions.nonInteractiveRuns.delete(sid);
-        state.promptLocks.delete(sid);
       }
     } finally {
-      if (thebeSessionId) {
-        permissions.nonInteractiveRuns.delete(thebeSessionId);
-        state.promptLocks.delete(thebeSessionId);
-      } else if (lockId) state.promptLocks.delete(lockId);
+      if (markedNonInteractiveId) {
+        permissions.nonInteractiveRuns.delete(markedNonInteractiveId);
+      }
+      if (lockedId) {
+        state.promptLocks.delete(lockedId);
+      }
     }
   }
 
@@ -1335,12 +1340,6 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
     },
     set active(value: OpenedSession | undefined) {
       registry.active = value;
-    },
-    get requestStop() {
-      return registry.requestStop;
-    },
-    set requestStop(value: () => void | Promise<void>) {
-      registry.requestStop = value;
     },
     checkNotQuiesced,
     clientToolBridge,

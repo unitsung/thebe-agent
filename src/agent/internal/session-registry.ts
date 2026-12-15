@@ -27,7 +27,6 @@ export function createSessionRegistry(input: {
   idleTimeoutMs: number;
 }) {
   let lastActiveId: string | undefined;
-  let requestStop: () => void | Promise<void> = () => {};
 
   function getActive(): OpenedSession | undefined {
     return lastActiveId
@@ -56,7 +55,6 @@ export function createSessionRegistry(input: {
         if (cached.meta.leafId && cached.session.navigateTo) {
           await cached.session.navigateTo(cached.meta.leafId);
         }
-        requestStop = () => cached.session.abort();
         return cached;
       }
       const meta = await input.lookup(thebeSessionId);
@@ -80,7 +78,6 @@ export function createSessionRegistry(input: {
           await session.setModel(meta.model).catch(() => {});
         }
       }
-      requestStop = () => session.abort();
       const opened = { meta, session };
       setActive(opened);
       return opened;
@@ -90,7 +87,6 @@ export function createSessionRegistry(input: {
     const session = await input.runtime.createSession(
       input.createSessionOptions()
     );
-    requestStop = () => session.abort();
     const meta = input.stamp({
       thebeSessionId: randomUUID(),
       runtimeId: input.runtime.runtimeId,
@@ -178,12 +174,6 @@ export function createSessionRegistry(input: {
     },
     set active(value: OpenedSession | undefined) {
       setActive(value);
-    },
-    get requestStop(): () => void | Promise<void> {
-      return requestStop;
-    },
-    set requestStop(value: () => void | Promise<void>) {
-      requestStop = value;
     },
     openSession,
     readMessages,
