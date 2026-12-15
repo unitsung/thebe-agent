@@ -417,9 +417,7 @@ export async function bootstrapThebe(
   const strmRepairProvider = openList
     ? createOpenListStrmRepairProvider(openList)
     : undefined;
-  const effectiveEnv = buildEffectiveIntegrationsEnv(process.env);
   const navidrome = createNavidromeProviderFromEnv();
-  const releaseSearch = createProwlarrSearchProviderFromEnv(effectiveEnv);
   const emby = createMediaBrowserProviderFromEnv("emby");
   const jellyfin = createMediaBrowserProviderFromEnv("jellyfin");
   const immich = createImmichProviderFromEnv();
@@ -612,6 +610,8 @@ export async function bootstrapThebe(
       strmRepairProvider,
       navidrome,
       pipeline: {
+        // Agent-side downloads/search/music/webSearch/serviceApis snapshot bundleEnv at startup
+        // (`hotReload: false` in INTEGRATION_SERVICE_DESCRIPTORS); only homelab/indexer check resolve live.
         downloads: createDownloadHub(
           [
             createQBittorrentDownloadProviderFromEnv(bundleEnv),
@@ -619,7 +619,9 @@ export async function bootstrapThebe(
           ].filter((engine) => engine !== undefined),
           {
             isIndexerAddress: (url) =>
-              (bundleReleaseSearch ?? releaseSearch)?.ownsAddress(url) === true,
+              createProwlarrSearchProviderFromEnv(
+                buildEffectiveIntegrationsEnv(process.env)
+              )?.ownsAddress(url) === true,
           }
         ),
         transfer: openList
@@ -628,7 +630,7 @@ export async function bootstrapThebe(
         storage,
         uploadRoots: [workspacePath, outputDirectory],
         libraries: createLibraryRefreshProvidersFromEnv(),
-        search: bundleReleaseSearch ?? releaseSearch,
+        search: bundleReleaseSearch,
         media: { ...(emby ? { emby } : {}), ...(jellyfin ? { jellyfin } : {}) },
         jobStore: createFileJobStore(join(agentStoreDir, "pipeline-jobs.json")),
       },
