@@ -310,8 +310,7 @@ export function createGoalApi(
     events: StoredGoalEvent[] = []
   ): Promise<void> {
     try {
-      const meta = await ctx.lookup(thebeSessionId);
-      await ctx.persist(
+      await ctx.updateMeta(thebeSessionId, (meta) =>
         ctx.touchMeta({
           ...meta,
           goalRun: run,

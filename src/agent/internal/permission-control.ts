@@ -70,6 +70,10 @@ export function createPermissionControl(input: {
   openedSessions: Map<string, OpenedSession>;
   lookup(thebeSessionId: string): Promise<AgentSessionMeta>;
   persist(meta: AgentSessionMeta): Promise<void>;
+  updateMeta?(
+    thebeSessionId: string,
+    mutator: (meta: AgentSessionMeta) => AgentSessionMeta
+  ): Promise<AgentSessionMeta>;
   touchMeta(meta: AgentSessionMeta): AgentSessionMeta;
   recordDecision?(
     pending: PendingPermission,
@@ -324,19 +328,34 @@ export function createPermissionControl(input: {
       return;
     }
     if (decision.remember) {
-      const meta = await input.lookup(thebeSessionId);
       const key = rememberedPermissionKey(
         pending.request,
         decision.response,
         decision.rememberScope ?? "request"
       );
-      meta.rememberedPermissions = {
-        ...meta.rememberedPermissions,
-        [key]: decision.response,
-      };
-      await input.persist(input.touchMeta(meta));
-      const opened = input.openedSessions.get(thebeSessionId);
-      if (opened) opened.meta = meta;
+      if (input.updateMeta) {
+        await input.updateMeta(thebeSessionId, (meta) =>
+          input.touchMeta({
+            ...meta,
+            rememberedPermissions: {
+              ...meta.rememberedPermissions,
+              [key]: decision.response,
+            },
+          })
+        );
+      } else {
+        const meta = await input.lookup(thebeSessionId);
+        const updated = input.touchMeta({
+          ...meta,
+          rememberedPermissions: {
+            ...meta.rememberedPermissions,
+            [key]: decision.response,
+          },
+        });
+        await input.persist(updated);
+        const opened = input.openedSessions.get(thebeSessionId);
+        if (opened) opened.meta = updated;
+      }
     }
     pending.resolve(decision.response);
     await input.recordDecision?.(pending, decision.response);

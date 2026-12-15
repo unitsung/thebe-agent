@@ -581,6 +581,7 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
     openedSessions: state.openedSessions,
     lookup: state.lookup,
     persist: state.persist,
+    updateMeta: state.updateMeta,
     touchMeta: state.touchMeta,
   });
 
@@ -593,6 +594,7 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
     streaming: state.streaming,
     promptLocks: state.promptLocks,
     persist: state.persist,
+    updateMeta: state.updateMeta,
     appendEvent: eventLog.appendEvent,
     enabled: options.autoSummary,
     delayMs: options.autoSummaryDelayMs,
@@ -782,15 +784,13 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
     mode: import("../runtime/interface.ts").PermissionMode;
   }> {
     checkNotQuiesced();
-    const current = await state.lookup(thebeSessionId);
-    const next = state.touchMeta({
-      ...current,
-      permissionMode: mode,
-      fullAccess: undefined,
-    });
-    await state.persist(next);
-    const opened = state.openedSessions.get(thebeSessionId);
-    if (opened) opened.meta = next;
+    await state.updateMeta(thebeSessionId, (current) =>
+      state.touchMeta({
+        ...current,
+        permissionMode: mode,
+        fullAccess: undefined,
+      })
+    );
     return { thebeSessionId, mode: mode ?? permissions.permissionMode() };
   }
 
@@ -1180,13 +1180,16 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
       }
       const body = asPromptInput(input);
       const promptText = body.text.trim();
-      if (!opened.meta.title && promptText)
-        opened.meta.title = promptText.slice(0, 80);
-      if (!opened.meta.firstMessage && promptText)
-        opened.meta.firstMessage = promptText.slice(0, 100);
-      opened.meta.messageCount = (opened.meta.messageCount ?? 0) + 1;
-      opened.meta = state.stamp(opened.meta);
-      await state.persist(opened.meta);
+      opened.meta = await state.updateMeta(sid, (current) => {
+        const next = {
+          ...current,
+          messageCount: (current.messageCount ?? 0) + 1,
+        };
+        if (!next.title && promptText) next.title = promptText.slice(0, 80);
+        if (!next.firstMessage && promptText)
+          next.firstMessage = promptText.slice(0, 100);
+        return state.stamp(next);
+      });
       if (queueOnly) {
         if (mode === "steer") await opened.session.steer(body.text);
         else await opened.session.followUp(body.text);

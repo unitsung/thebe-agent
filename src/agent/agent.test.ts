@@ -913,4 +913,168 @@ describe("Thebe agent", () => {
       await thebe.quiesce();
     }
   });
+
+  it("single-flights cold openSession, keeps readMessages non-disruptive, and skips promptLocks during idle reap", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thebe-c04-"));
+    const fake = createFakeRuntime();
+    const first = createThebeAgent({
+      runtime: fake.runtime,
+      provider: emptyProvider(),
+      agentStoreDir: dir,
+    });
+    const created = await first.createSession({ title: "cold" });
+    fake.queueTurns([{ kind: "text", text: "saved reply" }]);
+    await first.prompt("saved question", {
+      thebeSessionId: created.thebeSessionId,
+    });
+    await first.quiesce();
+    await fake.runtime.unquiesce();
+
+    // Cold Core: gate resumeSession to verify concurrent openSession deduplicates to 1 call,
+    // and cold readMessages passes no MCP/tools without breaking an active handle.
+    let releaseResume!: () => void;
+    let resumeEntered!: () => void;
+    const resumeCalls: Array<Record<string, unknown>> = [];
+    const disposedHandles: number[] = [];
+    let nextHandle = 0;
+    let gateResume = false;
+    let releaseReload!: () => void;
+    let reloadEntered!: () => void;
+    let gateReload = false;
+    let releaseContainer!: () => void;
+    let containerEntered!: () => void;
+    let gateContainer = false;
+
+    const trackedRuntime: typeof fake.runtime = {
+      ...fake.runtime,
+      async resumeSession(runtimeSessionId, opts) {
+        resumeCalls.push(opts as unknown as Record<string, unknown>);
+        const idNum = ++nextHandle;
+        if (gateResume) {
+          resumeEntered?.();
+          await new Promise<void>((resolve) => {
+            releaseResume = resolve;
+          });
+        }
+        const s = await fake.runtime.resumeSession(runtimeSessionId, opts);
+        const origDispose = s.dispose.bind(s);
+        const origReload = s.reloadResources?.bind(s);
+        return {
+          ...s,
+          dispose() {
+            disposedHandles.push(idNum);
+            origDispose();
+          },
+          async reloadResources() {
+            if (gateReload) {
+              reloadEntered?.();
+              await new Promise<void>((resolve) => {
+                releaseReload = resolve;
+              });
+            }
+            await origReload?.();
+          },
+        };
+      },
+    };
+
+    const second = createThebeAgent({
+      runtime: trackedRuntime,
+      provider: {
+        ...emptyProvider(),
+        listContainers: () =>
+          gateContainer
+            ? new Promise((resolve) => {
+                containerEntered?.();
+                releaseContainer = () => resolve([]);
+              })
+            : Promise.resolve([]),
+      },
+      agentStoreDir: dir,
+      sessionIdleTimeoutMs: 0,
+      now: () => new Date(Date.now() - 60_000),
+    });
+
+    try {
+      // Cold readMessages uses stripped options (no MCP/customTools) before any handle is open.
+      const initialHistory = await second.loadMessages(created.thebeSessionId);
+      expect(initialHistory.some((m) => m.text === "saved reply")).toBe(true);
+      expect(resumeCalls).toHaveLength(1);
+      expect(resumeCalls[0]).toMatchObject({
+        customTools: [],
+        builtinTools: [],
+      });
+      expect(resumeCalls[0]?.mcp).toBeUndefined();
+      expect(disposedHandles).toEqual([1]);
+
+      // Concurrent cold openSession + readMessages must only resume once and never dispose handle #2.
+      gateResume = true;
+      const entered = new Promise<void>((resolve) => {
+        resumeEntered = resolve;
+      });
+      const openA = second.resume(created.thebeSessionId);
+      await entered;
+      const openB = second.getThinkingInfo(created.thebeSessionId);
+      const readWhileOpening = second.loadMessages(created.thebeSessionId);
+
+      expect(resumeCalls).toHaveLength(2);
+      gateResume = false;
+      releaseResume();
+      await Promise.all([openA, openB, readWhileOpening]);
+      expect(resumeCalls).toHaveLength(2);
+      expect(disposedHandles).toEqual([1]);
+
+      // Active session readMessages reads cached handle cleanly without resume/dispose.
+      await expect(
+        second.loadMessages(created.thebeSessionId)
+      ).resolves.toEqual(initialHistory);
+      expect(resumeCalls).toHaveLength(2);
+      expect(disposedHandles).toEqual([1]);
+
+      // Queue reload while session is streaming so next idle prompt enters reloadResources pre-streaming.
+      gateContainer = true;
+      const hitContainer = new Promise<void>((resolve) => {
+        containerEntered = resolve;
+      });
+      fake.queueTurns([
+        { kind: "tools", calls: [{ name: "container_list", args: {} }] },
+        { kind: "text", text: "listed" },
+      ]);
+      const prepRun = second.prompt("queue reload", {
+        thebeSessionId: created.thebeSessionId,
+      });
+      await hitContainer;
+      await second.enableResource({
+        kind: "skill",
+        identity: "reap-guard",
+        source: "/tmp/reap-guard",
+        version: "1",
+      });
+      gateContainer = false;
+      releaseContainer();
+      await prepRun;
+
+      gateReload = true;
+      const hitReload = new Promise<void>((resolve) => {
+        reloadEntered = resolve;
+      });
+      fake.queueTurns([{ kind: "text", text: "after reload" }]);
+      const promptRun = second.prompt("run during reap check", {
+        thebeSessionId: created.thebeSessionId,
+      });
+      await hitReload;
+
+      expect(await second.reapIdleSessions(1)).toEqual({ reaped: 0 });
+      expect(disposedHandles).toEqual([1]);
+
+      gateReload = false;
+      releaseReload();
+      await expect(promptRun).resolves.toMatchObject({ text: "after reload" });
+    } finally {
+      releaseResume?.();
+      releaseContainer?.();
+      releaseReload?.();
+      await second.quiesce();
+    }
+  });
 });

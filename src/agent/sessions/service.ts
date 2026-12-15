@@ -32,6 +32,7 @@ export function createSessionApi(
     sessionOptions,
     touchMeta,
     persist,
+    updateMeta,
     lookup,
     openSession,
     listMetas,
@@ -177,23 +178,19 @@ export function createSessionApi(
       >,
     ): Promise<AgentSessionMeta> {
       checkNotQuiesced();
-      const current = await lookup(thebeSessionId);
-      const meta = touchMeta({
-        ...current,
-        title: patch.title ?? current.title,
-        labels: patch.labels ?? current.labels,
-        selectedContext: patch.selectedContext ?? current.selectedContext,
-        shareMetadata: patch.shareMetadata ?? current.shareMetadata,
-        rememberedPermissions:
-          patch.rememberedPermissions !== undefined
-            ? patch.rememberedPermissions
-            : current.rememberedPermissions,
-      });
-      await persist(meta);
-      const opened = ctx.openedSessions.get(thebeSessionId);
-      if (opened) {
-        opened.meta = meta;
-      }
+      const meta = await updateMeta(thebeSessionId, (current) =>
+        touchMeta({
+          ...current,
+          title: patch.title ?? current.title,
+          labels: patch.labels ?? current.labels,
+          selectedContext: patch.selectedContext ?? current.selectedContext,
+          shareMetadata: patch.shareMetadata ?? current.shareMetadata,
+          rememberedPermissions:
+            patch.rememberedPermissions !== undefined
+              ? patch.rememberedPermissions
+              : current.rememberedPermissions,
+        })
+      );
       if (ctx.active?.meta.thebeSessionId === thebeSessionId) {
         ctx.active.meta = meta;
       }
@@ -445,11 +442,12 @@ export function createSessionApi(
       }
       const opened = await openSession(thebeSessionId);
       await opened.session.setModel(model);
-      opened.meta = touchMeta({
-        ...opened.meta,
-        model: { providerId: model.providerId, modelId: model.modelId },
-      });
-      await persist(opened.meta);
+      opened.meta = await updateMeta(thebeSessionId, (current) =>
+        touchMeta({
+          ...current,
+          model: { providerId: model.providerId, modelId: model.modelId },
+        })
+      );
     },
     async setThinkingLevel(
       thebeSessionId: string,
