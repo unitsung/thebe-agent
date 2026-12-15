@@ -233,11 +233,11 @@ export async function openPiSession(
       providerId: string,
       modelId: string
     ) => PiModelShape | undefined;
-    live: Map<string, PiSession>;
+    acquireLive: (session: PiSession) => () => void;
     backgroundTasks: BackgroundTaskRegistry;
   }
 ): Promise<RuntimeSession> {
-  const { create, sessionManager, cwd, live, backgroundTasks } = args;
+  const { create, sessionManager, cwd, acquireLive, backgroundTasks } = args;
   // The model sees a provider-safe name for each custom tool; Core keeps its own.
   const toolNames = createToolNameMap(
     create.customTools.map((tool) => tool.name)
@@ -527,9 +527,9 @@ export async function openPiSession(
   });
   // A bound error listener makes `reload()` start the extensions again, so a changed server list takes effect.
   if (hasMcp) await session.bindExtensions({ onError: () => {} });
-  live.set(session.sessionId, session as PiSession);
   sessionToolControllers.set(session as object, controllers);
   sessionWorkspaces.set(session as object, workspacePath);
+  const releaseLive = acquireLive(session as PiSession);
   const wrappedSession = wrapPiSession(
     session as PiSession,
     create,
@@ -540,7 +540,8 @@ export async function openPiSession(
     },
     controllers,
     backgroundTasks,
-    bashOperations
+    bashOperations,
+    releaseLive
   );
   return wrappedSession;
 }
