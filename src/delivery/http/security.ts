@@ -1,3 +1,5 @@
+import { isIP } from "node:net";
+
 /**
  * Cross-site checks for mutating requests.
  *
@@ -107,20 +109,22 @@ function isTrustedLocalHost(hostname: string): boolean {
 }
 
 function isPrivateAddress(host: string): boolean {
-  const v4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-  if (v4) {
-    const a = Number(v4[1]);
-    const b = Number(v4[2]);
+  const family = isIP(host);
+  if (family === 4) {
+    const [a, b] = host.split(".").map(Number);
     return (
       a === 10 ||
       a === 127 ||
       (a === 192 && b === 168) ||
-      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 172 && b !== undefined && b >= 16 && b <= 31) ||
       (a === 169 && b === 254)
     );
   }
-  // IPv6 unique-local (fc00::/7) and link-local (fe80::/10).
-  return /^f[cd]/i.test(host) || /^fe[89ab]/i.test(host);
+  if (family === 6) {
+    // IPv6 unique-local (fc00::/7) and link-local (fe80::/10).
+    return /^f[cd]/i.test(host) || /^fe[89ab]/i.test(host);
+  }
+  return false;
 }
 
 function hostnameOf(hostHeader: string): string {
