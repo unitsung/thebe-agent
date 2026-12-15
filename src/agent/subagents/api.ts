@@ -23,7 +23,6 @@ export function createSubagentApi(
   const {
     options,
     checkNotQuiesced,
-    lookup,
     sessionOptions,
     systemPrompt,
     now,
@@ -31,7 +30,8 @@ export function createSubagentApi(
     takeMandateDenial,
     registerSubagentParentCanceller,
     workspacePath,
-    persist,
+    lookup,
+    updateMeta,
     touchMeta,
   } = ctx;
   const subagentPersistence = new Map<string, Promise<void>>();
@@ -41,13 +41,14 @@ export function createSubagentApi(
       subagentPersistence.get(run.parentSessionId) ?? Promise.resolve();
     const current = previous.then(async () => {
       try {
-        const meta = await lookup(run.parentSessionId);
-        const previousRuns = meta.subagentRuns ?? [];
-        const next = [
-          ...previousRuns.filter((item) => item.runId !== run.runId),
-          run,
-        ].slice(-100);
-        await persist(touchMeta({ ...meta, subagentRuns: next }));
+        await updateMeta(run.parentSessionId, (meta) => {
+          const previousRuns = meta.subagentRuns ?? [];
+          const next = [
+            ...previousRuns.filter((item) => item.runId !== run.runId),
+            run,
+          ].slice(-100);
+          return touchMeta({ ...meta, subagentRuns: next });
+        });
       } catch {
         // Persistence is best-effort; the in-memory task record remains usable.
       }

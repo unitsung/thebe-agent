@@ -24,6 +24,35 @@ export function createSessionState(input: {
   const streaming = new Set<string>();
   const abortRequested = new Set<string>();
   const promptLocks = new Set<string>();
+  const metaChains = new Map<string, Promise<unknown>>();
+
+  function serializeMeta<T>(
+    thebeSessionId: string,
+    operation: () => Promise<T>
+  ): Promise<T> {
+    const prev = metaChains.get(thebeSessionId) ?? Promise.resolve();
+    const result = prev.then(operation, operation);
+    const settled = result.then(
+      () => {
+        if (metaChains.get(thebeSessionId) === settled) {
+          metaChains.delete(thebeSessionId);
+        }
+      },
+      () => {
+        if (metaChains.get(thebeSessionId) === settled) {
+          metaChains.delete(thebeSessionId);
+        }
+      }
+    );
+    metaChains.set(thebeSessionId, settled);
+    return result;
+  }
+
+  function commitMeta(meta: AgentSessionMeta): void {
+    memory.set(meta.thebeSessionId, meta);
+    const opened = openedSessions.get(meta.thebeSessionId);
+    if (opened) opened.meta = meta;
+  }
 
   function stamp(meta: AgentSessionMeta): AgentSessionMeta {
     const ts = input.now().toISOString();
@@ -41,8 +70,25 @@ export function createSessionState(input: {
   }
 
   async function persist(meta: AgentSessionMeta): Promise<void> {
-    memory.set(meta.thebeSessionId, meta);
-    await input.save(meta);
+    return serializeMeta(meta.thebeSessionId, async () => {
+      await input.save(meta);
+      commitMeta(meta);
+    });
+  }
+
+  async function updateMeta(
+    thebeSessionId: string,
+    mutator: (
+      current: AgentSessionMeta
+    ) => AgentSessionMeta | Promise<AgentSessionMeta>
+  ): Promise<AgentSessionMeta> {
+    return serializeMeta(thebeSessionId, async () => {
+      const current = await lookup(thebeSessionId);
+      const next = await mutator(structuredClone(current));
+      await input.save(next);
+      commitMeta(next);
+      return next;
+    });
   }
 
   async function lookup(thebeSessionId: string): Promise<AgentSessionMeta> {
@@ -87,6 +133,7 @@ export function createSessionState(input: {
     stamp,
     touchMeta,
     persist,
+    updateMeta,
     lookup,
     listMetas,
     withRunState,

@@ -27,6 +27,8 @@ export function createSessionRegistry(input: {
   idleTimeoutMs: number;
 }) {
   let lastActiveId: string | undefined;
+  const inFlightOpens = new Map<string, Promise<OpenedSession>>();
+  const inFlightReads = new Map<string, Promise<RuntimeMessage[]>>();
 
   function getActive(): OpenedSession | undefined {
     return lastActiveId
@@ -57,30 +59,53 @@ export function createSessionRegistry(input: {
         }
         return cached;
       }
-      const meta = await input.lookup(thebeSessionId);
-      if (meta.runtimeId !== input.runtime.runtimeId) {
-        throw foreignSessionError(meta, input.runtime.runtimeId);
+      const inflight = inFlightOpens.get(thebeSessionId);
+      if (inflight) {
+        const opened = await inflight;
+        lastActiveId = thebeSessionId;
+        return opened;
       }
-      const session = await input.runtime.resumeSession(
-        meta.runtimeSessionId,
-        input.createSessionOptions(meta.thebeSessionId, meta.builtinTools)
-      );
-      if (meta.leafId && session.navigateTo)
-        await session.navigateTo(meta.leafId);
-      // A session the runtime never wrote (no prompt yet) comes back on the default model; keep the pin.
-      if (meta.model) {
-        const now = session.currentModel?.();
-        if (
-          !now ||
-          now.providerId !== meta.model.providerId ||
-          now.modelId !== meta.model.modelId
-        ) {
-          await session.setModel(meta.model).catch(() => {});
+      const openPromise = (async () => {
+        await inFlightReads.get(thebeSessionId)?.catch(() => {});
+        const already = input.state.openedSessions.get(thebeSessionId);
+        if (already) {
+          lastActiveId = thebeSessionId;
+          if (already.meta.leafId && already.session.navigateTo) {
+            await already.session.navigateTo(already.meta.leafId);
+          }
+          return already;
         }
+        const meta = await input.lookup(thebeSessionId);
+        if (meta.runtimeId !== input.runtime.runtimeId) {
+          throw foreignSessionError(meta, input.runtime.runtimeId);
+        }
+        const session = await input.runtime.resumeSession(
+          meta.runtimeSessionId,
+          input.createSessionOptions(meta.thebeSessionId, meta.builtinTools)
+        );
+        if (meta.leafId && session.navigateTo)
+          await session.navigateTo(meta.leafId);
+        // A session the runtime never wrote (no prompt yet) comes back on the default model; keep the pin.
+        if (meta.model) {
+          const now = session.currentModel?.();
+          if (
+            !now ||
+            now.providerId !== meta.model.providerId ||
+            now.modelId !== meta.model.modelId
+          ) {
+            await session.setModel(meta.model).catch(() => {});
+          }
+        }
+        const opened = { meta, session };
+        setActive(opened);
+        return opened;
+      })();
+      inFlightOpens.set(thebeSessionId, openPromise);
+      try {
+        return await openPromise;
+      } finally {
+        inFlightOpens.delete(thebeSessionId);
       }
-      const opened = { meta, session };
-      setActive(opened);
-      return opened;
     }
     const current = getActive();
     if (current) return current;
@@ -107,35 +132,50 @@ export function createSessionRegistry(input: {
   ): Promise<RuntimeMessage[]> {
     const cached = input.state.openedSessions.get(thebeSessionId);
     if (cached) return cached.session.messages();
-    const meta = await input.lookup(thebeSessionId);
-    if (meta.runtimeId !== input.runtime.runtimeId) {
-      const messages = await input.foreignMessages?.(meta);
-      if (messages) return messages;
-      throw foreignSessionError(meta, input.runtime.runtimeId);
-    }
-    const session = await input.runtime.resumeSession(
-      meta.runtimeSessionId,
-      input.createSessionOptions(meta.thebeSessionId, meta.builtinTools)
-    );
-    try {
-      if (meta.leafId && session.navigateTo) {
-        await session.navigateTo(meta.leafId);
+    const opening = inFlightOpens.get(thebeSessionId);
+    if (opening) return (await opening).session.messages();
+    const existingRead = inFlightReads.get(thebeSessionId);
+    if (existingRead) return existingRead;
+
+    const readPromise = (async () => {
+      const live = input.state.openedSessions.get(thebeSessionId);
+      if (live) return live.session.messages();
+      const meta = await input.lookup(thebeSessionId);
+      if (meta.runtimeId !== input.runtime.runtimeId) {
+        const messages = await input.foreignMessages?.(meta);
+        if (messages) return messages;
+        throw foreignSessionError(meta, input.runtime.runtimeId);
       }
-      // Keep the pin applied even for a read: the runtime may have reopened on
-      // its default model after a restart.
-      if (meta.model) {
-        const now = session.currentModel?.();
-        if (
-          !now ||
-          now.providerId !== meta.model.providerId ||
-          now.modelId !== meta.model.modelId
-        ) {
-          await session.setModel(meta.model).catch(() => {});
+      const session = await input.runtime.resumeSession(meta.runtimeSessionId, {
+        customTools: [],
+        builtinTools: [],
+      });
+      try {
+        if (meta.leafId && session.navigateTo) {
+          await session.navigateTo(meta.leafId);
         }
+        // Keep the pin applied even for a read: the runtime may have reopened on
+        // its default model after a restart.
+        if (meta.model) {
+          const now = session.currentModel?.();
+          if (
+            !now ||
+            now.providerId !== meta.model.providerId ||
+            now.modelId !== meta.model.modelId
+          ) {
+            await session.setModel(meta.model).catch(() => {});
+          }
+        }
+        return session.messages();
+      } finally {
+        session.dispose();
       }
-      return session.messages();
+    })();
+    inFlightReads.set(thebeSessionId, readPromise);
+    try {
+      return await readPromise;
     } finally {
-      session.dispose();
+      inFlightReads.delete(thebeSessionId);
     }
   }
 
@@ -146,7 +186,13 @@ export function createSessionRegistry(input: {
     const cutoff = Date.now() - idleMs;
     let reaped = 0;
     for (const [id, opened] of input.state.openedSessions.entries()) {
-      if (input.state.streaming.has(id) || input.hasPending(id)) continue;
+      if (
+        input.state.streaming.has(id) ||
+        input.state.promptLocks.has(id) ||
+        inFlightOpens.has(id) ||
+        input.hasPending(id)
+      )
+        continue;
       const last = Date.parse(opened.meta.lastActiveAt ?? "");
       if (!Number.isFinite(last) || last > cutoff) continue;
       opened.session.dispose();
