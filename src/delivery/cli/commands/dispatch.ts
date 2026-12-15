@@ -309,6 +309,7 @@ export async function runCliCommand(
       return 0;
     }
     case "doctor":
+    case "token":
     case "storage-list":
     case "storage-add":
     case "storage-remove":

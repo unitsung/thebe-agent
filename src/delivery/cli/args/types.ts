@@ -24,6 +24,7 @@ export type StorageCliBackend =
 export type CliCommand =
   | { kind: "help" }
   | { kind: "doctor" }
+  | { kind: "token"; argv: string[] }
   | {
       kind: "tui";
       sessionId?: string;

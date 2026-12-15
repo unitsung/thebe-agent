@@ -34,6 +34,17 @@ if (command.kind === "doctor") {
   process.exit(await runDoctor());
 }
 
+if (command.kind === "token") {
+  const { defaultTokenConfigDir, runTokenCommand } = await import("./token.ts");
+  process.exit(
+    runTokenCommand(command.argv, defaultTokenConfigDir(), {
+      log: (line) => console.log(line),
+      error: (line) => console.error(line),
+      isTTY: Boolean(process.stdout.isTTY),
+    })
+  );
+}
+
 if (isStorageCliCommand(command)) {
   // Storage management touches only config.json; do not start the agent for it.
   process.exit(await runStorageCommand(command));

@@ -311,4 +311,21 @@ describe("parseCliArgs", () => {
       ])
     ).toMatchObject({ kind: "error" });
   });
+
+  it("parses token subcommands and preserves --scope / --help flags", () => {
+    expect(parseCliArgs(["token", "list"])).toEqual({
+      kind: "token",
+      argv: ["list"],
+    });
+    expect(
+      parseCliArgs(["token", "create", "Hub", "--scope", "mcp:read"])
+    ).toEqual({
+      kind: "token",
+      argv: ["create", "Hub", "--scope", "mcp:read"],
+    });
+    expect(parseCliArgs(["token", "--help"])).toEqual({
+      kind: "token",
+      argv: ["--help"],
+    });
+  });
 });
