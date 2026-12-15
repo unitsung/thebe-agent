@@ -219,16 +219,19 @@ export function createTelegramImAdapter(input: {
     return row.result;
   }
 
-  async function pollLoop(): Promise<void> {
+  async function pollLoop(
+    active: AbortController,
+    clearActiveLoop: () => void
+  ): Promise<void> {
     let backoff = 0;
-    while (!controller?.signal.aborted) {
+    while (!active.signal.aborted) {
       try {
-        await waitForFloodWindow(controller?.signal);
+        await waitForFloodWindow(active.signal);
         const updates = await getUpdates();
         health = { state: "connected" };
         backoff = 0;
         for (const update of updates) {
-          if (controller?.signal.aborted) return;
+          if (active.signal.aborted) return;
           const updateId = numeric(record(update).update_id);
           const message = parseUpdate(update, input.account.id, now());
           if (message && inbound) {
@@ -244,12 +247,13 @@ export function createTelegramImAdapter(input: {
           }
         }
       } catch (error) {
-        if (controller?.signal.aborted) return;
+        if (active.signal.aborted) return;
         const failure =
           error instanceof TelegramRequestError
             ? error
             : new TelegramRequestError("network", "telegram polling failed");
         if (failure.kind === "conflict") {
+          clearActiveLoop();
           health = {
             state: "error",
             detail:
@@ -259,6 +263,7 @@ export function createTelegramImAdapter(input: {
           return;
         }
         if (failure.kind === "unauthorized") {
+          clearActiveLoop();
           health = {
             state: "needs_login",
             detail: "Telegram rejected the bot token",
@@ -288,7 +293,7 @@ export function createTelegramImAdapter(input: {
         input.onError?.(health.detail ?? "telegram polling failed");
         const wait = BACKOFF_MS[Math.min(backoff, BACKOFF_MS.length - 1)]!;
         backoff += 1;
-        await sleep(wait + Math.floor(Math.random() * 250), controller?.signal);
+        await sleep(wait + Math.floor(Math.random() * 250), active.signal);
       }
     }
   }
@@ -301,6 +306,8 @@ export function createTelegramImAdapter(input: {
   async function sendMessageBody(
     payload: Record<string, unknown>
   ): Promise<{ messageId?: string }> {
+    const MAX_RATE_LIMIT_RETRIES = 3;
+    let rateLimitRetries = 0;
     while (true) {
       await waitForFloodWindow(controller?.signal);
       try {
@@ -314,7 +321,12 @@ export function createTelegramImAdapter(input: {
         ) {
           const retryAfter = error.retryAfterMs ?? 1_000;
           floodUntil = Math.max(floodUntil, now().getTime() + retryAfter);
-          if (retryAfter <= 60_000) {
+          if (
+            retryAfter <= 60_000 &&
+            rateLimitRetries < MAX_RATE_LIMIT_RETRIES &&
+            !controller?.signal.aborted
+          ) {
+            rateLimitRetries += 1;
             await sleep(retryAfter, controller?.signal);
             continue;
           }
@@ -574,9 +586,18 @@ export function createTelegramImAdapter(input: {
         health = { state: "needs_login", detail: "bot token is missing" };
         throw new Error("telegram bot token is missing");
       }
-      controller = new AbortController();
+      const activeController = new AbortController();
+      controller = activeController;
       health = { state: "starting" };
-      loop = pollLoop();
+      let activeLoop: Promise<void> | undefined;
+      const clearActiveLoop = () => {
+        if (activeLoop && loop === activeLoop) loop = undefined;
+        if (controller === activeController) controller = undefined;
+      };
+      activeLoop = pollLoop(activeController, clearActiveLoop).finally(
+        clearActiveLoop
+      );
+      loop = activeLoop;
     },
     stop: async () => {
       if (!controller) {

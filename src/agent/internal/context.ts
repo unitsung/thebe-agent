@@ -1191,6 +1191,13 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
         eventLog.sessionLog(sid).listeners.add(captureRunEvent);
       }
       const body = asPromptInput(input);
+      if (queueOnly && (body.files?.length ?? 0) > 0) {
+        throw httpError(
+          409,
+          "attachments cannot be queued while streaming; wait for the turn to finish",
+          "session_running"
+        );
+      }
       const promptText = body.text.trim();
       opened.meta = await state.updateMeta(sid, (current) => {
         const next = {

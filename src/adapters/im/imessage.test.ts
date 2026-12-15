@@ -325,6 +325,35 @@ describe("iMessage (BlueBubbles) IM adapter", () => {
     expect(context.calls.length).toBe(calls);
     await context.adapter.stop();
   });
+
+  it("restarts cleanly after polling exits on 401 unauthorized", async () => {
+    let unauthorized = true;
+    let baseline = 1_000;
+    const context = setup({
+      response: (call) => {
+        if (unauthorized) {
+          return jsonBody({ status: 401, message: "Unauthorized" }, 401);
+        }
+        if (call.body.sort === "DESC") {
+          return jsonBody({ status: 200, data: [{ dateCreated: baseline }] });
+        }
+        return jsonBody({ status: 200, data: [messageRow()] });
+      },
+    });
+    await context.adapter.start();
+    await waitFor(
+      async () => (await context.adapter.health()).state === "needs_login",
+      "imessage needs_login"
+    );
+
+    unauthorized = false;
+    await context.adapter.start();
+    await waitFor(
+      () => context.inbound.length === 1,
+      "imessage restarted inbound"
+    );
+    await context.adapter.stop();
+  });
 });
 
 describe("iMessage helpers", () => {

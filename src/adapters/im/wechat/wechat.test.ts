@@ -215,4 +215,112 @@ describe("Weixin adapter", () => {
     });
     expect(JSON.stringify(poll)).toContain("secret-token"); // only Core sees credentials
   });
+
+  it("stops backoff promptly, deduplicates start(), preserves cursor on inbound failure, and restarts cleanly", async () => {
+    let phase: "dedupe" | "fail500" | "expired" | "deliver" = "dedupe";
+    let shouldFailInbound = true;
+    let pollCount = 0;
+    let inboundAttempts = 0;
+    const cursors: string[] = [];
+
+    const adapter = createWechatImAdapter({
+      account,
+      credentials: { token: "token-1", baseurl: "https://weixin.test" },
+      fetch: async (input, init) => {
+        if (String(input).endsWith("/ilink/bot/getupdates")) {
+          pollCount += 1;
+          if (phase === "dedupe") {
+            return abortableNever(init?.signal);
+          }
+          if (phase === "fail500") {
+            return new Response("err", { status: 500 });
+          }
+          if (phase === "expired") {
+            return json({ ret: -14, errcode: -14 });
+          }
+          if (pollCount >= 3) {
+            return abortableNever(init?.signal);
+          }
+          return json({
+            ret: 0,
+            get_updates_buf: "cursor-ok",
+            msgs: [
+              {
+                message_id: "m-retry",
+                from_user_id: "wx-user",
+                message_type: 1,
+                message_state: 2,
+                context_token: "ctx-retry",
+                create_time_ms: 1_760_000_000_000,
+                item_list: [{ type: 1, text_item: { text: "retry me" } }],
+              },
+            ],
+          });
+        }
+        return json({ ret: 0 });
+      },
+      onCursor: (c) => {
+        cursors.push(c);
+      },
+    });
+    adapter.onInbound(async () => {
+      inboundAttempts += 1;
+      if (shouldFailInbound) {
+        throw new Error("downstream busy");
+      }
+    });
+
+    // Double start() must spawn only one polling loop.
+    await Promise.all([adapter.start(), adapter.start()]);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(pollCount).toBe(1);
+    await adapter.stop();
+
+    // stop() must abort the 1000ms error backoff sleep immediately.
+    phase = "fail500";
+    pollCount = 0;
+    await adapter.start();
+    for (
+      let i = 0;
+      i < 50 && (await adapter.health()).state !== "error";
+      i += 1
+    ) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    const stopStart = Date.now();
+    await adapter.stop();
+    expect(Date.now() - stopStart).toBeLessThan(350);
+
+    // session_expired clears loop so subsequent start() recovers.
+    phase = "expired";
+    await adapter.start();
+    for (
+      let i = 0;
+      i < 50 && (await adapter.health()).state !== "needs_login";
+      i += 1
+    ) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    expect((await adapter.health()).state).toBe("needs_login");
+
+    // Failed inbound delivery must NOT advance cursor until retry succeeds.
+    phase = "deliver";
+    pollCount = 0;
+    await adapter.start();
+    for (let i = 0; i < 50 && inboundAttempts === 0; i += 1) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    await new Promise((r) => setTimeout(r, 30));
+    expect(cursors).toEqual([]);
+
+    shouldFailInbound = false;
+    await adapter.stop();
+    pollCount = 0;
+    await adapter.start();
+    for (let i = 0; i < 50 && cursors.length === 0; i += 1) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    expect(cursors).toEqual(["cursor-ok"]);
+    await adapter.stop();
+  });
 });

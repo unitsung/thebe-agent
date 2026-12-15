@@ -715,10 +715,17 @@ describe("IM gateway", () => {
     await gateway.stop();
   });
 
-  it("joins a streaming turn as a follow-up instead of waiting", async () => {
+  it("defers a plain-text message as busy when the main session is streaming instead of sending a stale reply", async () => {
+    let busy = true;
+    let streaming = true;
     const { gateway, channel, adapter, prompts } = await setupGateway({
-      busy: () => true,
-      streaming: () => true,
+      busy: () => busy,
+      streaming: () => streaming,
+      busyConfig: { retryMs: 5, noticeMs: 10, ttlMs: 2_000 },
+      ask: async (text, opts) => ({
+        text:
+          opts?.mode === "followUp" ? "STALE_PREVIOUS_ANSWER" : `echo: ${text}`,
+      }),
     });
     await observeChat(gateway, adapter, channel.id);
     await gateway.bind({
@@ -734,9 +741,23 @@ describe("IM gateway", () => {
         updateId: "114",
       })
     );
-    await waitFor(() => prompts.length === 1, "follow-up prompt");
-    expect(prompts).toEqual(["followUp:join the turn"]);
-    await waitFor(() => adapter.sent.length === 1, "follow-up reply");
+    await waitFor(
+      () => adapter.sent.some((message) => message.text.includes("busy")),
+      "busy notice"
+    );
+    expect(prompts).toEqual([]);
+    expect(adapter.sent.some((m) => m.text === "STALE_PREVIOUS_ANSWER")).toBe(
+      false
+    );
+    expect((await gateway.status()).pending).toBe(1);
+
+    streaming = false;
+    busy = false;
+    await waitFor(
+      () => adapter.sent.some((m) => m.text === "echo: join the turn"),
+      "deferred reply"
+    );
+    expect((await gateway.status()).pending).toBe(0);
     await gateway.stop();
   });
 

@@ -279,7 +279,10 @@ export function createImessageImAdapter(input: {
     }
   }
 
-  async function pollLoop(active: AbortController): Promise<void> {
+  async function pollLoop(
+    active: AbortController,
+    clearActiveLoop: () => void
+  ): Promise<void> {
     let backoff = 0;
     while (!active.signal.aborted) {
       try {
@@ -294,6 +297,7 @@ export function createImessageImAdapter(input: {
             ? error
             : new ImessageBridgeError("offline", "BlueBubbles polling failed");
         if (failure.kind === "unauthorized") {
+          clearActiveLoop();
           setHealth({
             state: "needs_login",
             detail: failure.message,
@@ -329,9 +333,18 @@ export function createImessageImAdapter(input: {
         });
         return;
       }
-      controller = new AbortController();
+      const activeController = new AbortController();
+      controller = activeController;
       setHealth({ state: "starting", since: now().toISOString() });
-      loop = pollLoop(controller);
+      let activeLoop: Promise<void> | undefined;
+      const clearActiveLoop = () => {
+        if (activeLoop && loop === activeLoop) loop = undefined;
+        if (controller === activeController) controller = undefined;
+      };
+      activeLoop = pollLoop(activeController, clearActiveLoop).finally(
+        clearActiveLoop
+      );
+      loop = activeLoop;
     },
     async stop() {
       controller?.abort();
