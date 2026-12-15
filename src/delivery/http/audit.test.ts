@@ -1,4 +1,4 @@
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -188,5 +188,48 @@ describe("GET /v1/audit", () => {
         }),
       })
     );
+  });
+
+  it("enforces 0o600 permissions and rotates oversized audit logs safely", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thebe-audit-rotate-"));
+    const auditPath = join(dir, "audit.jsonl");
+    let seq = 0;
+    const audit = createAuditLog(
+      auditPath,
+      () => new Date(Date.UTC(2026, 11, 15, 0, 0, seq++)),
+      { maxBytes: 300, maxBackups: 2 }
+    );
+
+    const payload = (label: string) => ({
+      method: "container_inspect",
+      parameterHash: hashParameters({ label }),
+      responseBytes: 128,
+      budgetConsumed: 0,
+      redactionFired: false,
+      summary: label,
+      result: "ok" as const,
+    });
+
+    await audit.append(payload("first-entry"));
+    if (process.platform !== "win32") {
+      expect((await stat(auditPath)).mode & 0o777).toBe(0o600);
+      await chmod(auditPath, 0o644);
+    }
+
+    await Promise.all([
+      audit.append(payload("second-entry")),
+      audit.append(payload("third-entry")),
+      audit.append(payload("fourth-entry")),
+    ]);
+
+    const currentInfo = await stat(auditPath);
+    expect(currentInfo.size).toBeLessThanOrEqual(300);
+    const rotatedOne = await readFile(`${auditPath}.1`, "utf8");
+    expect(rotatedOne.length).toBeGreaterThan(0);
+
+    if (process.platform !== "win32") {
+      expect(currentInfo.mode & 0o777).toBe(0o600);
+      expect((await stat(`${auditPath}.1`)).mode & 0o777).toBe(0o600);
+    }
   });
 });

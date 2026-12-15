@@ -109,6 +109,8 @@ export type CreateSessionInput = {
   selectedContext?: AgentSessionMeta["selectedContext"];
   model?: RuntimeModelRef;
   builtinTools?: readonly string[];
+  /** Whether creating this Session makes it `lastThebeSessionId()`. Defaults to true. */
+  setActive?: boolean;
 };
 
 export type PermissionResolution = {

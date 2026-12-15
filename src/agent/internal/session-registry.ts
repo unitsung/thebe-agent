@@ -36,24 +36,34 @@ export function createSessionRegistry(input: {
       : undefined;
   }
 
-  function setActive(value: OpenedSession | undefined): void {
-    if (!value) {
-      lastActiveId = undefined;
-      return;
-    }
+  function registerSession(value: OpenedSession, activate = true): void {
     input.state.openedSessions.set(value.meta.thebeSessionId, value);
-    lastActiveId = value.meta.thebeSessionId;
+    if (
+      activate &&
+      !input.state.nonActiveSessions.has(value.meta.thebeSessionId)
+    ) {
+      lastActiveId = value.meta.thebeSessionId;
+    }
     input.runtime.registerSessionLiveness?.(
       value.session.runtimeSessionId,
       () => input.state.openedSessions.has(value.meta.thebeSessionId)
     );
   }
 
+  function setActive(value: OpenedSession | undefined): void {
+    if (!value) {
+      lastActiveId = undefined;
+      return;
+    }
+    registerSession(value, true);
+  }
+
   async function openSession(thebeSessionId?: string): Promise<OpenedSession> {
     if (thebeSessionId) {
+      const activate = !input.state.nonActiveSessions.has(thebeSessionId);
       const cached = input.state.openedSessions.get(thebeSessionId);
       if (cached) {
-        lastActiveId = thebeSessionId;
+        if (activate) lastActiveId = thebeSessionId;
         if (cached.meta.leafId && cached.session.navigateTo) {
           await cached.session.navigateTo(cached.meta.leafId);
         }
@@ -62,14 +72,14 @@ export function createSessionRegistry(input: {
       const inflight = inFlightOpens.get(thebeSessionId);
       if (inflight) {
         const opened = await inflight;
-        lastActiveId = thebeSessionId;
+        if (activate) lastActiveId = thebeSessionId;
         return opened;
       }
       const openPromise = (async () => {
         await inFlightReads.get(thebeSessionId)?.catch(() => {});
         const already = input.state.openedSessions.get(thebeSessionId);
         if (already) {
-          lastActiveId = thebeSessionId;
+          if (activate) lastActiveId = thebeSessionId;
           if (already.meta.leafId && already.session.navigateTo) {
             await already.session.navigateTo(already.meta.leafId);
           }
@@ -97,7 +107,7 @@ export function createSessionRegistry(input: {
           }
         }
         const opened = { meta, session };
-        setActive(opened);
+        registerSession(opened, activate);
         return opened;
       })();
       inFlightOpens.set(thebeSessionId, openPromise);
@@ -222,6 +232,7 @@ export function createSessionRegistry(input: {
       setActive(value);
     },
     openSession,
+    registerSession,
     readMessages,
     reapIdleSessions,
   };

@@ -1347,6 +1347,8 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
     setSessionPermissionMode,
     sessionPermissionMode,
     cancelAutoSummary: autoSummary.cancel,
+    nonActiveSessions: state.nonActiveSessions,
+    registerSession: registry.registerSession,
     openSession: registry.openSession,
     readMessages: registry.readMessages,
     reapIdleSessions: registry.reapIdleSessions,

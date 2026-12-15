@@ -142,6 +142,7 @@ type SessionPort = {
   createSession(input: {
     title?: string;
     labels?: Record<string, string>;
+    setActive?: boolean;
   }): Promise<{ thebeSessionId: string }>;
   listPendingPermissions(): ProductPendingPermission[];
   resolvePendingPermission(
@@ -876,6 +877,7 @@ export function createTicketControlApi(options: {
           [`${origin.labelNamespace}Requester`]: requester,
           [`${origin.labelNamespace}RequestId`]: requestId,
         },
+        setActive: false,
       });
       // The Ticket exists before the executor starts: its Mandate authorizes the worker's writes,
       // and its channels can receive the first notice even if the Goal finishes immediately.
