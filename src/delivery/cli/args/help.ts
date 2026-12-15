@@ -17,6 +17,7 @@ Usage:
   thebe storage add webdav <id> --url <url> [--username <u> --password <p>]
   thebe storage add webdav <id> --url <url> --token <token> [--default]
   thebe storage remove|default <id> | test [<id>] | import-env
+  thebe token status|show|create|list|rotate|revoke
   thebe doctor                   Report the effective isolation posture
 
 Options:

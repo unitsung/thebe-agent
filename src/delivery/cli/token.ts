@@ -73,6 +73,12 @@ function parseCreateArgs(
   };
 }
 
+export function defaultTokenConfigDir(
+  env: NodeJS.ProcessEnv = process.env
+): string {
+  return resolve(env.THEBE_CONFIG_DIR ?? join(env.HOME ?? ".", ".thebe"));
+}
+
 export function runTokenCommand(
   argv: readonly string[],
   configDir: string,
@@ -80,11 +86,17 @@ export function runTokenCommand(
     log(line: string): void;
     error(line: string): void;
     env?: NodeJS.ProcessEnv;
+    isTTY?: boolean;
   }
 ): number {
   const [command] = argv;
   const env = io.env;
   switch (command) {
+    case "help":
+    case "--help":
+    case "-h":
+      io.log(HELP);
+      return 0;
     case "status": {
       const status = tokenStatus({ configDir, env });
       if (status.managedBy === "env")
@@ -100,6 +112,12 @@ export function runTokenCommand(
       return 0;
     }
     case "show": {
+      if (!(io.isTTY ?? Boolean(process.stdout.isTTY))) {
+        io.error(
+          "Refusing to print the shared token when stdout is not a terminal."
+        );
+        return 1;
+      }
       const status = tokenStatus({ configDir, env });
       if (status.managedBy !== "file") {
         io.error(
@@ -204,13 +222,11 @@ const isMain =
   process.argv[1]?.endsWith("token.js") ||
   process.argv[1]?.endsWith("token.ts");
 if (isMain) {
-  const configDir = resolve(
-    process.env.THEBE_CONFIG_DIR ?? join(process.env.HOME ?? ".", ".thebe")
-  );
   process.exit(
-    runTokenCommand(process.argv.slice(2), configDir, {
+    runTokenCommand(process.argv.slice(2), defaultTokenConfigDir(), {
       log: (line) => console.log(line),
       error: (line) => console.error(line),
+      isTTY: Boolean(process.stdout.isTTY),
     })
   );
 }

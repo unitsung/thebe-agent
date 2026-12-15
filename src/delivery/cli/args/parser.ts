@@ -1,6 +1,9 @@
 import type { CliCommand, CliModel } from "./types.ts";
 
 export function parseCliArgs(argv: string[]): CliCommand {
+  if (argv[0] === "token") {
+    return { kind: "token", argv: argv.slice(1) };
+  }
   const args = argv.slice();
   const flags = new Map<string, string | true>();
   const positionals: string[] = [];
