@@ -4,7 +4,11 @@ import {
 } from "../../../agent/runtime/interface.ts";
 import { quiescedWrite, type ThebeHttpContext } from "../context.ts";
 import { asObject, asStringMap, json, readJson } from "../http-helpers.ts";
-import { promptBodyError, agentError } from "../parsing/parsing.ts";
+import {
+  promptBodyError,
+  agentError,
+  invalidBody,
+} from "../parsing/parsing.ts";
 import { asMember, parseThinkingLevel } from "../parsing/parsing.ts";
 import { readPromptBody } from "../parsing/parsing.ts";
 import {
@@ -120,6 +124,10 @@ export async function handleSessionCommands(
   }
   if (method === "PATCH" && parts.length === 3) {
     const body = await readJson(request);
+    const remembered = parseRememberedPermissions(body.rememberedPermissions);
+    if (!remembered.ok) {
+      return invalidBody(remembered.error);
+    }
     const patch: SessionPatchInput = {
       title: typeof body.title === "string" ? body.title : undefined,
       labels: asStringMap(body.labels),
@@ -132,11 +140,7 @@ export async function handleSessionCommands(
         body.shareMetadata && typeof body.shareMetadata === "object"
           ? (body.shareMetadata as SessionPatchInput["shareMetadata"])
           : undefined,
-      rememberedPermissions:
-        body.rememberedPermissions &&
-        typeof body.rememberedPermissions === "object"
-          ? (body.rememberedPermissions as SessionPatchInput["rememberedPermissions"])
-          : undefined,
+      rememberedPermissions: remembered.value,
     };
     return json(await agent.patchSession(id, patch));
   }
@@ -386,4 +390,29 @@ async function createSession(
       : undefined,
   };
   return json(await agent.createSession(init), 201);
+}
+
+function parseRememberedPermissions(
+  value: unknown
+):
+  | { ok: true; value: SessionPatchInput["rememberedPermissions"] }
+  | { ok: false; error: string } {
+  if (value === undefined) return { ok: true, value: undefined };
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return {
+      ok: false,
+      error: "rememberedPermissions must be an object of allow or deny rules",
+    };
+  }
+  const out: Record<string, "allow" | "deny"> = {};
+  for (const [key, decision] of Object.entries(value)) {
+    if (!key.trim() || (decision !== "allow" && decision !== "deny")) {
+      return {
+        ok: false,
+        error: "rememberedPermissions values must be 'allow' or 'deny'",
+      };
+    }
+    out[key] = decision;
+  }
+  return { ok: true, value: out };
 }

@@ -205,4 +205,58 @@ describe("a write inside a Ticket's Mandate", () => {
     });
     expect(await pendingPromise).toBe("deny");
   });
+
+  it("holds unattended sessions to their Mandate even with remembered allow rules", async () => {
+    const permissions = createPermissionControl({
+      initialMode: "manual",
+      preflight: async () => "ask" as const,
+      workspaceReadTools: ["read", "ls", "find", "grep"],
+      lookupRemembered: async () => ({ "*": "allow", bash: "allow" }),
+      active: () => undefined,
+      openedSessions: new Map(),
+      lookup: async () => {
+        throw new Error("unused");
+      },
+      persist: async () => {},
+      touchMeta: (meta) => meta,
+      mandateAllows: async (_sessionId, req) =>
+        mandateAllows(
+          { scope: ["container:write"] } as never,
+          req.toolName,
+          req.args
+        ),
+      unattended: async (sessionId) => sessionId === "goal1",
+    });
+    const handler = permissions.permissionHandler("goal1");
+
+    expect(await handler.preflight(request(RESTART))).toBe("allow");
+    expect(await handler.preflight(request("bash"))).toBe("deny");
+    expect(await handler.request(request("bash"))).toBe("deny");
+  });
+
+  it("does not inherit parent remembered allow rules into scoped subagents", async () => {
+    const permissions = createPermissionControl({
+      initialMode: "manual",
+      preflight: async () => "ask" as const,
+      workspaceReadTools: ["read", "ls", "find", "grep"],
+      lookupRemembered: async (sessionId) =>
+        sessionId === "parent"
+          ? { "*": "allow", bash: "allow", edit: "deny" }
+          : undefined,
+      active: () => undefined,
+      openedSessions: new Map(),
+      lookup: async () => {
+        throw new Error("unused");
+      },
+      persist: async () => {},
+      touchMeta: (meta) => meta,
+    });
+    const subagentHandler = permissions.permissionHandler(
+      "parent",
+      () => "subagent-1"
+    );
+
+    expect(await subagentHandler.preflight(request("bash"))).toBe("ask");
+    expect(await subagentHandler.preflight(request("edit"))).toBe("deny");
+  });
 });

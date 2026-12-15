@@ -185,7 +185,26 @@ export function createPermissionControl(input: {
   ) {
     const sessionOf = () =>
       explicitSessionId ?? input.active()?.meta.thebeSessionId;
-    const modeOf = () => modeFor(modeScope ? modeScope() : sessionOf());
+    const scopeOf = () => (modeScope ? modeScope() : sessionOf());
+    const modeOf = () => modeFor(scopeOf());
+    const rememberedFor = async (
+      thebeSessionId: string | undefined,
+      request: PermissionRequest
+    ): Promise<"allow" | "deny" | undefined> => {
+      const map = thebeSessionId
+        ? await input.lookupRemembered(thebeSessionId)
+        : input.active()?.meta.rememberedPermissions;
+      const decision = rememberedDecision(map, request);
+      const scopeId = scopeOf();
+      const isSubagentScope =
+        scopeId !== undefined &&
+        thebeSessionId !== undefined &&
+        scopeId !== thebeSessionId;
+      // Subagents ask under their parent session so approvals reach the parent UI,
+      // but never inherit parent-remembered allows.
+      if (isSubagentScope && decision === "allow") return undefined;
+      return decision;
+    };
     return {
       async preflight(
         request: PermissionRequest
@@ -195,12 +214,7 @@ export function createPermissionControl(input: {
         const bypass = effective === "bypassPermissions";
         const policy = await input.preflight(request, bypass);
         if (policy === "deny") return deny(thebeSessionId, request);
-        const remembered = rememberedDecision(
-          thebeSessionId
-            ? await input.lookupRemembered(thebeSessionId)
-            : input.active()?.meta.rememberedPermissions,
-          request
-        );
+        const remembered = await rememberedFor(thebeSessionId, request);
         if (remembered === "deny") return deny(thebeSessionId, request);
         // Bypass lifts the command guard and the sandbox; an explicit remembered
         // denial and the workspace boundary still win, and a turn nobody is watching
@@ -215,7 +229,12 @@ export function createPermissionControl(input: {
           !input.workspaceReadTools.includes(request.toolName)
         )
           return deny(thebeSessionId, request);
-        if (policy === "allow" || remembered === "allow") return "allow";
+        if (policy === "allow") return "allow";
+        if (remembered === "allow") {
+          if (await bypassLeavesTheMandate(thebeSessionId, request))
+            return deny(thebeSessionId, request);
+          return "allow";
+        }
         if (
           thebeSessionId &&
           (await input.mandateAllows?.(thebeSessionId, request)) === true
@@ -233,12 +252,7 @@ export function createPermissionControl(input: {
       async request(request: PermissionRequest): Promise<"allow" | "deny"> {
         const thebeSessionId = sessionOf();
         const effective = modeOf();
-        const remembered = rememberedDecision(
-          thebeSessionId
-            ? await input.lookupRemembered(thebeSessionId)
-            : input.active()?.meta.rememberedPermissions,
-          request
-        );
+        const remembered = await rememberedFor(thebeSessionId, request);
         if (remembered === "deny") return deny(thebeSessionId, request);
         if (effective === "bypassPermissions") {
           if (await bypassLeavesTheMandate(thebeSessionId, request))
@@ -251,7 +265,11 @@ export function createPermissionControl(input: {
         ) {
           return deny(thebeSessionId, request);
         }
-        if (remembered === "allow") return remembered;
+        if (remembered === "allow") {
+          if (await bypassLeavesTheMandate(thebeSessionId, request))
+            return deny(thebeSessionId, request);
+          return "allow";
+        }
         if (await noOneIsThere(thebeSessionId))
           return deny(thebeSessionId, request);
         return new Promise<"allow" | "deny">((resolve) => {

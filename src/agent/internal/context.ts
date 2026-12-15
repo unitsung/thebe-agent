@@ -496,7 +496,7 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
     try {
       return (await state.lookup(thebeSessionId)).rememberedPermissions;
     } catch {
-      return getActive()?.meta.rememberedPermissions;
+      return undefined;
     }
   }
 
