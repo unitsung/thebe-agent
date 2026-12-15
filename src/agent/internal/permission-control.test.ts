@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { PermissionRequest } from "../runtime/interface.ts";
 import { mandateAllows } from "../tickets/mandate.ts";
 
@@ -171,5 +171,38 @@ describe("a write inside a Ticket's Mandate", () => {
       detail: "radarr is outside this Ticket's Mandate.",
     });
     expect(permissions.takeMandateDenial("goal1")).toBeUndefined();
+  });
+
+  it("asks before allowing out-of-workspace reads in plan mode instead of auto-allowing", async () => {
+    const permissions = createPermissionControl({
+      initialMode: "plan",
+      preflight: async () => "ask" as const,
+      workspaceReadTools: ["read", "ls", "find", "grep"],
+      lookupRemembered: async () => undefined,
+      active: () => undefined,
+      openedSessions: new Map(),
+      lookup: async () => {
+        throw new Error("unused");
+      },
+      persist: async () => {},
+      touchMeta: (meta) => meta,
+    });
+    const handler = permissions.permissionHandler("chat");
+    const outsideRead: PermissionRequest = {
+      permissionId: "p-outside-read",
+      toolName: "read",
+      toolCallId: "c-outside-read",
+      args: { path: "/etc/passwd" },
+    };
+
+    expect(await handler.preflight(outsideRead)).toBe("ask");
+    const pendingPromise = handler.request(outsideRead);
+    await vi.waitFor(() => {
+      expect(permissions.hasPendingFor("chat")).toBe(true);
+    });
+    await permissions.resolvePermission("chat", "p-outside-read", {
+      response: "deny",
+    });
+    expect(await pendingPromise).toBe("deny");
   });
 });

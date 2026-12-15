@@ -54,4 +54,25 @@ describe("workspace access policy", () => {
     );
     await expect(policy.preflight(request("bash"))).resolves.toBe("ask");
   });
+
+  it("asks when args are missing or read omits path", async () => {
+    const workspace = await mkdtemp(join(tmpdir(), "thebe-workspace-policy-"));
+    const policy = createWorkspaceAccessPolicy(workspace);
+
+    await expect(policy.preflight(request("read"))).resolves.toBe("ask");
+    await expect(
+      policy.preflight({
+        permissionId: "p-opaque",
+        toolName: "read",
+        toolCallId: "c-opaque",
+      })
+    ).resolves.toBe("ask");
+    await expect(
+      policy.preflight({
+        permissionId: "p-opaque-ls",
+        toolName: "ls",
+        toolCallId: "c-opaque-ls",
+      })
+    ).resolves.toBe("ask");
+  });
 });

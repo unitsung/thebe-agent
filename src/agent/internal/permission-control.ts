@@ -245,10 +245,11 @@ export function createPermissionControl(input: {
             return deny(thebeSessionId, request);
           return "allow";
         }
-        if (effective === "plan") {
-          return input.workspaceReadTools.includes(request.toolName)
-            ? "allow"
-            : deny(thebeSessionId, request);
+        if (
+          effective === "plan" &&
+          !input.workspaceReadTools.includes(request.toolName)
+        ) {
+          return deny(thebeSessionId, request);
         }
         if (remembered === "allow") return remembered;
         if (await noOneIsThere(thebeSessionId))
