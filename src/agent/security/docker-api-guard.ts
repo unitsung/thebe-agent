@@ -8,6 +8,8 @@
  * through curl, and `host-security.ts` supplies the policy.
  */
 
+import { normalizeDockerMountSource } from "./docker-command-guard.ts";
+
 export interface DockerApiValidationResult {
   allowed: boolean;
   statusCode?: number;
@@ -37,7 +39,9 @@ export function validateDockerApiRequest(
     blockVolumePrune: true,
   }
 ): DockerApiValidationResult {
-  const normPath = pathname.replace(/^\/v[0-9.]+/, "");
+  const basePath = pathname.split("?")[0] ?? pathname;
+  const normPath =
+    basePath.replace(/^\/v[0-9.]+/, "").replace(/\/+$/, "") || "/";
 
   // 1. Container creation security checks
   if (method === "POST" && normPath === "/containers/create") {
@@ -75,7 +79,7 @@ export function validateDockerApiRequest(
           })
         : [];
       for (const { label, source } of [...binds, ...mounts]) {
-        const hostSource = source === "/" ? "/" : source.replace(/\/+$/, "");
+        const hostSource = normalizeDockerMountSource(source);
         if (
           policy.blockHostRootMounts &&
           (hostSource === "/" || hostSource === "/root")

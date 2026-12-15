@@ -7,6 +7,8 @@
  * bash commands.
  */
 
+import { posix } from "node:path";
+
 export type DockerRiskLevel = "safe" | "caution" | "dangerous" | "critical";
 
 export interface DockerSecurityAssessment {
@@ -17,10 +19,12 @@ export interface DockerSecurityAssessment {
   requiresConfirmation: boolean;
 }
 
-function normalizeMountSource(raw: string): string {
+export function normalizeDockerMountSource(raw: string): string {
   const trimmed = raw.trim();
-  if (trimmed === "/") return "/";
-  return trimmed.replace(/\/+$/, "");
+  if (!trimmed) return "";
+  if (!trimmed.startsWith("/")) return trimmed.replace(/\/+$/, "");
+  const normalized = posix.normalize(trimmed).replace(/\/+$/, "");
+  return normalized || "/";
 }
 
 function extractDockerMountSources(command: string): string[] {
@@ -30,7 +34,7 @@ function extractDockerMountSources(command: string): string[] {
     const spec = match[1] ?? match[2] ?? match[3] ?? "";
     const colon = spec.indexOf(":");
     if (colon > 0) {
-      sources.push(normalizeMountSource(spec.slice(0, colon)));
+      sources.push(normalizeDockerMountSource(spec.slice(0, colon)));
     }
   }
   const mountFlag = /--mount(?:\s+|=)(?:"([^"]+)"|'([^']+)'|(\S+))/g;
@@ -39,7 +43,7 @@ function extractDockerMountSources(command: string): string[] {
     for (const part of spec.split(",")) {
       const kv = /^(?:source|src)=(.+)$/.exec(part.trim());
       if (kv?.[1]) {
-        sources.push(normalizeMountSource(kv[1]));
+        sources.push(normalizeDockerMountSource(kv[1]));
       }
     }
   }
@@ -68,6 +72,9 @@ export function inspectDockerCommandSafety(
   }
 
   const mountSources = extractDockerMountSources(trimmed);
+  const mountsSensitiveSystemPath = mountSources.some((source) =>
+    /^(\/root|\/etc)(?:\/|$)/.test(source)
+  );
   const mountsSensitiveHostPath = mountSources.some(
     (source) =>
       source === "/" ||
@@ -132,12 +139,25 @@ export function inspectDockerCommandSafety(
     };
   }
 
+  // 4b. Dangerous: Sensitive host system paths (/root, /etc) without --privileged
+  if (mountsSensitiveSystemPath) {
+    return {
+      allowed: false,
+      risk: "dangerous",
+      reason:
+        "Mounting host /root or /etc into a container exposes host credentials or configuration",
+      warnings: [
+        "High risk: sensitive host directory mount should be explicitly approved",
+      ],
+      requiresConfirmation: true,
+    };
+  }
+
   // 5. Dangerous: Mass volume pruning
   if (
-    /\b(docker|podman)\s+volume\s+prune\b(?=.*(?:-f|--force)\b)/.test(
+    /\b(?:docker|podman)\s+(?:[^\n;|&]*?\s+)?(?:volume\s+prune\b(?=.*(?:-f|--force)\b)|system\s+prune\b(?=.*--volumes\b))/.test(
       trimmed
-    ) ||
-    /\b(docker|podman)\s+system\s+prune\b(?=.*--volumes\b)/.test(trimmed)
+    )
   ) {
     return {
       allowed: false,

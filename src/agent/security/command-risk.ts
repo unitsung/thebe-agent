@@ -427,12 +427,14 @@ const CAUTION_PATTERNS: RiskRule[] = [
 
 /** Docker Engine API paths the guard understands, as seen in curl/podman calls. */
 const DOCKER_API_PATH =
-  /\/v?[0-9.]*\/(containers\/create|containers\/prune|volumes\/prune|images\/prune|build\/prune|system\/prune)/i;
+  /\/v?[0-9.]*\/(containers\/create|containers\/prune|volumes\/prune|images\/prune|build\/prune|system\/prune)(?:\/|\?|$|\s)/i;
 const DOCKER_API_MARKER = /\bdocker\.sock\b|DOCKER_HOST=|\/v1\.[0-9]+\//;
 
 function extractDockerApiBody(command: string): unknown | undefined {
   const match =
-    /(?:-d|--data|--data-binary|--data-raw)\s+(['"])([\s\S]*?)\1/.exec(command);
+    /(?:^|\s)(?:-d|--data(?:-binary|-raw)?|--json)(?:\s*=\s*|\s*)(['"])([\s\S]*?)\1/.exec(
+      command
+    );
   if (!match?.[2]) return undefined;
   try {
     return JSON.parse(match[2]);
@@ -455,10 +457,13 @@ function assessDockerApiCall(
   if (!pathMatch) return undefined;
 
   const pathname = `/${(pathMatch[1] ?? "").toLowerCase()}`;
-  const methodMatch = /(?:-X|--request)\s+([A-Za-z]+)/.exec(command);
+  const methodMatch =
+    /(?:^|\s)(?:-X\s*=?\s*|--request(?:\s+|=))([A-Za-z]+)\b/.exec(command);
+  const hasBodyFlag =
+    /(?:^|\s)(?:-d|--data(?:-binary|-raw)?|--json)(?:[\s='"]|$)/.test(command);
   const method = methodMatch?.[1]
     ? methodMatch[1].toUpperCase()
-    : /(?:^|\s)(?:-d|--data|--data-binary|--data-raw)\s/.test(command)
+    : hasBodyFlag
       ? "POST"
       : "GET";
   const body = extractDockerApiBody(command);
@@ -765,9 +770,7 @@ export function assessToolCall(
           : posix.normalize(target)
       : "";
     const realTarget = lexicalTarget
-      ? isAbsolute(target) || options.workspacePath
-        ? resolveRealWithParent(lexicalTarget)
-        : lexicalTarget
+      ? resolveRealWithParent(resolve(lexicalTarget))
       : "";
     const targetCandidates = realTarget
       ? [

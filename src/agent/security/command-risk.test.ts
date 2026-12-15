@@ -446,6 +446,24 @@ describe("command-risk (homelab & NAS heuristics)", () => {
         expect(homelab.risk).toBe("safe");
       });
 
+      it("catches compact curl flags (-XPOST/-d/--json) and query/slash paths", () => {
+        for (const cmd of [
+          `${socket} -XPOST -d'{"HostConfig":{"Privileged":true}}' http://localhost/v1.41/containers/create`,
+          `${socket} --json '{"HostConfig":{"Binds":["//:/host"]}}' http://localhost/v1.41/containers/create?name=bad`,
+        ]) {
+          const res = assessCommand(cmd);
+          expect(res.allowed, cmd).toBe(false);
+          expect(res.risk, cmd).toBe("critical");
+        }
+
+        const unparsed = assessCommand(
+          `${socket} -X=POST http://localhost/v1.41/containers/create/`
+        );
+        expect(unparsed.allowed).toBe(false);
+        expect(unparsed.risk).toBe("dangerous");
+        expect(unparsed.requiresConfirmation).toBe(true);
+      });
+
       it("leaves unrelated curl commands untouched", () => {
         const res = assessCommand(
           "curl -s https://example.com/containers/create"
@@ -462,7 +480,15 @@ describe("command-risk (homelab & NAS heuristics)", () => {
 
       const workspace = mkdtempSync(join(tmpdir(), "thebe-risk-ws-"));
       const outside = mkdtempSync(join(tmpdir(), "thebe-risk-out-"));
+      const prevCwd = process.cwd();
       try {
+        symlinkSync("/etc/sudoers", join(outside, "rel-etc-link"));
+        process.chdir(outside);
+        const relSymlinkNoWs = assessToolCall("write", {
+          path: "rel-etc-link",
+        });
+        expect(relSymlinkNoWs.risk).toBe("dangerous");
+
         symlinkSync(outside, join(workspace, "escape-link"));
         const escaped = assessToolCall(
           "write",
@@ -472,6 +498,7 @@ describe("command-risk (homelab & NAS heuristics)", () => {
         expect(escaped.risk).toBe("dangerous");
         expect(escaped.workspaceEscape).toBe(true);
       } finally {
+        process.chdir(prevCwd);
         rmSync(workspace, { recursive: true, force: true });
         rmSync(outside, { recursive: true, force: true });
       }
