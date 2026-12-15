@@ -1,8 +1,12 @@
 import { get as httpGet } from "node:http";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { describe, expect, it, vi } from "vitest";
 import type { ActivityRecord } from "../../agent/activity/types.ts";
 import { createThebeApp } from "../../app/create.ts";
+import { createDeviceRegistry } from "./devices.ts";
 import { createFakeRuntime } from "../../testing/runtime/index.ts";
 import { createThebeHttpHandler } from "./handler.ts";
 import { listenThebeHttp } from "./listen.ts";
@@ -164,6 +168,84 @@ describe("listenThebeHttp", () => {
       await new Promise<void>((resolve, reject) => {
         server.close((err) => (err ? reject(err) : resolve()));
       });
+    }
+  });
+
+  it("clears idle session reaper and push notifier retry timers on quiesce", async () => {
+    vi.useFakeTimers();
+    const storeDir = await mkdtemp(join(tmpdir(), "thebe-quiesce-timers-"));
+    try {
+      const devices = createDeviceRegistry({
+        dir: join(storeDir, "devices"),
+      });
+      await devices.register({
+        token: "tok-1",
+        platform: "ios",
+        relayDeviceId: "relay-1",
+        categories: ["thebe.activity"],
+      });
+
+      const fake = createFakeRuntime();
+      const reapSpy = vi.fn();
+      const pushFetch = vi.fn(async () => {
+        throw new TypeError("relay offline");
+      }) as unknown as typeof fetch;
+
+      const app = createThebeApp({
+        runtime: {
+          ...fake.runtime,
+          reapInactiveSessions: reapSpy,
+        },
+        provider: {
+          listContainers: async () => [],
+          inspectContainer: async () => {
+            throw new Error("unused");
+          },
+          getContainerLogs: async () => "",
+          getStatusSummary: async () => ({
+            totalContainers: 0,
+            runningContainers: 0,
+            pausedContainers: 0,
+            exitedContainers: 0,
+            lastUpdated: 0,
+          }),
+        },
+        agentStoreDir: storeDir,
+        sessionIdleTimeoutMs: 1_000,
+        pushRelayUrl: "https://relay.example",
+        pushFetch,
+      });
+
+      const session = await app.agent.createSession({ title: "idle-test" });
+      await app.agent.deleteSession(session.thebeSessionId);
+
+      // Enqueue a failed push notification so pushNotifier arms its retry backoff timer.
+      await app.agent.setDailyBackgroundTokenBudget?.(100);
+      await app.agent.recordBackgroundUsage?.({
+        id: "budget-hit",
+        input: 60,
+        output: 40,
+        cacheWrite: 0,
+      });
+      await vi.waitFor(() => expect(pushFetch).toHaveBeenCalled());
+
+      await app.agent.quiesce();
+      const reapsAtQuiesce = reapSpy.mock.calls.length;
+      const fetchesAtQuiesce = (
+        pushFetch as unknown as ReturnType<typeof vi.fn>
+      ).mock.calls.length;
+
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(reapSpy).toHaveBeenCalledTimes(reapsAtQuiesce);
+      expect(pushFetch).toHaveBeenCalledTimes(fetchesAtQuiesce);
+
+      await app.agent.unquiesce();
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(reapSpy.mock.calls.length).toBeGreaterThan(reapsAtQuiesce);
+      await app.agent.quiesce();
+    } finally {
+      vi.useRealTimers();
+      await rm(storeDir, { recursive: true, force: true });
     }
   });
 });

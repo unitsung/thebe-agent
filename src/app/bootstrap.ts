@@ -745,14 +745,20 @@ export async function bootstrapThebe(
   };
 
   return {
-    runtime: current.runtime,
-    agent: current.app.agent,
+    get runtime() {
+      return current.runtime;
+    },
+    get agent() {
+      return current.app.agent;
+    },
     prompt: (text) => current.app.prompt(text),
     send: (text) => current.app.send(text),
     handler,
     quiesce,
     version,
-    model: current.model,
+    get model() {
+      return current.model;
+    },
     workspacePath,
     outputDirectory,
     token: tokenResolution.token,

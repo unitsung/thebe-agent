@@ -216,13 +216,24 @@ export function createSessionRegistry(input: {
     return reaped;
   }
 
-  if (input.idleTimeoutMs > 0) {
-    const interval = setInterval(
+  let reapInterval: ReturnType<typeof setInterval> | undefined;
+
+  function startReaper(): void {
+    if (input.idleTimeoutMs <= 0 || reapInterval) return;
+    reapInterval = setInterval(
       () => void reapIdleSessions(),
       Math.min(input.idleTimeoutMs, 60_000)
     );
-    interval.unref?.();
+    reapInterval.unref?.();
   }
+
+  function stopReaper(): void {
+    if (!reapInterval) return;
+    clearInterval(reapInterval);
+    reapInterval = undefined;
+  }
+
+  startReaper();
 
   return {
     get active(): OpenedSession | undefined {
@@ -235,6 +246,8 @@ export function createSessionRegistry(input: {
     registerSession,
     readMessages,
     reapIdleSessions,
+    startReaper,
+    stopReaper,
   };
 }
 

@@ -1352,6 +1352,8 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
     openSession: registry.openSession,
     readMessages: registry.readMessages,
     reapIdleSessions: registry.reapIdleSessions,
+    startReaper: registry.startReaper,
+    stopReaper: registry.stopReaper,
     get active() {
       return registry.active;
     },

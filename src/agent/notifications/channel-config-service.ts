@@ -43,10 +43,17 @@ export function createNotificationChannelConfigService(options: {
   }
 
   async function start(): Promise<void> {
+    stopped = false;
     if (options.watch === false || watcher) return;
     try {
       await mkdir(options.dir, { recursive: true });
-      watcher = await watch(options.dir, { persistent: false });
+      if (stopped || watcher) return;
+      const created = await watch(options.dir, { persistent: false });
+      if (stopped || watcher) {
+        created.close();
+        return;
+      }
+      watcher = created;
       watcher.on(
         "change",
         (_event: string, filename: string | Buffer | null) => {
