@@ -57,6 +57,7 @@ import {
   allPipelineToolNames,
   canRunPipelineJobs,
   createPipelineTools,
+  resolvePipelineFiles,
 } from "../tools/pipeline-tools.ts";
 import {
   createJobBook,
@@ -418,7 +419,7 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
           {
             downloads: pipelineProviders.downloads,
             transfer: pipelineProviders.transfer,
-            files: pipelineProviders.files!,
+            files: resolvePipelineFiles(pipelineProviders),
             libraries: pipelineProviders.libraries,
             media: pipelineProviders.media,
           },

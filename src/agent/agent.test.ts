@@ -5,6 +5,10 @@ import { describe, expect, it, vi } from "vitest";
 import { createThebeAgent } from "./index.ts";
 import type { ContainerInfoProvider } from "./capabilities/containers.ts";
 import type { Source } from "./sources/types.ts";
+import type {
+  FilesProvider,
+  FilesProviderRegistry,
+} from "./capabilities/pipeline.ts";
 import { createFakeRuntime } from "../testing/runtime/index.ts";
 
 function emptyProvider(): ContainerInfoProvider {
@@ -434,5 +438,238 @@ describe("Thebe agent", () => {
     const start = Date.now();
     await expect(thebe.send("ping")).rejects.toThrow();
     expect(Date.now() - start).toBeLessThan(10_000);
+  });
+
+  it("resolves and tracks StorageRegistry default FilesProvider for pipeline jobs without static pipeline.files", async () => {
+    const folders: Record<string, Record<string, string[]>> = {
+      a: { "/dl": ["Dune.2021"], "/media/Movies": [] },
+      b: { "/dl": ["Arrival.2016"], "/media/Movies": [] },
+    };
+    const makeFiles = (id: "a" | "b"): FilesProvider => ({
+      service: `ol-${id}`,
+      list: vi.fn(async ({ path }) => ({
+        total: (folders[id]![path] ?? []).length,
+        entries: (folders[id]![path] ?? []).map((name) => ({
+          name,
+          path: `${path}/${name}`,
+          isDirectory: true,
+        })),
+      })),
+      mkdir: vi.fn(async () => {}),
+      copy: vi.fn(async ({ destinationDir, names }) => {
+        folders[id]![destinationDir] = [
+          ...(folders[id]![destinationDir] ?? []),
+          ...names,
+        ];
+        return { taskIds: [`copy-${id}`] };
+      }),
+      move: vi.fn(),
+    });
+    const backendA = makeFiles("a");
+    const backendB = makeFiles("b");
+    let currentDefault: FilesProvider | undefined = backendA;
+    let currentList: FilesProvider[] = [backendA, backendB];
+    const storage: FilesProviderRegistry = {
+      snapshot: () => ({
+        providers: currentList,
+        ...(currentDefault
+          ? {
+              defaultProvider: currentDefault,
+              defaultId: currentDefault.service,
+            }
+          : {}),
+      }),
+    };
+
+    const states = [
+      { state: "pending" as const },
+      { state: "completed" as const, contentName: "Dune.2021" },
+      { state: "completed" as const, contentName: "Arrival.2016" },
+      { state: "pending" as const },
+      { state: "completed" as const, contentName: "Blade.Runner" },
+    ];
+    let pollIdx = 0;
+    let submitCount = 0;
+    const transfer = {
+      service: "ol-transfer",
+      submit: vi.fn(async () => {
+        submitCount += 1;
+        return { handle: `h-${submitCount}` };
+      }),
+      status: vi.fn(
+        async () => states[Math.min(pollIdx++, states.length - 1)]!
+      ),
+    };
+
+    const fake = createFakeRuntime();
+    const thebe = createThebeAgent({
+      runtime: fake.runtime,
+      provider: emptyProvider(),
+      permissionMode: "bypassPermissions",
+      pipeline: { storage, transfer },
+    });
+
+    const parseToolPayload = <T>(msg: { text: string }): T => {
+      const match = msg.text.match(
+        /<tool_output[^>]*>\n([\s\S]*?)\n<\/tool_output>/
+      );
+      return JSON.parse(match ? match[1]! : msg.text) as T;
+    };
+
+    try {
+      // Job 1: acquire while pending, then advance -> places via backendA
+      fake.queueTurns([
+        {
+          kind: "tools",
+          calls: [
+            {
+              name: "pipeline_acquire",
+              args: {
+                kind: "cloud_transfer",
+                title: "Dune",
+                transferSource: "https://pan.example/s/1",
+                filesSourceDir: "/dl",
+                libraryDir: "/media/Movies",
+              },
+            },
+          ],
+        },
+        { kind: "text", text: "acquired-1" },
+      ]);
+      await thebe.send("acquire dune");
+      const firstToolMsg = thebe
+        .messages()
+        .filter((m) => m.role === "tool")
+        .at(-1)!;
+      const job1 = parseToolPayload<{
+        jobId: string;
+        stage: string;
+      }>(firstToolMsg);
+      expect(job1.stage).toBe("download");
+
+      fake.queueTurns([
+        {
+          kind: "tools",
+          calls: [{ name: "pipeline_advance", args: { jobId: job1.jobId } }],
+        },
+        { kind: "text", text: "advanced-1-place" },
+      ]);
+      await thebe.send("advance dune copy");
+      const advance1Msg = thebe
+        .messages()
+        .filter((m) => m.role === "tool")
+        .at(-1)!;
+      const advanced1 = parseToolPayload<{ stage: string }>(advance1Msg);
+      expect(advanced1.stage).toBe("place");
+      expect(backendA.copy).toHaveBeenCalledTimes(1);
+
+      fake.queueTurns([
+        {
+          kind: "tools",
+          calls: [{ name: "pipeline_advance", args: { jobId: job1.jobId } }],
+        },
+        { kind: "text", text: "advanced-1-done" },
+      ]);
+      await thebe.send("advance dune scan");
+      const done1Msg = thebe
+        .messages()
+        .filter((m) => m.role === "tool")
+        .at(-1)!;
+      expect(parseToolPayload<{ stage: string }>(done1Msg).stage).toBe("done");
+
+      // Job 2: switch StorageRegistry default to backendB and verify live placement hits B
+      currentDefault = backendB;
+      fake.queueTurns([
+        {
+          kind: "tools",
+          calls: [
+            {
+              name: "pipeline_acquire",
+              args: {
+                kind: "cloud_transfer",
+                title: "Arrival",
+                transferSource: "https://pan.example/s/2",
+                filesSourceDir: "/dl",
+                libraryDir: "/media/Movies",
+              },
+            },
+          ],
+        },
+        { kind: "text", text: "acquired-2" },
+      ]);
+      await thebe.send("acquire arrival");
+      const job2Msg = thebe
+        .messages()
+        .filter((m) => m.role === "tool")
+        .at(-1)!;
+      const job2 = parseToolPayload<{ jobId: string; stage: string }>(job2Msg);
+      expect(job2.stage).toBe("place");
+      expect(backendB.copy).toHaveBeenCalledTimes(1);
+      expect(backendA.copy).toHaveBeenCalledTimes(1);
+
+      fake.queueTurns([
+        {
+          kind: "tools",
+          calls: [{ name: "pipeline_advance", args: { jobId: job2.jobId } }],
+        },
+        { kind: "text", text: "advanced-2-done" },
+      ]);
+      await thebe.send("advance arrival scan");
+      const done2Msg = thebe
+        .messages()
+        .filter((m) => m.role === "tool")
+        .at(-1)!;
+      expect(parseToolPayload<{ stage: string }>(done2Msg).stage).toBe("done");
+
+      // Job 3: start pending, then drop all storage backends -> explicit error on place
+      fake.queueTurns([
+        {
+          kind: "tools",
+          calls: [
+            {
+              name: "pipeline_acquire",
+              args: {
+                kind: "cloud_transfer",
+                title: "Blade Runner",
+                transferSource: "https://pan.example/s/3",
+                filesSourceDir: "/dl",
+                libraryDir: "/media/Movies",
+              },
+            },
+          ],
+        },
+        { kind: "text", text: "acquired-3" },
+      ]);
+      await thebe.send("acquire blade runner");
+      const job3Msg = thebe
+        .messages()
+        .filter((m) => m.role === "tool")
+        .at(-1)!;
+      const job3 = parseToolPayload<{ jobId: string; stage: string }>(job3Msg);
+      expect(job3.stage).toBe("download");
+
+      currentDefault = undefined;
+      currentList = [];
+      fake.queueTurns([
+        {
+          kind: "tools",
+          calls: [{ name: "pipeline_advance", args: { jobId: job3.jobId } }],
+        },
+        { kind: "text", text: "advanced-3" },
+      ]);
+      await thebe.send("advance blade runner");
+      const advance3Msg = thebe
+        .messages()
+        .filter((m) => m.role === "tool")
+        .at(-1)!;
+      const advanced3 = parseToolPayload<{
+        stage: string;
+        failure?: { reason?: string };
+      }>(advance3Msg);
+      expect(advanced3.stage).toBe("failed");
+      expect(advanced3.failure?.reason).toContain("No storage backend");
+    } finally {
+      await thebe.quiesce();
+    }
   });
 });
