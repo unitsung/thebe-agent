@@ -188,15 +188,47 @@ describe("Integrations & Security HTTP routes", () => {
       const initial = (await initialRes.json()) as {
         revision: string;
         source: string;
+        hotReload: Record<string, boolean>;
+        restartRequired: boolean;
+        restartRequiredServices: string[];
       };
       expect(initial.source).toBe("none");
+      expect(initial.hotReload.proxmox).toBe(true);
+      expect(initial.hotReload.prowlarr).toBe(false);
+      expect(initial.restartRequired).toBe(false);
+      expect(initial.restartRequiredServices).toEqual([]);
+
+      const hotPutRes = await app.handler.handle(
+        new Request("http://127.0.0.1:8787/v1/settings/integrations", {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            revision: initial.revision,
+            services: {
+              proxmox: {
+                baseUrl: "https://127.0.0.1:8006",
+                tokenId: "root@pam!bot",
+                apiKey: "pve-secret",
+              },
+            },
+          }),
+        })
+      );
+      expect(hotPutRes.status).toBe(200);
+      const hotSaved = (await hotPutRes.json()) as {
+        revision: string;
+        restartRequired: boolean;
+        restartRequiredServices: string[];
+      };
+      expect(hotSaved.restartRequired).toBe(false);
+      expect(hotSaved.restartRequiredServices).toEqual([]);
 
       const putRes = await app.handler.handle(
         new Request("http://127.0.0.1:8787/v1/settings/integrations", {
           method: "PUT",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
-            revision: initial.revision,
+            revision: hotSaved.revision,
             services: {
               prowlarr: {
                 baseUrl: "http://127.0.0.1:9696",
@@ -208,8 +240,12 @@ describe("Integrations & Security HTTP routes", () => {
       );
       expect(putRes.status).toBe(200);
       const saved = (await putRes.json()) as {
+        restartRequired: boolean;
+        restartRequiredServices: string[];
         services: { prowlarr?: { baseUrl: string; hasApiKey: boolean } };
       };
+      expect(saved.restartRequired).toBe(true);
+      expect(saved.restartRequiredServices).toEqual(["prowlarr"]);
       expect(saved.services.prowlarr).toEqual({
         baseUrl: "http://127.0.0.1:9696",
         hasApiKey: true,
