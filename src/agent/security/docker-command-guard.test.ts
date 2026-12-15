@@ -26,6 +26,9 @@ describe("Docker Security Guard (Container Isolation Protection)", () => {
       "docker run --volume=/:/host alpine",
       "docker run --mount type=bind,source=/,target=/host alpine",
       "docker run --mount type=bind,src=/,dst=/host alpine",
+      "docker run -v //:/host alpine",
+      "docker run -v /.:/host alpine",
+      "docker run --mount type=bind,src=/a/b/../..,dst=/host alpine",
     ]) {
       const res = inspectDockerCommandSafety(cmd);
       expect(res.allowed, cmd).toBe(false);
@@ -62,6 +65,8 @@ describe("Docker Security Guard (Container Isolation Protection)", () => {
     for (const cmd of [
       "docker volume prune -f",
       "docker system prune -af --volumes",
+      "docker --context prod volume prune -f",
+      "docker -H unix:///var/run/docker.sock system prune --volumes",
     ]) {
       const res = inspectDockerCommandSafety(cmd);
       expect(res.allowed, cmd).toBe(false);
@@ -69,6 +74,26 @@ describe("Docker Security Guard (Container Isolation Protection)", () => {
       expect(res.requiresConfirmation, cmd).toBe(true);
       expect(res.reason, cmd).toContain("volume pruning");
     }
+  });
+
+  it("blocks unprivileged /root and /etc bind mounts for confirmation while keeping /volume1 safe", () => {
+    for (const cmd of [
+      "docker run -v /root:/root alpine",
+      "docker run -v /root/.:/root alpine",
+      "docker run -v /etc:/host_etc alpine",
+      "docker run -v /etc/foo/..:/host_etc alpine",
+    ]) {
+      const res = inspectDockerCommandSafety(cmd);
+      expect(res.allowed, cmd).toBe(false);
+      expect(res.risk, cmd).toBe("dangerous");
+      expect(res.requiresConfirmation, cmd).toBe(true);
+    }
+
+    const nas = inspectDockerCommandSafety(
+      "docker run -v /volume1/app:/app nginx:alpine"
+    );
+    expect(nas.allowed).toBe(true);
+    expect(nas.risk).toBe("safe");
   });
 
   it("allows safe inspection commands", () => {
