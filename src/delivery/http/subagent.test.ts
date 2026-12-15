@@ -334,6 +334,7 @@ describe("subagent/worker product HTTP", () => {
     );
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toContain("text/event-stream");
+    expect(response.headers.get("x-accel-buffering")).toBe("no");
     const reader = response.body!.getReader();
     const chunk = new TextDecoder().decode((await reader.read()).value);
     expect(chunk).toContain("event: worker_update");

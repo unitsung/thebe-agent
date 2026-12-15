@@ -1,6 +1,7 @@
 import { quiescedWrite, type ThebeHttpContext } from "../context.ts";
 import { json, readJson } from "../http-helpers.ts";
 import { oauthCallbackInput } from "../parsing/parsing.ts";
+import { SSE_HEADERS } from "../protocol/sse.ts";
 import type { ThinkingLevel } from "../../../agent/index.ts";
 
 const THINKING_LEVELS: readonly ThinkingLevel[] = [
@@ -265,7 +266,7 @@ async function handleOAuth(
     if (blocked) {
       return blocked;
     }
-    return oauthLoginStream(agent, providerId);
+    return oauthLoginStream(agent, providerId, request);
   }
   if (
     request.method === "POST" &&
@@ -390,19 +391,43 @@ async function handleProviderAction(
 
 function oauthLoginStream(
   agent: NonNullable<ThebeHttpContext["agent"]>,
-  providerId: string
+  providerId: string,
+  request: Request
 ): Response {
   const encoder = new TextEncoder();
+  let close = () => {};
   const stream = new ReadableStream({
     start(controller) {
-      const send = (event: string, data: unknown) => {
-        controller.enqueue(
-          encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
-        );
+      let closed = false;
+      close = () => {
+        if (closed) return;
+        closed = true;
+        request.signal.removeEventListener("abort", close);
+        try {
+          controller.close();
+        } catch {
+          // already closed
+        }
       };
+      const send = (event: string, data: unknown) => {
+        if (closed) return;
+        try {
+          controller.enqueue(
+            encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
+          );
+        } catch {
+          close();
+        }
+      };
+      if (request.signal.aborted) {
+        close();
+        return;
+      }
+      request.signal.addEventListener("abort", close, { once: true });
       void (async () => {
         try {
           const result = await agent.auth().authorizeOAuth(providerId);
+          if (closed) return;
           if ("connected" in result && result.connected) {
             send("success", { providerId });
           } else {
@@ -417,24 +442,21 @@ function oauthLoginStream(
             });
           }
         } catch (error) {
-          send("error", {
-            message: error instanceof Error ? error.message : String(error),
-          });
-        } finally {
-          try {
-            controller.close();
-          } catch {
-            // already closed
+          if (!closed) {
+            send("error", {
+              message: error instanceof Error ? error.message : String(error),
+            });
           }
+        } finally {
+          close();
         }
       })();
     },
+    cancel() {
+      close();
+    },
   });
   return new Response(stream, {
-    headers: {
-      "content-type": "text/event-stream",
-      "cache-control": "no-cache",
-      connection: "keep-alive",
-    },
+    headers: SSE_HEADERS,
   });
 }
