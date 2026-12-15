@@ -963,6 +963,7 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
     deleteSchedule: schedules.deleteSchedule,
     runSchedule: schedules.runSchedule,
     async quiesce() {
+      ctx.stopReaper();
       goalWatchdog.stop();
       evalService.stop();
       await sourceRunner.stop();
@@ -979,6 +980,7 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
     },
     async unquiesce() {
       await options.runtime.unquiesce();
+      ctx.startReaper();
       goalWatchdog.start();
       schedules.start();
       evalService.start();

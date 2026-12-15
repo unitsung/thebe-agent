@@ -636,11 +636,15 @@ export function createThebeApp(options: {
     await notifications.stop();
     await pushRevocations?.stop();
     await im?.stop();
+    notificationConfig?.stop();
+    notifier?.close();
     await quiesce();
   };
   agent.unquiesce = async () => {
     await unquiesce();
+    await notificationConfig?.start();
     pushRevocations?.start();
+    await notifier?.resume();
     await im?.start();
     notifications.start();
   };
