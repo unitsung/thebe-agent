@@ -71,6 +71,7 @@ type SessionPort = {
   createSession(input: {
     title?: string;
     labels?: Record<string, string>;
+    setActive?: boolean;
   }): Promise<{ thebeSessionId: string }>;
 };
 
@@ -449,6 +450,7 @@ export function createCandidateApi(options: {
           kind: "goal",
           mainSessionDecisionId: decision.id,
         },
+        setActive: false,
       });
       const ticket = await options.tickets.recordDecisionAccepted({
         evalId: decision.evalId,

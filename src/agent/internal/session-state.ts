@@ -24,6 +24,7 @@ export function createSessionState(input: {
   const streaming = new Set<string>();
   const abortRequested = new Set<string>();
   const promptLocks = new Set<string>();
+  const nonActiveSessions = new Set<string>();
   const metaChains = new Map<string, Promise<unknown>>();
 
   function serializeMeta<T>(
@@ -130,6 +131,7 @@ export function createSessionState(input: {
     streaming,
     abortRequested,
     promptLocks,
+    nonActiveSessions,
     stamp,
     touchMeta,
     persist,

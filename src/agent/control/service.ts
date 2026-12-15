@@ -247,19 +247,26 @@ export function createControlApi(
     name: string,
     args: unknown
   ): Promise<{ text: string; isError: boolean }> {
-    // A control-plane invocation is its own run: it has no session key, so without this the shared
-    // default budget would count every invocation since the last diagnosis.
-    policy.beginRun();
-    const tools = wrapCustomTools(baseTools(), { policy, audit });
-    const tool = tools.find((item) => item.name === name);
-    if (!tool) {
-      throw httpError(404, `unknown tool: ${name}`);
+    const runId = `mcp:${randomUUID()}`;
+    policy.beginRun(runId);
+    try {
+      const tools = wrapCustomTools(baseTools(), {
+        policy,
+        audit,
+        sessionId: () => runId,
+      });
+      const tool = tools.find((item) => item.name === name);
+      if (!tool) {
+        throw httpError(404, `unknown tool: ${name}`);
+      }
+      const result = await tool.execute("mcp", args ?? {});
+      return {
+        text: result.content.map((block) => block.text).join("\n"),
+        isError: result.isError === true,
+      };
+    } finally {
+      policy.endRun(runId);
     }
-    const result = await tool.execute("mcp", args ?? {});
-    return {
-      text: result.content.map((block) => block.text).join("\n"),
-      isError: result.isError === true,
-    };
   }
 
   /** Core's own capabilities, as the options of this Agent switch them on. */
@@ -799,6 +806,7 @@ export function createControlApi(
     }> {
       const timeoutMs = query?.timeoutMs ?? DEFAULT_MODEL_TEST_TIMEOUT_MS;
       const session = await options.runtime.createSession({
+        inMemory: true,
         customTools: [],
         builtinTools: [],
         systemPrompt: "You are a connectivity probe. Reply briefly.",

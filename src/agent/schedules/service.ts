@@ -146,6 +146,7 @@ export function createScheduleApi(options: {
         title: row.title,
         labels: { kind: "goal", scheduleId: row.id },
         model: row.model,
+        setActive: false,
       });
       reserved.lastSessionId = session.thebeSessionId;
       await save({ ...reserved });

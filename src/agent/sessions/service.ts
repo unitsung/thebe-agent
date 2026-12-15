@@ -20,6 +20,7 @@ type SessionCreateInput = {
   selectedContext?: AgentSessionMeta["selectedContext"];
   model?: RuntimeModelRef;
   builtinTools?: readonly string[];
+  setActive?: boolean;
 };
 
 export function createSessionApi(
@@ -79,7 +80,13 @@ export function createSessionApi(
         : undefined,
     });
     await persist(meta);
-    ctx.active = { meta, session };
+    if (init?.setActive === false) {
+      ctx.nonActiveSessions.add(thebeSessionId);
+      ctx.registerSession({ meta, session }, false);
+    } else {
+      ctx.nonActiveSessions.delete(thebeSessionId);
+      ctx.active = { meta, session };
+    }
     if (effectiveModel) {
       try {
         await session.setModel(effectiveModel);
@@ -219,6 +226,7 @@ export function createSessionApi(
       if (ctx.active?.meta.thebeSessionId === thebeSessionId) {
         ctx.active = undefined;
       }
+      ctx.nonActiveSessions.delete(thebeSessionId);
       memory.delete(thebeSessionId);
       logs.delete(thebeSessionId);
       await options.runtime.deleteSession(meta.runtimeSessionId);

@@ -397,6 +397,7 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
       const session = await sessions.createSession({
         title: intent,
         labels: { kind: "goal", ticketId },
+        setActive: false,
       });
       await ticketStore.recordAccepted({
         evalId: input.evalId,
@@ -443,29 +444,35 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
         builtinTools: [],
         labels: { purpose: "eval-assessment" },
         model,
+        setActive: false,
       });
+      const promptRun = prompts.prompt(prompt, {
+        thebeSessionId: session.thebeSessionId,
+        nonInteractive: true,
+      });
+      // If the timeout wins the race, promptRun must not become an unhandled rejection when interrupted.
+      void promptRun.catch(() => {});
+      let timedOut = false;
       try {
         let timer: ReturnType<typeof setTimeout> | undefined;
         const timeout = new Promise<never>((_, reject) => {
-          timer = setTimeout(
-            () => reject(new Error("assessment timed out")),
-            60_000
-          );
+          timer = setTimeout(() => {
+            timedOut = true;
+            reject(new Error("assessment timed out"));
+          }, 60_000);
           timer.unref?.();
         });
         try {
-          const reply = await Promise.race([
-            prompts.prompt(prompt, {
-              thebeSessionId: session.thebeSessionId,
-              nonInteractive: true,
-            }),
-            timeout,
-          ]);
+          const reply = await Promise.race([promptRun, timeout]);
           return reply.text;
         } finally {
           if (timer) clearTimeout(timer);
         }
       } finally {
+        if (timedOut) {
+          await sessions.interrupt(session.thebeSessionId).catch(() => {});
+          await promptRun.catch(() => {});
+        }
         try {
           const opened = await ctx.openSession(session.thebeSessionId);
           const context = await opened.session.getContextUsage();

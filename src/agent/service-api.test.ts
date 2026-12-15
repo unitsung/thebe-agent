@@ -1,5 +1,11 @@
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { createThebeAgent } from "./index.ts";
+import { createControlApi } from "./control/service.ts";
+import { createPolicyEngine } from "./security/policy/policy-engine.ts";
+import type { CreateRuntimeSessionOptions } from "./runtime/index.ts";
 import { createFakeRuntime } from "../testing/runtime/index.ts";
 import {
   rememberedDecision,
@@ -227,5 +233,210 @@ describe("service API session integration", () => {
     expect(key).not.toBe("service_write");
     expect(rememberedDecision({ [key]: "allow" }, copy)).toBe("allow");
     expect(rememberedDecision({ [key]: "allow" }, remove)).toBeUndefined();
+  });
+
+  it("runs testModel probes strictly inMemory without creating persistent sessions", async () => {
+    const fake = createFakeRuntime();
+    const creates: CreateRuntimeSessionOptions[] = [];
+    const agent = createThebeAgent({
+      runtime: {
+        ...fake.runtime,
+        async createSession(input) {
+          creates.push(input);
+          return fake.runtime.createSession(input);
+        },
+      },
+      provider: {
+        async listContainers() {
+          return [];
+        },
+        async inspectContainer() {
+          throw new Error("unused");
+        },
+        async getContainerLogs() {
+          return "";
+        },
+        async getStatusSummary() {
+          return {
+            totalContainers: 0,
+            runningContainers: 0,
+            pausedContainers: 0,
+            exitedContainers: 0,
+            lastUpdated: 0,
+          };
+        },
+      },
+    });
+
+    const probe = await agent.testModel({
+      providerId: "fake",
+      modelId: "fake-1",
+    });
+    expect(probe.text).toBe("ok");
+    expect(creates).toHaveLength(1);
+    expect(creates[0]?.inMemory).toBe(true);
+    expect(await agent.listSessions()).toEqual([]);
+    expect(await fake.runtime.listSessions()).toEqual([]);
+  });
+
+  it("isolates policy run keys and cleans them up across concurrent /mcp base tool calls", async () => {
+    const beginKeys: Array<string | undefined> = [];
+    const endKeys: Array<string | undefined> = [];
+    const beforeRunKeys: Array<string | undefined> = [];
+    const policy = createPolicyEngine({
+      now: () => new Date("2026-12-15T10:00:00Z"),
+      allowedToolNames: ["container_list"],
+    });
+    const trackedPolicy = {
+      ...policy,
+      beginRun(runKey?: string) {
+        beginKeys.push(runKey);
+        policy.beginRun(runKey);
+      },
+      endRun(runKey?: string) {
+        endKeys.push(runKey);
+        policy.endRun(runKey);
+      },
+      async beforeToolCall(context: {
+        toolCall: { name: string };
+        runKey?: string;
+      }) {
+        beforeRunKeys.push(context.runKey);
+        return policy.beforeToolCall(context);
+      },
+    };
+
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    let firstEntered!: () => void;
+    const enteredPromise = new Promise<void>((resolve) => {
+      firstEntered = resolve;
+    });
+    let invocation = 0;
+
+    const fake = createFakeRuntime();
+    const control = createControlApi({
+      options: {
+        runtime: fake.runtime,
+        provider: {
+          async listContainers() {
+            return [];
+          },
+          async inspectContainer() {
+            throw new Error("unused");
+          },
+          async getContainerLogs() {
+            return "";
+          },
+          async getStatusSummary() {
+            return {
+              totalContainers: 0,
+              runningContainers: 0,
+              pausedContainers: 0,
+              exitedContainers: 0,
+              lastUpdated: 0,
+            };
+          },
+        },
+      },
+      policy: trackedPolicy,
+      baseTools: () => [
+        {
+          name: "container_list",
+          label: "container_list",
+          description: "List containers",
+          parameters: {},
+          execute: async () => {
+            invocation += 1;
+            if (invocation === 1) {
+              firstEntered();
+              await firstGate;
+            }
+            return { content: [{ type: "text", text: "[]" }], details: {} };
+          },
+        },
+      ],
+      mcp: {
+        listTools: async () => [],
+        invokeTool: async () => undefined,
+      },
+      now: () => new Date("2026-12-15T10:00:00Z"),
+      listMetas: async () => [],
+      openSession: async () => {
+        throw new Error("unused");
+      },
+    } as unknown as Parameters<typeof createControlApi>[0]);
+
+    const first = control.invokeTool("container_list", {});
+    await enteredPromise;
+    const second = control.invokeTool("container_list", {});
+    await second;
+    releaseFirst();
+    await first;
+
+    expect(beginKeys).toHaveLength(2);
+    expect(beginKeys[0]).toBeTruthy();
+    expect(beginKeys[1]).toBeTruthy();
+    expect(beginKeys[0]).not.toBe(beginKeys[1]);
+    expect(beforeRunKeys).toEqual(beginKeys);
+    expect(endKeys).toEqual(
+      expect.arrayContaining([beginKeys[0], beginKeys[1]])
+    );
+
+    const dir = await mkdtemp(join(tmpdir(), "thebe-mcp-audit-runkey-"));
+    const auditPath = join(dir, "audit.jsonl");
+    let holdConcurrent!: () => void;
+    const concurrentGate = new Promise<void>((resolve) => {
+      holdConcurrent = resolve;
+    });
+    let firstListed!: () => void;
+    const listedStarted = new Promise<void>((resolve) => {
+      firstListed = resolve;
+    });
+    let callNum = 0;
+    const agent = createThebeAgent({
+      runtime: fake.runtime,
+      auditPath,
+      provider: {
+        async listContainers() {
+          callNum += 1;
+          if (callNum === 1) {
+            firstListed();
+            await concurrentGate;
+          }
+          return [];
+        },
+        async inspectContainer() {
+          throw new Error("unused");
+        },
+        async getContainerLogs() {
+          return "";
+        },
+        async getStatusSummary() {
+          return {
+            totalContainers: 0,
+            runningContainers: 0,
+            pausedContainers: 0,
+            exitedContainers: 0,
+            lastUpdated: 0,
+          };
+        },
+      },
+    });
+    const callA = agent.invokeTool("container_list", {});
+    await listedStarted;
+    const callB = agent.invokeTool("container_list", {});
+    await callB;
+    holdConcurrent();
+    await callA;
+
+    const auditRows = (await agent.listAudit({ method: "container_list" }))
+      .entries;
+    expect(auditRows).toHaveLength(2);
+    expect(auditRows[0]?.sessionId).toMatch(/^mcp:/);
+    expect(auditRows[1]?.sessionId).toMatch(/^mcp:/);
+    expect(auditRows[0]?.sessionId).not.toBe(auditRows[1]?.sessionId);
   });
 });

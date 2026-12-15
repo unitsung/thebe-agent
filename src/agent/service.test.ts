@@ -2251,4 +2251,127 @@ describe("Thebe agent service (fake runtime)", () => {
       else process.env.HOME = previousHome;
     }
   });
+
+  it("interrupts timed-out eval assessments before deleting them and preserves active session", async () => {
+    vi.useFakeTimers();
+    try {
+      const dir = await mkdtemp(join(tmpdir(), "thebe-eval-timeout-"));
+      let state: "running" | "exited" = "running";
+      const fake = createFakeRuntime();
+      const agent = createThebeAgent({
+        runtime: fake.runtime,
+        agentStoreDir: dir,
+        sources: { containerHealth: true, intervalMs: 1_000 },
+        provider: {
+          listContainers: async () => [
+            {
+              id: "c1",
+              name: "emby",
+              image: "emby/embyserver",
+              state,
+              status: state,
+              created: 1,
+            },
+          ],
+          inspectContainer: async () => {
+            throw new Error("unused");
+          },
+          getContainerLogs: async () => "",
+          getStatusSummary: async () => ({
+            totalContainers: 1,
+            runningContainers: state === "running" ? 1 : 0,
+            pausedContainers: 0,
+            exitedContainers: state === "exited" ? 1 : 0,
+            lastUpdated: 1,
+          }),
+        },
+      });
+      await agent.setPolicy({ rules: ["Restart a stopped container"] });
+      const user = await agent.createSession({ title: "operator-chat" });
+      expect(agent.lastThebeSessionId()).toBe(user.thebeSessionId);
+
+      fake.queueTurns([{ kind: "hang" }]);
+      await vi.advanceTimersByTimeAsync(0);
+      state = "exited";
+      await vi.advanceTimersByTimeAsync(1_000);
+
+      await vi.waitFor(async () => {
+        expect(await fake.runtime.listSessions()).toHaveLength(2);
+      });
+      expect(agent.lastThebeSessionId()).toBe(user.thebeSessionId);
+
+      await vi.advanceTimersByTimeAsync(60_000);
+      await vi.waitFor(async () => {
+        expect(await agent.listDecisions()).toHaveLength(1);
+      });
+
+      const decisions = await agent.listDecisions();
+      expect(decisions[0]).toMatchObject({
+        outcome: "unavailable",
+      });
+      expect(agent.lastThebeSessionId()).toBe(user.thebeSessionId);
+      expect((await agent.listSessions()).map((s) => s.thebeSessionId)).toEqual(
+        [user.thebeSessionId]
+      );
+      expect(
+        (await fake.runtime.listSessions()).map((s) => s.runtimeSessionId)
+      ).toEqual([user.runtimeSessionId]);
+
+      await agent.quiesce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not hijack lastThebeSessionId when running internal container diagnosis", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thebe-diagnosis-active-"));
+    const fake = createFakeRuntime();
+    fake.queueTurns([
+      {
+        kind: "text",
+        text: JSON.stringify({
+          code: "container_exited",
+          title: "Stopped",
+          summary: "Container exited cleanly.",
+          confidence: "high",
+          recommendations: [],
+        }),
+      },
+    ]);
+    const agent = createThebeAgent({
+      runtime: fake.runtime,
+      agentStoreDir: dir,
+      provider: {
+        listContainers: async () => [],
+        inspectContainer: async (id) => ({
+          id,
+          name: "emby",
+          image: "emby/embyserver",
+          state: "exited",
+          config: {},
+        }),
+        getContainerLogs: async () => "exited",
+        getStatusSummary: async () => ({
+          totalContainers: 1,
+          runningContainers: 0,
+          pausedContainers: 0,
+          exitedContainers: 1,
+          lastUpdated: 1,
+        }),
+      },
+    });
+    const user = await agent.createSession({ title: "operator-chat" });
+    expect(agent.lastThebeSessionId()).toBe(user.thebeSessionId);
+
+    const diagnosed = await agent.diagnose({
+      resource: { kind: "container", id: "emby", provider: "docker" },
+    });
+    const explained = await agent.explainDiagnosis(
+      diagnosed.runId,
+      "Why did it stop?"
+    );
+    expect(explained.sessionId).toBeDefined();
+    expect(explained.sessionId).not.toBe(user.thebeSessionId);
+    expect(agent.lastThebeSessionId()).toBe(user.thebeSessionId);
+  });
 });
