@@ -565,6 +565,25 @@ describe("thebe spec alignment tests", () => {
         rememberedPermissions?: Record<string, string>;
       };
       expect(patched.rememberedPermissions).toEqual({ bash: "deny" });
+
+      for (const invalid of [
+        ["bad"],
+        { bash: "maybe" },
+        "bad",
+        { "": "allow" },
+      ]) {
+        const invalidRes = await app.handler.handle(
+          new Request(
+            `http://127.0.0.1:8787/v1/session/${created.thebeSessionId}`,
+            {
+              method: "PATCH",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ rememberedPermissions: invalid }),
+            }
+          )
+        );
+        expect(invalidRes.status).toBe(400);
+      }
     });
 
     it("supports backward cursor pagination with before parameter on /message", async () => {
