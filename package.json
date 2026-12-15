@@ -36,7 +36,9 @@
     "changelog:draft": "node scripts/changelog-draft.mjs",
     "check:release": "bash scripts/check-release.sh",
     "prepare": "husky",
-    "prepack": "npm run build"
+    "prepack": "node -e \"console.error('Core needs root npm overrides. Run npm run pack:core and extract the standalone archive.'); process.exitCode = 1\"",
+    "pack:core": "npm run build && node scripts/pack-core.mjs",
+    "check:pack": "npm run pack:core -- --check"
   },
   "dependencies": {
     "@anthropic-ai/sandbox-runtime": "0.0.83",
@@ -70,6 +72,7 @@
     "oxlint": "^1.87.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "tar-v8": "npm:tar@8.1.8",
     "tsdown": "^0.23.1",
     "typescript": "^7.0.2",
     "vite": "^8.3.4",

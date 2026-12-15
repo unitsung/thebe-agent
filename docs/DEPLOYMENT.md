@@ -70,10 +70,31 @@ Keep `install-links=true` for both `npm ci` and `npm prune`. It installs
 `compat/dsh-tar` inside `node_modules` so the runtime image contains the reader.
 DSH's upstream skill installer expects the tar 7 streaming API. The reader
 adapts that call to tar 8. Verify the installed version with
-`npm ls tar tar-v8`. A separate npm project that installs a repacked Core
-ignores Core's overrides and can still resolve tar 7.
+`npm ls tar tar-v8`.
 
-The release check calls the local binaries directly:
+To move a build between development hosts, run `npm run pack:core` from an
+installed checkout. It writes `build/thebe-core-<version>.tar.gz` with the
+server, Lite Admin, lockfile and archive reader. Run `npm run check:pack` to
+build and test a fresh production install, including DSH startup, the smoke
+checks and `npm audit --omit=dev`. The audit uses `registry.npmjs.org` because
+some registry mirrors lack an audit endpoint.
+
+Extract the archive into a clean directory on the target host. Install there
+so npm applies Core's overrides and selects the native packages for that host.
+For example, with version 0.1.0, run
+
+```bash
+tar -xzf thebe-core-0.1.0.tar.gz
+cd thebe-core/app
+npm ci --omit=dev
+npm start
+```
+
+The archive starts the prebuilt server. Installing Core as a dependency
+would ignore its overrides and allow tar 7. The checkout blocks `npm pack`
+for this reason.
+
+Run the release check from the checkout.
 
 ```bash
 bash scripts/check-release.sh              # typecheck + lint + build + tests + smoke
@@ -82,8 +103,9 @@ bash scripts/check-release.sh --no-smoke   # typecheck + lint + build + tests on
 # equivalently, by hand:
 node_modules/.bin/tsc --noEmit
 node_modules/.bin/oxlint
-node_modules/.bin/tsdown
+npm run build
 node_modules/.bin/vitest run
+node scripts/smoke.mjs
 ```
 
 Start without a container (development, or a host service on a machine you
@@ -654,12 +676,12 @@ node scripts/smoke.mjs --keep                             # keep the temp data d
 docker compose run --rm thebe-core node scripts/smoke.mjs # inside the image
 ```
 
-Expected output ends with `SMOKE OK (8 checks)`.
+The local check prints `SMOKE OK (9 checks)`.
 
 Release check:
 
 ```bash
-bash scripts/check-release.sh     # tsc --noEmit + oxlint + tsdown + vitest run + smoke
+bash scripts/check-release.sh     # typecheck, lint, Core and Lite Admin build, tests, smoke
 ```
 
 Image publishing runs only on version tags and does not rerun the local release
@@ -683,9 +705,9 @@ check.
 ## 12. What has been verified on this checkout
 
 - Local gates pass on macOS with Node 24 and the `npm` install: `tsc --noEmit`,
-  `oxlint`, `tsdown` (bundling six Node ESM entries into `dist/`), the full
-  Vitest suite, and `scripts/smoke.mjs` (8/8 checks,
-  including SIGTERM exit `0` and a settings write surviving a Core restart).
+  `oxlint`, `npm run build` for Core and Lite Admin, the full Vitest suite,
+  and `scripts/smoke.mjs`, including SIGTERM exit `0` and a settings write
+  surviving a Core restart.
 - OAuth directional tests pass locally, including PKCE, scope narrowing, JWT
   issuer/audience checks, restart persistence, and immediate invalidation after
   refresh-token revocation. The owner confirmed real claude.ai and ChatGPT
