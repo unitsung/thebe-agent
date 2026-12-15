@@ -1,4 +1,12 @@
-import { isAbsolute, relative, resolve } from "node:path";
+import { realpathSync } from "node:fs";
+import {
+  basename,
+  dirname,
+  isAbsolute,
+  posix,
+  relative,
+  resolve,
+} from "node:path";
 import { parsedCommandRisk } from "./parsed-command-risk.ts";
 import { inspectDockerCommandSafety } from "./docker-command-guard.ts";
 import {
@@ -489,6 +497,22 @@ function assessDockerApiCall(
   };
 }
 
+function resolveRealWithParent(targetPath: string): string {
+  let existing = resolve(targetPath);
+  const rest: string[] = [];
+  for (;;) {
+    try {
+      const real = realpathSync(existing);
+      return resolve(real, ...rest);
+    } catch {
+      const parent = dirname(existing);
+      if (parent === existing) return resolve(targetPath);
+      rest.unshift(basename(existing));
+      existing = parent;
+    }
+  }
+}
+
 /** Whether a target path escapes the workspace root (ported `checkWorkspaceEscape`). */
 export function detectWorkspaceEscape(
   targetPath: string,
@@ -498,10 +522,11 @@ export function detectWorkspaceEscape(
   normalizedTarget: string;
   normalizedWorkspace: string;
 } {
-  const normWorkspace = resolve(workspacePath);
-  const normTarget = isAbsolute(targetPath)
+  const normWorkspace = resolveRealWithParent(workspacePath);
+  const lexicalTarget = isAbsolute(targetPath)
     ? resolve(targetPath)
     : resolve(normWorkspace, targetPath);
+  const normTarget = resolveRealWithParent(lexicalTarget);
 
   const rel = relative(normWorkspace, normTarget);
   const isEscape = rel.startsWith("..") || isAbsolute(rel);
@@ -732,8 +757,27 @@ export function assessToolCall(
       input && typeof input === "object"
         ? String((input as Record<string, unknown>).path ?? "")
         : "";
+    const lexicalTarget = target
+      ? isAbsolute(target)
+        ? resolve(posix.normalize(target))
+        : options.workspacePath
+          ? resolve(options.workspacePath, target)
+          : posix.normalize(target)
+      : "";
+    const realTarget = lexicalTarget
+      ? isAbsolute(target) || options.workspacePath
+        ? resolveRealWithParent(lexicalTarget)
+        : lexicalTarget
+      : "";
+    const targetCandidates = realTarget
+      ? [
+          lexicalTarget,
+          realTarget,
+          realTarget.replace(/^\/private(?=\/etc\/)/, ""),
+        ]
+      : [];
     const systemPath = SENSITIVE_WRITE_PREFIXES.find((prefix) =>
-      target.startsWith(prefix)
+      targetCandidates.some((candidate) => candidate.startsWith(prefix))
     );
     if (systemPath) {
       return {
