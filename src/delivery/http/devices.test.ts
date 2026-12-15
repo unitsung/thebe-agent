@@ -171,6 +171,14 @@ describe("device registration product HTTP", () => {
         categories: [],
       })
     ).rejects.toThrow();
+    await expect(registry.list()).rejects.toThrow();
+    await expect(
+      registry.register({
+        token: "token-2",
+        platform: "ios",
+        categories: [],
+      })
+    ).rejects.toThrow();
     expect(await readFile(path, "utf8")).toBe('{"devices":');
   });
 });

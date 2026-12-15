@@ -1045,7 +1045,12 @@ describe("Thebe agent service (fake runtime)", () => {
     const path = join(dir, `${session.thebeSessionId}.json`);
     const stored = JSON.parse(await readFile(path, "utf8"));
     expect(stored.goalRun.stopRequested).toBe(true);
+    const updatedAt = stored.goalRun.updatedAt;
     stored.goalRun.status = "running";
+    delete stored.goalRun.finishedAt;
+    delete stored.goalRun.summary;
+    delete stored.goalRun.error;
+    stored.goalEvents = [];
     await writeFile(path, JSON.stringify(stored));
 
     const second = createThebeAgent({
@@ -1054,10 +1059,22 @@ describe("Thebe agent service (fake runtime)", () => {
       agentStoreDir: dir,
     });
     await second.resume(session.thebeSessionId);
-    expect(second.getGoal(session.thebeSessionId)).toMatchObject({
+    const recovered = second.getGoal(session.thebeSessionId);
+    expect(recovered).toMatchObject({
       status: "cancelled",
       stopRequested: true,
+      finishedAt: updatedAt,
+      summary: "Goal stopped before Core restarted.",
     });
+    expect(recovered?.error).toBeUndefined();
+    expect(
+      second
+        .goalEvents(session.thebeSessionId)
+        .some(
+          (row) =>
+            row.event.type === "goal_status" && row.event.status === "paused"
+        )
+    ).toBe(false);
     await second.quiesce();
   });
 

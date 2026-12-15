@@ -1,7 +1,15 @@
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { GoalRun } from "../types.ts";
 import type { Ticket } from "./types.ts";
 import type { TicketStore } from "./store.ts";
+import { createThebeAgent } from "../index.ts";
+import { createFakeRuntime } from "../../testing/runtime/index.ts";
+import type { ContainerInfoProvider } from "../capabilities/containers.ts";
+import type { FilesProvider } from "../capabilities/pipeline.ts";
+import type { Source, Trigger } from "../sources/types.ts";
 import { recoverInterruptedTicketGoals } from "./recovery.ts";
 
 function ticket(id: string, goalId?: string): Ticket {
@@ -176,5 +184,150 @@ describe("Ticket assignment recovery", () => {
       resume,
     });
     expect(resume).not.toHaveBeenCalled();
+  });
+
+  it("waits for delayed ticketRecovery before matching recovered/polled Source triggers via isTicketLive", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thebe-ticket-sync-"));
+    const fake1 = createFakeRuntime();
+    fake1.queueTurns([{ kind: "hang" }]);
+    const emptyContainers: ContainerInfoProvider = {
+      listContainers: async () => [],
+      inspectContainer: async (id) => ({
+        id,
+        name: id,
+        image: "img",
+        state: "running",
+        config: {},
+      }),
+      getContainerLogs: async () => "",
+      getStatusSummary: async () => ({
+        totalContainers: 0,
+        runningContainers: 0,
+        pausedContainers: 0,
+        exitedContainers: 0,
+        lastUpdated: 1,
+      }),
+    };
+    const triggerEvent: Trigger = {
+      id: "f".repeat(32),
+      source: "container-health",
+      kind: "container.went_down",
+      at: "2026-12-15T10:00:00.000Z",
+      threads: ["resource:container:emby"],
+      resource: { kind: "container", id: "emby" },
+      payload: { name: "emby", state: "exited" },
+    };
+
+    const first = createThebeAgent({
+      runtime: fake1.runtime,
+      provider: emptyContainers,
+      agentStoreDir: dir,
+    });
+    const delegated = await first.delegateTicket({
+      task: "Watch emby health",
+      idempotencyKey: "watch-emby-sync",
+      threads: ["resource:container:emby"],
+    });
+    const goalId = delegated.ticket.links.legacyGoalId!;
+    const metaPath = join(dir, `${goalId}.json`);
+    await vi.waitFor(async () => {
+      const saved = JSON.parse(await readFile(metaPath, "utf8"));
+      expect(saved.goalRun?.status).toBe("running");
+    });
+    await first.quiesce();
+    // Ensure persisted Goal looks interrupted mid-run and add a dispatching pipeline job to delay recoverPlacements().
+    const meta = JSON.parse(await readFile(metaPath, "utf8"));
+    meta.goalRun.status = "running";
+    meta.goalRun.executor = "ticket";
+    await writeFile(metaPath, JSON.stringify(meta));
+    await writeFile(
+      join(dir, "pipeline-jobs.json"),
+      JSON.stringify([
+        {
+          id: "job-delay",
+          kind: "torrent",
+          title: "Delay",
+          hash: "a".repeat(40),
+          filesSourceDir: "/dl",
+          libraryDir: "/lib",
+          contentName: "file.mkv",
+          stage: "place",
+          ticketId: delegated.ticket.id,
+          placement: {
+            id: "p1",
+            source: "/dl/file.mkv",
+            destination: "/lib/file.mkv",
+            digest: "b".repeat(64),
+            state: "dispatching",
+          },
+          attempts: {},
+          log: [],
+          createdAt: "2026-12-15T09:00:00.000Z",
+          updatedAt: "2026-12-15T09:00:00.000Z",
+        },
+      ])
+    );
+
+    let releasePlacement!: () => void;
+    let placementStarted!: () => void;
+    const hitPlacement = new Promise<void>((resolve) => {
+      placementStarted = resolve;
+    });
+    const slowFiles: FilesProvider = {
+      service: "ol",
+      list: () => {
+        placementStarted();
+        return new Promise((resolve) => {
+          releasePlacement = () => resolve({ entries: [], total: 0 });
+        });
+      },
+      mkdir: async () => {},
+      copy: async () => ({ taskIds: [] }),
+      move: async () => ({ taskIds: [] }),
+    };
+
+    const fake2 = createFakeRuntime();
+    fake2.queueTurns([{ kind: "hang" }, { kind: "hang" }]);
+    const source: Source = {
+      id: "container-health",
+      scope: "containers",
+      assessedKinds: ["container.went_down"],
+      read: async (cursor) =>
+        cursor
+          ? { triggers: [], cursor }
+          : { triggers: [triggerEvent], cursor: "c1" },
+    };
+
+    const second = createThebeAgent({
+      runtime: fake2.runtime,
+      provider: emptyContainers,
+      agentStoreDir: dir,
+      sourceAdapters: [source],
+      pipeline: {
+        files: slowFiles,
+        downloads: {
+          service: "q",
+          add: async () => ({ submitted: 1 }),
+          list: async () => [],
+          get: async () => undefined,
+        },
+      },
+    });
+    try {
+      await hitPlacement;
+      // Let sourceRunner poll triggerEvent while ticketRecovery is still blocked in recoverPlacements().
+      await new Promise((r) => setTimeout(r, 25));
+      releasePlacement();
+
+      await vi.waitFor(async () => {
+        const ticketRow = await second.getTicket(delegated.ticket.id);
+        expect(
+          ticketRow?.inputs.some((i) => i.triggerId === triggerEvent.id)
+        ).toBe(true);
+      });
+    } finally {
+      releasePlacement?.();
+      await second.quiesce();
+    }
   });
 });
