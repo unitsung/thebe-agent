@@ -2,9 +2,6 @@
 #
 # Deterministic release check: typecheck, lint, build, full test suite, smoke test.
 #
-# It calls the local binaries directly; CI runs the same checks plus the smoke
-# test, so an operator can reproduce a release gate on a clean host.
-#
 # usage: bash scripts/check-release.sh [--no-smoke]
 
 set -euo pipefail
@@ -39,8 +36,8 @@ echo "== typecheck: $bin/tsc --noEmit"
 echo "== lint: $bin/oxlint"
 "$bin/oxlint"
 
-echo "== build: $bin/tsdown"
-"$bin/tsdown"
+echo "== build: npm run build"
+npm run build
 
 echo "== test: $bin/vitest run"
 "$bin/vitest" run
