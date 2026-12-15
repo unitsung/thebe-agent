@@ -511,7 +511,7 @@ export interface RuntimeSession {
   executeBash?(
     command: string,
     onChunk?: (chunk: string) => void,
-    options?: { excludeFromContext?: boolean }
+    options?: { excludeFromContext?: boolean; signal?: AbortSignal }
   ): Promise<{ exitCode?: number; cancelled: boolean; output: string }>;
   getForkMessages?(): Array<{ entryId: string; text: string }>;
   navigateTo?(leafId: string): Promise<void>;

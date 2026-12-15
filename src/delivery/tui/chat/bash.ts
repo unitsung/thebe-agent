@@ -36,7 +36,7 @@ export async function runChatBash(
           opts.onData(chunk);
           tui.requestRender();
         },
-        { excludeFromContext }
+        { excludeFromContext, signal: opts.signal }
       );
       bashComp.setComplete(res.exitCode, res.cancelled);
       return { exitCode: res.exitCode, cancelled: res.cancelled };

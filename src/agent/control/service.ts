@@ -1080,7 +1080,7 @@ export function createControlApi(
       thebeSessionId: string,
       command: string,
       onChunk?: (chunk: string) => void,
-      options?: { excludeFromContext?: boolean }
+      options?: { excludeFromContext?: boolean; signal?: AbortSignal }
     ): Promise<{ exitCode?: number; cancelled: boolean; output: string }> {
       const opened = await openSession(thebeSessionId);
       if (!opened.session.executeBash) {

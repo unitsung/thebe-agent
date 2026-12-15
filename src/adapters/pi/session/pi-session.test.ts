@@ -1335,4 +1335,23 @@ describe("PiCodingAgentRuntime sessions", () => {
     expect(parentEvents).toContain("session_end");
     reopened.dispose();
   });
+
+  it("cancels executeBash when its AbortSignal fires", async () => {
+    const { runtime } = await piWithFaux();
+    const agent = createThebeAgent({ runtime, provider: emptyProvider() });
+    const session = await agent.createSession();
+    const ac = new AbortController();
+    setTimeout(() => ac.abort(), 50);
+
+    const outcome = await Promise.race([
+      agent.executeBash(session.thebeSessionId, "sleep 5", undefined, {
+        signal: ac.signal,
+      }),
+      new Promise<"timed_out">((resolve) =>
+        setTimeout(() => resolve("timed_out"), 600)
+      ),
+    ]);
+
+    expect(outcome).toMatchObject({ cancelled: true });
+  });
 });

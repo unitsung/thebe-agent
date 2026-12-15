@@ -511,8 +511,12 @@ export function createFakeSession(
     },
     async executeBash(
       command: string,
-      onChunk?: (chunk: string) => void
+      onChunk?: (chunk: string) => void,
+      options?: { excludeFromContext?: boolean; signal?: AbortSignal }
     ): Promise<{ exitCode?: number; cancelled: boolean; output: string }> {
+      if (options?.signal?.aborted) {
+        return { cancelled: true, output: "" };
+      }
       const output = `fake output for ${command}\n`;
       onChunk?.(output);
       return { exitCode: 0, cancelled: false, output };
