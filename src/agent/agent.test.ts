@@ -753,6 +753,22 @@ describe("Thebe agent", () => {
         source: "/tmp/lock-test",
         version: "1",
       });
+      // queueOnly followUp while A is streaming rejects attachments explicitly rather than dropping them
+      await expect(
+        thebe.prompt(
+          {
+            text: "queued with file",
+            files: [
+              { mediaType: "text/plain", data: "aGk=", filename: "a.txt" },
+            ],
+          },
+          {
+            thebeSessionId: sessionA.thebeSessionId,
+            mode: "followUp",
+          }
+        )
+      ).rejects.toMatchObject({ status: 409 });
+
       // queueOnly followUp while A is streaming
       await thebe.prompt("queued note", {
         thebeSessionId: sessionA.thebeSessionId,
