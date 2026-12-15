@@ -13,6 +13,42 @@ import { httpError } from "../types.ts";
 import type { BackgroundBudgetService } from "../usage/budget.ts";
 
 const SUBAGENT_WRITE_TOOLS = new Set(["edit", "write"]);
+const READ_ONLY_EXCLUDED_TOOLS = new Set(["edit", "write", "bash"]);
+
+function serverMcpPrefix(name: string): string {
+  return `mcp__${name.replace(/[^A-Za-z0-9_]/g, "_")}__`;
+}
+
+function readOnlyMcpOptions(
+  base: NonNullable<
+    Parameters<AgentContext["options"]["runtime"]["createSession"]>[0]["mcp"]
+  >
+): NonNullable<
+  Parameters<AgentContext["options"]["runtime"]["createSession"]>[0]["mcp"]
+> {
+  return {
+    ...base,
+    async beforeCall(call) {
+      const server = base
+        .servers()
+        .find((entry) => call.toolName.startsWith(serverMcpPrefix(entry.name)));
+      if (server) {
+        const prefix = serverMcpPrefix(server.name);
+        const toolName = call.toolName.slice(prefix.length);
+        const readAllowed =
+          server.permission === "read" ||
+          server.readTools?.includes(toolName) === true;
+        if (!readAllowed) {
+          return {
+            block:
+              "read-only subagent cannot invoke mutating external MCP tools",
+          };
+        }
+      }
+      return base.beforeCall(call);
+    },
+  };
+}
 
 export function createSubagentApi(
   ctx: AgentContext,
@@ -83,14 +119,16 @@ export function createSubagentApi(
         (name) =>
           name !== "*" &&
           !RESERVED_SUBAGENT_TOOLS.has(name) &&
-          (profile.allowWrites || !SUBAGENT_WRITE_TOOLS.has(name))
+          (profile.readOnly
+            ? !READ_ONLY_EXCLUDED_TOOLS.has(name)
+            : profile.allowWrites || !SUBAGENT_WRITE_TOOLS.has(name))
       );
       const childPolicy = createPolicyEngine({
         now,
         maxToolCalls: options.maxToolCalls,
         maxBlocks: options.maxBlocks,
       });
-      childPolicy.beginRun();
+      childPolicy.beginRun(runId);
       let stopChild: (() => Promise<void>) | undefined;
       const childOptions = sessionOptions(
         runId,
@@ -100,16 +138,17 @@ export function createSubagentApi(
         runId,
         childPolicy,
         `${ctx.callerId}:subagent:${runId}`,
-        () => stopChild?.()
+        () => stopChild?.(),
+        wantsAllHomeTools
       );
       // `*` is every home tool the session has; a read-only profile leaves out the ones that change something.
       // Either way the permission layer still decides each write.
       const asksApproval = new Set(childOptions.toolsRequiringApproval ?? []);
       const homeTools = childOptions.customTools
-        .filter((tool) =>
-          wantsAllHomeTools
-            ? !profile.readOnly || !asksApproval.has(tool.name)
-            : childTools.includes(tool.name)
+        .filter(
+          (tool) =>
+            (wantsAllHomeTools || childTools.includes(tool.name)) &&
+            (!profile.readOnly || !asksApproval.has(tool.name))
         )
         .map((tool) =>
           profile.directTools ? { ...tool, exposure: "direct" as const } : tool
@@ -121,6 +160,9 @@ export function createSubagentApi(
       ]);
       const session = await options.runtime.createSession({
         ...childOptions,
+        ...(profile.readOnly && childOptions.mcp
+          ? { mcp: readOnlyMcpOptions(childOptions.mcp) }
+          : {}),
         customTools: [
           ...homeTools,
           // The report tool is bound to this worker's Goal, so it exists only for a profile that lists it.
