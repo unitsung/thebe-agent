@@ -46,6 +46,12 @@ function isThinkingLevel(value: string): value is RuntimeThinkingInfo["level"] {
   return (THINKING_LEVELS as readonly string[]).includes(value);
 }
 
+export type WrapSessionHooks = {
+  onActivate?: () => void;
+  onDetach?: () => void;
+  attachLive?: (cleanup: () => void) => () => void;
+};
+
 export function wrapSession(
   session: PiSession,
   create: CreateRuntimeSessionOptions,
@@ -58,7 +64,7 @@ export function wrapSession(
   toolControllers?: Map<string, AbortController>,
   backgroundTasks?: BackgroundTaskRegistry,
   bashOperations?: BashOperations,
-  onDispose?: () => void
+  hooks?: WrapSessionHooks
 ): RuntimeSession {
   const listeners =
     existingListeners ?? new Set<(event: NormalizedEvent) => void>();
@@ -114,6 +120,7 @@ export function wrapSession(
   }
 
   async function promptInput(input: string | PromptInput): Promise<void> {
+    hooks?.onActivate?.();
     const prompt = asPromptInput(input);
     const images = (prompt.files ?? [])
       .filter(
@@ -166,11 +173,27 @@ export function wrapSession(
     if (failure) throw new Error(failure);
   }
 
+  let releaseLive: (() => void) | undefined;
+  function cleanupWrapper(): void {
+    if (disposed) return;
+    disposed = true;
+    unsubscribeSession();
+    listeners.clear();
+    hooks?.onDetach?.();
+  }
+  releaseLive = hooks?.attachLive?.(cleanupWrapper);
+
   return {
     runtimeSessionId: session.sessionId,
     prompt: promptInput,
-    steer: (text) => session.steer(text),
-    followUp: (text) => session.followUp(text),
+    steer: (text) => {
+      hooks?.onActivate?.();
+      return session.steer(text);
+    },
+    followUp: (text) => {
+      hooks?.onActivate?.();
+      return session.followUp(text);
+    },
     abort: async () => {
       emit({ type: "interrupted" });
       await session.abort();
@@ -208,6 +231,7 @@ export function wrapSession(
         ...create.customTools.map((tool) => tool.name),
       ],
     compact: async (customInstructions?: string) => {
+      hooks?.onActivate?.();
       await session.compact(customInstructions);
     },
     exportSession: () => exportPiSession(session as never),
@@ -390,6 +414,7 @@ export function wrapSession(
       onChunk?: (chunk: string) => void,
       options?: { excludeFromContext?: boolean; signal?: AbortSignal }
     ): Promise<{ exitCode?: number; cancelled: boolean; output: string }> {
+      hooks?.onActivate?.();
       const raw = session as unknown as {
         executeBash?: (
           command: string,
@@ -431,10 +456,8 @@ export function wrapSession(
     },
     dispose: () => {
       if (disposed) return;
-      disposed = true;
-      unsubscribeSession();
-      listeners.clear();
-      if (onDispose) onDispose();
+      cleanupWrapper();
+      if (releaseLive) releaseLive();
       else session.dispose();
     },
   };

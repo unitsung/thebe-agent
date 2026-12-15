@@ -47,6 +47,57 @@ const sessionToolControllers = new WeakMap<
 >();
 const sessionWorkspaces = new WeakMap<object, string>();
 
+export type PiSessionWrapperEntry = {
+  create: CreateRuntimeSessionOptions;
+  listeners: Set<(event: NormalizedEvent) => void>;
+  workspacePath: string;
+};
+
+type PiSessionHost = {
+  stack: PiSessionWrapperEntry[];
+  active(): PiSessionWrapperEntry | undefined;
+};
+
+const sessionHosts = new WeakMap<object, PiSessionHost>();
+
+function attachEntryToHost(
+  host: PiSessionHost,
+  entry: PiSessionWrapperEntry
+): { activate: () => void; detach: () => void } {
+  host.stack.push(entry);
+  return {
+    activate: () => {
+      const idx = host.stack.indexOf(entry);
+      if (idx !== -1 && idx !== host.stack.length - 1) {
+        host.stack.splice(idx, 1);
+        host.stack.push(entry);
+      }
+    },
+    detach: () => {
+      const idx = host.stack.indexOf(entry);
+      if (idx !== -1) {
+        host.stack.splice(idx, 1);
+      }
+    },
+  };
+}
+
+export function attachPiSessionWrapper(
+  session: object,
+  entry: PiSessionWrapperEntry
+): { activate: () => void; detach: () => void } {
+  let host = sessionHosts.get(session);
+  if (!host) {
+    const stack: PiSessionWrapperEntry[] = [];
+    host = {
+      stack,
+      active: () => stack[stack.length - 1],
+    };
+    sessionHosts.set(session, host);
+  }
+  return attachEntryToHost(host, entry);
+}
+
 export function toolControllersFor(
   session: object
 ): Map<string, AbortController> {
@@ -67,13 +118,18 @@ type PermissionPort = {
   request(request: PermissionRequest): Promise<"allow" | "deny">;
 };
 
-function createSessionPermissionPort(
-  handler: CreateRuntimeSessionOptions["permissionHandler"],
-  listeners: Set<(event: NormalizedEvent) => void>
-): PermissionPort | undefined {
-  if (!handler) return undefined;
+type DynamicPermissionPort = PermissionPort & {
+  isConfigured: () => boolean;
+};
+
+function createDynamicPermissionPort(
+  getState: () => PiSessionWrapperEntry
+): DynamicPermissionPort {
   return {
+    isConfigured: () => Boolean(getState().create.permissionHandler),
     async preflight(request: PermissionRequest) {
+      const handler = getState().create.permissionHandler;
+      if (!handler) return "allow";
       return (await handler.preflight?.(request)) ?? "ask";
     },
     async request(
@@ -81,7 +137,11 @@ function createSessionPermissionPort(
         NonNullable<CreateRuntimeSessionOptions["permissionHandler"]>["request"]
       >[0]
     ) {
-      for (const listener of listeners) {
+      const state = getState();
+      if (!state.create.permissionHandler) {
+        return "deny";
+      }
+      for (const listener of state.listeners) {
         listener({
           type: "permission_requested",
           permissionId: request.permissionId,
@@ -91,7 +151,7 @@ function createSessionPermissionPort(
           risk: request.risk,
         });
       }
-      return handler.request(request);
+      return state.create.permissionHandler.request(request);
     },
   };
 }
@@ -103,21 +163,27 @@ export function createSessionBashOperations(
     workspacePath: string;
     backgroundTasks: BackgroundTaskRegistry;
     listeners: Set<(event: NormalizedEvent) => void>;
-    permissionHandler?: PermissionPort;
+    getState?: () => PiSessionWrapperEntry;
+    permissionHandler?: DynamicPermissionPort;
   }
 ) {
   const { create, workspacePath, backgroundTasks, listeners } = args;
+  const fallbackState: PiSessionWrapperEntry = {
+    create,
+    workspacePath,
+    listeners,
+  };
+  const currentState = () => args.getState?.() ?? fallbackState;
   const permission =
-    args.permissionHandler ??
-    createSessionPermissionPort(create.permissionHandler, listeners);
-  const fullAccessActive = () => create.fullAccess?.() === true;
+    args.permissionHandler ?? createDynamicPermissionPort(currentState);
+  const fullAccessActive = () => currentState().create.fullAccess?.() === true;
   const localBash = sdk.createLocalBashOperations();
 
   async function askForNetworkHost(
     host: string,
     port: number | undefined
   ): Promise<NetworkDecision> {
-    if (!permission) {
+    if (!permission.isConfigured()) {
       return { allow: false, reason: "no permission handler" };
     }
     const permissionId = randomUUID();
@@ -169,7 +235,7 @@ export function createSessionBashOperations(
           : undefined;
         try {
           const next = sandboxed
-            ? await wrapOsSandboxCommand(command, workspacePath)
+            ? await wrapOsSandboxCommand(command, currentState().workspacePath)
             : command;
           const env = sanitizeBashEnv(
             execOptions.env ?? { ...process.env }
@@ -233,7 +299,7 @@ export async function openPiSession(
       providerId: string,
       modelId: string
     ) => PiModelShape | undefined;
-    acquireLive: (session: PiSession) => () => void;
+    acquireLive: (session: PiSession, cleanup: () => void) => () => void;
     backgroundTasks: BackgroundTaskRegistry;
   }
 ): Promise<RuntimeSession> {
@@ -266,68 +332,82 @@ export async function openPiSession(
       })
     : { extensionPaths: [], skillPaths: [] };
   const listeners = new Set<(event: NormalizedEvent) => void>();
-  const permissionHandler = createSessionPermissionPort(
-    create.permissionHandler,
-    listeners
-  );
+  const initialWorkspacePath = create.cwd ?? cwd;
+  const initialEntry: PiSessionWrapperEntry = {
+    create,
+    listeners,
+    workspacePath: initialWorkspacePath,
+  };
+  const stack: PiSessionWrapperEntry[] = [];
+  const host: PiSessionHost = {
+    stack,
+    active: () => stack[stack.length - 1],
+  };
+  const hostHandle = attachEntryToHost(host, initialEntry);
+  const getActiveState = () => host.active() ?? initialEntry;
+  const permissionHandler = createDynamicPermissionPort(getActiveState);
   async function loadSessionExtensions() {
     const extensionRuntime = sdk.createExtensionRuntime();
     let permissionExtension: unknown[] = [];
-    if (permissionHandler) {
-      try {
-        permissionExtension = [
-          await sdk.loadExtensionFromFactory(
-            (pi: {
-              on: (
-                event: string,
-                handler: (payload: {
-                  toolName: string;
-                  toolCallId?: string;
-                  input?: unknown;
-                }) => Promise<unknown>
-              ) => void;
-            }) => {
-              const required = new Set(create.toolsRequiringApproval ?? []);
-              pi.on("tool_call", async (event) => {
-                // The approval list, the policy and the Mandate all use Core's name for the tool.
-                const toolName = toolNames.fromWire(event.toolName);
-                if (!required.has(toolName)) {
-                  return undefined;
-                }
-                const permissionId = randomUUID();
-                const request = {
-                  permissionId,
-                  toolName,
-                  toolCallId: event.toolCallId ?? permissionId,
-                  args: event.input,
-                  argsSummary: summarizeArgs(event.input),
-                  risk: permissionRisk(toolName),
-                };
-                const preflight = await permissionHandler.preflight(request);
-                if (preflight === "allow") {
-                  return undefined;
-                }
-                if (preflight === "deny") {
-                  return { block: true, reason: "denied by policy" };
-                }
-                const decision = await permissionHandler.request(request);
-                if (decision !== "allow") {
-                  return { block: true, reason: "denied by user" };
-                }
+    try {
+      permissionExtension = [
+        await sdk.loadExtensionFromFactory(
+          (pi: {
+            on: (
+              event: string,
+              handler: (payload: {
+                toolName: string;
+                toolCallId?: string;
+                input?: unknown;
+              }) => Promise<unknown>
+            ) => void;
+          }) => {
+            pi.on("tool_call", async (event) => {
+              const state = getActiveState();
+              if (!state.create.permissionHandler) {
                 return undefined;
-              });
-            },
-            create.cwd ?? cwd,
-            sdk.createEventBus(),
-            extensionRuntime,
-            "thebe://permission-gate"
-          ),
-        ];
-      } catch (error) {
-        throw new Error(
-          `failed to install permission gate: ${error instanceof Error ? error.message : String(error)}`
-        );
-      }
+              }
+              // The approval list, the policy and the Mandate all use Core's name for the tool.
+              const toolName = toolNames.fromWire(event.toolName);
+              const required = new Set(
+                state.create.toolsRequiringApproval ?? []
+              );
+              if (!required.has(toolName)) {
+                return undefined;
+              }
+              const permissionId = randomUUID();
+              const request = {
+                permissionId,
+                toolName,
+                toolCallId: event.toolCallId ?? permissionId,
+                args: event.input,
+                argsSummary: summarizeArgs(event.input),
+                risk: permissionRisk(toolName),
+              };
+              const preflight = await permissionHandler.preflight(request);
+              if (preflight === "allow") {
+                return undefined;
+              }
+              if (preflight === "deny") {
+                return { block: true, reason: "denied by policy" };
+              }
+              const decision = await permissionHandler.request(request);
+              if (decision !== "allow") {
+                return { block: true, reason: "denied by user" };
+              }
+              return undefined;
+            });
+          },
+          create.cwd ?? cwd,
+          sdk.createEventBus(),
+          extensionRuntime,
+          "thebe://permission-gate"
+        ),
+      ];
+    } catch (error) {
+      throw new Error(
+        `failed to install permission gate: ${error instanceof Error ? error.message : String(error)}`
+      );
     }
     if (create.mcp) {
       const mcp = create.mcp;
@@ -437,15 +517,15 @@ export async function openPiSession(
   });
   settingsManager.setDefaultProjectTrust?.("always");
   const controllers = new Map<string, AbortController>();
-  const workspacePath = create.cwd ?? cwd;
   const bashOperations = createSessionBashOperations(sdk, {
     create,
-    workspacePath,
+    workspacePath: initialWorkspacePath,
     backgroundTasks,
     listeners,
+    getState: getActiveState,
     permissionHandler,
   });
-  const sanitizedBash = sdk.createBashTool(workspacePath, {
+  const sanitizedBash = sdk.createBashTool(initialWorkspacePath, {
     operations: bashOperations,
     spawnHook: (ctx: {
       command: string;
@@ -528,8 +608,8 @@ export async function openPiSession(
   // A bound error listener makes `reload()` start the extensions again, so a changed server list takes effect.
   if (hasMcp) await session.bindExtensions({ onError: () => {} });
   sessionToolControllers.set(session as object, controllers);
-  sessionWorkspaces.set(session as object, workspacePath);
-  const releaseLive = acquireLive(session as PiSession);
+  sessionWorkspaces.set(session as object, initialWorkspacePath);
+  sessionHosts.set(session as object, host);
   const wrappedSession = wrapPiSession(
     session as PiSession,
     create,
@@ -541,7 +621,11 @@ export async function openPiSession(
     controllers,
     backgroundTasks,
     bashOperations,
-    releaseLive
+    {
+      onActivate: hostHandle.activate,
+      onDetach: hostHandle.detach,
+      attachLive: (cleanup) => acquireLive(session as PiSession, cleanup),
+    }
   );
   return wrappedSession;
 }
