@@ -248,4 +248,97 @@ describe("listenThebeHttp", () => {
       await rm(storeDir, { recursive: true, force: true });
     }
   });
+
+  it("keeps request.signal unaborted across a POST request body and multi-turn SSE /v1/messages", async () => {
+    const fake = createFakeRuntime();
+    fake.queueTurns([
+      { kind: "text", text: "first turn reply" },
+      { kind: "text", text: "second turn reply" },
+    ]);
+    let observedSignalAbortedAfterRead: boolean | undefined;
+    const innerApp = createThebeApp({
+      runtime: fake.runtime,
+      provider: {
+        listContainers: async () => [],
+        inspectContainer: async () => {
+          throw new Error("unused");
+        },
+        getContainerLogs: async () => "",
+        getStatusSummary: async () => ({
+          totalContainers: 0,
+          runningContainers: 0,
+          pausedContainers: 0,
+          exitedContainers: 0,
+          lastUpdated: 0,
+        }),
+      },
+    });
+    const probeHandler = {
+      handle: async (request: Request) => {
+        if (request.url.endsWith("/signal-probe")) {
+          await request.text();
+          observedSignalAbortedAfterRead = request.signal.aborted;
+          return new Response(
+            JSON.stringify({ aborted: request.signal.aborted }),
+            { status: 200, headers: { "content-type": "application/json" } }
+          );
+        }
+        return innerApp.handler.handle(request);
+      },
+    } as unknown as ReturnType<typeof createThebeHttpHandler>;
+
+    const { server, url } = await listenThebeHttp(probeHandler, {
+      host: "127.0.0.1",
+      port: 0,
+    });
+    try {
+      const probe = await fetch(`${url}/signal-probe`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ check: true }),
+      });
+      expect(probe.status).toBe(200);
+      expect(observedSignalAbortedAfterRead).toBe(false);
+
+      const session = await innerApp.agent.createSession();
+      const firstSse = await fetch(`${url}/v1/messages`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "text/event-stream",
+        },
+        body: JSON.stringify({
+          sessionId: session.thebeSessionId,
+          text: "turn 1",
+        }),
+      });
+      expect(firstSse.status).toBe(200);
+      expect(firstSse.headers.get("x-accel-buffering")).toBe("no");
+      const firstBody = await firstSse.text();
+      expect(firstBody).toContain("first turn reply");
+      expect(firstBody).toContain("event: session_end");
+
+      const secondSse = await fetch(`${url}/v1/messages`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "text/event-stream",
+        },
+        body: JSON.stringify({
+          sessionId: session.thebeSessionId,
+          text: "turn 2",
+        }),
+      });
+      expect(secondSse.status).toBe(200);
+      const secondBody = await secondSse.text();
+      expect(secondBody).toContain("second turn reply");
+      expect(secondBody).toContain("event: session_end");
+    } finally {
+      await innerApp.agent.quiesce();
+      server.closeAllConnections();
+      await new Promise<void>((resolve, reject) => {
+        server.close((err) => (err ? reject(err) : resolve()));
+      });
+    }
+  });
 });

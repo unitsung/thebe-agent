@@ -41,7 +41,8 @@ export async function handleCompatibility(
           409
         );
       }
-      const stream = sessionLogStream(agent, sessionId, request, 0, {
+      const after = agent.events(sessionId).length;
+      const stream = sessionLogStream(agent, sessionId, request, after, {
         closeOnTerminal: true,
       });
       void agent
