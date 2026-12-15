@@ -45,6 +45,7 @@ const sessionToolControllers = new WeakMap<
   object,
   Map<string, AbortController>
 >();
+const sessionWorkspaces = new WeakMap<object, string>();
 
 export function toolControllersFor(
   session: object
@@ -55,6 +56,133 @@ export function toolControllersFor(
     sessionToolControllers.set(session, map);
   }
   return map;
+}
+
+export function workspaceFor(session: object): string | undefined {
+  return sessionWorkspaces.get(session);
+}
+
+type PermissionPort = {
+  preflight(request: PermissionRequest): Promise<"allow" | "deny" | "ask">;
+  request(request: PermissionRequest): Promise<"allow" | "deny">;
+};
+
+function createSessionPermissionPort(
+  handler: CreateRuntimeSessionOptions["permissionHandler"],
+  listeners: Set<(event: NormalizedEvent) => void>
+): PermissionPort | undefined {
+  if (!handler) return undefined;
+  return {
+    async preflight(request: PermissionRequest) {
+      return (await handler.preflight?.(request)) ?? "ask";
+    },
+    async request(
+      request: Parameters<
+        NonNullable<CreateRuntimeSessionOptions["permissionHandler"]>["request"]
+      >[0]
+    ) {
+      for (const listener of listeners) {
+        listener({
+          type: "permission_requested",
+          permissionId: request.permissionId,
+          toolName: request.toolName,
+          toolCallId: request.toolCallId,
+          argsSummary: request.argsSummary,
+          risk: request.risk,
+        });
+      }
+      return handler.request(request);
+    },
+  };
+}
+
+export function createSessionBashOperations(
+  sdk: PiSdk,
+  args: {
+    create: CreateRuntimeSessionOptions;
+    workspacePath: string;
+    backgroundTasks: BackgroundTaskRegistry;
+    listeners: Set<(event: NormalizedEvent) => void>;
+    permissionHandler?: PermissionPort;
+  }
+) {
+  const { create, workspacePath, backgroundTasks, listeners } = args;
+  const permission =
+    args.permissionHandler ??
+    createSessionPermissionPort(create.permissionHandler, listeners);
+  const fullAccessActive = () => create.fullAccess?.() === true;
+  const localBash = sdk.createLocalBashOperations();
+
+  async function askForNetworkHost(
+    host: string,
+    port: number | undefined
+  ): Promise<NetworkDecision> {
+    if (!permission) {
+      return { allow: false, reason: "no permission handler" };
+    }
+    const permissionId = randomUUID();
+    const request = {
+      permissionId,
+      toolName: NETWORK_PERMISSION_TOOL,
+      toolCallId: permissionId,
+      args: { host, ...(port === undefined ? {} : { port }) },
+      argsSummary: port === undefined ? host : `${host} port ${port}`,
+      risk: "standard" as const,
+    };
+    const preflight = await permission.preflight(request);
+    if (preflight === "allow") return true;
+    if (preflight === "deny")
+      return { allow: false, reason: "denied by policy" };
+    const decision = await permission.request(request);
+    if (decision === "allow") return true;
+    return { allow: false, reason: "user denied" };
+  }
+
+  // Pi's spawn hook is synchronous, and wrapWithSandbox is not, so the wrap
+  // lives in exec. The hook only strips secrets. Full access, a container,
+  // THEBE_SANDBOX=off and a saved sandbox off skip the wrap per command; a
+  // missing dependency throws inside the wrap and the command is not run bare.
+  const confinedBash = {
+    exec(
+      command: string,
+      execCwd: string,
+      execOptions: {
+        onData: (data: Buffer) => void;
+        signal?: AbortSignal;
+        timeout?: number;
+        env?: NodeJS.ProcessEnv;
+      }
+    ) {
+      return (async () => {
+        const sandboxed =
+          !fullAccessActive() && resolveHostSecurity().sandboxMode !== "off";
+        const decisions = new Map<string, Promise<NetworkDecision>>();
+        const release = sandboxed
+          ? trackSandboxedCommand((params) => {
+              const key = params.host.trim().toLowerCase();
+              const pending = decisions.get(key);
+              if (pending) return pending;
+              const asked = askForNetworkHost(params.host, params.port);
+              decisions.set(key, asked);
+              return asked;
+            })
+          : undefined;
+        try {
+          const next = sandboxed
+            ? await wrapOsSandboxCommand(command, workspacePath)
+            : command;
+          const env = sanitizeBashEnv(
+            execOptions.env ?? { ...process.env }
+          ) as NodeJS.ProcessEnv;
+          return await localBash.exec(next, execCwd, { ...execOptions, env });
+        } finally {
+          release?.();
+        }
+      })();
+    },
+  };
+
+  return backgroundTasks.wrap(confinedBash);
 }
 
 function abortablePiTool<T extends { execute?: (...args: never[]) => unknown }>(
@@ -138,34 +266,10 @@ export async function openPiSession(
       })
     : { extensionPaths: [], skillPaths: [] };
   const listeners = new Set<(event: NormalizedEvent) => void>();
-  const permissionHandler = create.permissionHandler
-    ? {
-        async preflight(request: PermissionRequest) {
-          return (
-            (await create.permissionHandler!.preflight?.(request)) ?? "ask"
-          );
-        },
-        async request(
-          request: Parameters<
-            NonNullable<
-              CreateRuntimeSessionOptions["permissionHandler"]
-            >["request"]
-          >[0]
-        ) {
-          for (const listener of listeners) {
-            listener({
-              type: "permission_requested",
-              permissionId: request.permissionId,
-              toolName: request.toolName,
-              toolCallId: request.toolCallId,
-              argsSummary: request.argsSummary,
-              risk: request.risk,
-            });
-          }
-          return create.permissionHandler!.request(request);
-        },
-      }
-    : undefined;
+  const permissionHandler = createSessionPermissionPort(
+    create.permissionHandler,
+    listeners
+  );
   async function loadSessionExtensions() {
     const extensionRuntime = sdk.createExtensionRuntime();
     let permissionExtension: unknown[] = [];
@@ -333,77 +437,14 @@ export async function openPiSession(
   });
   settingsManager.setDefaultProjectTrust?.("always");
   const controllers = new Map<string, AbortController>();
-  const fullAccessActive = () => create.fullAccess?.() === true;
   const workspacePath = create.cwd ?? cwd;
-  // Pi's spawn hook is synchronous, and wrapWithSandbox is not, so the wrap
-  // lives in exec. The hook only strips secrets. Full access, a container,
-  // THEBE_SANDBOX=off and a saved sandbox off skip the wrap per command; a
-  // missing dependency throws inside the wrap and the command is not run bare.
-  const localBash = sdk.createLocalBashOperations();
-  const confinedBash = {
-    exec(
-      command: string,
-      cwd: string,
-      execOptions: {
-        onData: (data: Buffer) => void;
-        signal?: AbortSignal;
-        timeout?: number;
-        env?: NodeJS.ProcessEnv;
-      }
-    ) {
-      return (async () => {
-        const sandboxed =
-          !fullAccessActive() && resolveHostSecurity().sandboxMode !== "off";
-        const decisions = new Map<string, Promise<NetworkDecision>>();
-        const release = sandboxed
-          ? trackSandboxedCommand((params) => {
-              const key = params.host.trim().toLowerCase();
-              const pending = decisions.get(key);
-              if (pending) return pending;
-              const asked = askForNetworkHost(params.host, params.port);
-              decisions.set(key, asked);
-              return asked;
-            })
-          : undefined;
-        try {
-          const next = sandboxed
-            ? await wrapOsSandboxCommand(command, workspacePath)
-            : command;
-          const env = sanitizeBashEnv(
-            execOptions.env ?? { ...process.env }
-          ) as NodeJS.ProcessEnv;
-          return await localBash.exec(next, cwd, { ...execOptions, env });
-        } finally {
-          release?.();
-        }
-      })();
-    },
-  };
-  async function askForNetworkHost(
-    host: string,
-    port: number | undefined
-  ): Promise<NetworkDecision> {
-    if (!permissionHandler) {
-      return { allow: false, reason: "no permission handler" };
-    }
-    const permissionId = randomUUID();
-    const request = {
-      permissionId,
-      toolName: NETWORK_PERMISSION_TOOL,
-      toolCallId: permissionId,
-      args: { host, ...(port === undefined ? {} : { port }) },
-      argsSummary: port === undefined ? host : `${host} port ${port}`,
-      risk: "standard" as const,
-    };
-    const preflight = await permissionHandler.preflight(request);
-    if (preflight === "allow") return true;
-    if (preflight === "deny")
-      return { allow: false, reason: "denied by policy" };
-    const decision = await permissionHandler.request(request);
-    if (decision === "allow") return true;
-    return { allow: false, reason: "user denied" };
-  }
-  const bashOperations = backgroundTasks.wrap(confinedBash);
+  const bashOperations = createSessionBashOperations(sdk, {
+    create,
+    workspacePath,
+    backgroundTasks,
+    listeners,
+    permissionHandler,
+  });
   const sanitizedBash = sdk.createBashTool(workspacePath, {
     operations: bashOperations,
     spawnHook: (ctx: {
@@ -488,6 +529,7 @@ export async function openPiSession(
   if (hasMcp) await session.bindExtensions({ onError: () => {} });
   live.set(session.sessionId, session as PiSession);
   sessionToolControllers.set(session as object, controllers);
+  sessionWorkspaces.set(session as object, workspacePath);
   const wrappedSession = wrapPiSession(
     session as PiSession,
     create,

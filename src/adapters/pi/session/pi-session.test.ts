@@ -20,6 +20,7 @@ import { coreRunsInContainer } from "../../../agent/security/host-security.ts";
 import {
   disposeOsSandbox,
   osSandboxDependencies,
+  setOsSandboxRuntime,
 } from "../../../agent/security/os-sandbox.ts";
 import { loadPiSdk } from "../sdk/load-pi.ts";
 import { createPiCodingAgentRuntime } from "../runtime.ts";
@@ -1242,5 +1243,57 @@ describe("PiCodingAgentRuntime sessions", () => {
     expect(raw).not.toContain("secret-turn");
     expect(raw).not.toContain("transcript");
     expect(raw).not.toContain("refresh_token");
+  });
+
+  it("keeps OS sandbox and env sanitization on live resumeSession and branch_in_place fork", async () => {
+    const { runtime } = await piWithFaux();
+    const created = await runtime.createSession({ customTools: [] });
+    const resumed = await runtime.resumeSession(created.runtimeSessionId, {
+      customTools: [],
+    });
+    const branched = await runtime.forkSession(
+      created.runtimeSessionId,
+      { customTools: [] },
+      { mode: "branch_in_place" }
+    );
+    const wrappedCommands: string[] = [];
+    const prevSandbox = process.env.THEBE_SANDBOX;
+    delete process.env.THEBE_SANDBOX;
+    setOsSandboxRuntime({
+      async initialize() {},
+      async wrapWithSandbox(command) {
+        wrappedCommands.push(command);
+        return command;
+      },
+      updateConfig() {},
+      async reset() {},
+      checkDependencies: () => ({ errors: [], warnings: [] }),
+    });
+    process.env.THEBE_AUDIT_PROBE_SECRET = "must-not-reach-resumed-shell";
+    try {
+      const resumedResult = await resumed.executeBash!(
+        'printf "[%s]" "$THEBE_AUDIT_PROBE_SECRET"'
+      );
+      expect(resumedResult.output).toContain("[]");
+      expect(resumedResult.output).not.toContain(
+        "must-not-reach-resumed-shell"
+      );
+
+      const branchedResult = await branched.executeBash!(
+        'printf "[%s]" "$THEBE_AUDIT_PROBE_SECRET"'
+      );
+      expect(branchedResult.output).toContain("[]");
+      expect(branchedResult.output).not.toContain(
+        "must-not-reach-resumed-shell"
+      );
+      expect(wrappedCommands).toHaveLength(2);
+    } finally {
+      delete process.env.THEBE_AUDIT_PROBE_SECRET;
+      await disposeOsSandbox();
+      setOsSandboxRuntime(undefined);
+      if (prevSandbox === undefined) delete process.env.THEBE_SANDBOX;
+      else process.env.THEBE_SANDBOX = prevSandbox;
+      created.dispose();
+    }
   });
 });
