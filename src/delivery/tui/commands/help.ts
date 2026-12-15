@@ -1,3 +1,4 @@
+import { shutdownThebeTui } from "../chat/shutdown.ts";
 import type { SlashHost } from "./context.ts";
 import { SLASH_COMMANDS, type SlashCategory } from "./registry.ts";
 
@@ -79,8 +80,13 @@ export function handleHelpCommand(host: SlashHost, name: string): boolean {
     return true;
   }
   if (name === "quit" || name === "exit") {
-    tui.stop();
-    process.exit(0);
+    shutdownThebeTui({
+      tui,
+      agent: host.agent,
+      disposeSandboxVms: host.options.disposeSandboxVms,
+      exit: host.options.onExit,
+    });
+    return true;
   }
   return false;
 }

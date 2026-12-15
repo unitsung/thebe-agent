@@ -5,7 +5,7 @@ import { bootstrapThebe } from "../../app/bootstrap.ts";
 import { parseCliArgs } from "./args.ts";
 import { runCliCommand } from "./commands/dispatch.ts";
 import { isStorageCliCommand, runStorageCommand } from "./commands/storage.ts";
-import { startThebeTui } from "../tui/types.ts";
+import { launchThebeTuiSession } from "../tui/launch.ts";
 import { loadThebeConfig } from "../tui/settings/config.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -52,31 +52,28 @@ if (isStorageCliCommand(command)) {
 
 const {
   agent,
+  version,
   workspacePath,
   model: bootModel,
   disposeSandboxVms,
+  oauth,
 } = await bootstrapThebe({ fromDir: here });
 
 const userConfig = await loadThebeConfig();
-const resolvedTuiMode =
-  command.kind === "tui" && command.tuiMode
-    ? command.tuiMode
-    : (userConfig.tuiMode ?? "regular");
 
 const code = await runCliCommand(agent, command, {
-  startTui: ({ agent: p, sessionId, title }) => {
-    startThebeTui({
+  startTui: async ({ agent: p, sessionId, title }) => {
+    await launchThebeTuiSession({
       agent: p,
       sessionId,
       title,
-      cwd: workspacePath,
       model:
-        command.kind === "tui" && command.model
-          ? `${command.model.providerId}/${command.model.modelId}`
-          : bootModel
-            ? `${bootModel.providerId}/${bootModel.modelId}`
-            : undefined,
-      tuiMode: resolvedTuiMode,
+        command.kind === "tui" && command.model ? command.model : bootModel,
+      version,
+      tuiMode: command.kind === "tui" ? command.tuiMode : undefined,
+      workspacePath,
+      userConfig,
+      oauth,
       disposeSandboxVms,
     });
   },
