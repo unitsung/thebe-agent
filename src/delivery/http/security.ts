@@ -121,8 +121,14 @@ function isPrivateAddress(host: string): boolean {
     );
   }
   if (family === 6) {
-    // IPv6 unique-local (fc00::/7) and link-local (fe80::/10).
-    return /^f[cd]/i.test(host) || /^fe[89ab]/i.test(host);
+    const firstGroup = host.split(":", 1)[0];
+    if (!firstGroup) return false;
+    const firstWord = Number.parseInt(firstGroup, 16);
+    // IPv6 unique-local (fc00::/7 => fc00..fdff) and link-local (fe80::/10 => fe80..febf).
+    return (
+      (firstWord >= 0xfc00 && firstWord <= 0xfdff) ||
+      (firstWord >= 0xfe80 && firstWord <= 0xfebf)
+    );
   }
   return false;
 }

@@ -27,7 +27,10 @@ describe("validateRequestSecurity host allowlist", () => {
       "169.254.1.1",
       "thebe.local",
       "myhost.tailnet.ts.net",
+      "[fc00::1]",
       "[fd00::1]:8787",
+      "[fe80::1]:8787",
+      "[febf::1]",
     ]) {
       expect(validateRequestSecurity(post({ host }), allowed), host).toEqual({
         ok: true,
@@ -44,6 +47,12 @@ describe("validateRequestSecurity host allowlist", () => {
       "fe80-host.com",
       "999.168.1.1",
       "10.0.0.999",
+      "[fc::1]:8787",
+      "[fd::1]",
+      "[fc0::1]",
+      "[fe8::1]",
+      "[feb::1]",
+      "[fec0::1]",
     ]) {
       expect(validateRequestSecurity(post({ host }), allowed).ok, host).toBe(
         false
