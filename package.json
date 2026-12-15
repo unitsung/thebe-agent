@@ -79,6 +79,9 @@
     "@anthropic-ai/sandbox-runtime": {
       "zod": "4.6.7"
     },
+    "@deepseek-ai/dsh-upstream-skills@0.2.3-alpha.4": {
+      "tar": "file:./compat/dsh-tar"
+    },
     "@modelcontextprotocol/client": "2.4.0",
     "@modelcontextprotocol/server": "2.4.0",
     "fflate": "0.8.3",

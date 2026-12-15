@@ -66,6 +66,13 @@ branch with `docker compose up -d --build`. Leave `THEBE_IMAGE` unset in
 | Node    | `^24.22.3` or `>=26.13.1` (package `engines`); the Dockerfile pins `node:24.22.3-bookworm-slim` plus its manifest-list digest |
 | Install | `npm ci`; runtime images add `--omit=dev`                                                                                     |
 
+Keep `install-links=true` for both `npm ci` and `npm prune`. It installs
+`compat/dsh-tar` inside `node_modules` so the runtime image contains the reader.
+DSH's upstream skill installer expects the tar 7 streaming API. The reader
+adapts that call to tar 8. Verify the installed version with
+`npm ls tar tar-v8`. A separate npm project that installs a repacked Core
+ignores Core's overrides and can still resolve tar 7.
+
 The release check calls the local binaries directly:
 
 ```bash
