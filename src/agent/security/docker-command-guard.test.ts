@@ -20,10 +20,18 @@ describe("Docker Security Guard (Container Isolation Protection)", () => {
   });
 
   it("strictly blocks raw host root mount without privileged flag", () => {
-    const res = inspectDockerCommandSafety("docker run -v /:/host alpine");
-    expect(res.allowed).toBe(false);
-    expect(res.risk).toBe("critical");
-    expect(res.reason).toContain("Direct host root (/) bind mount");
+    for (const cmd of [
+      "docker run -v /:/host alpine",
+      "docker run -v=/:/host alpine",
+      "docker run --volume=/:/host alpine",
+      "docker run --mount type=bind,source=/,target=/host alpine",
+      "docker run --mount type=bind,src=/,dst=/host alpine",
+    ]) {
+      const res = inspectDockerCommandSafety(cmd);
+      expect(res.allowed, cmd).toBe(false);
+      expect(res.risk, cmd).toBe("critical");
+      expect(res.reason, cmd).toContain("Direct host root (/) bind mount");
+    }
   });
 
   it("downgrades privileged mode to human confirmation", () => {
@@ -37,21 +45,30 @@ describe("Docker Security Guard (Container Isolation Protection)", () => {
   });
 
   it("downgrades docker.sock mounting inside container to human confirmation", () => {
-    const res = inspectDockerCommandSafety(
-      "docker run -v /var/run/docker.sock:/var/run/docker.sock traefik"
-    );
-    expect(res.allowed).toBe(false);
-    expect(res.risk).toBe("dangerous");
-    expect(res.requiresConfirmation).toBe(true);
-    expect(res.reason).toContain("docker.sock");
+    for (const cmd of [
+      "docker run -v /var/run/docker.sock:/var/run/docker.sock traefik",
+      "docker run -v=/var/run/docker.sock:/var/run/docker.sock traefik",
+      "docker run --mount type=bind,source=/var/run/docker.sock,target=/var/run/docker.sock traefik",
+    ]) {
+      const res = inspectDockerCommandSafety(cmd);
+      expect(res.allowed, cmd).toBe(false);
+      expect(res.risk, cmd).toBe("dangerous");
+      expect(res.requiresConfirmation, cmd).toBe(true);
+      expect(res.reason, cmd).toContain("docker.sock");
+    }
   });
 
   it("downgrades volume prune to human confirmation", () => {
-    const res = inspectDockerCommandSafety("docker volume prune -f");
-    expect(res.allowed).toBe(false);
-    expect(res.risk).toBe("dangerous");
-    expect(res.requiresConfirmation).toBe(true);
-    expect(res.reason).toContain("volume pruning");
+    for (const cmd of [
+      "docker volume prune -f",
+      "docker system prune -af --volumes",
+    ]) {
+      const res = inspectDockerCommandSafety(cmd);
+      expect(res.allowed, cmd).toBe(false);
+      expect(res.risk, cmd).toBe("dangerous");
+      expect(res.requiresConfirmation, cmd).toBe(true);
+      expect(res.reason, cmd).toContain("volume pruning");
+    }
   });
 
   it("allows safe inspection commands", () => {

@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { assessCommand, assessToolCall } from "./command-risk.ts";
 
@@ -449,6 +452,29 @@ describe("command-risk (homelab & NAS heuristics)", () => {
         );
         expect(res.risk).toBe("safe");
       });
+    });
+
+    it("normalizes write/edit targets and detects workspace escapes via symlinks", () => {
+      for (const sneaky of ["/var/../etc/sudoers", "//etc/sudoers"]) {
+        const normalized = assessToolCall("write", { path: sneaky });
+        expect(normalized.risk, sneaky).toBe("dangerous");
+      }
+
+      const workspace = mkdtempSync(join(tmpdir(), "thebe-risk-ws-"));
+      const outside = mkdtempSync(join(tmpdir(), "thebe-risk-out-"));
+      try {
+        symlinkSync(outside, join(workspace, "escape-link"));
+        const escaped = assessToolCall(
+          "write",
+          { path: "escape-link/secret.txt" },
+          { workspacePath: workspace }
+        );
+        expect(escaped.risk).toBe("dangerous");
+        expect(escaped.workspaceEscape).toBe(true);
+      } finally {
+        rmSync(workspace, { recursive: true, force: true });
+        rmSync(outside, { recursive: true, force: true });
+      }
     });
   });
 });

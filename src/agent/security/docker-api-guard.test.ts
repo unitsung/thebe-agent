@@ -32,6 +32,30 @@ describe("Docker API Security Proxy & Validator", () => {
     expect(res.reason).toContain("docker.sock");
   });
 
+  it("blocks HostConfig.Mounts binding host root or docker.sock", () => {
+    const rootMount = validateDockerApiRequest("POST", "/containers/create", {
+      Image: "ubuntu",
+      HostConfig: { Mounts: [{ Type: "bind", Source: "/", Target: "/host" }] },
+    });
+    expect(rootMount.allowed).toBe(false);
+    expect(rootMount.statusCode).toBe(403);
+
+    const sockMount = validateDockerApiRequest("POST", "/containers/create", {
+      Image: "docker:dind",
+      HostConfig: {
+        Mounts: [
+          {
+            Type: "bind",
+            Source: "/var/run/docker.sock",
+            Target: "/var/run/docker.sock",
+          },
+        ],
+      },
+    });
+    expect(sockMount.allowed).toBe(false);
+    expect(sockMount.statusCode).toBe(403);
+  });
+
   it("blocks container creation with SYS_ADMIN or ALL capabilities", () => {
     const res = validateDockerApiRequest("POST", "/containers/create", {
       Image: "alpine",
