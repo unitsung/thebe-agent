@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { createServer, type Server } from "node:http";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -14,6 +14,7 @@ import {
   fetchRemoteModels,
   isReasoningModel,
   saveCustomProvider,
+  saveProviderEndpoint,
 } from "./provider-config.ts";
 
 describe("Thebe user config", () => {
@@ -177,6 +178,41 @@ describe("fetchRemoteModels", () => {
     );
     expect(models).toBeNull();
   });
+
+  it("URL-encodes Google Generative AI apiKey query parameter", async () => {
+    let seenKey: string | null = null;
+    let rawUrl: string | undefined;
+    const googleServer = createServer((req, res) => {
+      rawUrl = req.url;
+      const url = new URL(req.url ?? "/", `http://${req.headers.host}`);
+      seenKey = url.searchParams.get("key");
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(
+        JSON.stringify({ models: [{ name: "models/gemini-2.5-flash" }] })
+      );
+    });
+    const gPort = await new Promise<number>((resolve) => {
+      googleServer.listen(0, "127.0.0.1", () => {
+        const addr = googleServer.address();
+        resolve(typeof addr === "object" && addr ? addr.port : 0);
+      });
+    });
+
+    try {
+      const models = await fetchRemoteModels(
+        `http://127.0.0.1:${gPort}/v1beta`,
+        "key+a&b=c",
+        "google-generative-ai"
+      );
+      expect(models).toEqual([
+        { id: "gemini-2.5-flash", name: "models/gemini-2.5-flash" },
+      ]);
+      expect(seenKey).toBe("key+a&b=c");
+      expect(rawUrl).toContain("?key=key%2Ba%26b%3Dc");
+    } finally {
+      await new Promise<void>((resolve) => googleServer.close(() => resolve()));
+    }
+  });
 });
 
 describe("isReasoningModel and saveCustomProvider reasoning support", () => {
@@ -230,6 +266,18 @@ describe("isReasoningModel and saveCustomProvider reasoning support", () => {
         max: "max",
       });
       expect(chat.reasoning).toBe(false);
+
+      if (process.platform !== "win32") {
+        const afterSave = await stat(join(tmpAgent, "models.json"));
+        expect(afterSave.mode & 0o077).toBe(0);
+
+        await saveProviderEndpoint(
+          "test-deepseek-endpoint",
+          "https://api.deepseek.com/v1"
+        );
+        const afterEndpoint = await stat(join(tmpAgent, "models.json"));
+        expect(afterEndpoint.mode & 0o077).toBe(0);
+      }
     } finally {
       await rm(tmpAgent, { recursive: true, force: true }).catch(() => {});
       await rm(tmpConfig, { recursive: true, force: true }).catch(() => {});
