@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Trigger } from "../sources/types.ts";
 import { createResidentMainSession } from "./resident.ts";
+import { createMainSessionApi } from "./service.ts";
 
 const START = "2026-11-10T00:00:00.000Z";
 
@@ -210,5 +211,95 @@ describe("resident main Session", () => {
     expect(state.prompts).toHaveLength(2);
     expect(state.prompts[1]).toContain(row.id);
     await state.resident.stop();
+  });
+
+  it("forces nonInteractive: true and rejects inferred background write tools during askResidentMainSession", async () => {
+    let decorated:
+      | { customTools?: Array<{ name: string; execute: Function }> }
+      | undefined;
+    const capturedOptions: Array<Record<string, unknown> | undefined> = [];
+    const candidateInvoke = vi.fn(async () => ({ ok: true }));
+    const routingInvoke = vi.fn(async () => ({ ok: true }));
+
+    const api = createMainSessionApi({
+      ctx: {
+        setSessionOptionsDecorator(decorator: (id: string) => unknown) {
+          decorated = decorator("thebe-main") as typeof decorated;
+        },
+        clientToolBridge: {} as never,
+        appendEvent: vi.fn(),
+        readMessages: vi.fn(async () => []),
+        openSession: vi.fn(),
+      } as never,
+      candidates: { invoke: candidateInvoke } as never,
+      routing: { invoke: routingInvoke } as never,
+      tickets: { invoke: vi.fn(async () => ({ ok: true })) } as never,
+      experts: { askExpert: vi.fn() } as never,
+      artifacts: { get: vi.fn(), list: vi.fn() } as never,
+      backgroundBudget: {
+        exhausted: async () => false,
+        record: async () => false,
+      },
+      sessions: {
+        listSessions: async () => [],
+        ensureSession: async () => ({
+          created: false,
+          meta: {
+            thebeSessionId: "thebe-main",
+            runtimeSessionId: "rt-main",
+          } as never,
+        }),
+        getSession: async () =>
+          ({
+            thebeSessionId: "thebe-main",
+            runtimeSessionId: "rt-main",
+            status: "idle",
+            streaming: false,
+          }) as never,
+        setModel: async () => {},
+        setThinkingLevel: async () => ({ level: "off" }) as never,
+      },
+      prompts: {
+        async prompt(_input, options) {
+          const turnIndex = capturedOptions.length;
+          capturedOptions.push(options as Record<string, unknown> | undefined);
+          if (turnIndex === 0) {
+            for (const name of [
+              "decision_accept",
+              "decision_dismiss",
+              "trigger_requeue",
+              "thread_unsubscribe",
+            ]) {
+              const tool = decorated!.customTools!.find(
+                (t) => t.name === name
+              )!;
+              await expect(tool.execute("c1", {})).rejects.toThrow(
+                /autonomous background turn/
+              );
+            }
+          } else {
+            const accept = decorated!.customTools!.find(
+              (t) => t.name === "decision_accept"
+            )!;
+            await expect(
+              accept.execute("c2", { id: "d1" })
+            ).resolves.toBeDefined();
+          }
+          return { text: "done" } as never;
+        },
+      },
+    });
+
+    await api.askResidentMainSession("background batch");
+    expect(capturedOptions[0]).toMatchObject({
+      thebeSessionId: "thebe-main",
+      nonInteractive: true,
+    });
+    expect(candidateInvoke).not.toHaveBeenCalled();
+    expect(routingInvoke).not.toHaveBeenCalled();
+
+    await api.askMainSession("user turn");
+    expect(capturedOptions[1]?.nonInteractive).toBeUndefined();
+    expect(candidateInvoke).toHaveBeenCalledTimes(1);
   });
 });
