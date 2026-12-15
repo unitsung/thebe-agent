@@ -57,7 +57,8 @@ export function wrapSession(
   refreshModels?: () => Promise<void>,
   toolControllers?: Map<string, AbortController>,
   backgroundTasks?: BackgroundTaskRegistry,
-  bashOperations?: BashOperations
+  bashOperations?: BashOperations,
+  onDispose?: () => void
 ): RuntimeSession {
   const listeners =
     existingListeners ?? new Set<(event: NormalizedEvent) => void>();
@@ -83,7 +84,8 @@ export function wrapSession(
     }
     return undefined;
   }
-  session.subscribe((event) => {
+  let disposed = false;
+  const unsubscribeSession = session.subscribe((event) => {
     // Pi's agent_end is a turn boundary; automatic retries can follow it.
     // Only agent_settled marks the completed request in the current SDK.
     if ((event as { type?: string }).type === "agent_end") return;
@@ -408,8 +410,12 @@ export function wrapSession(
       return raw.executeBash(command, onChunk, executeOptions);
     },
     dispose: () => {
-      session.dispose();
+      if (disposed) return;
+      disposed = true;
+      unsubscribeSession();
       listeners.clear();
+      if (onDispose) onDispose();
+      else session.dispose();
     },
   };
 }

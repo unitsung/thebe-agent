@@ -1296,4 +1296,43 @@ describe("PiCodingAgentRuntime sessions", () => {
       created.dispose();
     }
   });
+
+  it("evicts live cache on dispose and keeps branch_in_place parent alive until last wrapper disposes", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thebe-pi-dispose-"));
+    const { faux, runtime } = await piWithFaux(dir);
+    faux.setResponses([
+      fauxAssistantMessage("first"),
+      fauxAssistantMessage("after-reopen"),
+      fauxAssistantMessage("parent-still-alive"),
+    ]);
+
+    const first = await runtime.createSession({ customTools: [] });
+    await first.prompt("hello");
+    const runtimeId = first.runtimeSessionId;
+    first.dispose();
+
+    const reopened = await runtime.resumeSession(runtimeId, {
+      customTools: [],
+    });
+    const reopenedEvents: string[] = [];
+    reopened.subscribe((event) => reopenedEvents.push(event.type));
+    await reopened.prompt("after dispose");
+    expect(reopened.lastAssistantText()).toBe("after-reopen");
+    expect(reopenedEvents).toContain("text_delta");
+    expect(reopenedEvents).toContain("session_end");
+
+    const branched = await runtime.forkSession(
+      runtimeId,
+      { customTools: [] },
+      { mode: "branch_in_place" }
+    );
+    branched.dispose();
+
+    const parentEvents: string[] = [];
+    reopened.subscribe((event) => parentEvents.push(event.type));
+    await reopened.prompt("parent turn");
+    expect(reopened.lastAssistantText()).toBe("parent-still-alive");
+    expect(parentEvents).toContain("session_end");
+    reopened.dispose();
+  });
 });
