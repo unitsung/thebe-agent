@@ -7,6 +7,7 @@ import {
 } from "../rendering/adapter.ts";
 import type { ThebeTuiOptions } from "../types.ts";
 import { attachThebeChat, type ChatHandle } from "./controller.ts";
+import { shutdownThebeTui } from "./shutdown.ts";
 
 /** Owns terminal construction and renderer handoff; chat lifecycle stays in the controller seam. */
 export function startThebeTui(options: ThebeTuiOptions): TUI {
@@ -52,23 +53,13 @@ export function startThebeTui(options: ThebeTuiOptions): TUI {
     activeChat = chat;
     tui.addInputListener((data) => {
       if (matchesKey(data, "ctrl+c")) {
-        tui?.stop();
-        if (options.agent) {
-          // A hung drain must not trap the terminal, but the window has to fit
-          // stopping the OS-sandbox proxies.
-          const force = setTimeout(() => process.exit(0), 4_000);
-          force.unref?.();
-          void options.agent
-            .quiesce()
-            .catch(() => {})
-            .then(() => options.disposeSandboxVms?.().catch(() => {}))
-            .finally(() => {
-              clearTimeout(force);
-              process.exit(0);
-            });
-          return { consume: true };
-        }
-        process.exit(0);
+        shutdownThebeTui({
+          tui,
+          agent: options.agent,
+          disposeSandboxVms: options.disposeSandboxVms,
+          exit: options.onExit,
+        });
+        return { consume: true };
       }
       if (matchesKey(data, "ctrl+t")) {
         chat.toggleThinking();

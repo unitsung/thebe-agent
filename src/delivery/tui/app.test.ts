@@ -2089,4 +2089,51 @@ describe("Thebe TUI provider, model, and login apply the chosen item", () => {
     expect(await agent.listSessions()).toHaveLength(0);
     expect(await fake.runtime.listSessions()).toHaveLength(0);
   });
+
+  it("drains agent and disposes sandbox VMs on /quit and /exit", async () => {
+    const fake = createFakeRuntime();
+    const agent = createThebeAgent({ runtime: fake.runtime, provider });
+    const meta = await agent.createSession({ title: "quit-session" });
+    const tui: TUI = new TuiMainScreen(new MemoryTerminal());
+    const order: string[] = [];
+    const origQuiesce = agent.quiesce.bind(agent);
+    agent.quiesce = async () => {
+      order.push("quiesce");
+      await origQuiesce();
+    };
+    let exitCode: number | undefined;
+    const exitSpy = vi
+      .spyOn(process, "exit")
+      .mockImplementation((() => {}) as never);
+
+    try {
+      const { handleSlash } = attachThebeChat(tui, {
+        agent,
+        sessionId: meta.thebeSessionId,
+        disposeSandboxVms: async () => {
+          order.push("disposeSandboxVms");
+        },
+        onExit: (code) => {
+          order.push(`exit:${code}`);
+          exitCode = code;
+        },
+      });
+
+      await handleSlash("/quit");
+      await vi.waitFor(() => {
+        expect(exitCode).toBe(0);
+      });
+      expect(order).toEqual(["quiesce", "disposeSandboxVms", "exit:0"]);
+
+      order.length = 0;
+      exitCode = undefined;
+      await handleSlash("/exit");
+      await vi.waitFor(() => {
+        expect(exitCode).toBe(0);
+      });
+      expect(order).toEqual(["quiesce", "disposeSandboxVms", "exit:0"]);
+    } finally {
+      exitSpy.mockRestore();
+    }
+  });
 });
