@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { ContainerInfoProvider } from "../../agent/capabilities/containers.ts";
 import type { McpRegistry } from "../../agent/extensions/mcp.ts";
+import type { Source } from "../../agent/sources/types.ts";
 import type { EnabledResource } from "../../agent/runtime/interface.ts";
 import { createArtifactStore } from "../../agent/artifacts/store.ts";
 import { createThebeApp } from "../../app/create.ts";
@@ -31,6 +32,8 @@ function open(
     mcp?: McpRegistry;
     enabledResources?: EnabledResource[];
     artifactStore?: ReturnType<typeof createArtifactStore>;
+    sourceAdapters?: Source[];
+    sources?: { intervalMs?: number };
   } = {}
 ) {
   const app = createThebeApp({
@@ -532,5 +535,176 @@ describe("main Session", () => {
       body: JSON.stringify({ text: "Hello" }),
     });
     expect(blocked.status).toBe(503);
+  });
+
+  it("strips bypassPermissions on resident autonomous turns while preserving interactive main Session mode", async () => {
+    let release!: () => void;
+    let readStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      readStarted = resolve;
+    });
+    let releaseSecond!: () => void;
+    let secondRequested = false;
+    const secondReady = new Promise<void>((resolve) => {
+      releaseSecond = resolve;
+    });
+    const event = {
+      id: "e".repeat(32),
+      source: "sensor-events",
+      kind: "message.created",
+      at: "2026-11-12T10:00:00.000Z",
+      threads: ["conversation:9"],
+      payload: { text: "Please inspect this" },
+      actor: { source: "sensor-events", id: "person-1" },
+      human: true,
+      addressed: "direct" as const,
+      channel: {
+        source: "sensor-events",
+        thread: "conversation:9",
+        address: { conversationId: "9" },
+      },
+    };
+    const source: Source = {
+      id: "sensor-events",
+      scope: "one conversation",
+      assessedKinds: ["message.created"],
+      admit: () => "explicit",
+      read: async (cursor) => {
+        if (cursor === "offset-1" && !secondRequested) {
+          secondRequested = true;
+          await secondReady;
+          return {
+            triggers: [{ ...event, id: "d".repeat(32) }],
+            cursor: "offset-2",
+          };
+        }
+        if (cursor) return { triggers: [], cursor };
+        await new Promise<void>((resolve) => {
+          release = resolve;
+          readStarted();
+        });
+        return { triggers: [event], cursor: "offset-1" };
+      },
+    };
+    const { app, fake, call } = open(undefined, undefined, {
+      sourceAdapters: [source],
+      sources: { intervalMs: 15 },
+    });
+    try {
+      await started;
+      fake.queueTurns([{ kind: "text", text: "Main Session ready." }]);
+      expect(
+        (
+          await call("/v1/main-session/messages", {
+            method: "POST",
+            body: JSON.stringify({ text: "Wake up." }),
+          })
+        ).status
+      ).toBe(200);
+
+      await app.agent.setSessionPermissionMode(
+        "thebe-main",
+        "bypassPermissions"
+      );
+      fake.queueTurns([
+        {
+          kind: "tools",
+          calls: [
+            {
+              name: "ticket_delegate",
+              args: {
+                task: "Unauthorized background delegation",
+                idempotencyKey: "resident-bypass-test",
+                observe: true,
+                maxIterations: 1,
+              },
+            },
+          ],
+        },
+        { kind: "text", text: "No additional action." },
+        // Second resident poll in manual mode also denies immediately without hanging
+        {
+          kind: "tools",
+          calls: [
+            {
+              name: "ticket_delegate",
+              args: {
+                task: "Unauthorized manual background delegation",
+                idempotencyKey: "resident-manual-test",
+                observe: true,
+                maxIterations: 1,
+              },
+            },
+          ],
+        },
+        { kind: "text", text: "Denied quickly." },
+      ]);
+      release();
+
+      const info = await call("/v1/main-session");
+      await vi.waitFor(() => {
+        const msgs = fake.snapshot(info.body.session.runtimeSessionId).messages;
+        expect(
+          msgs.filter(
+            (m) => m.role === "tool" && m.toolName === "ticket_delegate"
+          )
+        ).toHaveLength(1);
+      });
+      const residentToolResult = fake
+        .snapshot(info.body.session.runtimeSessionId)
+        .messages.find(
+          (m) => m.role === "tool" && m.toolName === "ticket_delegate"
+        );
+      expect(residentToolResult?.text).toBe("denied by user");
+      expect(app.agent.pendingPermissionIds()).toEqual([]);
+      expect(await app.agent.listTickets()).toEqual([]);
+
+      // Also verify manual mode denies immediately without parking on pending permissions.
+      await app.agent.setSessionPermissionMode("thebe-main", "manual");
+      releaseSecond();
+      await vi.waitFor(() => {
+        const msgs = fake.snapshot(info.body.session.runtimeSessionId).messages;
+        expect(
+          msgs.filter(
+            (m) => m.role === "tool" && m.toolName === "ticket_delegate"
+          )
+        ).toHaveLength(2);
+      });
+      expect(app.agent.pendingPermissionIds()).toEqual([]);
+      expect(await app.agent.listTickets()).toEqual([]);
+
+      // Restore bypassPermissions for interactive person turn check (AC2).
+      await app.agent.setSessionPermissionMode(
+        "thebe-main",
+        "bypassPermissions"
+      );
+      fake.queueTurns([
+        {
+          kind: "tools",
+          calls: [
+            {
+              name: "ticket_delegate",
+              args: {
+                task: "Person requested check",
+                idempotencyKey: "person-bypass-test",
+                observe: true,
+                maxIterations: 1,
+              },
+            },
+          ],
+        },
+        { kind: "text", text: "Delegated." },
+      ]);
+      const personRes = await call("/v1/main-session/messages", {
+        method: "POST",
+        body: JSON.stringify({ text: "Delegate that check now." }),
+      });
+      expect(personRes.status).toBe(200);
+      expect(await app.agent.listTickets()).toHaveLength(1);
+    } finally {
+      release();
+      releaseSecond();
+      await app.agent.quiesce();
+    }
   });
 });

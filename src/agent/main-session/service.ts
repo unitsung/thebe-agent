@@ -17,8 +17,12 @@ import {
   EVAL_ROUTING_TOOL_NAMES,
   EVAL_ROUTING_TOOL_SCHEMAS,
   EVAL_ROUTING_TOOL_WRITE_NAMES,
+  THREAD_UNSUBSCRIBE_TOOL_NAME,
+  TRIGGER_REQUEUE_TOOL_NAME,
 } from "../eval/routing-tools.ts";
 import {
+  DECISION_ACCEPT_TOOL_NAME,
+  DECISION_DISMISS_TOOL_NAME,
   DECISION_TOOL_DESCRIPTIONS,
   DECISION_TOOL_SCHEMAS,
   DECISION_TOOL_WRITE_NAMES,
@@ -145,6 +149,13 @@ const MAIN_SESSION_PROMPT = [
   "Use proactive_message to notify the person directly about an actionable result or condition. Keep proactive messages brief (under 100 words), focused on actions or results, and never repeat tool logs.",
 ].join("\n");
 
+const BACKGROUND_FORBIDDEN_WRITE_TOOLS: ReadonlySet<string> = new Set([
+  DECISION_ACCEPT_TOOL_NAME,
+  DECISION_DISMISS_TOOL_NAME,
+  TRIGGER_REQUEUE_TOOL_NAME,
+  THREAD_UNSUBSCRIBE_TOOL_NAME,
+]);
+
 export function createMainSessionApi(dependencies: MainSessionDependencies) {
   const {
     ctx,
@@ -171,6 +182,18 @@ export function createMainSessionApi(dependencies: MainSessionDependencies) {
         resumeAfterPerson(): void;
       }
     | undefined;
+  let backgroundTurnDepth = 0;
+
+  function assertToolAllowedForTurn(name: string): void {
+    if (backgroundTurnDepth > 0 && BACKGROUND_FORBIDDEN_WRITE_TOOLS.has(name)) {
+      throw httpError(
+        403,
+        `${name} is not permitted during an autonomous background turn without explicit person intent`,
+        "background_write_forbidden"
+      );
+    }
+  }
+
   const candidateTools = DECISION_TOOL_NAMES.map((name) => ({
     name,
     label: name,
@@ -179,6 +202,7 @@ export function createMainSessionApi(dependencies: MainSessionDependencies) {
     exposure: "direct" as const,
     requiresApproval: DECISION_TOOL_WRITE_NAMES.has(name),
     async execute(_toolCallId: string, input: unknown) {
+      assertToolAllowedForTurn(name);
       const args =
         input && typeof input === "object" && !Array.isArray(input)
           ? (input as Record<string, unknown>)
@@ -291,6 +315,7 @@ export function createMainSessionApi(dependencies: MainSessionDependencies) {
     exposure: "direct" as const,
     requiresApproval: EVAL_ROUTING_TOOL_WRITE_NAMES.has(name),
     async execute(_toolCallId: string, input: unknown) {
+      assertToolAllowedForTurn(name);
       const args =
         input && typeof input === "object" && !Array.isArray(input)
           ? (input as Record<string, unknown>)
@@ -465,10 +490,16 @@ export function createMainSessionApi(dependencies: MainSessionDependencies) {
           );
         }
       }
-      return await prompts.prompt(input, {
-        ...promptOptions,
-        thebeSessionId: MAIN_SESSION_ID,
-      });
+      if (background) backgroundTurnDepth += 1;
+      try {
+        return await prompts.prompt(input, {
+          ...promptOptions,
+          ...(background ? { nonInteractive: true } : {}),
+          thebeSessionId: MAIN_SESSION_ID,
+        });
+      } finally {
+        if (background) backgroundTurnDepth -= 1;
+      }
     } finally {
       const after = await rememberUsage();
       if (
@@ -505,7 +536,7 @@ export function createMainSessionApi(dependencies: MainSessionDependencies) {
   async function askResidentMainSession(
     input: string | PromptInput
   ): Promise<ThebePromptResult> {
-    return runMainSession(input, {}, true);
+    return runMainSession(input, { nonInteractive: true }, true);
   }
 
   return {
