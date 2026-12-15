@@ -302,4 +302,26 @@ describe("resident main Session", () => {
     expect(capturedOptions[1]?.nonInteractive).toBeUndefined();
     expect(candidateInvoke).toHaveBeenCalledTimes(1);
   });
+
+  it("keeps resident batches paused until all concurrent pauseForPerson callers resume", async () => {
+    const state = await setup();
+    const row = trigger(6);
+    state.rows.set(row.id, row);
+
+    await state.resident.pauseForPerson();
+    await state.resident.pauseForPerson();
+    await state.resident.enqueue([row]);
+
+    // First resume decrements depth from 2 to 1; second person turn is still active.
+    state.resident.resumeAfterPerson();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(state.prompts).toHaveLength(0);
+
+    // Second resume brings depth back to 0 and delivers the batch.
+    state.resident.resumeAfterPerson();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(state.prompts).toHaveLength(1);
+    expect(state.prompts[0]).toContain(row.id);
+    await state.resident.stop();
+  });
 });

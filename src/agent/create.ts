@@ -671,7 +671,10 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
     waitForEval: () => evalService.idle(),
     prompt: (input) => mainSession.askResidentMainSession(input),
     budget: backgroundBudget,
-    abort: () => ctx.requestStop(),
+    abort: async () => {
+      if (!ctx.openedSessions.has(mainSession.mainSessionId)) return;
+      await sessions.interrupt(mainSession.mainSessionId);
+    },
     maxProactiveWords: options.maxProactiveWords,
     onProactiveMessage: options.onProactiveMessage,
     onError: () => {
