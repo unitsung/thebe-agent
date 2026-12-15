@@ -751,7 +751,7 @@ export interface ThebeAgent {
     thebeSessionId: string,
     command: string,
     onChunk?: (chunk: string) => void,
-    options?: { excludeFromContext?: boolean }
+    options?: { excludeFromContext?: boolean; signal?: AbortSignal }
   ): Promise<{ exitCode?: number; cancelled: boolean; output: string }>;
   /**
    * Run one command the client has already had approved. Host-gated; refused when the command

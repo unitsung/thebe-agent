@@ -388,7 +388,7 @@ export function wrapSession(
     async executeBash(
       command: string,
       onChunk?: (chunk: string) => void,
-      options?: { excludeFromContext?: boolean }
+      options?: { excludeFromContext?: boolean; signal?: AbortSignal }
     ): Promise<{ exitCode?: number; cancelled: boolean; output: string }> {
       const raw = session as unknown as {
         executeBash?: (
@@ -399,15 +399,35 @@ export function wrapSession(
             operations?: BashOperations;
           }
         ) => Promise<{ exitCode?: number; cancelled: boolean; output: string }>;
+        abortBash?: () => void | Promise<void>;
       };
       if (typeof raw.executeBash !== "function") {
         // Returning an empty success here would tell the caller a command ran.
         throw new Error("This runtime session cannot execute shell commands");
       }
-      const executeOptions = bashOperations
-        ? { ...options, operations: bashOperations }
-        : options;
-      return raw.executeBash(command, onChunk, executeOptions);
+      const signal = options?.signal;
+      if (signal?.aborted) {
+        return { cancelled: true, output: "" };
+      }
+      const onAbort = () => {
+        void raw.abortBash?.();
+      };
+      signal?.addEventListener("abort", onAbort, { once: true });
+      try {
+        const executeOptions = {
+          ...(options?.excludeFromContext !== undefined
+            ? { excludeFromContext: options.excludeFromContext }
+            : {}),
+          ...(bashOperations ? { operations: bashOperations } : {}),
+        };
+        return await raw.executeBash(
+          command,
+          onChunk,
+          Object.keys(executeOptions).length > 0 ? executeOptions : undefined
+        );
+      } finally {
+        signal?.removeEventListener("abort", onAbort);
+      }
     },
     dispose: () => {
       if (disposed) return;
