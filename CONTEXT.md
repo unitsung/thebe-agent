@@ -9,7 +9,7 @@ One name for one capability, `<service>_<action>` in lower-case snake case (`con
 _Avoid_: dotted ids (`container_list`), `service_api_*`, one name for clients and another for the model
 
 **Thebe Agent**:
-This repository is `thebe-agent`; the published npm package keeps the name `thebe-core`. The Core is its server and capability plane. It replaces `core_v0`, an earlier repository that has been deleted; nothing here depends on it, and it is not a version of this one.
+This repository is `thebe-agent`. Its local `package.json` uses the name `thebe-core`. The public npm package with that name belongs to another project. Core is the server and capability plane. It replaces the deleted `core_v0` repository.
 _Avoid_: thebe-agent-core, Thebe Agent Core, core_v0 (the deleted predecessor, not a release line), a dashboard proxy with no Agent
 
 **Source**:
@@ -114,7 +114,7 @@ External MCP servers (command- or URL-based) are configured in `.thebe/mcp.json`
 _Avoid_: putting Agent runtime, HTTP routes, TUI commands, or homelab business state inside the MCP Adapter; treating server names as the product API
 
 **MCP stdio server**:
-`thebe-mcp` (`src/delivery/mcp/`) is Core's local MCP server for hosts that spawn a command instead of connecting to `/mcp`. It reads one newline-delimited JSON-RPC object at a time on stdin and writes only protocol messages on stdout. Diagnostics and bootstrap warnings go to stderr. It calls the same MCP route and Agent methods as HTTP, so tool visibility, write gates, irreversible checks, quiesce behavior and audit are shared. A stdio process is the owner's explicit local caller with shared-token authority. EOF quiesces Core and closes OS-sandbox proxies. The npm package exposes `thebe-mcp` for `npx -y -p thebe-core thebe-mcp` smoke use and for an MCP host's command configuration.
+`thebe-mcp` (`src/delivery/mcp/`) is Core's local MCP server for hosts that spawn a command instead of connecting to `/mcp`. It reads one newline-delimited JSON-RPC object at a time on stdin and writes only protocol messages on stdout. Diagnostics and bootstrap warnings go to stderr. It calls the same MCP route and Agent methods as HTTP, so tool visibility, write gates, irreversible checks, quiesce behavior and audit are shared. A stdio process is the owner's explicit local caller with shared-token authority. EOF quiesces Core and closes OS-sandbox proxies. Run `npm ci` and `npm run build` at the repository root. The host runs `node /absolute/path/to/thebe-agent/dist/mcp-stdio.js` with a workspace set by `workspacePath` or `THEBE_WORKSPACE_DIR`, in that order. Stdio works independently of Core's public HTTP server. With the default DSH runtime, `bootstrapThebe` starts an internal HTTP bridge on `127.0.0.1`.
 _Avoid_: using stdout for logs, creating a second tool dispatcher, or treating an unauthenticated network socket as the stdio caller
 
 **HomelabCapability**:
