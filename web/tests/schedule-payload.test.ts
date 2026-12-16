@@ -28,6 +28,17 @@ describe("admin schedule payload", () => {
     values.set(key, value);
     expect(() => buildAdminScheduleInput(values)).toThrow(/integer/i);
   });
+  it("accepts both interval boundaries and leaves one-time jobs without recurrence", () => {
+    const values = new FormData();
+    values.set("startAt", "2026-12-15T12:00");
+    expect(buildAdminScheduleInput(values)).not.toHaveProperty(
+      "intervalMinutes"
+    );
+    for (const minutes of [5, 525600]) {
+      values.set("intervalMinutes", String(minutes));
+      expect(buildAdminScheduleInput(values).intervalMinutes).toBe(minutes);
+    }
+  });
   it("retains model, criteria, iteration limit, and cron settings when editing", () => {
     const values = new FormData();
     values.set("title", "Nightly check");
