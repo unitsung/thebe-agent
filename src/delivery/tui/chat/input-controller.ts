@@ -80,8 +80,13 @@ export class InputController {
       editor.disableSubmit = false;
       this.deps.events.endStream();
     } finally {
-      tui.setFocus(editor);
-      tui.requestRender();
+      if (
+        !state.disposed &&
+        !(tui as unknown as { stopped?: boolean }).stopped
+      ) {
+        tui.setFocus(editor);
+        tui.requestRender();
+      }
     }
   }
 
@@ -95,14 +100,6 @@ export class InputController {
     if (matchesKey(data, "ctrl+x")) return void this.deps.handleSlash("/copy");
     if (matchesKey(data, "shift+tab")) {
       void this.cycleThinking();
-      return;
-    }
-    if (matchesKey(data, "ctrl+t")) {
-      this.deps.events.setHideThinking(!state.hideThinking);
-      return;
-    }
-    if (matchesKey(data, "ctrl+o")) {
-      this.deps.events.setToolsExpanded(!state.toolsExpanded);
       return;
     }
     if (matchesKey(data, "escape")) {

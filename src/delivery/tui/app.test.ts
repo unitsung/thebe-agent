@@ -2136,4 +2136,114 @@ describe("Thebe TUI provider, model, and login apply the chosen item", () => {
       exitSpy.mockRestore();
     }
   });
+
+  it("returns cancelled: true for aborted local runChatBash, skips post-stop render on /quit, ignores Esc over overlays, and routes settings/permissions through ThebeAgent", async () => {
+    const { runChatBash } = await import("./chat/bash.ts");
+    const { startThebeTui } = await import("./chat/shell.ts");
+    const tui = new TuiMainScreen(new MemoryTerminal());
+    const ac = new AbortController();
+    const bashPromise = runChatBash(
+      { tui, insertBeforeFooter: () => {}, notice: () => {} },
+      "sleep 5",
+      false,
+      { signal: ac.signal, onData: () => {} }
+    );
+    await new Promise((r) => setTimeout(r, 30));
+    ac.abort();
+    const bashResult = await bashPromise;
+    expect(bashResult.cancelled).toBe(true);
+
+    const fake = createFakeRuntime();
+    fake.queueTurns([{ kind: "hang" }]);
+    const agent = createThebeAgent({ runtime: fake.runtime, provider });
+    const session = await agent.createSession();
+
+    const updatePermSpy = vi.spyOn(agent, "updatePermissionMode");
+    const updateSettingsSpy = vi.spyOn(agent, "updateAgentSettings");
+    const interruptSpy = vi.spyOn(agent, "interrupt");
+
+    // 1. InputController.submit on /quit must not call setFocus / requestRender after stop()
+    const quitTui = new TuiMainScreen(new MemoryTerminal());
+    quitTui.start();
+    const stopSpy = vi.spyOn(quitTui, "stop");
+    const focusSpy = vi.spyOn(quitTui, "setFocus");
+    const renderSpy = vi.spyOn(quitTui, "requestRender");
+    const quitChat = attachThebeChat(quitTui, {
+      agent,
+      sessionId: session.thebeSessionId,
+      onExit: () => {},
+    });
+    await new Promise((r) => setTimeout(r, 30));
+    focusSpy.mockClear();
+    renderSpy.mockClear();
+    quitChat.editor.onSubmit?.("/quit");
+    await vi.waitFor(() => expect(stopSpy).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 20));
+    expect(focusSpy).not.toHaveBeenCalled();
+    expect(renderSpy).not.toHaveBeenCalled();
+
+    // 2. /permissions and /settings go through ThebeAgent rather than bypassing settingsStore
+    const cfgDir = await mkdtemp(join(tmpdir(), "thebe-tui-c14-"));
+    const prevDir = process.env.THEBE_CONFIG_DIR;
+    process.env.THEBE_CONFIG_DIR = cfgDir;
+    try {
+      const chatTui = new TuiMainScreen(new MemoryTerminal());
+      const chat = attachThebeChat(chatTui, {
+        agent,
+        sessionId: session.thebeSessionId,
+      });
+      await chat.handleSlash("/permissions acceptEdits");
+      expect(updatePermSpy).toHaveBeenCalledWith("acceptEdits");
+
+      const settingsPromise = chat.handleSlash("/settings");
+      await vi.waitFor(() => {
+        expect(
+          chatTui.children.some((c) => c.constructor.name === "SettingsList")
+        ).toBe(true);
+      });
+      const list = chatTui.children.find(
+        (c) => c.constructor.name === "SettingsList"
+      ) as {
+        handleInput: (data: string) => void;
+        render: (width: number) => readonly string[];
+      };
+      // Unimplemented dead fields (steeringMode, followUpMode, fullscreen*) are removed from Settings menu
+      const rendered = list.render(80).join("\n");
+      expect(rendered).not.toContain("Steering mode");
+      expect(rendered).not.toContain("Follow-up mode");
+      list.handleInput("\x1b");
+      await settingsPromise;
+      expect(updateSettingsSpy).not.toHaveBeenCalled();
+
+      // 3. startThebeTui global Esc does not interrupt agent while an overlay is open
+      const shellTui = startThebeTui({
+        agent,
+        sessionId: session.thebeSessionId,
+        terminal: new MemoryTerminal(),
+        onExit: () => {},
+      } as never);
+      const hanging = agent.prompt("hang", {
+        thebeSessionId: session.thebeSessionId,
+      });
+      hanging.catch(() => {});
+      await new Promise((r) => setTimeout(r, 10));
+      vi.spyOn(shellTui, "hasOverlay").mockReturnValue(true);
+      const listeners = (
+        shellTui as unknown as {
+          inputListeners: Set<(d: string) => { consume?: boolean } | undefined>;
+        }
+      ).inputListeners;
+      for (const listener of listeners) {
+        const res = listener("\x1b");
+        expect(res).toBeUndefined();
+      }
+      expect(interruptSpy).not.toHaveBeenCalled();
+      shellTui.stop();
+    } finally {
+      if (prevDir === undefined) delete process.env.THEBE_CONFIG_DIR;
+      else process.env.THEBE_CONFIG_DIR = prevDir;
+      await rm(cfgDir, { recursive: true, force: true });
+      await agent.quiesce();
+    }
+  });
 });
