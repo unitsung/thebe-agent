@@ -60,7 +60,9 @@ export async function loadAdminStatus(apiCall: AdminApi) {
       invitationsAvailable: data.invitationsAvailable === true,
       testAvailable: data.testPushAvailable === true,
     })),
-    oauthEnabled ? loadList<Json>("/v1/oauth/connections", "connections") : null,
+    oauthEnabled
+      ? loadList<Json>("/v1/oauth/connections", "connections")
+      : null,
   ]);
   return {
     version: { ...health, ...system },

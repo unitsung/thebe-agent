@@ -3,7 +3,11 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   test: {
     environment: "node",
-    include: ["src/**/*.test.{ts,mjs}", "scripts/**/*.test.mjs", "web/**/*.test.ts"],
+    include: [
+      "src/**/*.test.{ts,mjs}",
+      "scripts/**/*.test.mjs",
+      "web/**/*.test.ts",
+    ],
     maxWorkers: 4,
     server: {
       deps: {
