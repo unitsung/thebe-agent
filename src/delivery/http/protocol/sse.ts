@@ -8,7 +8,8 @@ import { json } from "../http-helpers.ts";
 import type { TicketExecutionLog } from "../../../agent/tickets/helpers.ts";
 
 export const APPROVAL_EVENT_POLL_MS = 1_000;
-export const APPROVAL_EVENT_HEARTBEAT_MS = 15_000;
+const SSE_HEARTBEAT_MS = 15_000;
+export const APPROVAL_EVENT_HEARTBEAT_MS = SSE_HEARTBEAT_MS;
 export const MAX_APPROVAL_EVENT_STREAMS = 32;
 const MAX_QUEUED_APPROVAL_EVENTS = 128;
 
@@ -236,7 +237,14 @@ export function sessionLogStream(
       let closed = false;
       let idleTimer: ReturnType<typeof setTimeout> | undefined;
       let unsub: () => void = () => {};
+      // Proxy keepalives do not count as session activity or advance event IDs.
+      const heartbeat = setInterval(() => {
+        if (!closed && (controller.desiredSize ?? 0) > 0) {
+          controller.enqueue(encoder.encode(": heartbeat\n\n"));
+        }
+      }, SSE_HEARTBEAT_MS);
       close = () => {
+        clearInterval(heartbeat);
         if (closed) {
           return;
         }
