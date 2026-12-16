@@ -17,6 +17,7 @@ import {
 } from "../capabilities/service-api.ts";
 import { NAVIDROME_WRITE_TOOL_NAMES } from "../capabilities/navidrome.ts";
 import { hashParameters } from "../../agent/security/audit/audit-log.ts";
+import { DEFAULT_MCP_APPROVAL_TTL_MS } from "./mcp-approvals.ts";
 import type {
   RuntimeExport,
   RuntimeModelRef,
@@ -610,7 +611,7 @@ export function createControlApi(
   // Per-operation service writes are two-phase: the tool returns a preview and a
   // single-use confirm token, and only service_confirm executes it. Read
   // tools run directly. Writes and confirmations are audited.
-  const CONFIRM_TTL_MS = 5 * 60_000;
+  const confirmTtlMs = options.mcpApprovalTtlMs ?? DEFAULT_MCP_APPROVAL_TTL_MS;
   const MAX_PENDING_WRITES = 64;
   const pendingWrites = new Map<
     string,
@@ -680,7 +681,7 @@ export function createControlApi(
       operationId: operation.id,
       service: provider.id,
       irreversible: operation.irreversible,
-      expires: Date.now() + CONFIRM_TTL_MS,
+      expires: Date.now() + confirmTtlMs,
     });
     await audit?.append({
       method: "service__write__preview",
@@ -703,7 +704,7 @@ export function createControlApi(
         ...(request.body === undefined ? {} : { body: request.body }),
       },
       confirmToken: token,
-      expiresInSeconds: CONFIRM_TTL_MS / 1000,
+      expiresInSeconds: Math.round(confirmTtlMs / 1000),
       note: `No change was made. Review the preview, then call ${SERVICE_API_CONFIRM_TOOL_NAME} with {"token":"..."} to execute exactly this request.`,
     };
   }

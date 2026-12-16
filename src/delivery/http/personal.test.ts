@@ -226,6 +226,67 @@ describe("Personal services HTTP routes", () => {
         opts
       );
       expect(blocked?.status).toBe(503);
+
+      await app.agent.unquiesce();
+      const badJsonRes = await app.handler.handle(
+        new Request("http://127.0.0.1:8787/v1/personal/qmediasync/sync", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: "{not-json",
+        })
+      );
+      // Verify through handlePersonalRoutes directly too so standalone callers get 400, not 502.
+      const directBadJson = await handlePersonalRoutes(
+        createThebeHttpContext(
+          new Request("http://127.0.0.1:8787/v1/personal/qmediasync/sync", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: "{not-json",
+          }),
+          { version: "test", agent: app.agent }
+        ),
+        opts
+      );
+      expect(badJsonRes.status).toBe(400);
+      expect(directBadJson?.status).toBe(400);
+
+      const trailingRes = await handlePersonalRoutes(
+        createThebeHttpContext(
+          new Request(
+            "http://127.0.0.1:8787/v1/personal/qmediasync/sync/extra",
+            {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ pathId: 1 }),
+            }
+          ),
+          { version: "test", agent: app.agent }
+        ),
+        opts
+      );
+      expect(trailingRes).toBeUndefined();
+
+      const leakingUpstream = await handlePersonalRoutes(
+        createThebeHttpContext(
+          new Request("http://127.0.0.1:8787/v1/personal/qmediasync/sync", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ pathId: 1 }),
+          }),
+          { version: "test", agent: app.agent }
+        ),
+        {
+          env,
+          fetchImpl: async () => {
+            throw new Error(
+              "request to http://qms.local:12333/api?token=top-secret-leaked failed"
+            );
+          },
+        }
+      );
+      expect(leakingUpstream?.status).toBe(502);
+      const errText = await leakingUpstream?.text();
+      expect(errText).not.toContain("top-secret-leaked");
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

@@ -201,6 +201,13 @@ export function createMcpApprovalApi({
         "mcp_approval_not_pending"
       );
     }
+    if (isQuiesced()) {
+      throw httpError(
+        503,
+        "System is quiesced for maintenance; write operations are temporarily disabled",
+        "quiesced"
+      );
+    }
     const decidedAt = now().toISOString();
     if (response === "deny") {
       const denied = mcpApprovals.update(id, {

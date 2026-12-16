@@ -470,7 +470,12 @@ function mcpError(
 }
 
 export async function handleMcp(context: ThebeHttpContext): Promise<Response> {
-  const body = await readJson(context.request);
+  let body: Record<string, unknown>;
+  try {
+    body = await readJson(context.request);
+  } catch {
+    return mcpError(null, -32700, "Parse error", 400);
+  }
   const { agent } = context;
   const id = body.id ?? null;
   const method = typeof body.method === "string" ? body.method : "";

@@ -127,41 +127,50 @@ async function probeIntegrationService(
       const cfg = services.qbittorrent;
       if (!cfg) return unconfigured(service);
       if (cfg.username && cfg.password) {
-        const loginRes = await fetchWithTimeout(
-          `${cfg.baseUrl}/api/v2/auth/login`,
-          {
-            method: "POST",
-            headers: { "content-type": "application/x-www-form-urlencoded" },
-            body: new URLSearchParams({
-              username: cfg.username,
-              password: cfg.password,
-            }).toString(),
-          },
-          fetchImpl
-        );
-        if (!loginRes.ok) {
+        try {
+          const loginRes = await fetchWithTimeout(
+            `${cfg.baseUrl}/api/v2/auth/login`,
+            {
+              method: "POST",
+              headers: { "content-type": "application/x-www-form-urlencoded" },
+              body: new URLSearchParams({
+                username: cfg.username,
+                password: cfg.password,
+              }).toString(),
+            },
+            fetchImpl
+          );
+          if (!loginRes.ok) {
+            return {
+              ok: false,
+              service,
+              status: `http_${loginRes.status}`,
+              detail: `HTTP ${loginRes.status} from qBittorrent login`,
+            };
+          }
+          const text = (await loginRes.text()).trim();
+          if (text !== "Ok.") {
+            return {
+              ok: false,
+              service,
+              status: "unauthorized",
+              detail: "qBittorrent rejected credentials",
+            };
+          }
+          return {
+            ok: true,
+            service,
+            status: "online",
+            detail: "qBittorrent authenticated",
+          };
+        } catch (error) {
           return {
             ok: false,
             service,
-            status: `http_${loginRes.status}`,
-            detail: `HTTP ${loginRes.status} from qBittorrent login`,
+            status: "offline",
+            detail: safeErrorMessage(error),
           };
         }
-        const text = (await loginRes.text()).trim();
-        if (text !== "Ok.") {
-          return {
-            ok: false,
-            service,
-            status: "unauthorized",
-            detail: "qBittorrent rejected credentials",
-          };
-        }
-        return {
-          ok: true,
-          service,
-          status: "online",
-          detail: "qBittorrent authenticated",
-        };
       }
       return probeHttp(
         service,

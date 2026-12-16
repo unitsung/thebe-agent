@@ -19,7 +19,11 @@ import {
 } from "../../../agent/activity/stage.ts";
 import { backgroundTaskActivityId } from "../../../agent/background-tasks/product.ts";
 import { toProductWorker } from "../../../agent/subagents/product.ts";
-import { agentUnavailable, type ThebeHttpContext } from "../context.ts";
+import {
+  agentUnavailable,
+  quiescedWrite,
+  type ThebeHttpContext,
+} from "../context.ts";
 import { json } from "../http-helpers.ts";
 import { invalidBody } from "../parsing/parsing.ts";
 import { approvalEventStream } from "../protocol/sse.ts";
@@ -128,6 +132,8 @@ export async function handleActivityRoutes(
     parts[1] === "activity" &&
     parts[3] === "deny"
   ) {
+    const blocked = quiescedWrite(context);
+    if (blocked) return blocked;
     const id = decodePathPart(parts[2]);
     const ok = await agent.denyActivity(id);
     if (!ok) return json({ ok: false, error: "approval not found" }, 404);

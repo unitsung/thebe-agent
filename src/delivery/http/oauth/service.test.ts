@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
-import { mkdtemp, readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { decodeJwt, importJWK, SignJWT } from "jose";
@@ -423,6 +423,113 @@ describe("OAuth service", () => {
       ]);
     } finally {
       await fixture.close();
+    }
+  });
+
+  it("does not expose pre-registered private client target scopes in discovery and keeps pairing codes unconsumed when no mcp scope is checked", async () => {
+    const port = await availablePort();
+    const configDir = await mkdtemp(join(tmpdir(), "thebe-oauth-private-"));
+    const issuer = `http://127.0.0.1:${port}`;
+    const config = resolveOAuthConfig({
+      configDir,
+      env: {
+        THEBE_OAUTH_ISSUER: issuer,
+        THEBE_OAUTH_CLIENTS: JSON.stringify([
+          {
+            clientId: "private-client",
+            clientName: "Private client",
+            clientSecret: "private-secret",
+            redirectUris: [`${issuer}/callback`],
+            scopes: [
+              "mcp:read",
+              "mcp:service:secret-vault:write",
+              "offline_access",
+            ],
+          },
+        ]),
+      },
+    });
+    if (!config) throw new Error("OAuth config was not created");
+    const oauth = await createThebeOAuth({
+      configDir,
+      config,
+      allowedHosts: ["127.0.0.1", `127.0.0.1:${port}`],
+    });
+    const app = createThebeHttpHandler({ version: "t", oauth });
+    const listener = await listenThebeHttp(createMcpOnlyHandler(app), {
+      host: "127.0.0.1",
+      port,
+      nodeMiddleware: (request, response) =>
+        oauth.handleNode(request, response),
+    });
+    try {
+      const discovery = await fetch(
+        `${issuer}/.well-known/oauth-authorization-server`
+      );
+      expect(discovery.status).toBe(200);
+      const doc = (await discovery.json()) as { scopes_supported?: string[] };
+      expect(doc.scopes_supported).not.toContain(
+        "mcp:service:secret-vault:write"
+      );
+
+      const jar = new CookieJar();
+      const verifier = randomBytes(32).toString("base64url");
+      const challenge = createHash("sha256")
+        .update(verifier)
+        .digest("base64url");
+      const authorizeUrl = new URL(`${issuer}/oauth/authorize`);
+      authorizeUrl.searchParams.set("response_type", "code");
+      authorizeUrl.searchParams.set("client_id", "private-client");
+      authorizeUrl.searchParams.set("redirect_uri", `${issuer}/callback`);
+      authorizeUrl.searchParams.set("scope", "mcp:read offline_access");
+      authorizeUrl.searchParams.set("code_challenge", challenge);
+      authorizeUrl.searchParams.set("code_challenge_method", "S256");
+      authorizeUrl.searchParams.set("resource", `${issuer}/mcp`);
+
+      const started = await jar.fetch(authorizeUrl, { redirect: "manual" });
+      const interactionUrl = requiredLocation(started);
+      const page = await jar.fetch(interactionUrl);
+      const pageText = await page.text();
+      const csrf = pageText.match(/name="csrf" value="([^"]+)"/)?.[1];
+      expect(csrf).toBeTruthy();
+
+      const pairing = oauth.issuePairingCode();
+      // Submit with NO mcp:* scope checked -> 400, must keep requireCode=true and must NOT consume pairing code!
+      const badSubmit = await jar.fetch(interactionUrl, {
+        method: "POST",
+        redirect: "manual",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          csrf: csrf!,
+          code: pairing.code,
+          decision: "approve",
+          scope: "offline_access",
+        }),
+      });
+      expect(badSubmit.status).toBe(400);
+      const badHtml = await badSubmit.text();
+      expect(badHtml).toContain("Select at least one MCP permission");
+      expect(badHtml).toContain('name="code"');
+
+      // Same pairing code MUST still work on the corrected retry.
+      const retryForm = new URLSearchParams({
+        csrf: csrf!,
+        code: pairing.code,
+        decision: "approve",
+      });
+      retryForm.append("scope", "mcp:read");
+      const okSubmit = await jar.fetch(interactionUrl, {
+        method: "POST",
+        redirect: "manual",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: retryForm,
+      });
+      expect(okSubmit.status).toBe(303);
+    } finally {
+      await new Promise<void>((resolve, reject) => {
+        listener.server.close((error) => (error ? reject(error) : resolve()));
+      });
+      await rm(configDir, { recursive: true, force: true });
     }
   });
 });
