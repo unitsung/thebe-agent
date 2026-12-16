@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync, renameSync } from "node:fs";
 import { writeFileAtomicSync } from "../../../atomic-write.ts";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { loadThebeUserConfig } from "../../../app/config/user-config.ts";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import type { RuntimeProviderConfiguration } from "../../../agent/runtime/interface.ts";
@@ -147,17 +148,8 @@ export function createProviderConfigurationStore(
   };
 }
 
-// --- user-config.ts ---
-
 /** Official Pi default: compact when usage exceeds contextWindow - reserveTokens. */
 export const DEFAULT_COMPACTION_RESERVE_TOKENS = 16_384;
-
-export function thebeUserConfigPath(): string {
-  return join(
-    process.env.THEBE_CONFIG_DIR ?? join(process.env.HOME ?? ".", ".thebe"),
-    "config.json"
-  );
-}
 
 /** API-managed providers live in models.json. Remove the obsolete startup override. */
 export function removeLegacyProviderOverride(
@@ -176,52 +168,4 @@ export function removeLegacyProviderOverride(
   const temporary = `${path}.${randomUUID()}.tmp`;
   writeFileSync(temporary, JSON.stringify(config, null, 2), { mode: 0o600 });
   renameSync(temporary, path);
-}
-
-export function loadThebeUserConfig(): {
-  autoCompact?: boolean;
-  autoSummary?: boolean;
-  autoSummaryDelayMs?: number;
-  /** "dsh" or "pi"; THEBE_RUNTIME wins when set. */
-  runtime?: string;
-  /** As written in config.json. */
-  permissionMode?: string;
-  maxSubagentConcurrency?: number;
-  maxSubagentsPerParent?: number;
-  watchdog?: {
-    intervalMs?: number;
-    goalFirstMs?: number;
-    goalSecondMs?: number;
-    workerFirstMs?: number;
-    workerSecondMs?: number;
-  };
-  workspacePath?: string;
-  outputDirectory?: string;
-  providers?: Record<string, { baseUrl?: string }>;
-} {
-  try {
-    const configPath = thebeUserConfigPath();
-    const parsed = JSON.parse(readFileSync(configPath, "utf8")) as {
-      autoCompact?: boolean;
-      autoSummary?: boolean;
-      autoSummaryDelayMs?: number;
-      runtime?: string;
-      permissionMode?: string;
-      maxSubagentConcurrency?: number;
-      maxSubagentsPerParent?: number;
-      watchdog?: {
-        intervalMs?: number;
-        goalFirstMs?: number;
-        goalSecondMs?: number;
-        workerFirstMs?: number;
-        workerSecondMs?: number;
-      };
-      workspacePath?: string;
-      outputDirectory?: string;
-      providers?: Record<string, { baseUrl?: string }>;
-    };
-    return typeof parsed === "object" && parsed !== null ? parsed : {};
-  } catch {
-    return {};
-  }
 }

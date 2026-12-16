@@ -17,8 +17,8 @@
   "scripts": {
     "build": "tsdown && vite build web",
     "start": "npm run build && node dist/serve.js",
-    "mcp": "node dist/mcp-stdio.js",
-    "token": "node dist/token.js",
+    "mcp": "npm run build >&2 && node dist/mcp-stdio.js",
+    "token": "npm run build >&2 && node dist/token.js",
     "start:build": "npm start",
     "start:lan": "node scripts/start-lan.mjs",
     "start:lan:build": "npm run build && node scripts/start-lan.mjs",

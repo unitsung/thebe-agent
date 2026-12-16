@@ -59,7 +59,7 @@ import type {
   AgentRuntime,
   RuntimeModelRef,
 } from "../agent/runtime/interface.ts";
-import { loadThebeUserConfig } from "../adapters/pi/config/provider-config.ts";
+import { loadThebeUserConfig } from "./config/user-config.ts";
 import {
   selectDeepSeekHarnessModel,
   selectRuntimeBootstrap,

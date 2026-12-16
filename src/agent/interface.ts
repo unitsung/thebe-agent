@@ -190,7 +190,7 @@ export type CreateThebeAgentOptions = {
   dailyBackgroundTokenBudget?: number;
   /** Maximum word/token limit for proactive messages (default: 100). */
   maxProactiveWords?: number;
-  /** Threshold ratios (strictly between 0 and 1) at which warnings fire. Default: [0.5, 0.8, 0.9, 1.0]. */
+  /** Threshold ratios (greater than 0 and at most 1) at which warnings fire. Default: [0.5, 0.8, 0.9, 1.0]. */
   dailyBackgroundTokenBudgetThresholds?: number[];
   /** Deterministic stuck-task thresholds. Defaults: 60 s scan; Goal 30/60 min; worker/reviewer 10/10 min. */
   watchdog?: {

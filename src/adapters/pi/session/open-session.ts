@@ -24,7 +24,7 @@ import {
   trackSandboxedCommand,
   type NetworkDecision,
 } from "../../../agent/security/network-policy.ts";
-import { loadThebeUserConfig } from "../config/provider-config.ts";
+import { loadThebeUserConfig } from "../../../app/config/user-config.ts";
 import {
   loadPiPackageExtensions,
   resolveInstalledPackageResources,
