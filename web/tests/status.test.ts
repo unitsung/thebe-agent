@@ -13,6 +13,29 @@ it("rejects the entire snapshot if a section loses authentication", async () => 
     loadAdminStatus(mockApi({ "/v1/schedules": failure }))
   ).rejects.toBe(failure);
 });
+import { when, healthWarnings, expiryDelay } from "../admin/shared/types.ts";
+it("skips invalid expiration timers and formats bad dates safely", () => {
+  expect(when("bad")).toBe("—");
+  expect(expiryDelay("bad", 0)).toBeUndefined();
+  expect(expiryDelay("1970-01-01T00:00:01Z", 100)).toBe(900);
+  expect(expiryDelay("1970-01-01T00:00:01Z", 2000)).toBe(0);
+});
+it("surfaces isolation, source and push failures without healthy noise", () => {
+  expect(
+    healthWarnings(
+      {
+        sources: [
+          { id: "ok", state: "healthy" },
+          { id: "docker", state: "failing", lastError: "Timeout" },
+        ],
+        push: { consecutiveFailures: 2 },
+      },
+      { isolation: { warnings: ["No sandbox"] } },
+      (x) => x
+    )
+  ).toEqual(["No sandbox", "docker · Timeout", "Push failures · 2"]);
+  expect(healthWarnings(null, null, (x) => x)).toEqual([]);
+});
 function mockApi(responses: Record<string, Json | Error> = {}) {
   const defaults: Record<string, Json> = {
     "/v1/skills": { skills: [] },

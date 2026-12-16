@@ -1,9 +1,11 @@
-import { Button, Card, Modal, Tag } from "@douyinfe/semi-ui-19";
+import { healthWarnings } from "../shared/types.ts";
+import { Banner, Button, Card, Modal, Tag } from "@douyinfe/semi-ui-19";
 import type { AdminAction, AdminApi, Json } from "../shared/types.ts";
 import { useAdminLocale } from "../shared/locale.tsx";
 
 export function Overview({
   version,
+  restarting,
   security,
   busy,
   apiCall,
@@ -12,6 +14,7 @@ export function Overview({
   onNavigate,
 }: {
   version: Json | null;
+  restarting: boolean;
   security: Json | null;
   busy: boolean;
   apiCall: AdminApi;
@@ -30,6 +33,7 @@ export function Overview({
     Array.isArray(version.capabilities) &&
     version.capabilities.includes("mcp-oauth")
   );
+  const warnings = healthWarnings(version, security, t);
   const restart = () => {
     Modal.confirm({
       title: t("Restart Core"),
@@ -38,11 +42,7 @@ export function Overview({
       cancelText: t("Cancel"),
       okType: "danger",
       onOk: () =>
-        action(
-          () => apiCall("/v1/system/restart", "POST", {}),
-          t("Graceful restart accepted; Core is draining active requests."),
-          false
-        ),
+        action(() => apiCall("/v1/system/restart", "POST", {}), "", false),
     });
   };
 
@@ -86,7 +86,14 @@ export function Overview({
             <span className="metric-label">{metric.label}</span>
             <strong className="metric-value">{metric.value ?? "—"}</strong>
             <span className="metric-note">
-              <span className="metric-dot" />
+              <span
+                aria-hidden="true"
+                className={
+                  metric.value === undefined
+                    ? "metric-dot unavailable"
+                    : "metric-dot"
+                }
+              />
               {metric.value === undefined ? t("Unavailable") : metric.note}
             </span>
           </Card>
@@ -102,9 +109,32 @@ export function Overview({
                 {String(version?.version ?? "—")}
               </strong>
             </div>
-            <Tag color={version?.quiesced ? "orange" : "green"}>
-              <span className="status-dot" />
-              {version?.quiesced ? t("Quiesced") : t("Active")}
+            <Tag
+              color={
+                !version
+                  ? "grey"
+                  : restarting || version.quiesced
+                    ? "orange"
+                    : "green"
+              }
+            >
+              <span
+                aria-hidden="true"
+                className={
+                  !version
+                    ? "status-dot unavailable"
+                    : restarting || version.quiesced
+                      ? "status-dot paused"
+                      : "status-dot"
+                }
+              />
+              {!version
+                ? t("Unavailable")
+                : restarting
+                  ? t("Restarting")
+                  : version.quiesced
+                    ? t("Quiesced")
+                    : t("Active")}
             </Tag>
           </div>
           <dl className="runtime-details">
@@ -125,7 +155,7 @@ export function Overview({
             <Button
               type="danger"
               theme="light"
-              disabled={busy}
+              disabled={busy || restarting}
               onClick={restart}
             >
               {t("Restart Core")}
@@ -158,6 +188,18 @@ export function Overview({
         <p className="card-description">
           {t("Values are returned by Core’s redacted security endpoint.")}
         </p>
+        {warnings.length > 0 && (
+          <Banner
+            type="warning"
+            description={
+              <ul>
+                {warnings.map((warning, i) => (
+                  <li key={i}>{warning}</li>
+                ))}
+              </ul>
+            }
+          />
+        )}
         <pre>
           {security ? JSON.stringify(security, null, 2) : t("Unavailable")}
         </pre>

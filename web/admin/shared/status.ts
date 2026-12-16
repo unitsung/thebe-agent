@@ -2,6 +2,7 @@ import { AdminApiError, errorMessage } from "./api.ts";
 import type {
   AdminApi,
   Device,
+  OAuthConnection,
   Json,
   MachineService,
   McpServer,
@@ -61,7 +62,7 @@ export async function loadAdminStatus(apiCall: AdminApi) {
       testAvailable: data.testPushAvailable === true,
     })),
     oauthEnabled
-      ? loadList<Json>("/v1/oauth/connections", "connections")
+      ? loadList<OAuthConnection>("/v1/oauth/connections", "connections")
       : null,
   ]);
   return {
