@@ -55,6 +55,7 @@ function App() {
   const [notice, setNotice] = useState("");
   const [status, setStatus] = useState<AdminStatus | null>(null);
   const [section, setSection] = useState<AdminSection>("Overview");
+  const [restartMode, setRestartMode] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
@@ -71,6 +72,7 @@ function App() {
     generation.current++;
     actionLock.current = false;
     Modal.destroyAll();
+    setRestartMode(null);
     setToken("");
     setDraft("");
     setConnected(false);
@@ -86,7 +88,10 @@ function App() {
   const apiCall: AdminApi = useCallback(
     async (path, method, body) => {
       try {
-        return await request(token, path, method, body);
+        const result = await request(token, path, method, body);
+        if (session === generation.current && path === "/v1/system/restart")
+          setRestartMode(result.mode === "exit" ? "exit" : "respawn");
+        return result;
       } catch (reason) {
         if (session === generation.current && reason instanceof AdminApiError) {
           if (reason.status === 401) resetSession(expired);
@@ -148,6 +153,7 @@ function App() {
     try {
       const snapshot = await loadAdminStatus(apiCall);
       if (!current()) return false;
+      setRestartMode(null);
       setStatus(snapshot);
       setLastUpdated(new Date());
       if (afterWrite && snapshot.errors.length) {
@@ -323,8 +329,15 @@ function App() {
                 ? lastUpdated.toLocaleTimeString(language)
                 : t("Not refreshed yet")}
             </span>
-            <Tag color="green" size="small" className="connection-tag">
-              <span className="status-dot" /> {t("Connected")}
+            <Tag
+              color={restartMode ? "orange" : "green"}
+              size="small"
+              className="connection-tag"
+            >
+              <span
+                className={restartMode ? "status-dot paused" : "status-dot"}
+              />{" "}
+              {t(restartMode ? "Restarting" : "Connected")}
             </Tag>
             {languageSwitch}
             <Button
@@ -364,6 +377,16 @@ function App() {
               </p>
             </div>
           </div>
+          {restartMode && (
+            <Banner
+              type="warning"
+              description={t(
+                restartMode === "exit"
+                  ? "Waiting for the host to restart Core. Refresh to reconnect."
+                  : "Core is restarting. Refresh to reconnect."
+              )}
+            />
+          )}
           {status?.version.quiesced === true && (
             <Banner
               type="warning"
@@ -417,6 +440,7 @@ function App() {
           {!status && refreshing && <p>{t("Loading…")}</p>}
           {section === "Overview" && status && (
             <Overview
+              restarting={!!restartMode}
               version={status.version}
               security={status.security}
               busy={busy}
@@ -482,7 +506,6 @@ function App() {
               apiCall={apiCall}
               action={action}
               busy={busy}
-              setError={setError}
             />
           )}
           <Layout.Footer className="admin-footer">

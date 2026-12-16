@@ -8,7 +8,7 @@ import type {
   Device,
   PushIdentity,
 } from "../shared/types.ts";
-import { pathName, when } from "../shared/types.ts";
+import { expiryDelay, pathName, when } from "../shared/types.ts";
 import { useAdminLocale } from "../shared/locale.tsx";
 
 export function Push({
@@ -33,10 +33,9 @@ export function Push({
 
   useEffect(() => {
     if (!invitation) return;
-    const timer = window.setTimeout(
-      () => setInvitation(null),
-      Math.max(0, Date.parse(invitation.expiresAt) - Date.now())
-    );
+    const delay = expiryDelay(invitation.expiresAt);
+    if (delay === undefined) return;
+    const timer = window.setTimeout(() => setInvitation(null), delay);
     return () => clearTimeout(timer);
   }, [invitation]);
 
@@ -191,8 +190,8 @@ export function Push({
           <Button
             type="primary"
             theme="solid"
-            loading={busy}
-            disabled={!canPair || !secureOrigin}
+
+            disabled={busy || !canPair || !secureOrigin}
             onClick={() => void pair()}
           >
             {t("Create five minute pairing QR")}
@@ -224,6 +223,7 @@ export function Push({
           </div>
         )}
       </Card>
+      {devices === null && <p className="empty">{t("Unavailable")}</p>}
       {devices && visibleDevices && (
         <>
           <div className="toolbar">
@@ -254,7 +254,7 @@ export function Push({
               rowKey="registrationId"
               columns={columns}
               dataSource={visibleDevices}
-              loading={busy}
+
               pagination={{ pageSize: 10 }}
               empty={
                 <p className="empty">

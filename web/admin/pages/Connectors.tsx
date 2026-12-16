@@ -1,8 +1,12 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Button, Card, Input, Modal, Table, Tag } from "@douyinfe/semi-ui-19";
 import { IconSearch } from "@douyinfe/semi-icons";
-import type { AdminAction, AdminApi, Json } from "../shared/types.ts";
-import { pathName, when } from "../shared/types.ts";
+import type {
+  AdminAction,
+  AdminApi,
+  OAuthConnection,
+} from "../shared/types.ts";
+import { expiryDelay, pathName, when } from "../shared/types.ts";
 import { useAdminLocale } from "../shared/locale.tsx";
 
 export function Connectors({
@@ -11,17 +15,36 @@ export function Connectors({
   apiCall,
   action,
   busy,
-  setError,
 }: {
   enabled: boolean;
-  connections: Json[] | null;
+  connections: OAuthConnection[] | null;
   apiCall: AdminApi;
   action: AdminAction;
   busy: boolean;
-  setError: (value: string) => void;
 }) {
   const { t, language } = useAdminLocale();
-  const [pairing, setPairing] = useState<Json | null>(null);
+  const [pairing, setPairing] = useState<{
+    code: string;
+    expiresAt: string;
+    issuer?: string;
+    resource?: string;
+  } | null>(null);
+  const [copyStatus, setCopyStatus] = useState("");
+  useEffect(() => {
+    if (!pairing) return;
+    const delay = expiryDelay(pairing.expiresAt);
+    if (delay === undefined) return;
+    const timer = window.setTimeout(() => setPairing(null), delay);
+    return () => window.clearTimeout(timer);
+  }, [pairing]);
+  async function copyCode(code: string) {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopyStatus("Copied");
+    } catch {
+      setCopyStatus("Copy manually");
+    }
+  }
   const [search, setSearch] = useState("");
 
   const visibleConnections = useMemo(() => {
@@ -41,11 +64,24 @@ export function Connectors({
   }, [connections, search]);
 
   async function issueCode() {
-    setError("");
     await action(
       async () => {
         const data = await apiCall("/v1/oauth/pairing-code", "POST", {});
-        setPairing(data);
+        if (
+          typeof data.code !== "string" ||
+          !data.code ||
+          typeof data.expiresAt !== "string" ||
+          !expiryDelay(data.expiresAt)
+        )
+          throw new Error(t("Invalid pairing code"));
+        setCopyStatus("");
+        setPairing({
+          code: data.code,
+          expiresAt: data.expiresAt,
+          issuer: typeof data.issuer === "string" ? data.issuer : undefined,
+          resource:
+            typeof data.resource === "string" ? data.resource : undefined,
+        });
       },
       t("One time pairing code issued"),
       false
@@ -56,7 +92,7 @@ export function Connectors({
     {
       title: t("Connector"),
       dataIndex: "clientName",
-      render: (_value: unknown, connection: Json) => (
+      render: (_value: unknown, connection: OAuthConnection) => (
         <span className="row-primary">
           {String(connection.clientName ?? connection.clientId ?? "Connector")}
         </span>
@@ -65,28 +101,21 @@ export function Connectors({
     {
       title: t("Scopes"),
       dataIndex: "scopes",
-      render: (_value: unknown, connection: Json) =>
+      render: (_value: unknown, connection: OAuthConnection) =>
         Array.isArray(connection.scopes) ? connection.scopes.join(", ") : "—",
     },
     {
       title: t("Expires"),
       dataIndex: "expiresAt",
-      render: (_value: unknown, connection: Json) => (
-        <Tag color="grey">
-          {when(
-            typeof connection.expiresAt === "string"
-              ? connection.expiresAt
-              : undefined,
-            language
-          )}
-        </Tag>
+      render: (_value: unknown, connection: OAuthConnection) => (
+        <Tag color="grey">{when(connection.expiresAt, language)}</Tag>
       ),
     },
     {
       title: t("Actions"),
       dataIndex: "id",
       width: 140,
-      render: (_value: unknown, connection: Json) => (
+      render: (_value: unknown, connection: OAuthConnection) => (
         <Button
           size="small"
           theme="borderless"
@@ -132,7 +161,7 @@ export function Connectors({
           <Button
             type="primary"
             theme="solid"
-            loading={busy}
+            disabled={busy}
             onClick={() => void issueCode()}
           >
             {t("Issue pairing code")}
@@ -147,19 +176,30 @@ export function Connectors({
             <span className="pair-code-label">
               {t("One time pairing code")}
             </span>
-            <strong>{String(pairing.code ?? "—")}</strong>
+            <strong>{pairing.code}</strong>
+            <Button onClick={() => void copyCode(pairing.code)}>
+              {t("Copy code")}
+            </Button>
+            <span role="status">{t(copyStatus)}</span>
+            {pairing.issuer && (
+              <span>
+                {t("Issuer")} · {pairing.issuer}
+              </span>
+            )}
+            {pairing.resource && (
+              <span>
+                {t("Resource")} · {pairing.resource}
+              </span>
+            )}
             <span>
-              {t("Expires")}:{" "}
-              {when(
-                typeof pairing.expiresAt === "string"
-                  ? pairing.expiresAt
-                  : undefined,
-                language
-              )}
+              {t("Expires")}: {when(pairing.expiresAt, language)}
             </span>
           </div>
         )}
       </Card>
+      {enabled && connections === null && (
+        <p className="empty">{t("Unavailable")}</p>
+      )}
       {connections && visibleConnections && (
         <>
           <div className="toolbar">
@@ -182,16 +222,10 @@ export function Connectors({
           </div>
           <div className="table-wrap">
             <Table
-              rowKey={(connection) =>
-                String(
-                  connection?.id ??
-                    connection?.clientId ??
-                    connection?.clientName
-                )
-              }
+              rowKey="id"
               columns={columns}
               dataSource={visibleConnections}
-              loading={busy}
+
               pagination={{ pageSize: 10 }}
               empty={
                 <p className="empty">
