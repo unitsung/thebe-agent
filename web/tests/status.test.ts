@@ -1,5 +1,9 @@
 import { expect, it, vi } from "vitest";
-import { loadAdminStatus } from "../admin/shared/status.ts";
+import {
+  loadAdminStatus,
+  mcpConnectionStatus,
+  loadMcpTools,
+} from "../admin/shared/status.ts";
 import type { Json } from "../admin/shared/types.ts";
 
 import { AdminApiError } from "../admin/shared/api.ts";
@@ -25,6 +29,21 @@ function mockApi(responses: Record<string, Json | Error> = {}) {
   });
 }
 
+it("can refresh administration without triggering MCP discovery", async () => {
+  const api = mockApi();
+  await loadAdminStatus(api);
+  expect(api).not.toHaveBeenCalledWith("/v1/extensions/mcp/tools");
+});
+it("prefers live probes over configuration and ignores disabled server probes", () => {
+  const checks = [
+    { id: "mcp:notes", canCheck: true, check: { status: "offline" } },
+  ];
+  expect(mcpConnectionStatus({ name: "notes" }, checks)).toBe("Offline");
+  expect(mcpConnectionStatus({ name: "notes", disabled: true }, checks)).toBe(
+    "Disabled"
+  );
+  expect(mcpConnectionStatus({ name: "other" }, checks)).toBe("Configured");
+});
 it("loads available sections and preserves failed reads instead of reporting empty lists", async () => {
   const api = mockApi({
     "/v1/health": { version: "test", capabilities: ["mcp-oauth"] },
@@ -68,10 +87,10 @@ it("keeps MCP servers and connection checks available when the tool list fails",
   });
   await expect(loadAdminStatus(api)).resolves.toMatchObject({
     servers: [{ name: "notes" }],
-    tools: null,
     machineServices: [{ id: "mcp:notes", canCheck: true }],
-    errors: ["/v1/extensions/mcp/tools · Core did not return tools"],
+    errors: [],
   });
+  await expect(loadMcpTools(api)).rejects.toThrow("Core did not return tools");
 });
 
 it("distinguishes failed push discovery from configured test delivery", async () => {

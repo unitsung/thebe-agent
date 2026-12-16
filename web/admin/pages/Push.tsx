@@ -58,22 +58,26 @@ export function Push({
   const canTest = pushIdentity?.testAvailable === true;
 
   async function pair() {
-    await action(async () => {
-      const invite = await apiCall("/v1/push/invitations", "POST", {});
-      if (
-        typeof invite.url !== "string" ||
-        typeof invite.expiresAt !== "string"
-      ) {
-        throw new Error(t("Core did not return a pairing invitation"));
-      }
-      const qr = qrcode(0, "M");
-      qr.addData(invite.url);
-      qr.make();
-      setInvitation({
-        image: qr.createDataURL(5),
-        expiresAt: invite.expiresAt,
-      });
-    }, t("Pairing QR ready"));
+    await action(
+      async () => {
+        const invite = await apiCall("/v1/push/invitations", "POST", {});
+        if (
+          typeof invite.url !== "string" ||
+          typeof invite.expiresAt !== "string"
+        ) {
+          throw new Error(t("Core did not return a pairing invitation"));
+        }
+        const qr = qrcode(0, "M");
+        qr.addData(invite.url);
+        qr.make();
+        setInvitation({
+          image: qr.createDataURL(5),
+          expiresAt: invite.expiresAt,
+        });
+      },
+      t("Pairing QR ready"),
+      false
+    );
   }
 
   const columns = [

@@ -45,7 +45,6 @@ export async function loadAdminStatus(apiCall: AdminApi) {
     skills,
     schedules,
     servers,
-    tools,
     machineServices,
     devices,
     pushIdentity,
@@ -55,7 +54,6 @@ export async function loadAdminStatus(apiCall: AdminApi) {
     loadList<Skill>("/v1/skills", "skills"),
     loadList<Schedule>("/v1/schedules", "schedules"),
     loadList<McpServer>("/v1/extensions/mcp/servers", "servers"),
-    loadList<McpTool>("/v1/extensions/mcp/tools", "tools"),
     loadList<MachineService>("/v1/machines/services", "services"),
     loadList<Device>("/v1/push/devices", "devices"),
     load<PushIdentity>("/v1/push/identity", (data) => ({
@@ -72,7 +70,6 @@ export async function loadAdminStatus(apiCall: AdminApi) {
     skills,
     schedules,
     servers,
-    tools,
     machineServices,
     devices,
     pushIdentity,
@@ -83,3 +80,40 @@ export async function loadAdminStatus(apiCall: AdminApi) {
 }
 
 export type AdminStatus = Awaited<ReturnType<typeof loadAdminStatus>>;
+
+export async function loadMcpTools(apiCall: AdminApi) {
+  const { tools } = await apiCall("/v1/extensions/mcp/tools");
+  if (!Array.isArray(tools)) throw new Error("Core did not return tools");
+  return tools as McpTool[];
+}
+
+export function mcpConnectionStatus(
+  server: McpServer,
+  services: MachineService[] | null
+) {
+  if (server.disabled) return "Disabled";
+  return connectionStatus(
+    services?.find((item) => item.id === "mcp:" + server.name)?.check?.status ??
+      "configured"
+  );
+}
+export function connectionStatus(status: unknown) {
+  switch (status) {
+    case "configured":
+      return "Configured";
+    case "online":
+      return "Online";
+    case "unauthorized":
+      return "Unauthorized";
+    case "offline":
+      return "Offline";
+    case "no_schema":
+      return "No schema";
+    case "error":
+      return "Failed";
+    case "disabled":
+      return "Disabled";
+    default:
+      return "Not tested";
+  }
+}

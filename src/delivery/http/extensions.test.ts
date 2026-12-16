@@ -379,6 +379,17 @@ describe("skills / MCP / resources / permission-mode product HTTP", () => {
         })
       );
 
+    const inventory = await json(
+      await app.handler.handle(
+        new Request("http://127.0.0.1:8787/v1/extensions/mcp/servers")
+      )
+    );
+    expect(inventory.servers).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: "notes", removable: true }),
+        expect.objectContaining({ name: "external", removable: false }),
+      ])
+    );
     expect(await json(await remove("notes"))).toEqual({ ok: true });
     expect(
       JSON.parse(await readFile(join(dir, ".thebe", "mcp.json"), "utf8"))

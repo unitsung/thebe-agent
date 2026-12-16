@@ -454,7 +454,6 @@ function App() {
           {section === "MCP" && status?.servers && (
             <Mcp
               servers={status.servers}
-              tools={status.tools}
               machineServices={status.machineServices}
               apiCall={apiCall}
               action={action}

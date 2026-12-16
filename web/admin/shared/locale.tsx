@@ -199,7 +199,8 @@ const chinese: Record<string, string> = {
   "Search connectors or scopes": "搜索连接器或授权范围",
   "Search schedules": "搜索定时任务",
   "Search skills": "搜索技能",
-  "MCP server added": "MCP 服务已添加",
+  "MCP server added. Enable it to connect.":
+    "已添加 MCP 服务，请手动启用以建立连接。",
   "Server name": "服务名称",
   "Server URL": "服务地址",
   Description: "描述",

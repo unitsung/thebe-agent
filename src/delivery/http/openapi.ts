@@ -4299,6 +4299,10 @@ export function createOpenApiDocument(version: string): OpenApiDocument {
           properties: {
             name: { type: "string" },
             configSource: { type: "string", enum: ["config", "env"] },
+            removable: {
+              type: "boolean",
+              description: "Defined in the writable workspace .thebe/mcp.json.",
+            },
             command: { type: "string" },
             url: { type: "string" },
             service: { type: "string" },
