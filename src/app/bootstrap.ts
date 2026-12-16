@@ -524,6 +524,9 @@ export async function bootstrapThebe(
       mcpApprovalTtlMs: positiveInt(process.env.THEBE_MCP_APPROVAL_TTL_MS),
       mcpCallerActive: async (name, fingerprint, scopes) => {
         if (!fingerprint) return false;
+        if (fingerprint === "stdio:local") {
+          return scopes === undefined;
+        }
         if (fingerprint.startsWith("oauth:")) {
           return !!(await oauth?.provider.AccessToken.find(
             fingerprint.slice(6)

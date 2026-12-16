@@ -164,11 +164,12 @@ async function exportSession(
   format: string | null
 ): Promise<Response> {
   const exported = await agent.exportSession(id);
+  const safeId = id.replace(/[^a-zA-Z0-9._-]+/g, "_") || "export";
   if (format === "jsonl") {
     return new Response(exported.jsonl, {
       headers: {
         "content-type": "application/x-ndjson",
-        "content-disposition": `attachment; filename="session-${id}.jsonl"`,
+        "content-disposition": `attachment; filename="session-${safeId}.jsonl"`,
         "x-content-type-options": "nosniff",
       },
     });
@@ -177,7 +178,7 @@ async function exportSession(
     return new Response(exported.html, {
       headers: {
         "content-type": "text/html",
-        "content-disposition": `attachment; filename="session-${id}.html"`,
+        "content-disposition": `attachment; filename="session-${safeId}.html"`,
         "x-content-type-options": "nosniff",
         "content-security-policy":
           "default-src 'none'; style-src 'unsafe-inline'",

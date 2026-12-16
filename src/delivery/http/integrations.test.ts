@@ -323,4 +323,40 @@ describe("Integrations & Security HTTP routes", () => {
     expect(typeof body.mcpWritesAllowed).toBe("boolean");
     expect(typeof body.isolation.commandGuard).toBe("boolean");
   });
+
+  it("returns offline status instead of throwing when qBittorrent credential login fails network probe", async () => {
+    await withConfigDir(async (_dir, configPath) => {
+      await writeFile(
+        configPath,
+        configWith({
+          qbittorrent: {
+            baseUrl: "http://127.0.0.1:8080",
+            username: "admin",
+            password: "pw",
+          },
+        })
+      );
+      const ctx = createThebeHttpContext(
+        new Request("http://127.0.0.1:8787/v1/settings/integrations/test", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ service: "qbittorrent" }),
+        }),
+        { version: "test" }
+      );
+      const res = await handleIntegrationsRoutes(ctx, {
+        configPath,
+        env: {},
+        fetchImpl: async () => {
+          throw new Error("connect ECONNREFUSED 127.0.0.1:8080");
+        },
+      });
+      expect(res?.status).toBe(200);
+      expect(await res?.json()).toMatchObject({
+        ok: false,
+        service: "qbittorrent",
+        status: "offline",
+      });
+    });
+  });
 });

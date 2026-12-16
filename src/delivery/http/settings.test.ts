@@ -588,5 +588,10 @@ describe("Agent settings product HTTP", () => {
       thebeSessionId: openSession.thebeSessionId,
       mode: "bypassPermissions",
     });
+
+    const trailing = await open.handler.handle(
+      new Request("http://127.0.0.1:8787/v1/settings/permissions/extra")
+    );
+    expect(trailing.status).toBe(404);
   });
 });

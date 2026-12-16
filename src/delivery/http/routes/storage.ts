@@ -9,7 +9,7 @@ import {
 import { json, readJson } from "../http-helpers.ts";
 import { invalidBody, notFound } from "../parsing/parsing.ts";
 import { PRODUCT_HTTP_PATH } from "../http-helpers.ts";
-import type { ThebeHttpContext } from "../context.ts";
+import { quiescedWrite, type ThebeHttpContext } from "../context.ts";
 
 /**
  * Storage settings are Core-level, not Agent-level: they work even when the
@@ -80,6 +80,8 @@ export async function handleStorageRoutes(
 
   if (request.method !== "PUT")
     return json({ error: "method not allowed" }, 405);
+  const blocked = quiescedWrite(context);
+  if (blocked) return blocked;
   const body = await readJson(request);
   if (!Array.isArray(body.backends))
     return invalidBody("backends must be an array");

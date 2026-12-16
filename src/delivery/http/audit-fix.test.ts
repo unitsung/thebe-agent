@@ -754,4 +754,57 @@ describe("audit remediation", () => {
       await app.agent.quiesce();
     }
   });
+
+  it("sanitizes Content-Disposition on session export, returns -32700 on invalid /mcp JSON, and rejects reserved rememberedPermissions keys", async () => {
+    const fake = createFakeRuntime();
+    const app = createThebeApp({
+      runtime: fake.runtime,
+      provider: mockProvider(),
+      version: "0.1.0",
+    });
+
+    const spyExport = vi.spyOn(app.agent, "exportSession").mockResolvedValue({
+      session: { thebeSessionId: 'bad";\r\nname', createdAt: "2026-01-01" },
+      jsonl: "{}\n",
+      html: "<html></html>",
+    } as never);
+    const exported = await app.handler.handle(
+      new Request(
+        `http://127.0.0.1:8787/v1/session/${encodeURIComponent('bad";\r\nname')}/export?format=jsonl`
+      )
+    );
+    expect(exported.status).toBe(200);
+    const cd = exported.headers.get("content-disposition") ?? "";
+    expect(cd).not.toContain("\r");
+    expect(cd).not.toContain("\n");
+    expect(cd).toMatch(
+      /^attachment; filename="session-[a-zA-Z0-9._-]+\.jsonl"$/
+    );
+    spyExport.mockRestore();
+
+    const mcpBad = await app.handler.handle(
+      new Request("http://127.0.0.1:8787/mcp", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "{broken",
+      })
+    );
+    expect(mcpBad.status).toBe(400);
+    await expect(mcpBad.json()).resolves.toMatchObject({
+      jsonrpc: "2.0",
+      id: null,
+      error: { code: -32700 },
+    });
+
+    const s = await app.agent.createSession();
+    const protoPatch = await app.handler.handle(
+      new Request(`http://127.0.0.1:8787/v1/session/${s.thebeSessionId}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: '{"rememberedPermissions":{"__proto__":"allow"}}',
+      })
+    );
+    expect(protoPatch.status).toBe(400);
+    await expect(protoPatch.json()).resolves.toMatchObject({ ok: false });
+  });
 });

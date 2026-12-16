@@ -242,12 +242,19 @@ export async function handleSessionCommands(
         400
       );
     }
+    const rememberScope =
+      body.rememberScope === undefined
+        ? PERMISSION_REMEMBER_SCOPES[0]
+        : asMember(body.rememberScope, PERMISSION_REMEMBER_SCOPES);
+    if (!rememberScope) {
+      return invalidBody(
+        "rememberScope must be request, tool, or conversation"
+      );
+    }
     await agent.resolvePermission(id, extra, {
       response,
       remember: Boolean(body.remember),
-      rememberScope:
-        asMember(body.rememberScope, PERMISSION_REMEMBER_SCOPES) ??
-        PERMISSION_REMEMBER_SCOPES[0],
+      rememberScope,
     });
     return json({ ok: true });
   }
@@ -315,10 +322,7 @@ export async function handleSessionCommands(
       typeof model.providerId === "string" ? model.providerId : "";
     const modelId = typeof model.modelId === "string" ? model.modelId : "";
     if (!providerId || !modelId) {
-      return json(
-        { error: "model.providerId and model.modelId required" },
-        400
-      );
+      return invalidBody("model.providerId and model.modelId required");
     }
     await agent.setModel(id, { providerId, modelId });
     return json({ ok: true });
@@ -327,12 +331,8 @@ export async function handleSessionCommands(
     const body = await readJson(request);
     const level = parseThinkingLevel(body.level);
     if (!level) {
-      return json(
-        {
-          error:
-            "invalid thinking level; want off, minimal, low, medium, high, xhigh, or max",
-        },
-        400
+      return invalidBody(
+        "invalid thinking level; want off, minimal, low, medium, high, xhigh, or max"
       );
     }
     return json({
@@ -374,7 +374,7 @@ async function createSession(
     typeof model.providerId === "string" ? model.providerId : "";
   const modelId = typeof model.modelId === "string" ? model.modelId : "";
   if (body.model !== undefined && (!providerId || !modelId)) {
-    return json({ error: "model.providerId and model.modelId required" }, 400);
+    return invalidBody("model.providerId and model.modelId required");
   }
   const init: SessionCreateInput = {
     title: typeof body.title === "string" ? body.title : undefined,
@@ -392,6 +392,8 @@ async function createSession(
   return json(await agent.createSession(init), 201);
 }
 
+const RESERVED_OBJECT_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
 function parseRememberedPermissions(
   value: unknown
 ):
@@ -405,7 +407,14 @@ function parseRememberedPermissions(
     };
   }
   const out: Record<string, "allow" | "deny"> = {};
-  for (const [key, decision] of Object.entries(value)) {
+  for (const key of Object.getOwnPropertyNames(value)) {
+    const decision = (value as Record<string, unknown>)[key];
+    if (RESERVED_OBJECT_KEYS.has(key)) {
+      return {
+        ok: false,
+        error: "rememberedPermissions contains a reserved key",
+      };
+    }
     if (!key.trim() || (decision !== "allow" && decision !== "deny")) {
       return {
         ok: false,
