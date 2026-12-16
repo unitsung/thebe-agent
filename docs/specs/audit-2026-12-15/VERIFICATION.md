@@ -2,7 +2,16 @@
 
 2026-12-16 在本地 `dev` 从交接提交 `1e71d30` 继续，验收代码为 `000c27f`。前置 C13 和 W02 分别为 `c0d5b74` 和 `e6925c6`。C01–C15 与 W01–W09 均已提交。D01–D06 等待 DSH 去留决定，未改动 `src/adapters/dsh/`。未推送、部署或移除外部工作树。
 
-**发布仍受依赖审计阻塞。** 独立包可安装，SDK 握手和 9 项冒烟通过，随后生产依赖审计以 1 退出。修复候选见下文。
+## 依赖升级复验 · 2026-12-16
+
+**独立包审计阻塞已解决。** 提交 `220c577` 升级 9 个生产依赖和 13 个开发依赖，统一使用 `semver@7.8.6`。Node 类型跟随 CI 24.x。DSH SDK 保持 `0.2.3-alpha.4`，npm 的 latest 标签指向更旧的版本。
+
+- `npm ci` 干净安装成功。针对打包、Shell 解析器、Pi、MCP、OAuth 和 Web 的 209 项测试全部通过。
+- `bash scripts/check-release.sh` 通过。类型、lint、格式和构建检查成功，2180 项测试通过、5 项外部联调跳过，9/9 冒烟通过。
+- `npm run check:pack` 退出 0。独立安装、DSH SDK 握手、9 项冒烟和生产依赖审计通过。`npm audit` 包括开发依赖在内报告 0 个漏洞。
+- 浏览器连接隔离的本地 Core，登录、维护开关、预算、Eval、Agent 和权限回读、审计页均通过。日志见工作区 `.build/verification/deps-1216/`。
+
+以下为升级前 `000c27f` 的验收快照。
 
 ## 逐卡结果
 
@@ -40,7 +49,7 @@ W05 卡片给出的下限为 1 分钟。Core 的 `src/agent/schedules/service.ts
 - 375、768、1024、1440 px 检查 Schedules 和 Skills，包含 1024 × 400 短屏。8 组均无页面水平溢出，窄屏可滚动至操作列，弹窗在视口内。证据见 `browser-layout.log`、`browser-375.log`、`browser-1280.log`、`local-core.log` 及同目录截图。
 - 未验证真实 APNs、IM 账号、外部 MCP 与服务 API、Docker/NAS 设备、真实运行时切换或宿主机重启。保留 `thebe-agent-spec` 工作树，待所有者确认后再考虑清理。
 
-### 发布缺口
+### 原始发布缺口（已在 `220c577` 解决）
 
 `@earendil-works/pi-coding-agent@1.8.0` 固定了 `semver@7.8.5`，见 [GHSA-rfgr-cjwv-66j6](https://github.com/advisories/GHSA-rfgr-cjwv-66j6)。两项中危来自同一条依赖链。完整输出见 `pack.log`。
 
