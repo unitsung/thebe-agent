@@ -21,6 +21,14 @@ export function buildAdminScheduleInput(
       ? Number(iterationField)
       : undefined
     : existing?.maxIterations;
+  if (
+    maxIterations !== undefined &&
+    (!Number.isSafeInteger(maxIterations) || maxIterations < 1)
+  )
+    throw new Error("Maximum iterations must be a positive integer.");
+  const start = new Date(localStart);
+  if (Number.isNaN(start.getTime()))
+    throw new Error("Enter a valid first run time.");
   const input: GoalScheduleInput = {
     title: String(values.get("title") ?? "").trim(),
     goal: String(values.get("goal") ?? "").trim(),
@@ -29,7 +37,7 @@ export function buildAdminScheduleInput(
     startAt:
       savedStart && localStart === localScheduleDate(savedStart)
         ? savedStart
-        : new Date(localStart).toISOString(),
+        : start.toISOString(),
     acceptMode:
       String(values.get("acceptMode")) === "observe" ? "observe" : "auto",
     allowAsk: values.get("allowAsk") === "on",
@@ -40,18 +48,27 @@ export function buildAdminScheduleInput(
   };
   const cron = String(values.get("cron") ?? "").trim();
   const interval = String(values.get("intervalMinutes") ?? "").trim();
+  if (cron && interval) throw new Error("Choose either cron or an interval.");
+  if (values.get("repeat") === "cron" && !cron)
+    throw new Error("Enter a cron expression.");
+  if (values.get("repeat") === "interval" && !interval)
+    throw new Error("Enter a repeat interval.");
   if (cron) {
     input.cron = cron;
     const timeZone = String(values.get("timeZone") ?? "").trim();
     if (timeZone) input.timeZone = timeZone;
   } else if (interval) {
-    input.intervalMinutes = Number(interval);
+    const minutes = Number(interval);
+    if (!Number.isInteger(minutes) || minutes < 5 || minutes > 525600)
+      throw new Error("Interval must be an integer from 5 to 525600.");
+    input.intervalMinutes = minutes;
   }
   return input;
 }
 
 export function localScheduleDate(value?: string) {
   const date = value ? new Date(value) : new Date(Date.now() + 300_000);
+  if (Number.isNaN(date.getTime())) return "";
   return new Date(date.getTime() - date.getTimezoneOffset() * 60_000)
     .toISOString()
     .slice(0, 16);
