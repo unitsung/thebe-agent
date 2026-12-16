@@ -199,4 +199,49 @@ describe("schedule product HTTP", () => {
     });
     await agent.waitGoal(run.lastSessionId);
   });
+
+  it("rejects malformed percent-encoding in schedule ids with 400 invalid_body", async () => {
+    const fake = createFakeRuntime();
+    const agent = createThebeAgent({
+      runtime: fake.runtime,
+      provider: {
+        listContainers: async () => [],
+        inspectContainer: async () => {
+          throw new Error("unused");
+        },
+        getContainerLogs: async () => "",
+        getStatusSummary: async () => ({
+          totalContainers: 0,
+          runningContainers: 0,
+          pausedContainers: 0,
+          exitedContainers: 0,
+          lastUpdated: 1,
+        }),
+      },
+    });
+    const router = createThebeHttpRouter({ agent, version: "test" });
+    for (const [method, path, body] of [
+      ["GET", "/v1/schedules/%E0", undefined],
+      ["DELETE", "/v1/schedules/%E0", undefined],
+      ["PATCH", "/v1/schedules/%E0", { enabled: false }],
+      ["POST", "/v1/schedules/%E0/run", undefined],
+    ] as const) {
+      const res = await router.handle(
+        new Request(`http://127.0.0.1:8787${path}`, {
+          method,
+          ...(body
+            ? {
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify(body),
+              }
+            : {}),
+        })
+      );
+      expect(res.status).toBe(400);
+      await expect(res.json()).resolves.toMatchObject({
+        ok: false,
+        code: "invalid_body",
+      });
+    }
+  });
 });

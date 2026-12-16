@@ -9,6 +9,7 @@ import { createThebeApp } from "../../app/create.ts";
 import { createDeviceRegistry } from "./devices.ts";
 import { createFakeRuntime } from "../../testing/runtime/index.ts";
 import { createThebeHttpHandler } from "./handler.ts";
+import { drainThebeHttpServer } from "./http-helpers.ts";
 import { listenThebeHttp } from "./listen.ts";
 import { resetApprovalEventStreamsForTests } from "./protocol/sse.ts";
 
@@ -340,5 +341,42 @@ describe("listenThebeHttp", () => {
         server.close((err) => (err ? reject(err) : resolve()));
       });
     }
+  });
+
+  it("awaits closing auxiliary web and gateway listeners during drainThebeHttpServer", async () => {
+    const handler = createThebeHttpHandler({ version: "0.1.0" });
+    const main = await listenThebeHttp(handler, { host: "127.0.0.1", port: 0 });
+    const web = await listenThebeHttp(handler, { host: "127.0.0.1", port: 0 });
+    const gateway = await listenThebeHttp(handler, {
+      host: "127.0.0.1",
+      port: 0,
+    });
+    let webClosed = false;
+    let gatewayClosed = false;
+    const origWebClose = web.server.close.bind(web.server);
+    const origGatewayClose = gateway.server.close.bind(gateway.server);
+    web.server.close = ((cb?: (err?: Error) => void) => {
+      return origWebClose((err) => {
+        setTimeout(() => {
+          webClosed = true;
+          cb?.(err);
+        }, 25);
+      });
+    }) as typeof web.server.close;
+    gateway.server.close = ((cb?: (err?: Error) => void) => {
+      return origGatewayClose((err) => {
+        setTimeout(() => {
+          gatewayClosed = true;
+          cb?.(err);
+        }, 25);
+      });
+    }) as typeof gateway.server.close;
+
+    await drainThebeHttpServer(main.server, async () => {}, [
+      web.server,
+      gateway.server,
+    ]);
+    expect(webClosed).toBe(true);
+    expect(gatewayClosed).toBe(true);
   });
 });

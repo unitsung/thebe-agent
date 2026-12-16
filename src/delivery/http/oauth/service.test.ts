@@ -1,10 +1,12 @@
 import { createHash, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { decodeJwt, importJWK, SignJWT } from "jose";
 import { describe, expect, it } from "vitest";
+import { bootstrapThebe } from "../../../app/bootstrap.ts";
+import { withAdminWeb, withWebFrontDoor } from "../admin-web.ts";
 import { createThebeHttpHandler } from "../handler.ts";
 import { listenThebeHttp } from "../listen.ts";
 import { createMcpOnlyHandler } from "../http-helpers.ts";
@@ -530,6 +532,120 @@ describe("OAuth service", () => {
         listener.server.close((error) => (error ? reject(error) : resolve()));
       });
       await rm(configDir, { recursive: true, force: true });
+    }
+  });
+
+  it("merges oauthPublicHosts into bootstrap allowedHosts and rejects malformed OAuth grant IDs", async () => {
+    const fixture = await oauthFixture();
+    try {
+      const api = createThebeHttpHandler({
+        version: "t",
+        token: "test-admin-token",
+        oauth: fixture.oauth,
+      });
+      const badDelete = await api.handle(
+        new Request(`${fixture.baseUrl}/v1/oauth/connections/%E0`, {
+          method: "DELETE",
+          headers: { "x-thebe-token": "test-admin-token" },
+        })
+      );
+      expect(badDelete.status).toBe(400);
+      await expect(badDelete.json()).resolves.toMatchObject({
+        ok: false,
+        code: "invalid_body",
+      });
+    } finally {
+      await fixture.close();
+      await rm(fixture.configDir, { recursive: true, force: true });
+    }
+
+    const root = await mkdtemp(join(tmpdir(), "thebe-oauth-bootstrap-"));
+    const configDir = join(root, "config");
+    const workspaceDir = join(root, "workspace");
+    const agentDir = join(root, "agent");
+    const sessionDir = join(root, "sessions");
+    const storeDir = join(root, "store");
+    const webDir = join(root, "web");
+    await Promise.all([
+      mkdir(configDir, { recursive: true }),
+      mkdir(workspaceDir, { recursive: true }),
+      mkdir(agentDir, { recursive: true }),
+      mkdir(sessionDir, { recursive: true }),
+      mkdir(storeDir, { recursive: true }),
+      mkdir(webDir, { recursive: true }),
+    ]);
+    await writeFile(
+      join(configDir, "config.json"),
+      JSON.stringify({ workspacePath: workspaceDir, runtime: "pi" })
+    );
+    await writeFile(join(webDir, "index.html"), "<title>Web</title>");
+
+    const envKeys = [
+      "THEBE_RUNTIME",
+      "THEBE_CONFIG_DIR",
+      "THEBE_WORKSPACE_DIR",
+      "THEBE_AGENT_DIR",
+      "THEBE_SESSION_DIR",
+      "THEBE_AGENT_STORE_DIR",
+      "THEBE_OAUTH_ISSUER",
+      "THEBE_OAUTH_CLIENTS",
+      "OPENAI_API_KEY",
+      "DEEPSEEK_API_KEY",
+    ] as const;
+    const saved = Object.fromEntries(
+      envKeys.map((key) => [key, process.env[key]])
+    );
+    delete process.env.THEBE_RUNTIME;
+    process.env.THEBE_CONFIG_DIR = configDir;
+    process.env.THEBE_WORKSPACE_DIR = workspaceDir;
+    process.env.THEBE_AGENT_DIR = agentDir;
+    process.env.THEBE_SESSION_DIR = sessionDir;
+    process.env.THEBE_AGENT_STORE_DIR = storeDir;
+    process.env.THEBE_OAUTH_ISSUER = "https://thebe.example.com";
+    process.env.THEBE_OAUTH_CLIENTS = JSON.stringify([
+      {
+        clientId: "c1",
+        clientName: "C1",
+        redirectUris: ["https://client.example.com/cb"],
+        scopes: ["mcp:read"],
+      },
+    ]);
+    process.env.OPENAI_API_KEY = "test-openai-key";
+    process.env.DEEPSEEK_API_KEY = "test-deepseek-key";
+
+    let booted: Awaited<ReturnType<typeof bootstrapThebe>> | undefined;
+    try {
+      booted = await bootstrapThebe({
+        fromDir: root,
+        allowedHosts: ["127.0.0.1"],
+      });
+      const hosts =
+        "allowedHosts" in booted
+          ? (booted as { allowedHosts: string[] }).allowedHosts
+          : [];
+      expect(hosts).toContain("127.0.0.1");
+      expect(hosts).toContain("thebe.example.com");
+
+      const admin = withAdminWeb(booted.handler, webDir, hosts);
+      const front = withWebFrontDoor(booted.handler, webDir, hosts);
+      expect(
+        (await admin.handle(new Request("https://thebe.example.com/web/")))
+          .status
+      ).toBe(200);
+      expect(
+        (await front.handle(new Request("https://thebe.example.com/"))).status
+      ).toBe(308);
+      expect(
+        (await front.handle(new Request("https://evil.example.com/"))).status
+      ).toBe(403);
+    } finally {
+      await booted?.quiesce().catch(() => {});
+      await booted?.disposeSandboxVms().catch(() => {});
+      for (const key of envKeys) {
+        if (saved[key] === undefined) delete process.env[key];
+        else process.env[key] = saved[key];
+      }
+      await rm(root, { recursive: true, force: true });
     }
   });
 });

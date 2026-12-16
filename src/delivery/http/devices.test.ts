@@ -181,4 +181,44 @@ describe("device registration product HTTP", () => {
     ).rejects.toThrow();
     expect(await readFile(path, "utf8")).toBe('{"devices":');
   });
+
+  it("rejects malformed percent-encoding in push device ids with 400 invalid_body", async () => {
+    const dir = await makeStoreDir();
+    const app = createThebeHttpHandler({
+      version: "0.1.0",
+      deviceStoreDir: dir,
+      pushOutbox: {
+        status: () => ({
+          pending: 0,
+          sent: 0,
+          failed: 0,
+          dropped: 0,
+          consecutiveFailures: 0,
+        }),
+        sendTest: async () => "test-1",
+      },
+    });
+    for (const [method, path, body] of [
+      ["POST", "/v1/push/devices/%E0/test", undefined],
+      ["PATCH", "/v1/push/devices/%E0", { alias: "bad" }],
+      ["DELETE", "/v1/push/devices/%E0", undefined],
+    ] as const) {
+      const res = await app.handle(
+        new Request(`http://127.0.0.1:8787${path}`, {
+          method,
+          ...(body
+            ? {
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify(body),
+              }
+            : {}),
+        })
+      );
+      expect(res.status).toBe(400);
+      expect(await json(res)).toMatchObject({
+        ok: false,
+        code: "invalid_body",
+      });
+    }
+  });
 });

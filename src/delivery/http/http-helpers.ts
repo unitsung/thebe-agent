@@ -6,16 +6,8 @@ import { httpError } from "../../agent/types.ts";
 
 // --- drain.ts ---
 
-/**
- * Quiesce then wait for `server.close` so in-flight HTTP requests can
- * finish. Callers own process.exit / force timers.
- */
-export async function drainThebeHttpServer(
-  server: Pick<Server, "close">,
-  quiesce: () => Promise<void>
-): Promise<void> {
-  await quiesce().catch(() => {});
-  await new Promise<void>((resolve, reject) => {
+function closeHttpServer(server: Pick<Server, "close">): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
     server.close((error) => {
       if (error) {
         reject(error);
@@ -24,6 +16,32 @@ export async function drainThebeHttpServer(
       resolve();
     });
   });
+}
+
+/**
+ * Quiesce then wait for `server.close` (and any auxiliary listeners such as
+ * the dedicated web or MCP gateway server) so in-flight HTTP requests can
+ * finish and bound ports release before respawn. Callers own process.exit / force timers.
+ */
+export async function drainThebeHttpServer(
+  server: Pick<Server, "close">,
+  quiesce: () => Promise<void>,
+  extraServers: ReadonlyArray<Pick<Server, "close"> | undefined> = []
+): Promise<void> {
+  await quiesce().catch(() => {});
+  const servers = [
+    server,
+    ...extraServers.filter((item): item is Pick<Server, "close"> =>
+      Boolean(item)
+    ),
+  ];
+  const results = await Promise.allSettled(servers.map(closeHttpServer));
+  const failed = results.find(
+    (result): result is PromiseRejectedResult => result.status === "rejected"
+  );
+  if (failed) {
+    throw failed.reason;
+  }
 }
 
 // --- mcp-only.ts ---

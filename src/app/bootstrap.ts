@@ -110,6 +110,7 @@ export type ThebeBootstrap = {
    * library (see `architecture.test.ts`).
    */
   disposeSandboxVms: () => Promise<void>;
+  allowedHosts: string[];
   oauth?: ThebeOAuthService;
 };
 
@@ -770,6 +771,7 @@ export async function bootstrapThebe(
     tokenGenerated: tokenResolution.generated,
     tokenPath: tokenResolution.path,
     disposeSandboxVms: disposeRuntimeBridge,
+    allowedHosts,
     ...(oauth ? { oauth } : {}),
   };
 }
