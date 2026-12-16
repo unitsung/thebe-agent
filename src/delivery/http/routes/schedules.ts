@@ -5,7 +5,7 @@ import {
   type ThebeHttpContext,
 } from "../context.ts";
 import { json, readJson } from "../http-helpers.ts";
-import { agentError, invalidBody } from "../parsing/parsing.ts";
+import { agentError, decodeSegment, invalidBody } from "../parsing/parsing.ts";
 
 export async function handleScheduleRoutes(
   context: ThebeHttpContext
@@ -16,9 +16,13 @@ export async function handleScheduleRoutes(
   try {
     if (request.method === "GET" && parts.length === 2)
       return json({ schedules: await agent.listSchedules() });
-    const id = parts[2];
-    if (request.method === "GET" && parts.length === 3 && id)
-      return json(await agent.getSchedule(id));
+    const rawId = parts[2];
+    if (request.method === "GET" && parts.length === 3 && rawId) {
+      const decodedId = decodeSegment(rawId, "schedule id");
+      if (!decodedId.ok) return decodedId.response;
+      if (!decodedId.value) return undefined;
+      return json(await agent.getSchedule(decodedId.value));
+    }
     const blocked = quiescedWrite(context);
     if (blocked) return blocked;
     if (request.method === "POST" && parts.length === 2)
@@ -28,6 +32,14 @@ export async function handleScheduleRoutes(
         ),
         201
       );
+    if (!rawId) return undefined;
+    const isScheduleAction =
+      parts.length === 3 ||
+      (request.method === "POST" && parts.length === 4 && parts[3] === "run");
+    if (!isScheduleAction) return undefined;
+    const decodedId = decodeSegment(rawId, "schedule id");
+    if (!decodedId.ok) return decodedId.response;
+    const id = decodedId.value;
     if (!id) return undefined;
     if (request.method === "PUT" && parts.length === 3)
       return json(

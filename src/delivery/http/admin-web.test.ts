@@ -190,4 +190,21 @@ describe("Agent Web on a dedicated web port", () => {
       (await front(new Request("http://rebound.example/web/"))).status
     ).toBe(403);
   });
+
+  it("checks Host and method before front-door / redirect and hides non-ENOENT read errors", async () => {
+    const forgedRoot = await front(new Request("http://rebound.example/"));
+    expect(forgedRoot.status).toBe(403);
+    expect(forgedRoot.headers.get("location")).toBeNull();
+
+    const postRoot = await front(new Request(`${origin}/`, { method: "POST" }));
+    expect(postRoot.status).toBe(405);
+    expect(postRoot.headers.get("allow")).toBe("GET, HEAD");
+
+    await mkdir(join(dir, "assets", "dirasset-abc123_d.js"));
+    const errRes = await front(
+      new Request(`${origin}/web/assets/dirasset-abc123_d.js`)
+    );
+    expect(errRes.status).toBe(500);
+    expect(await errRes.text()).not.toContain(dir);
+  });
 });

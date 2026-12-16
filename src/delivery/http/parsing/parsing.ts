@@ -23,6 +23,21 @@ export function invalidBody(error: string): Response {
   return json({ ok: false, error, code: INVALID_BODY }, 400);
 }
 
+export type DecodedSegment =
+  | { ok: true; value: string }
+  | { ok: false; response: Response };
+
+export function decodeSegment(
+  raw: string | undefined,
+  label = "path segment"
+): DecodedSegment {
+  try {
+    return { ok: true, value: decodeURIComponent(raw ?? "") };
+  } catch {
+    return { ok: false, response: invalidBody(`invalid ${label} encoding`) };
+  }
+}
+
 export function restartRequired(error: string): Response {
   return json({ ok: false, error, code: "restart_required" }, 409);
 }

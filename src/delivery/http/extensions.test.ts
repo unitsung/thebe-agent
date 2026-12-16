@@ -945,4 +945,70 @@ describe("skills / MCP / resources / permission-mode product HTTP", () => {
     );
     expect(check.status).toBe(404);
   });
+
+  it("disables a builtin-only skill with 200 and rejects malformed percent-encoding with 400", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thebe-skill-builtin-"));
+    const settingsPath = join(dir, "config.json");
+    await writeFile(
+      settingsPath,
+      JSON.stringify({
+        enabledResources: [
+          {
+            identity: "builtin",
+            version: "1",
+            source: "thebe://skills/builtin",
+            kind: "skill",
+          },
+        ],
+      })
+    );
+    const app = createThebeApp({
+      runtime: createFakeRuntime().runtime,
+      provider: provider(),
+      workspacePath: dir,
+      settingsStore: createJsonAgentSettingsStore(settingsPath),
+    });
+
+    const disabledRes = await app.handler.handle(
+      new Request("http://127.0.0.1:8787/v1/skills/builtin", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ enabled: false }),
+      })
+    );
+    expect(disabledRes.status).toBe(200);
+    expect(await json(disabledRes)).toMatchObject({
+      name: "builtin",
+      scope: "builtin",
+      enabled: false,
+    });
+    expect(
+      JSON.parse(await readFile(settingsPath, "utf8")).enabledResources
+    ).toEqual([]);
+
+    for (const [method, path] of [
+      ["GET", "/v1/skills/%E0"],
+      ["PATCH", "/v1/skills/%E0"],
+      ["PATCH", "/v1/extensions/mcp/servers/%E0"],
+      ["DELETE", "/v1/extensions/mcp/servers/%E0"],
+    ] as const) {
+      const bad = await app.handler.handle(
+        new Request(`http://127.0.0.1:8787${path}`, {
+          method,
+          ...(method === "PATCH"
+            ? {
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ enabled: false }),
+              }
+            : {}),
+        })
+      );
+      expect(bad.status).toBe(400);
+      expect(await json(bad)).toMatchObject({
+        ok: false,
+        code: "invalid_body",
+      });
+    }
+    app.agent.closeMcp();
+  });
 });
