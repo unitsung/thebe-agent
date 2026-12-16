@@ -44,6 +44,13 @@ it("follows browser language until the operator chooses a language", () => {
   });
   expect(translated(["Refresh"])).toBe("Refresh");
 });
+it("honors stored language over browser preferences", () => {
+  vi.stubGlobal("window", {
+    localStorage: { getItem: () => "zh-CN" },
+    navigator: { language: "en-US" },
+  });
+  expect(translated(["Refresh"])).toBe("刷新状态");
+});
 it("renders when the browser denies localStorage", () => {
   vi.stubGlobal("window", {
     get localStorage() {
