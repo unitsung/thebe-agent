@@ -49,7 +49,7 @@ export class McpConnection {
 
   constructor(
     private readonly config: McpServerConfig,
-    private readonly timeoutMs: number,
+    timeoutMs: number,
     private readonly cwd?: string
   ) {
     this.client = new McpClient({

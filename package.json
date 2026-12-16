@@ -43,40 +43,40 @@
   "dependencies": {
     "@anthropic-ai/sandbox-runtime": "0.0.83",
     "@deepseek-ai/dsh-sdk-client": "^0.2.3-alpha.4",
-    "@earendil-works/pi-coding-agent": "^1.8.0",
-    "@earendil-works/pi-mcp": "^1.8.0",
-    "@earendil-works/pi-tui": "^1.8.0",
-    "@modelcontextprotocol/client": "2.4.0",
+    "@earendil-works/pi-coding-agent": "^1.10.0",
+    "@earendil-works/pi-mcp": "^1.10.0",
+    "@earendil-works/pi-tui": "^1.10.0",
+    "@modelcontextprotocol/client": "2.5.0",
     "chalk": "^6.0.1",
-    "jose": "^6.2.16",
-    "oidc-provider": "^9.13.3",
-    "swagger-ui-dist": "^5.33.2",
-    "tree-sitter-bash": "0.25.0",
-    "web-tree-sitter": "0.25.10",
+    "jose": "^6.3.1",
+    "oidc-provider": "^9.16.1",
+    "swagger-ui-dist": "^5.36.0",
+    "tree-sitter-bash": "0.25.1",
+    "web-tree-sitter": "0.27.3",
     "zod": "4.6.7"
   },
   "devDependencies": {
     "@apidevtools/swagger-parser": "^13.1.0",
-    "@commitlint/cli": "^21.2.3",
-    "@commitlint/config-conventional": "^21.2.3",
+    "@commitlint/cli": "^21.3.0",
+    "@commitlint/config-conventional": "^21.3.0",
     "@douyinfe/semi-icons": "2.105.2",
     "@douyinfe/semi-ui-19": "2.105.2",
-    "@earendil-works/pi-ai": "^1.8.0",
-    "@types/node": "^24.0.0",
-    "@types/oidc-provider": "^9.13.1",
-    "@types/react": "^19.3.3",
+    "@earendil-works/pi-ai": "^1.10.0",
+    "@types/node": "^24.19.5",
+    "@types/oidc-provider": "^9.16.1",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "husky": "^9.1.7",
-    "lint-staged": "^17.6.0",
-    "oxfmt": "^0.72.0",
-    "oxlint": "^1.87.0",
+    "lint-staged": "^17.7.0",
+    "oxfmt": "^0.83.0",
+    "oxlint": "^1.98.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "tar-v8": "npm:tar@8.1.8",
-    "tsdown": "^0.23.1",
+    "tar-v8": "npm:tar@8.1.9",
+    "tsdown": "^0.23.10",
     "typescript": "^7.0.2",
-    "vite": "^8.3.4",
-    "vitest": "^5.0.4"
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
   },
   "overrides": {
     "@anthropic-ai/sandbox-runtime": {
@@ -85,10 +85,11 @@
     "@deepseek-ai/dsh-upstream-skills@0.2.3-alpha.4": {
       "tar": "file:./compat/dsh-tar"
     },
-    "@modelcontextprotocol/client": "2.4.0",
-    "@modelcontextprotocol/server": "2.4.0",
-    "fflate": "0.8.3",
-    "minimatch": "^11.0.8"
+    "@modelcontextprotocol/client": "2.5.0",
+    "@modelcontextprotocol/server": "2.5.0",
+    "fflate": "0.8.4",
+    "minimatch": "^11.0.13",
+    "semver": "7.8.6"
   },
   "engines": {
     "node": "^24.22.3 || >=26.13.1"
