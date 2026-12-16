@@ -42,10 +42,14 @@ export function Connectors({
 
   async function issueCode() {
     setError("");
-    await action(async () => {
-      const data = await apiCall("/v1/oauth/pairing-code", "POST", {});
-      setPairing(data);
-    }, t("One time pairing code issued"));
+    await action(
+      async () => {
+        const data = await apiCall("/v1/oauth/pairing-code", "POST", {});
+        setPairing(data);
+      },
+      t("One time pairing code issued"),
+      false
+    );
   }
 
   const columns = [
