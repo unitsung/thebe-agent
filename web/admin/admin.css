@@ -540,6 +540,52 @@ body {
 .admin-card {
   margin-bottom: 18px;
 }
+.operations-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr));
+  gap: 18px;
+  align-items: start;
+}
+.operations-grid .admin-card {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dialog-form.operation-fields {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.operation-fields p {
+  margin: 0;
+  line-height: 1.6;
+}
+.operation-fields > .semi-button {
+  justify-self: end;
+  min-width: 96px;
+}
+.operation-fields > .semi-button:not(.semi-button-primary) {
+  justify-self: start;
+}
+.audit-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.audit-table td,
+.audit-table th {
+  text-align: left;
+  vertical-align: top;
+  padding: 12px;
+  border-bottom: 1px solid var(--admin-border);
+  overflow-wrap: anywhere;
+}
+.audit-table th {
+  background: #f7f9f9;
+  color: #53666d;
+}
 
 .form-grid,
 .dialog-form {
