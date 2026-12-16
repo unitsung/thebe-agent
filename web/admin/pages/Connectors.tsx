@@ -51,7 +51,7 @@ export function Connectors({
     const normalized = search.trim().toLocaleLowerCase();
     return connections?.filter((connection) => {
       const name = String(
-        connection.clientName ?? connection.clientId ?? "Connector"
+        connection.clientName ?? connection.clientId ?? t("Connector")
       );
       const scopes = Array.isArray(connection.scopes)
         ? connection.scopes.join(" ")
@@ -61,7 +61,7 @@ export function Connectors({
         `${name} ${scopes}`.toLocaleLowerCase().includes(normalized)
       );
     });
-  }, [connections, search]);
+  }, [connections, search, t]);
 
   async function issueCode() {
     await action(
@@ -94,7 +94,9 @@ export function Connectors({
       dataIndex: "clientName",
       render: (_value: unknown, connection: OAuthConnection) => (
         <span className="row-primary">
-          {String(connection.clientName ?? connection.clientId ?? "Connector")}
+          {String(
+            connection.clientName ?? connection.clientId ?? t("Connector")
+          )}
         </span>
       ),
     },
@@ -125,7 +127,7 @@ export function Connectors({
             Modal.confirm({
               title: t("Revoke this connector grant?"),
               content: String(
-                connection.clientName ?? connection.clientId ?? "Connector"
+                connection.clientName ?? connection.clientId ?? t("Connector")
               ),
               okText: t("Revoke"),
               cancelText: t("Cancel"),
@@ -212,7 +214,7 @@ export function Connectors({
               </span>
             </div>
             <Input
-              prefix={<IconSearch />}
+              prefix={<IconSearch aria-hidden="true" />}
               showClear
               value={search}
               placeholder={t("Search connectors or scopes")}

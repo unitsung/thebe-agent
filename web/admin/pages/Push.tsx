@@ -98,7 +98,7 @@ export function Push({
       dataIndex: "relayDeviceId",
       render: (_value: unknown, device: Device) => {
         const status = device.revocation
-          ? `${t("Revocation")}: ${device.revocation}`
+          ? `${t("Revocation")}: ${t(device.revocation)}`
           : device.relayDeviceId
             ? t("Registered with Relay")
             : t("Registration pending");
@@ -241,7 +241,7 @@ export function Push({
               </span>
             </div>
             <Input
-              prefix={<IconSearch />}
+              prefix={<IconSearch aria-hidden="true" />}
               showClear
               value={search}
               placeholder={t("Search devices")}

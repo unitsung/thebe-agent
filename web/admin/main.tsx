@@ -12,6 +12,7 @@ import {
 } from "@douyinfe/semi-ui-19";
 import {
   IconBell,
+  IconLink,
   IconHistogram,
   IconHome,
   IconLive,
@@ -215,14 +216,16 @@ function App() {
     { itemKey: "Skills", text: t("Skills"), icon: <IconLive /> },
     { itemKey: "MCP", text: t("MCP"), icon: <IconSetting /> },
     { itemKey: "App push", text: t("App push"), icon: <IconBell /> },
-    { itemKey: "Connectors", text: t("Connectors"), icon: <IconSetting /> },
+    { itemKey: "Connectors", text: t("Connectors"), icon: <IconLink /> },
   ];
 
   if (!connected) {
     return (
       <main className="login-shell">
         <section className="login-brand">
-          <div className="brand-mark">T</div>
+          <div aria-hidden="true" className="brand-mark">
+            T
+          </div>
           <p className="login-kicker">THEBE AGENT</p>
           <h1>{t("Core administration")}</h1>
           <p>{t("Core status and essential operations")}</p>
@@ -299,7 +302,11 @@ function App() {
           }}
           items={navItems}
           header={{
-            logo: <span className="brand-mark brand-mark-small">T</span>,
+            logo: (
+              <span aria-hidden="true" className="brand-mark brand-mark-small">
+                T
+              </span>
+            ),
             text: (
               <span className="nav-brand">
                 Thebe <b>Agent</b>
@@ -311,7 +318,7 @@ function App() {
           }}
         />
         <div className="sider-caption">
-          <span className="sider-caption-dot" />
+          <span aria-hidden="true" className="sider-caption-dot" />
           {t("Core administration only")}
         </div>
       </Layout.Sider>
@@ -319,7 +326,9 @@ function App() {
         <Layout.Header className="topbar">
           <div className="topbar-context">
             <span className="topbar-overline">THEBE AGENT</span>
-            <span className="topbar-divider">/</span>
+            <span aria-hidden="true" className="topbar-divider">
+              /
+            </span>
             <span>{t(section)}</span>
           </div>
           <div className="topbar-actions">
