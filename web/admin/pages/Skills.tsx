@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { errorMessage } from "../shared/api.ts";
+import { useMemo, useRef, useState } from "react";
 import { Banner, Button, Input, Modal, Table, Tag } from "@douyinfe/semi-ui-19";
 import { IconSearch } from "@douyinfe/semi-icons";
 import type { AdminAction, AdminApi, Skill } from "../shared/types.ts";
@@ -17,7 +18,12 @@ export function Skills({
   busy: boolean;
 }) {
   const { t } = useAdminLocale();
-  const [editing, setEditing] = useState("");
+  const [editing, setEditing] = useState<
+    { mode: "edit"; name: string } | { mode: "import" } | null
+  >(null);
+  const sequence = useRef(0);
+  const [opening, setOpening] = useState("");
+  const [formError, setFormError] = useState("");
   const [content, setContent] = useState("");
   const [search, setSearch] = useState("");
   const [loadError, setLoadError] = useState("");
@@ -32,34 +38,52 @@ export function Skills({
   }, [search, skills]);
 
   async function open(skill: Skill) {
+    if (busy) return;
+    const request = ++sequence.current;
+    setOpening(skill.name);
     setLoadError("");
+    setFormError("");
     try {
       const result = await apiCall(
         `/v1/skills/${pathName(skill.name)}/content`
       );
-      setEditing(skill.name);
+      if (request !== sequence.current) return;
+      setEditing({ mode: "edit", name: skill.name });
       setContent(String(result.content ?? ""));
     } catch (error) {
+      if (request !== sequence.current) return;
       setLoadError(
         error instanceof Error
           ? error.message
           : t("Could not load skill content")
       );
+    } finally {
+      if (request === sequence.current) setOpening("");
     }
   }
 
   async function save(event: React.FormEvent) {
     event.preventDefault();
+    if (!editing || busy) return;
+    setFormError("");
     const saved = await action(
-      () =>
-        editing === "__new__"
-          ? apiCall("/v1/skills", "POST", { content })
-          : apiCall(`/v1/skills/${pathName(editing)}/content`, "PUT", {
-              content,
-            }),
-      editing === "__new__" ? t("Skill imported") : t("Skill saved")
+      async () => {
+        try {
+          return await (editing.mode === "import"
+            ? apiCall("/v1/skills", "POST", { content })
+            : apiCall(
+                "/v1/skills/" + pathName(editing.name) + "/content",
+                "PUT",
+                { content }
+              ));
+        } catch (error) {
+          setFormError(errorMessage(error));
+          throw error;
+        }
+      },
+      editing.mode === "import" ? t("Skill imported") : t("Skill saved")
     );
-    if (saved) setEditing("");
+    if (saved) setEditing(null);
   }
 
   const columns = [
@@ -94,6 +118,7 @@ export function Skills({
       render: (_value: unknown, skill: Skill) => (
         <div className="row-actions">
           <Button
+            disabled={busy}
             size="small"
             theme={skill.enabled ? "light" : "solid"}
             type={skill.enabled ? "tertiary" : "primary"}
@@ -112,7 +137,8 @@ export function Skills({
           <Button
             size="small"
             theme="borderless"
-            disabled={!skill.editable}
+            disabled={busy || !skill.editable}
+            loading={opening === skill.name}
             onClick={() => void open(skill)}
           >
             {t("Edit")}
@@ -121,7 +147,7 @@ export function Skills({
             size="small"
             theme="borderless"
             type="danger"
-            disabled={!skill.editable}
+            disabled={busy || !skill.editable}
             onClick={() =>
               Modal.confirm({
                 title: t("Remove skill?"),
@@ -168,10 +194,15 @@ export function Skills({
             aria-label={t("Search skills")}
           />
           <Button
+            disabled={busy}
             type="primary"
             theme="solid"
             onClick={() => {
-              setEditing("__new__");
+              sequence.current++;
+              setOpening("");
+              setFormError("");
+              setLoadError("");
+              setEditing({ mode: "import" });
               setContent(
                 "---\nname: new-skill\ndescription: Describe this skill\n---\n\nInstructions go here.\n"
               );
@@ -208,11 +239,13 @@ export function Skills({
       <Modal
         visible={Boolean(editing)}
         title={
-          editing === "__new__"
+          editing?.mode === "import"
             ? t("Import SKILL.md")
-            : `${t("Edit")}: ${editing}`
+            : `${t("Edit")}: ${editing?.name ?? ""}`
         }
-        onCancel={() => setEditing("")}
+        onCancel={() => {
+          if (!busy) setEditing(null);
+        }}
         footer={null}
         width={760}
       >
@@ -228,11 +261,17 @@ export function Skills({
             rows={16}
             required
           />
+          {formError && <Banner type="danger" description={formError} />}
           <div className="dialog-actions">
-            <Button theme="borderless" onClick={() => setEditing("")}>
+            <Button
+              disabled={busy}
+              theme="borderless"
+              onClick={() => setEditing(null)}
+            >
               {t("Cancel")}
             </Button>
             <Button
+              disabled={busy}
               type="primary"
               theme="solid"
               htmlType="submit"

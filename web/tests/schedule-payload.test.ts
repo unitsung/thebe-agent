@@ -5,6 +5,29 @@ import {
 } from "../admin/pages/schedule-payload.ts";
 
 describe("admin schedule payload", () => {
+  it("rejects conflicting repeat settings and invalid local dates", () => {
+    const values = new FormData();
+    values.set("startAt", "invalid");
+    expect(() => buildAdminScheduleInput(values)).toThrow(/first run/i);
+    expect(localScheduleDate("bad")).toBe("");
+    values.set("startAt", "2026-12-10T02:00");
+    values.set("cron", "0 2 * * *");
+    values.set("intervalMinutes", "2");
+    expect(() => buildAdminScheduleInput(values)).toThrow(/cron.*interval/i);
+  });
+  it.each([
+    ["intervalMinutes", "4"],
+    ["intervalMinutes", "0"],
+    ["intervalMinutes", "525601"],
+    ["intervalMinutes", "1.2"],
+    ["maxIterations", "1.5"],
+    ["maxIterations", "-1"],
+  ])("rejects invalid %s %s", (key, value) => {
+    const values = new FormData();
+    values.set("startAt", "2026-12-10T02:00");
+    values.set(key, value);
+    expect(() => buildAdminScheduleInput(values)).toThrow(/integer/i);
+  });
   it("retains model, criteria, iteration limit, and cron settings when editing", () => {
     const values = new FormData();
     values.set("title", "Nightly check");

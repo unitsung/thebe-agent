@@ -1,5 +1,14 @@
 import { useMemo, useState } from "react";
-import { Button, Input, Modal, Select, Table, Tag } from "@douyinfe/semi-ui-19";
+import { errorMessage } from "../shared/api.ts";
+import {
+  Banner,
+  Button,
+  Input,
+  Modal,
+  Select,
+  Table,
+  Tag,
+} from "@douyinfe/semi-ui-19";
 import { IconSearch } from "@douyinfe/semi-icons";
 import {
   buildAdminScheduleInput,
@@ -30,6 +39,13 @@ export function Schedules({
 }) {
   const { t, language } = useAdminLocale();
   const [draft, setDraft] = useState<Partial<Schedule> | null>(null);
+  const [formError, setFormError] = useState("");
+  const [repeat, setRepeat] = useState("once");
+  function edit(row: Partial<Schedule>) {
+    setFormError("");
+    setRepeat(row.cron ? "cron" : row.intervalMinutes ? "interval" : "once");
+    setDraft(row);
+  }
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<ScheduleFilter>("all");
 
@@ -51,13 +67,19 @@ export function Schedules({
 
   async function save(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!draft) return;
+    if (!draft || busy) return;
+    setFormError("");
     const values = new FormData(event.currentTarget);
-    const saved = await action(() => {
-      const input = buildAdminScheduleInput(values, draft);
-      return draft.id
-        ? apiCall(`/v1/schedules/${pathName(draft.id)}`, "PUT", input)
-        : apiCall("/v1/schedules", "POST", input);
+    const saved = await action(async () => {
+      try {
+        const input = buildAdminScheduleInput(values, draft);
+        return await (draft.id
+          ? apiCall(`/v1/schedules/${pathName(draft.id)}`, "PUT", input)
+          : apiCall("/v1/schedules", "POST", input));
+      } catch (error) {
+        setFormError(t(errorMessage(error)));
+        throw error;
+      }
     }, t("Schedule saved"));
     if (saved) setDraft(null);
   }
@@ -118,10 +140,16 @@ export function Schedules({
       width: 245,
       render: (_value: unknown, row: Schedule) => (
         <div className="row-actions">
-          <Button size="small" theme="borderless" onClick={() => setDraft(row)}>
+          <Button
+            disabled={busy}
+            size="small"
+            theme="borderless"
+            onClick={() => edit(row)}
+          >
             {t("Edit")}
           </Button>
           <Button
+            disabled={busy}
             size="small"
             theme="light"
             onClick={() =>
@@ -140,7 +168,7 @@ export function Schedules({
             size="small"
             theme="light"
             type="primary"
-            disabled={busy}
+            disabled={busy || Boolean(row.dispatching)}
             onClick={() =>
               void action(
                 () =>
@@ -152,6 +180,7 @@ export function Schedules({
             {t("Run now")}
           </Button>
           <Button
+            disabled={busy}
             size="small"
             theme="borderless"
             type="danger"
@@ -210,9 +239,10 @@ export function Schedules({
             <Select.Option value="errors">{t("With errors")}</Select.Option>
           </Select>
           <Button
+            disabled={busy}
             type="primary"
             theme="solid"
-            onClick={() => setDraft({ title: "", goal: "", enabled: true })}
+            onClick={() => edit({ title: "", goal: "", enabled: true })}
           >
             + {t("New schedule")}
           </Button>
@@ -237,12 +267,18 @@ export function Schedules({
       <Modal
         visible={Boolean(draft)}
         title={draft?.id ? t("Edit schedule") : t("New schedule")}
-        onCancel={() => setDraft(null)}
+        onCancel={() => {
+          if (!busy) setDraft(null);
+        }}
         footer={null}
         width={720}
       >
         {draft && (
-          <form className="dialog-form" onSubmit={(event) => void save(event)}>
+          <form
+            key={draft.id ?? "new"}
+            className="dialog-form"
+            onSubmit={(event) => void save(event)}
+          >
             <label>
               {t("Name")}
               <input name="title" defaultValue={draft.title} required />
@@ -268,39 +304,61 @@ export function Schedules({
               />
             </label>
             <label>
-              {t("Repeat interval in minutes")}
-              <input
-                name="intervalMinutes"
-                type="number"
-                min="5"
-                defaultValue={draft.intervalMinutes}
-                placeholder={t("Leave blank for one time")}
-              />
+              {t("Repeat")}
+              <select
+                name="repeat"
+                value={repeat}
+                onChange={(e) => setRepeat(e.target.value)}
+              >
+                <option value="once">{t("Once")}</option>
+                <option value="interval">{t("Interval")}</option>
+                <option value="cron">Cron</option>
+              </select>
             </label>
-            <label>
-              {t("Cron schedule")}
-              <input
-                name="cron"
-                defaultValue={draft.cron ?? ""}
-                placeholder="0 3 * * *"
-              />
-            </label>
-            <label>
-              {t("Time zone")}
-              <input
-                name="timeZone"
-                defaultValue={
-                  draft.timeZone ??
-                  Intl.DateTimeFormat().resolvedOptions().timeZone
-                }
-              />
-            </label>
+            {repeat === "interval" && (
+              <label>
+                {t("Repeat interval in minutes")}
+                <input
+                  name="intervalMinutes"
+                  type="number"
+                  min="5"
+                  max="525600"
+                  step="1"
+                  required
+                  defaultValue={draft.intervalMinutes}
+                />
+              </label>
+            )}
+            {repeat === "cron" && (
+              <>
+                <label>
+                  {t("Cron schedule")}
+                  <input
+                    name="cron"
+                    required
+                    defaultValue={draft.cron ?? ""}
+                    placeholder="0 3 * * *"
+                  />
+                </label>
+                <label>
+                  {t("Time zone")}
+                  <input
+                    name="timeZone"
+                    defaultValue={
+                      draft.timeZone ??
+                      Intl.DateTimeFormat().resolvedOptions().timeZone
+                    }
+                  />
+                </label>
+              </>
+            )}
             <label>
               {t("Maximum iterations")}
               <input
                 name="maxIterations"
                 type="number"
                 min="1"
+                step="1"
                 defaultValue={draft.maxIterations}
               />
             </label>
@@ -330,11 +388,23 @@ export function Schedules({
               />
               {t("Require review before completion")}
             </label>
+            {formError && (
+              <Banner
+                className="field-wide"
+                type="danger"
+                description={formError}
+              />
+            )}
             <div className="dialog-actions">
-              <Button theme="borderless" onClick={() => setDraft(null)}>
+              <Button
+                disabled={busy}
+                theme="borderless"
+                onClick={() => setDraft(null)}
+              >
                 {t("Cancel")}
               </Button>
               <Button
+                disabled={busy}
                 type="primary"
                 theme="solid"
                 htmlType="submit"
