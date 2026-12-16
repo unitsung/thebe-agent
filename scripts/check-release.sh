@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Deterministic release check: typecheck, lint, build, full test suite, smoke test.
+# Deterministic release check: typecheck, lint, format, build, full test suite, smoke test.
 #
 # usage: bash scripts/check-release.sh [--no-smoke]
 
@@ -23,18 +23,22 @@ for arg in "$@"; do
 done
 
 bin=node_modules/.bin
-if [ ! -x "$bin/tsc" ] || [ ! -x "$bin/tsdown" ] || [ ! -x "$bin/vitest" ] || [ ! -x "$bin/oxlint" ]; then
+if [ ! -x "$bin/tsc" ] || [ ! -x "$bin/tsdown" ] || [ ! -x "$bin/vite" ] || [ ! -x "$bin/vitest" ] || [ ! -x "$bin/oxlint" ] || [ ! -x "$bin/oxfmt" ]; then
   echo "missing local binaries under $bin." >&2
   echo "install dependencies first, for example:" >&2
   echo "  npm ci" >&2
   exit 1
 fi
 
-echo "== typecheck: $bin/tsc --noEmit"
+echo "== typecheck: $bin/tsc --noEmit && $bin/tsc -p web/tsconfig.json --noEmit"
 "$bin/tsc" --noEmit
+"$bin/tsc" -p web/tsconfig.json --noEmit
 
 echo "== lint: $bin/oxlint"
 "$bin/oxlint"
+
+echo "== format: $bin/oxfmt --check"
+"$bin/oxfmt" --check
 
 echo "== build: npm run build"
 npm run build

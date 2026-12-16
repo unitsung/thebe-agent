@@ -11,7 +11,7 @@ possible for development, but the container is the supported release shape.
 > 对外只发布 loopback 端口，用 Tailscale Serve 或反向代理终止 TLS；需要接
 > claude.ai / ChatGPT connector 时，在网关端口启用 OAuth；升级 = 换镜像
 >
-> - 保留 `data/`；发布前跑 `bash scripts/check-release.sh`（typecheck/build/test/smoke 一步到位）。
+> - 保留 `data/`；发布前跑 `bash scripts/check-release.sh`（typecheck/lint/format/build/test/smoke 一步到位）。
 
 ## 1. Quick start (container)
 
@@ -715,7 +715,7 @@ check.
   evidence.
 - The container builds and runs. The optimized image (490 MB on disk, 104 MB
   compressed; ~30% smaller than a plain `npm ci --omit=dev` image) passes
-  `scripts/smoke.mjs` (8/8) inside the running container.
+  `scripts/smoke.mjs` (9/9) inside the running container.
 - On 2026-11-23 the operator confirmed that Core has run on a real server.
 - The handwritten Seatbelt, bubblewrap, disposable-Docker and Gondolin checks
   are gone. Host bash isolation is `@anthropic-ai/sandbox-runtime`.
