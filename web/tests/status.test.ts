@@ -2,6 +2,13 @@ import { expect, it, vi } from "vitest";
 import { loadAdminStatus } from "../admin/shared/status.ts";
 import type { Json } from "../admin/shared/types.ts";
 
+import { AdminApiError } from "../admin/shared/api.ts";
+it("rejects the entire snapshot if a section loses authentication", async () => {
+  const failure = new AdminApiError(401, "Unauthorized");
+  await expect(
+    loadAdminStatus(mockApi({ "/v1/schedules": failure }))
+  ).rejects.toBe(failure);
+});
 function mockApi(responses: Record<string, Json | Error> = {}) {
   const defaults: Record<string, Json> = {
     "/v1/skills": { skills: [] },

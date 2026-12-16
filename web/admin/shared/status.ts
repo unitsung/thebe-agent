@@ -1,4 +1,4 @@
-import { errorMessage } from "./api.ts";
+import { AdminApiError, errorMessage } from "./api.ts";
 import type {
   AdminApi,
   Device,
@@ -25,6 +25,8 @@ export async function loadAdminStatus(apiCall: AdminApi) {
     try {
       return read(await apiCall(path));
     } catch (reason) {
+      if (reason instanceof AdminApiError && reason.status === 401)
+        throw reason;
       errors.push(`${path} · ${errorMessage(reason)}`);
       return null;
     }
@@ -65,7 +67,7 @@ export async function loadAdminStatus(apiCall: AdminApi) {
       : null,
   ]);
   return {
-    version: { ...health, ...system },
+    version: { ...health, ...system } as Json,
     security,
     skills,
     schedules,

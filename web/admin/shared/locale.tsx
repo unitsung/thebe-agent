@@ -7,6 +7,13 @@ import enUS from "@douyinfe/semi-ui-19/lib/es/locale/source/en_US";
 export type AdminLanguage = "zh-CN" | "en-US";
 
 const chinese: Record<string, string> = {
+  "Session expired. Sign in again.": "会话已失效，请重新登录。",
+  "Maintenance mode. Writes are paused.": "维护模式已开启，写入已暂停。",
+  "Saved, but some data could not be refreshed.":
+    "已保存，但部分数据未能刷新。",
+  "HTTP sends your token without encryption. Use HTTPS on shared networks.":
+    "HTTP 会明文传输令牌。在共享网络上请使用 HTTPS。",
+  "Switch language": "切换语言",
   "Thebe Agent administration": "Thebe Agent 管理台",
   "Core administration": "Core 管理",
   Administration: "管理控制台",
@@ -252,13 +259,21 @@ const LocaleContext = createContext<LocaleContextValue | null>(null);
 export function AdminLocaleProvider({ children }: { children: ReactNode }) {
   const [language, setLanguage] = useState<AdminLanguage>(() => {
     if (typeof window === "undefined") return "zh-CN";
-    return window.localStorage.getItem("thebe-admin-language") === "en-US"
-      ? "en-US"
-      : "zh-CN";
+    try {
+      return window.localStorage.getItem("thebe-admin-language") === "en-US"
+        ? "en-US"
+        : "zh-CN";
+    } catch {
+      return "zh-CN";
+    }
   });
 
   useEffect(() => {
-    window.localStorage.setItem("thebe-admin-language", language);
+    try {
+      window.localStorage.setItem("thebe-admin-language", language);
+    } catch {
+      // Private browsing may deny storage. Keep the selection in memory.
+    }
     document.documentElement.lang = language;
     document.title =
       language === "zh-CN"
