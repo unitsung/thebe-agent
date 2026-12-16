@@ -1,7 +1,7 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { thebeUserConfigPath } from "../adapters/pi/config/provider-config.ts";
+import { thebeUserConfigPath } from "./config/user-config.ts";
 import { writeFileAtomicSync } from "../atomic-write.ts";
 
 const integrationsRevisionKey = randomBytes(32);

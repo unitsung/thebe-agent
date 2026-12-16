@@ -40,7 +40,6 @@ import {
   swaggerUiAsset,
   swaggerUiHtml,
 } from "./openapi.ts";
-import { PRODUCT_HTTP_PATH } from "./http-helpers.ts";
 import { createRateLimiter, mcpRateLimitFromEnv } from "./http-helpers.ts";
 import type { TokenCaller } from "./token-store.ts";
 import type { OAuthHttpIntegration } from "./oauth/service.ts";
@@ -278,7 +277,6 @@ function isAgentRoute(path: string): boolean {
     path.startsWith("/v1/session") ||
     path.startsWith("/v1/provider") ||
     path.startsWith("/v1/model") ||
-    path.startsWith("/v1/auth") ||
-    path === PRODUCT_HTTP_PATH.capabilities
+    path.startsWith("/v1/auth")
   );
 }

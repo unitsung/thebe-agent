@@ -18,7 +18,7 @@ import {
 } from "./config/model-config.ts";
 import { syncAgentModelsFile } from "./config/provider-config.ts";
 import { createProviderConfigurationStore } from "./config/provider-config.ts";
-import { thebeUserConfigPath } from "./config/provider-config.ts";
+import { thebeUserConfigPath } from "../../app/config/user-config.ts";
 import { discoverProviderModels } from "./config/model-config.ts";
 import { loadPiSdk, type PiSdk } from "./sdk/load-pi.ts";
 import {
