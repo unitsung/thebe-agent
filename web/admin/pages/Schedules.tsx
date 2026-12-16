@@ -218,10 +218,10 @@ export function Schedules({
         </div>
         <div className="toolbar-controls">
           <Input
-            prefix={<IconSearch />}
+            prefix={<IconSearch aria-hidden="true" />}
             showClear
             value={search}
-            placeholder={`${t("Search")} ${t("Schedules").toLocaleLowerCase()}`}
+            placeholder={t("Search schedules")}
             onChange={setSearch}
             aria-label={t("Search schedules")}
           />
@@ -279,15 +279,15 @@ export function Schedules({
             className="dialog-form"
             onSubmit={(event) => void save(event)}
           >
-            <label>
+            <label className="field-wide">
               {t("Name")}
               <input name="title" defaultValue={draft.title} required />
             </label>
-            <label>
+            <label className="field-wide">
               {t("Goal")}
               <textarea name="goal" defaultValue={draft.goal} required />
             </label>
-            <label>
+            <label className="field-wide">
               {t("Acceptance criteria, one per line")}
               <textarea
                 name="criteria"

@@ -304,7 +304,7 @@ export function Mcp({
           </span>
         </div>
         <Input
-          prefix={<IconSearch />}
+          prefix={<IconSearch aria-hidden="true" />}
           showClear
           value={search}
           placeholder={t("Search server or tool")}

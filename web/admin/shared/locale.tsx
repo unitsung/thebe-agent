@@ -7,6 +7,38 @@ import enUS from "@douyinfe/semi-ui-19/lib/es/locale/source/en_US";
 export type AdminLanguage = "zh-CN" | "en-US";
 
 const chinese: Record<string, string> = {
+  configured: "已配置",
+  read: "只读",
+  confirm: "需要确认",
+  admin: "管理员",
+  project: "项目",
+  global: "全局",
+  builtin: "内置",
+  pending: "待处理",
+  complete: "已完成",
+  Repeat: "重复方式",
+  Once: "单次",
+  Interval: "固定间隔",
+  "Maximum iterations must be a positive integer.":
+    "最大执行轮数必须为正整数。",
+  "Enter a valid first run time.": "请填写有效的首次运行时间。",
+  "Choose either cron or an interval.": "Cron 和间隔只能选择一种。",
+  "Enter a cron expression.": "请填写 Cron 表达式。",
+  "Enter a repeat interval.": "请填写重复间隔。",
+  "Interval must be an integer from 5 to 525600.":
+    "间隔必须为 5 至 525600 之间的整数。",
+  "Copy code": "复制配对码",
+  Copied: "已复制",
+  "Copy manually": "请手动复制",
+  Issuer: "签发方",
+  Resource: "资源地址",
+  "Invalid pairing code": "配对码无效或已过期",
+  Restarting: "重启中",
+  "Push failures": "推送连续失败次数",
+  "Waiting for the host to restart Core. Refresh to reconnect.":
+    "正在等待宿主机重启 Core，请刷新以重新连接。",
+  "Core is restarting. Refresh to reconnect.":
+    "Core 正在重启，请刷新以重新连接。",
   "Session expired. Sign in again.": "会话已失效，请重新登录。",
   "Maintenance mode. Writes are paused.": "维护模式已开启，写入已暂停。",
   "Saved, but some data could not be refreshed.":
@@ -14,18 +46,16 @@ const chinese: Record<string, string> = {
   "HTTP sends your token without encryption. Use HTTPS on shared networks.":
     "HTTP 会明文传输令牌。在共享网络上请使用 HTTPS。",
   "Switch language": "切换语言",
-  "Thebe Agent administration": "Thebe Agent 管理台",
   "Core administration": "Core 管理",
   Administration: "管理控制台",
   Overview: "运行概览",
   Schedules: "定时任务",
-  Skills: "Skills 技能",
+  Skills: "技能",
   MCP: "MCP 服务",
   "App push": "App 配对与推送",
   Connectors: "外部连接器",
   Connected: "已连接",
   Refresh: "刷新状态",
-  "Refreshing…": "正在刷新…",
   "Loading…": "加载中…",
   "Some Core data could not be loaded": "部分 Core 数据加载失败",
   "Sign out": "退出登录",
@@ -36,13 +66,11 @@ const chinese: Record<string, string> = {
     "使用 Core 完整访问令牌登录。令牌仅保存在当前页面会话中。",
   "Core token": "Core 访问令牌",
   "Sign in": "登录",
-  "AGENT ADMIN": "Agent 管理",
   "Core status and essential operations": "Core 状态与基础运维",
   "Monitor and manage the services connected to this Core instance.":
     "查看并管理此 Core 实例连接的服务。",
   "Core version": "Core 版本",
   Runtime: "运行时",
-  "System status": "系统状态",
   "OAuth connector": "OAuth 连接器",
   Active: "运行中",
   Quiesced: "已暂停",
@@ -61,20 +89,15 @@ const chinese: Record<string, string> = {
   "Review scheduled work, integrations, and device pairing.":
     "快速查看任务、扩展连接和设备配对状态。",
   "View schedules": "查看定时任务",
-  "Manage skills": "管理 Skills",
+  "Manage skills": "管理技能",
   "Check MCP services": "检查 MCP 服务",
   "Pair an App device": "配对 App 设备",
   "Deployment diagnostics": "部署诊断",
   "Values are returned by Core’s redacted security endpoint.":
     "以下信息由 Core 安全接口脱敏后提供。",
-  "Graceful restart": "平滑重启",
-  "Core drains active requests before stopping. The host runner must support restart.":
-    "Core 会先处理完正在执行的请求，再停止服务；宿主进程管理器需支持自动重启。",
   "Restart Core": "重启 Core",
   "Restart Core now? Active requests will drain first.":
     "现在重启 Core？系统会先处理完正在执行的请求。",
-  "Graceful restart accepted; Core is draining active requests.":
-    "已接受重启请求，Core 正在处理当前请求。",
   "Administration actions are authenticated by Core. Keep this page on a trusted network.":
     "管理操作由 Core 鉴权，请仅在可信网络中使用此页面。",
   "Manage recurring and one time jobs.": "管理周期任务和一次性任务。",
@@ -100,7 +123,6 @@ const chinese: Record<string, string> = {
   "Acceptance criteria, one per line": "验收条件（每行一项）",
   "First run": "首次运行时间",
   "Repeat interval in minutes": "重复间隔（分钟）",
-  "Leave blank for one time": "留空表示仅运行一次",
   "Cron schedule": "Cron 表达式",
   "Time zone": "时区",
   "Maximum iterations": "最大执行轮数",
@@ -113,18 +135,18 @@ const chinese: Record<string, string> = {
   "Save schedule": "保存任务",
   "Built in skills are read only. Only editable skills can be changed or removed.":
     "内置技能为只读。仅可修改或删除可编辑技能。",
-  "Import skill": "导入 Skill",
+  "Import skill": "导入技能",
   "Import SKILL.md": "导入 SKILL.md",
-  "Skill imported": "Skill 已导入",
-  "Skill saved": "Skill 已保存",
-  "Save skill": "保存 Skill",
+  "Skill imported": "技能已导入",
+  "Skill saved": "技能已保存",
+  "Save skill": "保存技能",
   Scope: "范围",
-  "Skill disabled": "Skill 已停用",
-  "Skill enabled": "Skill 已启用",
+  "Skill disabled": "技能已停用",
+  "Skill enabled": "技能已启用",
   Disable: "停用",
   Enable: "启用",
   Remove: "移除",
-  "Skill removed": "Skill 已移除",
+  "Skill removed": "技能已移除",
   "No skills found.": "没有找到 Skill。",
   "Add MCP server": "添加 MCP 服务",
   Server: "服务",
@@ -138,12 +160,9 @@ const chinese: Record<string, string> = {
   "Remove MCP server?": "确认移除此 MCP 服务？",
   "Configured by environment": "由环境变量配置",
   "Connection checks": "连接检查",
-  "not tested": "尚未测试",
-  disabled: "已停用",
   "Available tools": "可用工具清单",
   "Tool names and permission metadata only. The public Web page does not execute tools.":
     "这里只显示工具名称和权限信息，不会执行工具。",
-  "permission unknown": "权限未知",
   "No paired devices.": "尚无已配对设备。",
   "Open this page over HTTPS and keep the App authenticated to Core while scanning. The App confirms the server fingerprint.":
     "请通过 HTTPS 打开此页面，并确保 App 已登录 Core 后再扫码。App 会校验服务器指纹。",
@@ -163,7 +182,6 @@ const chinese: Record<string, string> = {
   "Test push queued by Core; device receipt is not confirmed.":
     "Core 已提交测试推送，尚未确认设备是否收到。",
   Revoke: "撤销",
-  "Revocation requested": "已请求撤销",
   "Revoke this device pairing?": "确认撤销此设备配对？",
   "Device revocation requested": "已提交设备撤销请求",
   "External connector pairing": "外部连接器配对",
@@ -179,15 +197,13 @@ const chinese: Record<string, string> = {
   "No active connector grants.": "暂无有效连接器授权。",
   "Revoke this connector grant?": "确认撤销此连接器授权？",
   "Connector revoked": "连接器授权已撤销",
-  "Restart Core now?": "确认立即重启 Core？",
-  Search: "搜索",
   "No matching items": "没有匹配的项目",
   "All statuses": "全部状态",
   "Filter by status": "按状态筛选",
   Total: "总数",
   "Request failed": "请求失败",
   "Operation complete": "操作完成",
-  Skill: "Skill",
+  Skill: "技能",
   "With errors": "有错误",
   Dispatching: "正在派发",
   "Dispatch failed or skipped": "派发失败或已跳过",
@@ -224,9 +240,6 @@ const chinese: Record<string, string> = {
   "No matching tools": "没有匹配的工具",
   "Push capabilities could not be loaded.": "无法读取推送能力。",
   "Test push is unavailable on this Core.": "此 Core 不支持测试推送。",
-  "Core returned an invalid connection test result.":
-    "Core 返回的连接测试结果无效。",
-  "Connection checks unavailable": "连接检查不可用",
   Checked: "检查时间",
   "capabilities discovered": "项能力已发现",
   "No MCP servers configured.": "尚未配置 MCP 服务。",
@@ -241,12 +254,11 @@ const chinese: Record<string, string> = {
   "Review active OAuth grants and their permission scopes.":
     "查看有效 OAuth 授权及其权限范围。",
   "One time pairing code": "一次性配对码",
-  "Could not load skill content": "无法读取 Skill 内容",
+  "Could not load skill content": "无法读取 技能内容",
   "Unable to open skill": "无法打开 Skill",
   "Edit skill instructions and metadata.": "编辑 Skill 的说明和元数据。",
-  "Skill content": "Skill 内容",
+  "Skill content": "技能内容",
   "Remove skill?": "确认移除此 Skill？",
-  "The Core schedules jobs on this server.": "任务由 Core 在此服务器上调度。",
 };
 
 type LocaleContextValue = {
@@ -260,12 +272,14 @@ const LocaleContext = createContext<LocaleContextValue | null>(null);
 export function AdminLocaleProvider({ children }: { children: ReactNode }) {
   const [language, setLanguage] = useState<AdminLanguage>(() => {
     if (typeof window === "undefined") return "zh-CN";
+    const fallback = window.navigator?.language?.toLowerCase().startsWith("en")
+      ? "en-US"
+      : "zh-CN";
     try {
-      return window.localStorage.getItem("thebe-admin-language") === "en-US"
-        ? "en-US"
-        : "zh-CN";
+      const saved = window.localStorage.getItem("thebe-admin-language");
+      return saved === "en-US" || saved === "zh-CN" ? saved : fallback;
     } catch {
-      return "zh-CN";
+      return fallback;
     }
   });
 

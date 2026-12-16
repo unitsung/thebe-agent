@@ -63,9 +63,14 @@ body {
   background: #142d37;
 }
 
+.admin-sider .semi-layout-sider-children {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
 .admin-nav {
   width: 100%;
-  min-height: 100%;
+  flex: 1 0 auto;
   border: 0;
 }
 
@@ -134,10 +139,8 @@ body {
 }
 
 .sider-caption {
-  position: absolute;
-  right: 20px;
-  bottom: 23px;
-  left: 23px;
+  margin-top: auto;
+  padding: 20px 23px;
   display: flex;
   align-items: center;
   gap: 9px;
@@ -209,6 +212,7 @@ body {
 }
 
 .topbar-actions {
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
 }
@@ -431,6 +435,8 @@ body {
 
 .runtime-actions {
   display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   justify-content: flex-end;
   padding-top: 13px;
   border-top: 1px solid #eef1f2;
@@ -535,10 +541,6 @@ body {
   margin-bottom: 18px;
 }
 
-.table-wrap {
-  margin: 0 0 18px;
-}
-
 .form-grid,
 .dialog-form {
   display: grid;
@@ -577,8 +579,7 @@ body {
 
 .form-grid .field-wide,
 .form-grid .form-actions,
-.dialog-form > label:nth-of-type(2),
-.dialog-form > label:nth-of-type(3),
+.dialog-form .field-wide,
 .dialog-form .dialog-actions {
   grid-column: 1 / -1;
 }
@@ -600,6 +601,8 @@ body {
 }
 
 .pair-code-block {
+  max-width: 100%;
+  overflow-wrap: anywhere;
   display: flex;
   width: fit-content;
   min-width: min(100%, 330px);
@@ -635,6 +638,36 @@ body {
   gap: 0 26px;
 }
 
+.semi-modal {
+  max-width: calc(100vw - 24px);
+  overflow-wrap: anywhere;
+}
+.semi-modal .semi-modal-body {
+  max-height: calc(100dvh - 160px);
+  overflow-y: auto;
+}
+.dialog-form label,
+.form-grid label {
+  min-width: 0;
+}
+.dialog-form .check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  cursor: pointer;
+}
+.dialog-form input:not([type="checkbox"]),
+.dialog-form select {
+  padding: 8px 10px;
+  min-width: 0;
+}
+.dialog-form :focus-visible,
+.skill-form :focus-visible,
+.form-grid :focus-visible {
+  outline: 2px solid #28555f;
+  outline-offset: 2px;
+}
 .semi-modal-content {
   border-radius: 12px;
 }
@@ -649,6 +682,7 @@ body {
 
 .toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 14px;
@@ -670,6 +704,8 @@ body {
 
 .toolbar-controls {
   display: flex;
+  flex-wrap: wrap;
+  max-width: 100%;
   align-items: center;
   gap: 8px;
 }
@@ -696,13 +732,18 @@ body {
 }
 
 .table-wrap {
-  overflow: hidden;
+  margin: 0 0 18px;
+  max-width: 100%;
+  overflow-x: auto;
   border: 1px solid var(--admin-border);
   border-radius: 9px;
   background: #fff;
   box-shadow: 0 2px 8px rgb(20 45 55 / 3%);
 }
 
+.table-wrap > * {
+  min-width: 690px;
+}
 .table-wrap .semi-table {
   font-size: 13px;
 }
@@ -1102,24 +1143,20 @@ body {
     grid-template-columns: 1fr;
   }
 
-  .form-grid .field-wide,
-  .form-grid .form-actions,
-  .dialog-form > label:nth-of-type(2),
-  .dialog-form > label:nth-of-type(3),
-  .dialog-form .dialog-actions {
-    grid-column: auto;
-  }
-
   .tool-catalog {
     grid-template-columns: 1fr;
   }
 
-  .table-wrap {
-    overflow-x: auto;
+  .row-actions .semi-button,
+  .table-wrap .semi-button-danger,
+  .dialog-actions .semi-button,
+  .runtime-actions .semi-button {
+    min-height: 40px;
   }
-
-  .table-wrap .semi-table {
-    min-width: 690px;
+  .dialog-form input,
+  .dialog-form select,
+  .dialog-form textarea {
+    font-size: 16px;
   }
 
   .admin-footer {

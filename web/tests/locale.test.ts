@@ -1,11 +1,49 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { it, expect, vi, afterEach } from "vitest";
-import { AdminLocaleProvider } from "../admin/shared/locale.tsx";
+import {
+  AdminLocaleProvider,
+  useAdminLocale,
+} from "../admin/shared/locale.tsx";
 vi.mock("@douyinfe/semi-ui-19", () => ({
   LocaleProvider: ({ children }: { children: unknown }) => children,
 }));
 afterEach(() => vi.unstubAllGlobals());
+function translated(keys: string[]) {
+  function Labels() {
+    const { t } = useAdminLocale();
+    return keys.map(t).join("|");
+  }
+  return renderToStaticMarkup(
+    createElement(AdminLocaleProvider, { children: createElement(Labels) })
+  );
+}
+it("translates permissions, scope, revocation and search labels", () => {
+  expect(
+    translated([
+      "configured",
+      "read",
+      "confirm",
+      "admin",
+      "project",
+      "global",
+      "builtin",
+      "pending",
+      "complete",
+      "Search schedules",
+      "Search skills",
+    ])
+  ).toBe(
+    "已配置|只读|需要确认|管理员|项目|全局|内置|待处理|已完成|搜索定时任务|搜索技能"
+  );
+});
+it("follows browser language until the operator chooses a language", () => {
+  vi.stubGlobal("window", {
+    localStorage: { getItem: () => null },
+    navigator: { language: "en-GB" },
+  });
+  expect(translated(["Refresh"])).toBe("Refresh");
+});
 it("renders when the browser denies localStorage", () => {
   vi.stubGlobal("window", {
     get localStorage() {

@@ -186,10 +186,10 @@ export function Skills({
         </div>
         <div className="toolbar-controls">
           <Input
-            prefix={<IconSearch />}
+            prefix={<IconSearch aria-hidden="true" />}
             showClear
             value={search}
-            placeholder={`${t("Search")} ${t("Skills").toLocaleLowerCase()}`}
+            placeholder={t("Search skills")}
             onChange={setSearch}
             aria-label={t("Search skills")}
           />
