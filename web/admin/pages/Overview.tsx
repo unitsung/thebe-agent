@@ -34,6 +34,28 @@ export function Overview({
     version.capabilities.includes("mcp-oauth")
   );
   const warnings = healthWarnings(version, security, t);
+  const paused = version?.quiesced === true;
+  const toggleMaintenance = () => {
+    const title = t(paused ? "End maintenance" : "Start maintenance");
+    Modal.confirm({
+      title,
+      content: t(
+        paused ? "Resume Core writes?" : "Pause Core writes before maintenance?"
+      ),
+      okText: title,
+      cancelText: t("Cancel"),
+      onOk: () =>
+        action(
+          () =>
+            apiCall(
+              paused ? "/v1/system/unquiesce" : "/v1/system/quiesce",
+              "POST",
+              {}
+            ),
+          t(paused ? "Writes resumed." : "Maintenance started.")
+        ),
+    });
+  };
   const restart = () => {
     Modal.confirm({
       title: t("Restart Core"),
@@ -152,6 +174,13 @@ export function Overview({
             </div>
           </dl>
           <div className="runtime-actions">
+            <Button
+              theme="light"
+              disabled={busy || restarting}
+              onClick={toggleMaintenance}
+            >
+              {t(paused ? "End maintenance" : "Start maintenance")}
+            </Button>
             <Button
               type="danger"
               theme="light"

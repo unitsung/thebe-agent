@@ -1,3 +1,4 @@
+import "@douyinfe/semi-ui-19/react19-adapter";
 import React, { useCallback, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -15,6 +16,8 @@ import {
   IconLink,
   IconHistogram,
   IconHome,
+  IconHistory,
+  IconShield,
   IconLive,
   IconSetting,
 } from "@douyinfe/semi-icons";
@@ -23,6 +26,8 @@ import "./admin.css";
 import { AdminApiError, errorMessage, request } from "./shared/api.ts";
 import { Connectors } from "./pages/Connectors.tsx";
 import { Mcp } from "./pages/Mcp.tsx";
+import { Operations } from "./pages/Operations.tsx";
+import { Audit } from "./pages/Audit.tsx";
 import { Overview } from "./pages/Overview.tsx";
 import { Push } from "./pages/Push.tsx";
 import { Schedules } from "./pages/Schedules.tsx";
@@ -37,6 +42,8 @@ type AdminSection =
   | "Skills"
   | "MCP"
   | "App push"
+  | "Operations"
+  | "Audit"
   | "Connectors";
 const sectionKeys: AdminSection[] = [
   "Overview",
@@ -45,6 +52,8 @@ const sectionKeys: AdminSection[] = [
   "MCP",
   "App push",
   "Connectors",
+  "Operations",
+  "Audit",
 ];
 
 function App() {
@@ -90,6 +99,19 @@ function App() {
     async (path, method, body) => {
       try {
         const result = await request(token, path, method, body);
+        if (
+          session === generation.current &&
+          (path === "/v1/system/quiesce" || path === "/v1/system/unquiesce")
+        ) {
+          const quiesced = path === "/v1/system/quiesce";
+          setStatus(
+            (previous) =>
+              previous && {
+                ...previous,
+                version: { ...previous.version, quiesced },
+              }
+          );
+        }
         if (session === generation.current && path === "/v1/system/restart")
           setRestartMode(result.mode === "exit" ? "exit" : "respawn");
         return result;
@@ -212,6 +234,8 @@ function App() {
   );
   const navItems = [
     { itemKey: "Overview", text: t("Overview"), icon: <IconHome /> },
+    { itemKey: "Operations", text: t("Operations"), icon: <IconShield /> },
+    { itemKey: "Audit", text: t("Audit"), icon: <IconHistory /> },
     { itemKey: "Schedules", text: t("Schedules"), icon: <IconHistogram /> },
     { itemKey: "Skills", text: t("Skills"), icon: <IconLive /> },
     { itemKey: "MCP", text: t("MCP"), icon: <IconSetting /> },
@@ -447,6 +471,18 @@ function App() {
             />
           )}
           {!status && refreshing && <p>{t("Loading…")}</p>}
+          {section === "Operations" && (
+            <Operations
+              key={lastUpdated?.getTime()}
+              apiCall={apiCall}
+              busy={busy || refreshing}
+              action={action}
+              quiesced={status?.version.quiesced === true}
+            />
+          )}
+          {section === "Audit" && (
+            <Audit key={lastUpdated?.getTime()} apiCall={apiCall} />
+          )}
           {section === "Overview" && status && (
             <Overview
               restarting={!!restartMode}
