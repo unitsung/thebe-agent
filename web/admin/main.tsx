@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   Banner,
@@ -6,6 +6,7 @@ import {
   Card,
   Input,
   Layout,
+  Modal,
   Nav,
   Tag,
 } from "@douyinfe/semi-ui-19";
@@ -18,7 +19,7 @@ import {
 } from "@douyinfe/semi-icons";
 import "@douyinfe/semi-ui-19/dist/css/semi.css";
 import "./admin.css";
-import { errorMessage, request } from "./shared/api.ts";
+import { AdminApiError, errorMessage, request } from "./shared/api.ts";
 import { Connectors } from "./pages/Connectors.tsx";
 import { Mcp } from "./pages/Mcp.tsx";
 import { Overview } from "./pages/Overview.tsx";
@@ -60,102 +61,148 @@ function App() {
   const actionLock = useRef(false);
   const generation = useRef(0);
   const refreshSequence = useRef(0);
+  const [signingIn, setSigningIn] = useState(false);
+  const loginLock = useRef(false);
+  const [warning, setWarning] = useState("");
+  const session = generation.current;
+  const maintenance = t("Maintenance mode. Writes are paused.");
+  const expired = t("Session expired. Sign in again.");
+  const resetSession = useCallback((message = "") => {
+    generation.current++;
+    actionLock.current = false;
+    Modal.destroyAll();
+    setToken("");
+    setDraft("");
+    setConnected(false);
+    setStatus(null);
+    setBusy(false);
+    setRefreshing(false);
+    setLastUpdated(null);
+    setSection("Overview");
+    setError(message);
+    setNotice("");
+    setWarning("");
+  }, []);
   const apiCall: AdminApi = useCallback(
-    (path, method, body) => request(token, path, method, body),
-    [token]
+    async (path, method, body) => {
+      try {
+        return await request(token, path, method, body);
+      } catch (reason) {
+        if (session === generation.current && reason instanceof AdminApiError) {
+          if (reason.status === 401) resetSession(expired);
+          if (reason.maintenance) {
+            setStatus(
+              (previous) =>
+                previous && {
+                  ...previous,
+                  version: { ...previous.version, quiesced: true },
+                }
+            );
+            throw new AdminApiError(reason.status, maintenance, reason.code);
+          }
+        }
+        throw reason;
+      }
+    },
+    [token, session, resetSession, maintenance, expired]
   );
 
-  async function refresh() {
-    const requestedGeneration = generation.current;
+  function clearMessages() {
+    setError("");
+    setNotice("");
+    setWarning("");
+  }
+  function navigate(next: AdminSection) {
+    clearMessages();
+    setSection(next);
+  }
+  async function login(event: React.FormEvent) {
+    event.preventDefault();
+    const value = draft.trim();
+    if (!value || loginLock.current) return;
+    loginLock.current = true;
+    setSigningIn(true);
+    clearMessages();
+    try {
+      const snapshot = await loadAdminStatus((path, method, body) =>
+        request(value, path, method, body)
+      );
+      setToken(value);
+      setDraft("");
+      setStatus(snapshot);
+      setLastUpdated(new Date());
+      setConnected(true);
+    } catch (reason) {
+      resetSession(errorMessage(reason));
+    } finally {
+      loginLock.current = false;
+      setSigningIn(false);
+    }
+  }
+  async function refresh(afterWrite = false) {
     const sequence = ++refreshSequence.current;
-    const isCurrent = () =>
-      requestedGeneration === generation.current &&
-      sequence === refreshSequence.current;
+    const current = () =>
+      session === generation.current && sequence === refreshSequence.current;
+    const saved = t("Saved, but some data could not be refreshed.");
     setRefreshing(true);
     try {
       const snapshot = await loadAdminStatus(apiCall);
-      if (!isCurrent()) return;
+      if (!current()) return false;
       setStatus(snapshot);
       setLastUpdated(new Date());
+      if (afterWrite && snapshot.errors.length) {
+        setWarning(saved);
+        return false;
+      }
+      return true;
     } catch (reason) {
-      if (isCurrent()) throw reason;
+      if (current()) {
+        if (afterWrite) setWarning(saved + " " + errorMessage(reason));
+        else setError(errorMessage(reason));
+      }
+      return false;
     } finally {
-      if (isCurrent()) setRefreshing(false);
+      if (current()) setRefreshing(false);
     }
   }
-
-  useEffect(() => {
-    if (!connected) return;
-    const effectGeneration = generation.current;
-    void refresh().catch((reason: unknown) => {
-      if (generation.current !== effectGeneration) return;
-      setConnected(false);
-      setError(errorMessage(reason));
-    });
-  }, [connected]);
-
-  async function login(event: React.FormEvent) {
-    event.preventDefault();
-    setError("");
-    try {
-      await request(draft.trim(), "/v1/health");
-      setToken(draft.trim());
-      setConnected(true);
-      setDraft("");
-    } catch (reason) {
-      setError(errorMessage(reason));
-    }
-  }
-
   async function action(
     run: () => Promise<unknown>,
     success: string,
     refreshAfter = true
   ): Promise<boolean> {
-    if (actionLock.current) return false;
+    if (actionLock.current || session !== generation.current) return false;
     actionLock.current = true;
     const actionGeneration = generation.current;
+    const current = () => actionGeneration === generation.current;
     setBusy(true);
-    setError("");
-    setNotice("");
+    clearMessages();
     try {
       await run();
-      if (generation.current !== actionGeneration) return false;
-      setNotice(success);
-      if (refreshAfter) await manualRefresh();
-      return true;
+      if (!current()) return false;
+      const refreshed = !refreshAfter || (await refresh(true));
+      if (current() && refreshed) setNotice(success);
+      return current();
     } catch (reason) {
-      if (generation.current === actionGeneration)
-        setError(errorMessage(reason));
+      if (current()) setError(errorMessage(reason));
       return false;
     } finally {
-      actionLock.current = false;
-      setBusy(false);
+      if (current()) {
+        actionLock.current = false;
+        setBusy(false);
+      }
     }
   }
-
-  function logout() {
-    generation.current += 1;
-    setToken("");
-    setConnected(false);
-    setStatus(null);
-    setRefreshing(false);
-    setLastUpdated(null);
-    setError("");
-    setNotice("");
-  }
-
-  async function manualRefresh() {
-    const refreshGeneration = generation.current;
-    setError("");
-    try {
-      await refresh();
-    } catch (reason) {
-      if (generation.current === refreshGeneration)
-        setError(errorMessage(reason));
-    }
-  }
-
+  const languageSwitch = (
+    <Button
+      theme="borderless"
+      className="language-switch"
+      aria-label={t("Switch language")}
+      htmlType="button"
+      onClick={() => setLanguage(language === "zh-CN" ? "en-US" : "zh-CN")}
+    >
+      {language === "zh-CN" ? "EN" : "中文"}
+    </Button>
+  );
   const navItems = [
     { itemKey: "Overview", text: t("Overview"), icon: <IconHome /> },
     { itemKey: "Schedules", text: t("Schedules"), icon: <IconHistogram /> },
@@ -178,6 +225,18 @@ function App() {
         </section>
         <Card className="login-card">
           <form onSubmit={(event) => void login(event)}>
+            {languageSwitch}
+            {location.protocol === "http:" &&
+              !["localhost", "127.0.0.1", "[::1]"].includes(
+                location.hostname
+              ) && (
+                <Banner
+                  type="warning"
+                  description={t(
+                    "HTTP sends your token without encryption. Use HTTPS on shared networks."
+                  )}
+                />
+              )}
             <div className="login-heading">
               <h2>{t("Administration")}</h2>
               <p>
@@ -202,6 +261,8 @@ function App() {
               type="primary"
               theme="solid"
               htmlType="submit"
+              loading={signingIn}
+              disabled={signingIn || !draft.trim()}
               block
             >
               {t("Sign in")}
@@ -228,7 +289,7 @@ function App() {
           selectedKeys={[section]}
           onSelect={({ itemKey }) => {
             const next = sectionKeys.find((key) => key === itemKey);
-            if (next) setSection(next);
+            if (next) navigate(next);
           }}
           items={navItems}
           header={{
@@ -265,24 +326,24 @@ function App() {
             <Tag color="green" size="small" className="connection-tag">
               <span className="status-dot" /> {t("Connected")}
             </Tag>
-            <Button
-              theme="borderless"
-              className="language-switch"
-              onClick={() =>
-                setLanguage(language === "zh-CN" ? "en-US" : "zh-CN")
-              }
-            >
-              {language === "zh-CN" ? "EN" : "中文"}
-            </Button>
+            {languageSwitch}
             <Button
               theme="light"
               type="tertiary"
               loading={refreshing}
-              onClick={() => void manualRefresh()}
+              disabled={busy}
+              onClick={() => {
+                clearMessages();
+                void refresh();
+              }}
             >
               {t("Refresh")}
             </Button>
-            <Button theme="borderless" type="tertiary" onClick={logout}>
+            <Button
+              theme="borderless"
+              type="tertiary"
+              onClick={() => resetSession()}
+            >
               {t("Sign out")}
             </Button>
           </div>
@@ -303,6 +364,21 @@ function App() {
               </p>
             </div>
           </div>
+          {status?.version.quiesced === true && (
+            <Banner
+              type="warning"
+              className="page-banner"
+              description={maintenance}
+            />
+          )}
+          {warning && (
+            <Banner
+              type="warning"
+              className="page-banner"
+              description={[warning, ...(status?.errors ?? [])].join(" ")}
+              onClose={() => setWarning("")}
+            />
+          )}
           {error && (
             <Banner
               className="page-banner"
@@ -323,7 +399,7 @@ function App() {
               onClose={() => setNotice("")}
             />
           )}
-          {status && status.errors.length > 0 && (
+          {!warning && status && status.errors.length > 0 && (
             <Banner
               className="page-banner"
               fullMode={false}
@@ -356,7 +432,7 @@ function App() {
                 devices: status.devices?.filter((device) => !device.revocation)
                   .length,
               }}
-              onNavigate={setSection}
+              onNavigate={navigate}
             />
           )}
           {section === "Schedules" && status?.schedules && (
@@ -437,4 +513,24 @@ function Root() {
   );
 }
 
-createRoot(document.getElementById("root")!).render(<Root />);
+class ErrorBoundary extends React.Component<React.PropsWithChildren> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    return this.state.failed ? (
+      <main role="alert">
+        <p>无法加载管理台 / Administration unavailable</p>
+        <button onClick={() => location.reload()}>重新加载 / Reload</button>
+      </main>
+    ) : (
+      this.props.children
+    );
+  }
+}
+createRoot(document.getElementById("root")!).render(
+  <ErrorBoundary>
+    <Root />
+  </ErrorBoundary>
+);
