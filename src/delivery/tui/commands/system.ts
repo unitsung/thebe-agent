@@ -98,11 +98,18 @@ export async function handleSystemCommand(
           host.notice("bypassPermissions left off");
           return;
         }
-        agent.setPermissionMode(mode);
-        if (!(await persistSetting({ permissionMode: mode }))) return;
-        host.notice(
-          `permission mode: ${mode} — ${PERMISSION_MODE_SUMMARY[mode]}`
-        );
+        try {
+          await agent.updatePermissionMode(mode);
+          host.notice(
+            `permission mode: ${mode} — ${PERMISSION_MODE_SUMMARY[mode]}`
+          );
+        } catch (error) {
+          host.notice(
+            `permission mode was not saved: ${
+              error instanceof Error ? error.message : String(error)
+            }`
+          );
+        }
       };
       if (arg) {
         const chosen = parsePermissionMode(arg);
@@ -238,21 +245,17 @@ export async function handleSystemCommand(
     }
     case "settings": {
       const cfg = await loadThebeConfig();
+      const agentSettings = agent.getAgentSettings();
       await attachSettingsMenu(host.tui, host.editor, {
         theme: host.currentTheme,
         thinking: host.currentThinking,
         tuiMode: host.tui.mode,
         permissionMode: agent.permissionMode(),
-        sandboxEnabled: agent.getAgentSettings().sandboxEnabled,
-        autoCompact: cfg.autoCompact ?? true,
+        sandboxEnabled: agentSettings.sandboxEnabled,
+        autoCompact: agentSettings.autoCompact,
         autoSummary: agent.autoSummaryEnabled(),
         autoSummaryDelayMs: agent.autoSummaryDelayMs(),
-        steeringMode: cfg.steeringMode ?? "one-at-a-time",
-        followUpMode: cfg.followUpMode ?? "one-at-a-time",
         hideThinking: cfg.hideThinking ?? true,
-        quietStartup: cfg.quietStartup ?? false,
-        fullscreenExitOutput: cfg.fullscreenExitOutput ?? "transcript",
-        fullscreenScrollbar: cfg.fullscreenScrollbar ?? "auto",
         onSettingChange: async (id, value) => {
           if (id === "theme") {
             try {
@@ -286,11 +289,18 @@ export async function handleSystemCommand(
             ) {
               host.notice("bypassPermissions left off");
             } else {
-              agent.setPermissionMode(mode);
-              if (!(await persistSetting({ permissionMode: mode }))) return;
-              host.notice(
-                `permission mode: ${mode} — ${PERMISSION_MODE_SUMMARY[mode]}`
-              );
+              try {
+                await agent.updatePermissionMode(mode);
+                host.notice(
+                  `permission mode: ${mode} — ${PERMISSION_MODE_SUMMARY[mode]}`
+                );
+              } catch (error) {
+                host.notice(
+                  `permission mode was not saved: ${
+                    error instanceof Error ? error.message : String(error)
+                  }`
+                );
+              }
             }
           } else if (id === "sandboxEnabled") {
             const enabled = value === "true";
@@ -317,7 +327,16 @@ export async function handleSystemCommand(
             }
           } else if (id === "autoCompact") {
             const enabled = value === "true";
-            if (!(await persistSetting({ autoCompact: enabled }))) return;
+            try {
+              await agent.updateAgentSettings({ autoCompact: enabled });
+            } catch (error) {
+              host.notice(
+                `auto-compact was not saved: ${
+                  error instanceof Error ? error.message : String(error)
+                }`
+              );
+              return;
+            }
             if (agent && host.sessionId) {
               try {
                 await agent.setAutoCompactionEnabled(host.sessionId, enabled);
@@ -337,38 +356,35 @@ export async function handleSystemCommand(
             );
           } else if (id === "autoSummary") {
             const enabled = value === "true";
-            if (!(await persistSetting({ autoSummary: enabled }))) return;
-            await agent.setAutoSummaryEnabled(enabled);
+            try {
+              await agent.updateAgentSettings({ autoSummary: enabled });
+            } catch (error) {
+              host.notice(
+                `auto-summary was not saved: ${
+                  error instanceof Error ? error.message : String(error)
+                }`
+              );
+              return;
+            }
             host.notice(
               enabled ? "auto-summary enabled" : "auto-summary disabled"
             );
           } else if (id === "autoSummaryDelay") {
             const seconds = Number(value.replace(/s$/, ""));
             const delayMs = seconds * 1000;
-            if (!(await persistSetting({ autoSummaryDelayMs: delayMs })))
+            try {
+              await agent.updateAgentSettings({ autoSummaryDelayMs: delayMs });
+            } catch (error) {
+              host.notice(
+                `auto-summary delay was not saved: ${
+                  error instanceof Error ? error.message : String(error)
+                }`
+              );
               return;
-            await agent.setAutoSummaryDelayMs(delayMs);
+            }
             host.notice(`auto-summary delay set to ${seconds}s`);
-          } else if (id === "steeringMode") {
-            await persistSetting({
-              steeringMode: value as "one-at-a-time" | "all",
-            });
-          } else if (id === "followUpMode") {
-            await persistSetting({
-              followUpMode: value as "one-at-a-time" | "all",
-            });
           } else if (id === "hideThinking") {
             host.setHideThinking(value === "true");
-          } else if (id === "quietStartup") {
-            await persistSetting({ quietStartup: value === "true" });
-          } else if (id === "fullscreenExitOutput") {
-            await persistSetting({
-              fullscreenExitOutput: value as "transcript" | "resume-hint",
-            });
-          } else if (id === "fullscreenScrollbar") {
-            await persistSetting({
-              fullscreenScrollbar: value as "auto" | "always" | "hidden",
-            });
           }
         },
       });

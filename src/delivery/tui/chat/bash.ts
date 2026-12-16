@@ -51,8 +51,9 @@ export async function runChatBash(
         tui.requestRender();
       }
     );
-    bashComp.setComplete(exitCode, false);
-    return { exitCode, cancelled: false };
+    const cancelled = opts.signal.aborted;
+    bashComp.setComplete(exitCode, cancelled);
+    return { exitCode, cancelled };
   } catch (err: unknown) {
     if (opts.signal.aborted) {
       bashComp.setComplete(undefined, true);
