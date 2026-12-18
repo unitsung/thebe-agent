@@ -2,6 +2,7 @@ import { ProviderError } from "../../agent/capabilities/containers.ts";
 import type {
   DownloadItem,
   DownloadProvider,
+  DownloadWriteGuard,
 } from "../../agent/capabilities/pipeline.ts";
 import {
   DIRECT_ENGINE,
@@ -71,11 +72,12 @@ export function createDownloadHub(
   };
 
   /**
-   * Runs `act` once per engine on the ids that belong to it. An engine that fails does not stop the others,
-   * and the error says which engines did the work, so a half-done batch is never reported as plain failure.
+   * Native batches continue after a failure and report partial results. An approved
+   * control stops on the first unknown outcome, including on another engine.
    */
   const perEngine = async (
     ids: string[],
+    guard: DownloadWriteGuard | undefined,
     act: (engine: DownloadProvider, ids: string[]) => Promise<void> | undefined
   ) => {
     const groups = byEngine(ids, forId);
@@ -83,9 +85,11 @@ export function createDownloadHub(
     const done: string[] = [];
     for (const [engine, group] of groups) {
       try {
+        guard?.();
         await act(engine, group);
         done.push(engine.service);
       } catch (error) {
+        if (guard) throw error;
         failed.push(`${engine.service}: ${messageOf(error)}`);
       }
     }
@@ -166,21 +170,27 @@ export function createDownloadHub(
   /** Pause and resume differ only in the verb; a verb no engine has is not offered at all. */
   const control = (verb: "pause" | "resume") =>
     engines.some((engine) => engine[verb])
-      ? (ids: string[]) =>
+      ? (ids: string[], guard?: DownloadWriteGuard) =>
           perEngine(
             ids,
+            guard,
             (engine, group) =>
-              engine[verb]?.(group) ?? unsupported(engine, verb)
+              (guard ? engine[verb]?.(group, guard) : engine[verb]?.(group)) ??
+              unsupported(engine, verb)
           )
       : undefined;
   hub.pause = control("pause");
   hub.resume = control("resume");
   if (engines.some((engine) => engine.remove))
-    hub.remove = (ids, deleteFiles) =>
+    hub.remove = (ids, deleteFiles, guard) =>
       perEngine(
         ids,
+        guard,
         (engine, group) =>
-          engine.remove?.(group, deleteFiles) ?? unsupported(engine, "remove")
+          (guard
+            ? engine.remove?.(group, deleteFiles, guard)
+            : engine.remove?.(group, deleteFiles)) ??
+          unsupported(engine, "remove")
       );
   return hub;
 }

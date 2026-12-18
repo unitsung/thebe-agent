@@ -419,6 +419,10 @@ operators. Review in the App or use these operator endpoints.
 
 Core persists each decision before dispatch. It rechecks permission, reference,
 capability and live target, then verifies the result with an independent read.
+Approved controls recheck the connection and expiry before each provider write.
+A timeout stops later writes in the same control. qBittorrent can renew a session
+for a read, but never retries an approved write. An unrecognized task state
+cannot verify a change.
 Only a verified step releases dependents. Unrelated steps can still run.
 Each dispatched step records its idempotency key, timestamp and verification
 evidence. Plan status can be `partial`, `failed` or `unknown`. A lost response

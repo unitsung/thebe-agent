@@ -2,6 +2,11 @@ import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { writeFileAtomicSync } from "../../atomic-write.ts";
 import { z } from "zod";
+import {
+  DOWNLOAD_PHASES,
+  DOWNLOAD_BADGES,
+  DOWNLOAD_ENGINES,
+} from "../capabilities/pipeline.ts";
 const stepId = z.string().regex(/^[a-zA-Z][a-zA-Z0-9_-]{0,31}$/);
 const stepInput = z.strictObject({
   id: stepId,
@@ -30,8 +35,8 @@ const preparedStep = stepInput.extend({
   target: z.strictObject({
     name: z.string().max(256),
     instanceId: z.string().max(256),
-    phase: z.enum(["queued", "downloading", "paused", "error", "completed"]),
-    engine: z.enum(["qbittorrent", "aria2"]),
+    phase: z.enum(DOWNLOAD_PHASES),
+    engine: z.enum(DOWNLOAD_ENGINES),
     ref: z.string(),
   }),
   irreversible: z.boolean(),
@@ -54,20 +59,8 @@ const preparedStep = stepInput.extend({
     .strictObject({
       idempotencyKey: z.string(),
       verified: z.boolean(),
-      phase: z
-        .enum(["queued", "downloading", "paused", "error", "completed"])
-        .optional(),
-      badges: z
-        .array(
-          z.enum([
-            "no_progress",
-            "seeding",
-            "retrying",
-            "cancelling",
-            "cancelled",
-          ])
-        )
-        .optional(),
+      phase: z.enum(DOWNLOAD_PHASES).optional(),
+      badges: z.array(z.enum(DOWNLOAD_BADGES)).optional(),
       present: z.boolean().optional(),
       at: z.number(),
     })

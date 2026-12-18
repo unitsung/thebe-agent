@@ -116,6 +116,9 @@ export type DownloadListInput = {
   inspection?: true;
 };
 
+/** For approved writes, check the final provider read and recheck authority before each mutation. */
+export type DownloadWriteGuard = (items?: DownloadItem[]) => void;
+
 export interface DownloadProvider {
   readonly service: string;
   /** The active Agent target. An absent result means this engine is missing or needs a restart. */
@@ -138,11 +141,15 @@ export interface DownloadProvider {
   ): Promise<{ downloads: DownloadItem[]; unreachable: string[] }>;
   get(hash: string): Promise<DownloadItem | undefined>;
   /** Optional. Providers without it simply do not expose download_pause. */
-  pause?(hashes: string[]): Promise<void>;
+  pause?(hashes: string[], guard?: DownloadWriteGuard): Promise<void>;
   /** Optional. Providers without it simply do not expose download_resume. */
-  resume?(hashes: string[]): Promise<void>;
+  resume?(hashes: string[], guard?: DownloadWriteGuard): Promise<void>;
   /** Optional and irreversible. Removes the tasks; deleteFiles also removes downloaded data. */
-  remove?(hashes: string[], deleteFiles: boolean): Promise<void>;
+  remove?(
+    hashes: string[],
+    deleteFiles: boolean,
+    guard?: DownloadWriteGuard
+  ): Promise<void>;
 }
 
 export type FileEntry = {

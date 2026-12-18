@@ -1,8 +1,12 @@
-import type { DownloadProvider } from "../capabilities/pipeline.ts";
+import type {
+  DownloadProvider,
+  DownloadWriteGuard,
+} from "../capabilities/pipeline.ts";
 import { irreversibleReason } from "../security/irreversible.ts";
 import { hashParameters } from "../security/audit/audit-log.ts";
 import {
   DownloadReferenceError,
+  modelItem,
   type SessionDownloadReferences,
 } from "./download-references.ts";
 
@@ -149,16 +153,17 @@ export async function readDownloadOperation(
     };
   });
   const preview = { action, deleteFiles, irreversible, targets };
-  const identity = items.map((item) => [
-    item?.addedAt,
-    item?.contentPath,
-    item?.savePath,
-  ]);
+  const identity = items.map((item) => taskIdentity(item!));
   return {
     preview,
     ids: [...nativeIds],
+    identity,
     fingerprint: hashParameters({ preview, identity }),
   };
+}
+
+function taskIdentity(item: Task) {
+  return [item.addedAt, item.contentPath, item.savePath];
 }
 
 function verifiedChange(
@@ -189,12 +194,14 @@ export async function dispatchDownloadOperation(
   refs: SessionDownloadReferences,
   operation: DownloadOperation,
   approvedFingerprint: string,
-  parent?: AbortSignal
+  options: { signal?: AbortSignal; expired?: () => boolean } = {}
 ) {
   const { action, deleteFiles } = operation;
   const deadline = AbortSignal.timeout(60_000);
-  const signal = parent ? AbortSignal.any([parent, deadline]) : deadline;
-  const { fingerprint, ids, preview } = await readDownloadOperation(
+  const signal = options.signal
+    ? AbortSignal.any([options.signal, deadline])
+    : deadline;
+  const { fingerprint, ids, preview, identity } = await readDownloadOperation(
     refs,
     operation,
     signal
@@ -204,6 +211,37 @@ export async function dispatchDownloadOperation(
       "download_changed",
       "The approved download changed. Refresh with download_list."
     );
+  const guard: DownloadWriteGuard = (items = []) => {
+    if (signal.aborted)
+      throw new DownloadReferenceError("download_unavailable");
+    if (options.expired?.()) throw new DownloadReferenceError();
+    for (const ref of operation.refs) {
+      const binding = refs.resolve(ref);
+      if (
+        !binding ||
+        (binding.capabilities && !binding.capabilities.includes(operation.name))
+      )
+        throw new DownloadReferenceError();
+    }
+    for (const item of items) {
+      const index = ids.indexOf(item.id);
+      const target = preview.targets[index];
+      if (!target || target.engine !== item.engine)
+        throw new DownloadReferenceError();
+      const current = modelItem(item, target.ref);
+      if (
+        current.name !== target.name ||
+        current.phase !== target.phase ||
+        !current.capabilities.includes(operation.capability) ||
+        taskIdentity(current).some((value, i) => value !== identity[index]![i])
+      )
+        throw new DownloadControlError(
+          "download_changed",
+          "The approved download changed. Refresh with download_list."
+        );
+    }
+  };
+  guard();
   const result = {
     action,
     deleteFiles,
@@ -212,8 +250,8 @@ export async function dispatchDownloadOperation(
   try {
     await untilAbort(signal, () =>
       action === "delete"
-        ? provider.remove!(ids, deleteFiles!)
-        : provider[action]!(ids)
+        ? provider.remove!(ids, deleteFiles!, guard)
+        : provider[action]!(ids, guard)
     );
     const targets = await untilAbort(signal, () =>
       Promise.all(

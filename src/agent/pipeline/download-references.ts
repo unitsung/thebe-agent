@@ -51,7 +51,10 @@ function matches(
   );
 }
 
-function modelItem({ id, hash: _hash, ...item }: DownloadItem, ref: string) {
+export function modelItem(
+  { id, hash: _hash, ...item }: DownloadItem,
+  ref: string
+) {
   // Engines can repeat the native id in filenames or errors, or use it as the name.
   const nativeId = /^[0-9a-f]{16,64}$/i.test(id) ? new RegExp(id, "gi") : id;
   return {
