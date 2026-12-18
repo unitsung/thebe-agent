@@ -63,8 +63,15 @@ export class DockerEngineAdapter implements ContainerInfoProvider {
     this.now = options.now ?? (() => Date.now());
   }
 
-  async listContainers(): Promise<ContainerSummary[]> {
+  async listContainers(options?: {
+    inspection: true;
+  }): Promise<ContainerSummary[]> {
     const rows = await this.requestJson(`/containers/json?all=true`);
+    if (options?.inspection && !Array.isArray(rows))
+      throw new ProviderError(
+        "UNKNOWN",
+        "Docker returned an invalid container list"
+      );
     if (!Array.isArray(rows)) return [];
     return rows.map(mapSummary);
   }

@@ -81,7 +81,9 @@ export class ArcaneAdapter implements ContainerInfoProvider {
     this.apiStyle = options.apiStyle;
   }
 
-  async listContainers(): Promise<ContainerSummary[]> {
+  async listContainers(options?: {
+    inspection: true;
+  }): Promise<ContainerSummary[]> {
     const style = await this.style();
     const all: ContainerSummary[] = [];
     let start = 0;
@@ -89,11 +91,25 @@ export class ArcaneAdapter implements ContainerInfoProvider {
       const body = await this.requestJson(
         `${environmentPath(style, this.environmentId)}/containers?limit=${this.pageSize}&start=${start}&order=asc`
       );
+      if (options?.inspection && !Array.isArray(body.data))
+        throw new ProviderError(
+          "UNKNOWN",
+          "Arcane returned an invalid container list"
+        );
       const rows = asArray(body.data).map(mapSummary);
       all.push(...rows);
-      const total =
-        numberField(asObject(body.pagination), "totalItems") || all.length;
+      const pagination = asObject(body.pagination);
+      const total = numberField(pagination, "totalItems") || all.length;
       start += rows.length;
+      if (options?.inspection) {
+        if (start >= total && pagination.hasNextPage !== true) return all;
+        if (!rows.length)
+          throw new ProviderError(
+            "UNKNOWN",
+            "Arcane returned an incomplete container list"
+          );
+        continue;
+      }
       if (rows.length === 0 || start >= total || rows.length < this.pageSize) {
         return all;
       }

@@ -1,6 +1,7 @@
 import type { createPolicyEngine } from "../security/policy/policy-engine.ts";
 import {
   type ContainerInfoProvider,
+  CONTAINER_FILTERS,
   CONTAINER_TOOL_DESCRIPTIONS,
   CONTAINER_TOOL_NAMES,
   CONTAINER_TOOL_SCHEMAS,
@@ -10,10 +11,14 @@ import type {
   NormalizedEvent,
 } from "../runtime/interface.ts";
 import {
+  asObject,
   createToolLayer,
   skippedResearch,
   type ResearchBudget,
+  textResult,
 } from "./tool-support.ts";
+import { containerPage, inspectContainers } from "../inspections/containers.ts";
+import { inspectionQuery } from "../inspections/page.ts";
 import {
   CORE_EVENT_TOOLS,
   DIAGNOSE_FROM_EVENTS_TOOL,
@@ -34,6 +39,7 @@ export function createContainerTools(
   options: {
     policy: Policy;
     callerId: string;
+    modelResultLimit?: number;
   }
 ): CustomToolDefinition[] {
   const layer = createToolLayer(provider);
@@ -41,22 +47,27 @@ export function createContainerTools(
   const run =
     (name: (typeof CONTAINER_TOOL_NAMES)[number]) =>
     async (_toolCallId: string, params: unknown) => {
-      const args = (params ?? {}) as { id?: string; tail?: number };
+      const args = asObject(params);
       const decision = options.policy.allow(name, options.callerId);
       if (!decision.ok) {
         throw new Error(decision.reason);
       }
-      try {
-        const result = await layer.invoke(name, args);
-        const text = JSON.stringify(result);
-        return {
-          content: [{ type: "text" as const, text }],
-          details: {},
-        };
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        throw new Error(message);
+      if (
+        name === "container_list" &&
+        ["view", "filter", "limit", "offset"].some(
+          (key) => args[key] !== undefined
+        )
+      ) {
+        const query = inspectionQuery(args, CONTAINER_FILTERS);
+        const source = inspectContainers(
+          await provider.listContainers({ inspection: true }),
+          query.filter
+        );
+        return textResult(
+          containerPage(source, query, options.modelResultLimit)
+        );
       }
+      return textResult(await layer.invoke(name, args));
     };
 
   return [
