@@ -7,7 +7,7 @@
 Run it on a NAS, a mini PC, a Raspberry Pi, or a cloud server. Use it three ways:
 
 - **As an MCP server** for the agent you already use. Clients can call the HTTP `/mcp` endpoint with a scoped token or spawn the dedicated `thebe-mcp` stdio binary.
-- **As a terminal agent.** Thebe Agent runs [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) through the `AgentRuntime` seam by default, so `thebe` gives you a TUI and a one-shot CLI that can read files, edit files, and run commands in a workspace you choose. Set `THEBE_RUNTIME=pi` to use the compatible embedded [pi-coding-agent](https://www.npmjs.com/package/@earendil-works/pi-coding-agent) backend.
+- **As a terminal agent.** The TUI and CLI use embedded [Pi](https://www.npmjs.com/package/@earendil-works/pi-coding-agent) by default to read files, edit files and run commands in your workspace. Set `THEBE_RUNTIME=dsh` to opt into experimental [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness).
 - **Through its HTTP API.** Sessions, Tickets (durable execution & background work), schedules, an activity feed, SSE approval events (`/v1/approval-events`), approvals, and the audit log, documented in OpenAPI at `/docs`.
 
 The name comes from Thebe, a moon of Jupiter (Jupiter XIV), pronounced /ˈθiːbi/.
@@ -51,7 +51,7 @@ cp .env.example .env
 THEBE_WORKSPACE_DIR=/srv/thebe-workspace npm start
 ```
 
-Thebe Agent does not ship a model. The default DeepSeek Harness runtime uses `DEEPSEEK_API_KEY` and `deepseek-official` models; the Pi compatibility runtime (`THEBE_RUNTIME=pi`) can sign in to its wider provider catalog from the terminal UI (`/settings`) or through `GET /v1/provider`. Connect services with the [configuration guide](docs/configuration.en.md).
+Thebe Agent does not ship a model. With Pi you can configure providers from the terminal UI (`/settings`) or through `GET /v1/provider`. Connect services with the [configuration guide](docs/configuration.en.md).
 
 ## Using Thebe Agent
 
@@ -81,7 +81,7 @@ In your MCP host, set `args` to the absolute path of the built script and `THEBE
 }
 ```
 
-The host runs `node /absolute/path/to/thebe-agent/dist/mcp-stdio.js` directly. You can leave Core's public HTTP server stopped. The default DSH runtime starts an internal HTTP bridge on `127.0.0.1`.
+The host runs `node /absolute/path/to/thebe-agent/dist/mcp-stdio.js` directly. You can leave Core's public HTTP server stopped. The experimental DSH runtime starts an internal HTTP bridge on `127.0.0.1`.
 
 The stdio server reads newline-delimited JSON-RPC on stdin, writes protocol messages to stdout and logs to stderr. It shares tool visibility, write permissions, irreversible action checks, auditing and shutdown behavior with `/mcp`.
 

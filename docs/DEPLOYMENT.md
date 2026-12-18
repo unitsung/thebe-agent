@@ -146,7 +146,7 @@ enable it by default. This never pushes.
 | ---------------------------------------------------------------------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `NODE_ENV=production`                                                              | yes                      | Enables the production token check and hardens defaults                                                                                                                                                             |
 | `THEBE_TOKEN`                                                                      | no                       | Shared secret; clients send it as `X-Thebe-Token` or `Authorization: Bearer`. Generated and persisted on first start when unset, then printed once                                                                  |
-| `THEBE_RUNTIME`                                                                    | no (`dsh`)               | `dsh` runs DeepSeek Harness through the official SDK profile. `pi` selects the Pi compatibility runtime. Any other value fails startup.                                                                             |
+| `THEBE_RUNTIME`                                                                    | no (`pi`)                | Pi is the default. Set `dsh` to opt into experimental DeepSeek Harness. Any other value fails startup.                                                                                                              |
 | `DEEPSEEK_API_KEY` / `THEBE_DSH_PROVIDER` / `THEBE_DSH_MODEL`                      | DSH model use            | DSH credential, provider route, and initial model. Defaults are `deepseek-official` and `deepseek-flash`.                                                                                                           |
 | `THEBE_HOST`                                                                       | container: `0.0.0.0`     | Bind address; default `127.0.0.1`                                                                                                                                                                                   |
 | `THEBE_MCP_PORT` / `THEBE_MCP_HOST`                                                | no (off)                 | A second listener for `/mcp` and, when OAuth is enabled, its public protocol endpoints (`/v1`, `/openapi.json`, `/docs` answer `404`). Expose this one, not `THEBE_PORT`; `THEBE_MCP_HOST` defaults to `THEBE_HOST` |
@@ -551,7 +551,7 @@ container is the supported release boundary:
   runtime can still see both mounts, so `/data` confidentiality depends on the
   container, OS account, approvals and the runtime sandbox.
 - Leave `THEBE_SANDBOX` unset in the container. Core sees `/.dockerenv` or
-  `/run/.containerenv` and does not start a second sandbox. The Pi compatibility
+  `/run/.containerenv` and does not start a second sandbox. The Pi
   runtime uses `@anthropic-ai/sandbox-runtime` by default on a host. DSH owns a
   file-only host sandbox and remains approval-gated, but the current DSH SDK
   adapter has no Core-equivalent network allowlist. See

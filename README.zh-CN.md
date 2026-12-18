@@ -7,7 +7,7 @@
 可以跑在 NAS、迷你主机、树莓派或云服务器上。有三种用法：
 
 - **作为 MCP 服务器**，给你已经在用的 Agent 使用。MCP 客户端既可以带 scoped token 调用 HTTP `/mcp` 端点，也可以直接 spawn 独立的 `thebe-mcp` stdio 入口。
-- **作为终端 Agent。** Thebe Agent 默认通过 `AgentRuntime` 接缝运行 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)，`thebe` 提供 TUI 和一次性 CLI，可以在你指定的工作区里读文件、改文件、执行命令。设置 `THEBE_RUNTIME=pi` 可继续使用兼容的内嵌 [pi-coding-agent](https://www.npmjs.com/package/@earendil-works/pi-coding-agent) 后端。
+- **作为终端 Agent。** TUI 和 CLI 默认使用内嵌的 [Pi](https://www.npmjs.com/package/@earendil-works/pi-coding-agent)，可在指定工作区读写文件、执行命令。手动设置 `THEBE_RUNTIME=dsh` 可启用实验性的 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)。
 - **通过 HTTP API。** 会话、工单（Tickets，承载持久化执行与后台任务）、定时任务、活动流、SSE 审批事件流（`/v1/approval-events`）、审批与审计日志，OpenAPI 文档在 `/docs`。
 
 名字来自木星的卫星 Thebe（木卫十四），读作 /ˈθiːbi/。
@@ -51,7 +51,7 @@ cp .env.example .env
 THEBE_WORKSPACE_DIR=/srv/thebe-workspace npm start
 ```
 
-Thebe Agent 不自带模型。默认 DeepSeek Harness 运行时使用 `DEEPSEEK_API_KEY` 和 `deepseek-official` 模型；Pi 兼容运行时（`THEBE_RUNTIME=pi`）可在终端界面里用 `/settings` 或通过 `GET /v1/provider` 接入更多模型服务商。然后按[配置指南](docs/configuration.md)连接你的服务。
+Thebe Agent 不自带模型。默认使用 Pi，可在终端界面里用 `/settings` 或通过 `GET /v1/provider` 接入更多模型服务商。然后按[配置指南](docs/configuration.md)连接你的服务。
 
 ## 使用方式
 
@@ -81,7 +81,7 @@ npm run build
 }
 ```
 
-客户端直接运行 `node /absolute/path/to/thebe-agent/dist/mcp-stdio.js`，无需启动 Core 对外提供的 HTTP 服务。默认的 DSH 运行时会在 `127.0.0.1` 启动内部 HTTP 桥接服务。
+客户端直接运行 `node /absolute/path/to/thebe-agent/dist/mcp-stdio.js`，无需启动 Core 对外提供的 HTTP 服务。手动启用的 DSH 运行时会在 `127.0.0.1` 启动内部 HTTP 桥接服务。
 
 stdio 服务器从 stdin 逐行读取 JSON-RPC，向 stdout 写入协议消息，向 stderr 写入日志。它与 `/mcp` 共用工具可见性、写权限、不可逆操作检查、审计和停机流程。
 

@@ -4815,7 +4815,7 @@ export function createOpenApiDocument(version: string): OpenApiDocument {
             sandboxEnabled: {
               type: "boolean",
               description:
-                "Pi compatibility runtime preference for its host OS sandbox. The default DSH runtime owns a separate file-sandbox policy. False inside a container, when THEBE_SANDBOX=off, or when turned off here.",
+                "Pi runtime preference for its host OS sandbox. The experimental DSH runtime owns a separate file-sandbox policy. False inside a container, when THEBE_SANDBOX=off, or when turned off here.",
             },
             sandboxAllowedDomains: {
               type: "array",
