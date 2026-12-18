@@ -92,10 +92,51 @@ function conversations(
       value: JSON.parse(result.text.split("\n").slice(1, -1).join("\n")),
     };
   }
-  return { agent, call };
+  return { agent, call, fake };
 }
 
 describe("download references in a conversation", () => {
+  it("scopes an App target to the receiving session and rechecks the status capability after lookup", async () => {
+    const task = torrent(12);
+    const binding = { instanceId: "ins_a", connectionRevision: "rev_a" };
+    let capabilities = ["download_status"];
+    const get = vi.fn(async () => task);
+    const { agent, call, fake } = conversations(
+      downloads({
+        get,
+        connection: () => ({ ...binding, capabilities }),
+      })
+    );
+    fake.queueTurns([{ kind: "text", text: "No progress" }]);
+    const context = {
+      download: { ...binding, engine: task.engine, nativeId: task.id },
+    };
+    const { thebeSessionId } = await agent.prompt("What happened?", {
+      context,
+    });
+    const prompt = (await agent.loadMessages(thebeSessionId)).find(
+      (row) => row.role === "user"
+    )?.text;
+    const ref = prompt?.match(/dl_[a-f0-9]{32}/)?.[0];
+    expect(ref).toBeDefined();
+    const another = await agent.createSession();
+    expect(
+      (await call("download_status", { ref }, another.thebeSessionId)).isError
+    ).toBe(true);
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(
+      (await call("download_status", { ref }, thebeSessionId)).value
+    ).toMatchObject({ ref, phase: "downloading" });
+    get.mockImplementationOnce(async () => {
+      capabilities = [];
+      return task;
+    });
+    fake.queueTurns([{ kind: "text", text: "Unexpected" }]);
+    await expect(
+      agent.prompt("Again", { context, thebeSessionId })
+    ).rejects.toMatchObject({ code: "download_unconfirmed" });
+  });
+
   it("closes the sessionless invocation path to native download IDs", async () => {
     const gid = "0123456789abcdef";
     const provider = downloads({

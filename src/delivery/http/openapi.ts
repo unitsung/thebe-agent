@@ -1996,6 +1996,7 @@ const operations: Operation[] = [
     tag: "prompt",
     parameters: [idParameter()],
     requestBody: { required: true },
+    requestSchema: "SessionPromptRequest",
   },
   {
     method: "post",
@@ -2613,11 +2614,58 @@ export function createOpenApiDocument(version: string): OpenApiDocument {
             },
           },
         },
+        PromptContext: {
+          type: "object",
+          description:
+            "One selected App target. Only available for prompt mode.",
+          required: ["download"],
+          additionalProperties: false,
+          properties: {
+            download: {
+              type: "object",
+              additionalProperties: false,
+              required: [
+                "instanceId",
+                "connectionRevision",
+                "engine",
+                "nativeId",
+              ],
+              properties: {
+                instanceId: { type: "string", maxLength: 128 },
+                connectionRevision: { type: "string", maxLength: 128 },
+                engine: { type: "string", enum: ["qbittorrent", "aria2"] },
+                nativeId: {
+                  type: "string",
+                  description:
+                    "Hex torrent hash (40 or 64 digits) or aria2 gid (16).",
+                },
+                errorCode: {
+                  type: "string",
+                  description:
+                    "no_progress, error, missing_files for qBittorrent, or a 1–3 digit aria2 code.",
+                },
+              },
+            },
+          },
+        },
+        SessionPromptRequest: {
+          type: "object",
+          properties: {
+            context: { $ref: "#/components/schemas/PromptContext" },
+            text: { type: "string" },
+            mode: { type: "string", enum: ["prompt", "steer", "followUp"] },
+            files: {
+              type: "array",
+              items: { type: "object", additionalProperties: true },
+            },
+          },
+        },
         MainSessionPromptRequest: {
           type: "object",
           description:
             "The main Session accepts the same text, file attachments and prompt modes as a normal Session; its id cannot be overridden. Model and thinking selections are applied before the prompt.",
           properties: {
+            context: { $ref: "#/components/schemas/PromptContext" },
             text: { type: "string" },
             mode: {
               type: "string",
@@ -4761,6 +4809,10 @@ export function createOpenApiDocument(version: string): OpenApiDocument {
               ],
             },
             checkedAt: { type: "string", format: "date-time", nullable: true },
+            promptContexts: {
+              type: "array",
+              items: { type: "string", enum: ["download"] },
+            },
             capabilities: {
               type: "array",
               items: { type: "string" },

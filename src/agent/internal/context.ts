@@ -1,4 +1,8 @@
 import {
+  isPromptContext,
+  promptEvidence,
+} from "../conversations/prompt-context.ts";
+import {
   isUnattended,
   mandateAllows,
   mandateRefusal,
@@ -1163,6 +1167,12 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
   ): Promise<ThebePromptResult> {
     checkNotQuiesced();
     const mode = promptOptions.mode ?? "prompt";
+    const { context } = promptOptions;
+    if (
+      context !== undefined &&
+      (mode !== "prompt" || !isPromptContext(context))
+    )
+      throw httpError(400, "Invalid prompt context.", "invalid_body");
     const lockId = promptOptions.thebeSessionId;
     const sessionRunning = () =>
       httpError(
@@ -1199,6 +1209,9 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
         await opened.session.reloadResources?.();
         resourcesNeedingReload.delete(sid);
       }
+      const evidence = context
+        ? await promptEvidence(context, downloadReferences?.(sid))
+        : undefined;
       // This run's events come from this session's own log. The shared `lastEvents` buffer is
       // kept for the control-plane view, but a prompt result built from it picked up whatever
       // another session emitted in the meantime.
@@ -1279,7 +1292,10 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
       try {
         if (mode === "steer") await opened.session.steer(body.text);
         else if (mode === "followUp") await opened.session.followUp(body.text);
-        else await opened.session.prompt(body);
+        else
+          await opened.session.prompt(
+            evidence ? { ...body, text: body.text + "\n\n" + evidence } : body
+          );
         if (mode === "prompt") autoSummary.schedule(sid);
         return promptResult(opened.session, runEvents, sid);
       } catch (error) {

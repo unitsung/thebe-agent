@@ -38,6 +38,7 @@ export async function handleMainSessionRoutes(
       if (blocked) return blocked;
       const parsed = await readPromptBody(request, {
         runtimeSelection: true,
+        allowContext: true,
       });
       if (!parsed.ok) return promptBodyError(parsed);
       const result = await agent.askMainSession(
@@ -45,6 +46,7 @@ export async function handleMainSessionRoutes(
         {
           mode: parsed.mode,
           listingCards: acceptsListingCards(request),
+          context: parsed.context,
           model: parsed.model,
           thinking: parsed.thinking,
         }
