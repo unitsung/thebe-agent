@@ -1443,6 +1443,17 @@ const operations: Operation[] = [
   },
   {
     method: "get",
+    path: "/v1/instances",
+    summary:
+      "List configured service instances, connection status and Agent capabilities",
+    tag: "settings",
+    responseSchema: "ServiceInstanceList",
+    extraStatuses: [
+      { status: 503, description: "Service directory unavailable" },
+    ],
+  },
+  {
+    method: "get",
     path: "/v1/machines/services",
     summary: "List configured services and their last check",
     tag: "settings",
@@ -4693,6 +4704,68 @@ export function createOpenApiDocument(version: string): OpenApiDocument {
             username: { type: "string" },
             hasToken: { type: "boolean" },
             hasPassword: { type: "boolean" },
+          },
+        },
+        ServiceInstance: {
+          type: "object",
+          required: [
+            "instanceId",
+            "connectionRevision",
+            "displayName",
+            "serviceType",
+            "machine",
+            "source",
+            "status",
+            "checkedAt",
+            "capabilities",
+          ],
+          properties: {
+            instanceId: {
+              type: "string",
+              description:
+                "Stable identifier scoped to this Core installation.",
+            },
+            connectionRevision: {
+              type: "string",
+              description:
+                "Opaque equality token for the current connection and credentials.",
+            },
+            displayName: { type: "string" },
+            serviceType: {
+              type: "string",
+              description:
+                "Provider type such as qbittorrent, aria2, emby, webdav, mcp or openapi.",
+            },
+            machine: { type: "string", nullable: true },
+            source: { type: "string", enum: ["config", "env", "unknown"] },
+            status: {
+              type: "string",
+              enum: [
+                "unknown",
+                "online",
+                "offline",
+                "unauthorized",
+                "error",
+                "disabled",
+              ],
+            },
+            checkedAt: { type: "string", format: "date-time", nullable: true },
+            capabilities: {
+              type: "array",
+              items: { type: "string" },
+              description:
+                "Supported Agent capabilities. Permission checks still apply.",
+            },
+          },
+        },
+        ServiceInstanceList: {
+          type: "object",
+          required: ["instances"],
+          properties: {
+            instances: {
+              type: "array",
+              items: { $ref: "#/components/schemas/ServiceInstance" },
+            },
           },
         },
         MachineService: {
