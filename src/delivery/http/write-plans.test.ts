@@ -16,11 +16,15 @@ function deferred() {
   return { promise, resolve };
 }
 
-async function setup(dir?: string) {
+async function setup(
+  dir?: string,
+  engine: "qbittorrent" | "aria2" = "qbittorrent"
+) {
   let time = Date.now();
   const tasks = [1, 2, 3].map((i) =>
     downloadItem({
-      hash: String(i).repeat(40),
+      engine,
+      hash: String(i).repeat(engine === "aria2" ? 16 : 40),
       name: "Movie " + i + " password=private value",
       state: "downloading",
       progress: 0.2,
@@ -50,7 +54,7 @@ async function setup(dir?: string) {
       },
       pipeline: {
         downloads: {
-          service: "qbittorrent",
+          service: engine,
           list: async () => tasks,
           get,
           pause,
@@ -491,5 +495,26 @@ describe("one-shot write plans", () => {
       (await call("phone", path + "/resolve", { response: "deny", digest }))
         .status
     ).toBe(200);
+  });
+  it("refuses unfinished aria2 removal even without a file deletion flag and rechecks a stopped entry before dispatch", async () => {
+    const { submit, list, tasks, remove, request } = await setup(
+      undefined,
+      "aria2"
+    );
+    expect((await submit()).isError).toBe(true);
+    expect(await list()).toEqual([]);
+    const target = tasks[1]!;
+    target.phase = "completed";
+    target.capabilities = ["remove"];
+    await submit();
+    const [{ id, digest }] = await list();
+    target.phase = "downloading";
+    target.capabilities = ["remove", "remove_with_files", "pause"];
+    const response = await request("/" + id + "/resolve", {
+      digest,
+      response: "allow",
+    });
+    expect(await response.json()).toMatchObject({ status: "partial" });
+    expect(remove).not.toHaveBeenCalled();
   });
 });

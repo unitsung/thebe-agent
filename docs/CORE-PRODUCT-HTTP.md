@@ -394,7 +394,8 @@ steps, each with its own session-issued download reference. For example,
 
 Each target may appear once. Use real references from `download_list`.
 Only `download_pause`, `download_resume` and queue-only `download_delete`
-with explicit `deleteFiles:false` are supported. A queue read cannot verify
+with explicit `deleteFiles:false` are supported. Unfinished aria2 tasks cannot
+be removed in a plan because a stop hook can delete files. A queue read cannot verify
 file removal. Container restarts and library scans retain their own workflows.
 Read-only, unattended, Main Session, subagent and direct MCP invocations
 cannot issue plans. The submission does a live dry run and returns
@@ -864,6 +865,8 @@ five-minute `ref` or `refs`. A pause, resume or deletion appears under `GET /v1/
 after a live target check. Only a fresh decision can authorize one dispatch, including in
 full-access mode. The approval lists the instance, engine, task name, phase and reference.
 `deleteFiles: true` carries a high-risk warning and requires `remove_with_files`.
+Core rejects `deleteFiles: false` for an unfinished aria2 task. Stopping one
+can run the operator's cleanup script even without an explicit deletion flag.
 Core logs the decision under `runtime.approval_resolved` and the outcome under the tool
 name in `GET /v1/audit`. The result links to an `operation_receipt` Artifact. A queue read
 can confirm task removal only. Check files separately. A timeout or failed read-back

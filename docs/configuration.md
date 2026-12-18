@@ -220,7 +220,8 @@ Core 会话中的 `download_list` 会给每条任务返回唯一的 `ref`，同�
 当前能力。暂停、恢复保留任务和文件。Core 自动识别 qBittorrent 版本，5 使用 `stop`/`start`，
 4.x 使用 `pause`/`resume`。
 
-删除必须明确指定布尔值 `deleteFiles`。`false` 只移除任务并保留下载文件。`true` 请求不可撤销的
+删除必须明确指定布尔值 `deleteFiles`。`false` 只请求移除队列记录。停止未完成的 aria2 任务可能触发
+清理脚本删除文件，因此 Core 拒绝以 `false` 移除此类任务。`true` 请求不可撤销的
 文件删除，仅对具有 `remove_with_files` 能力的任务开放。队列回读只能验证移除任务，需另行核对磁盘。
 
 可用 `idempotencyKey` 标记同一会话中的一次操作。省略时按动作、引用和删除选项识别重复请求。

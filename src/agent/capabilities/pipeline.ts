@@ -306,7 +306,7 @@ const downloadControl = (remove = false) => ({
           deleteFiles: {
             type: "boolean",
             description:
-              "Required. false keeps files. true irreversibly requests disk deletion and requires remove_with_files.",
+              "Required. false requests queue removal only and cannot stop an unfinished aria2 task. true irreversibly requests disk deletion and requires remove_with_files.",
           },
         }
       : {}),
