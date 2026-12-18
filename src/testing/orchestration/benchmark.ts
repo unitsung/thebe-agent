@@ -5,7 +5,6 @@ import {
   type LiveSample,
   type ScriptedTurn,
 } from "../../adapters/pi/benchmark.ts";
-import { runPtc } from "./ptc.ts";
 import { fixture, scenarios, type Scenario } from "./fixtures.ts";
 import { grade } from "./grade.ts";
 
@@ -55,17 +54,16 @@ function reply(sources: Source[], observations: string[]): ScriptedTurn {
   );
 }
 
-export const runtimes = ["direct", "codemode", "dsh-ptc"] as const;
+const runtimes = ["direct", "codemode"] as const;
 type Runtime = (typeof runtimes)[number];
 
-function batchTool(
-  runtime: Exclude<Runtime, "direct">,
+function codemodeTool(
   inventory: Source[],
   tools: BenchmarkTool[],
   signal: AbortSignal
 ): BenchmarkTool {
   return {
-    name: runtime,
+    name: "codemode",
     description:
       "Run a read-only program to collect status evidence from all pages of the selected sources.",
     parameters: {
@@ -105,9 +103,7 @@ function batchTool(
         }
         return JSON.stringify(pages);
       `;
-      return runtime === "codemode"
-        ? runCodemode(program, tools, signal)
-        : runPtc(program, tools, signal);
+      return runCodemode(program, tools, signal);
     },
   };
 }
@@ -200,9 +196,7 @@ export async function runSample({
     exhaust,
     live,
     tools:
-      runtime === "direct"
-        ? tools
-        : [batchTool(runtime, inventory, tools, signal)],
+      runtime === "direct" ? tools : [codemodeTool(inventory, tools, signal)],
     reply:
       scriptedReply ??
       ((observations) =>
