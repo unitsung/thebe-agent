@@ -16,6 +16,7 @@ import {
   type ServiceAPIProvider,
 } from "../capabilities/service-api.ts";
 import { NAVIDROME_WRITE_TOOL_NAMES } from "../capabilities/navidrome.ts";
+import { PIPELINE_TOOL_NAMES } from "../capabilities/pipeline.ts";
 import { hashParameters } from "../../agent/security/audit/audit-log.ts";
 import { DEFAULT_MCP_APPROVAL_TTL_MS } from "./mcp-approvals.ts";
 import type {
@@ -197,6 +198,13 @@ export function createControlApi(
     }
     if (name === CONTAINER_RESTART_ACTION_ID) {
       throw httpError(403, RESTART_REQUIRES_ON_DEVICE_APPROVAL);
+    }
+    // Control-plane invocations have no conversation to own references or approve writes.
+    if (
+      name.startsWith("download_") &&
+      (PIPELINE_TOOL_NAMES as readonly string[]).includes(name)
+    ) {
+      throw httpError(403, `${name} requires an agent conversation`);
     }
     if (
       (NAVIDROME_WRITE_TOOL_NAMES as readonly string[]).includes(name) ||

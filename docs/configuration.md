@@ -206,6 +206,11 @@ export THEBE_OPENLIST_TOKEN=your-openlist-token
 # magnets and .torrent links go to qBittorrent, other links to aria2, unless download_add names an engine.
 ```
 
+Core 会话中的 `download_list` 会给每条任务返回唯一的 `ref`，同名任务也能区分。在同一会话中将
+`ref` 原样传给 `download_status` 即可查询进度。引用在五分钟后、Core 重启或连接变更时失效。
+收到 `download_ref_invalid` 后重新调用 `download_list`。修改下载器连接配置后，请先重启 Core
+加载新连接。直连 `/v1/downloads` 接口和采集任务仍使用下载器原生 ID。
+
 `download_pause` / `download_resume` 按 `hashes`（1–20 个下载 id：种子 info-hash，配了 aria2 时也可以是 aria2 的 id；没有"全部暂停"）暂停或恢复
 下载，不删除任务和文件，需要审批。qBittorrent 5 使用 `stop`/`start`，4.x 使用 `pause`/`resume`，
 Core 自动识别版本。未知 hash 会被拒绝，不会静默成功（qBittorrent 自身会忽略未知 hash）。下载器若不

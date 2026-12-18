@@ -353,13 +353,14 @@ export const PIPELINE_TOOL_SCHEMAS: Record<
   download_status: {
     type: "object",
     properties: {
-      hash: {
+      ref: {
         type: "string",
         description:
-          "Download id from download_list: a torrent info-hash or an aria2 id.",
+          "Copy the exact ref returned by download_list in this conversation.",
       },
     },
-    required: ["hash"],
+    required: ["ref"],
+    additionalProperties: false,
   },
   files_list: {
     type: "object",
@@ -516,9 +517,9 @@ export const PIPELINE_TOOL_DESCRIPTIONS: Record<PipelineToolName, string> = {
   download_resume:
     "Resume the named paused downloads. Requires approval. A finished download resumes as seeding. Afterwards confirm with download_status.",
   download_list:
-    "List downloads from every configured engine (qBittorrent, aria2). Each has an engine, an id, a phase (queued, downloading, paused, error, completed), badges, progress and the actions its capabilities allow. An engine that did not answer is named in unreachable. Read-only.",
+    "List downloads from every configured engine (qBittorrent, aria2). Each has a short-lived ref for download_status, an engine, a phase (queued, downloading, paused, error, completed), badges, progress and capabilities. Engines that did not answer appear in unreachable. Read-only.",
   download_status:
-    "Get one download by id (torrent info-hash or aria2 id): phase, progress, save path and content path. Read-only.",
+    "Read one download's current phase, progress, save path and content path using its ref. Refresh expired references with download_list.",
   files_list:
     "List a directory in the file manager (OpenList). Read-only. Use it to inspect a share or the library folder before copying.",
   files_mkdir: "Create a directory in the file manager. Requires approval.",

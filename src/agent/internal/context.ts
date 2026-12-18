@@ -64,6 +64,7 @@ import {
   type PlacementContext,
 } from "../pipeline/job-runner.ts";
 import { createFileJobStore } from "../pipeline/job-store.ts";
+import { createDownloadReferences } from "../pipeline/download-references.ts";
 import {
   createPipelineAdvancer,
   DEFAULT_INTERVAL_MS as PIPELINE_ADVANCE_INTERVAL_MS,
@@ -413,6 +414,9 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
   // One durable job set shared by the pipeline tools and the background
   // advancer, so a job keeps moving after the app session that started it stops.
   const pipelineProviders = options.pipeline;
+  const downloadReferences = pipelineProviders?.downloads
+    ? createDownloadReferences(pipelineProviders.downloads, now)
+    : undefined;
   const pipelineBook =
     pipelineProviders && canRunPipelineJobs(pipelineProviders)
       ? createJobBook(
@@ -948,6 +952,8 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
         ...createPipelineTools(options.pipeline, {
           policy: toolPolicy,
           callerId: toolCallerId,
+          downloadReferences:
+            scopeId !== undefined ? downloadReferences?.(scopeId) : undefined,
           book: pipelineBook,
           placementContext: permissionScopeId
             ? () => pipelinePlacementLookup?.(permissionScopeId)
@@ -1004,7 +1010,7 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
   }
 
   function sessionOptions(
-    explicitSessionId?: string,
+    explicitSessionId: string,
     sessionBuiltinTools?: readonly string[],
     sessionModel?: RuntimeModelRef,
     permissionSessionId = explicitSessionId,
@@ -1014,9 +1020,7 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
     sessionStop?: () => void | Promise<void>,
     forceTools = false
   ) {
-    const decoration = explicitSessionId
-      ? decorateSessionOptions?.(explicitSessionId)
-      : undefined;
+    const decoration = decorateSessionOptions?.(explicitSessionId);
     if (decoration) {
       policy.registerTools(decoration.customTools.map((tool) => tool.name));
     }
@@ -1044,9 +1048,14 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
         .filter((tool) => tool.requiresApproval)
         .map((tool) => tool.name),
     ];
-    // Resolved live: a session opened without an explicit id uses the active one.
-    const fullAccessScopeId = () =>
-      explicitSessionId ?? getActive()?.meta.thebeSessionId;
+    const sessionId = () => explicitSessionId;
+    const onEvent = (event: NormalizedEvent) =>
+      eventLog.appendEvent(eventSessionId, event);
+    const onStop =
+      sessionStop ??
+      (() => {
+        void state.openedSessions.get(eventSessionId)?.session.abort();
+      });
     return {
       model: sessionModel ?? options.model,
       ...(!isChatOnly && !usesIsolatedTools
@@ -1054,21 +1063,9 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
             const runtimeMcp = createRuntimeMcpOptions(mcp, {
               policy: sessionPolicy,
               audit,
-              sessionId: () =>
-                explicitSessionId ?? getActive()?.meta.thebeSessionId,
-              onEvent: (event) => {
-                const sid = eventSessionId ?? getActive()?.meta.thebeSessionId;
-                if (sid) eventLog.appendEvent(sid, event);
-              },
-              onStop:
-                sessionStop ??
-                (() => {
-                  const sid =
-                    eventSessionId ??
-                    explicitSessionId ??
-                    getActive()?.meta.thebeSessionId;
-                  if (sid) void state.openedSessions.get(sid)?.session.abort();
-                }),
+              sessionId,
+              onEvent,
+              onStop,
             });
             return runtimeMcp ? { mcp: runtimeMcp } : {};
           })()
@@ -1085,23 +1082,9 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
               options.modelResultLimit && options.modelResultLimit > 0
                 ? options.modelResultLimit
                 : undefined,
-            sessionId: () =>
-              explicitSessionId ?? getActive()?.meta.thebeSessionId,
-            onEvent: (event) => {
-              const sid = eventSessionId ?? getActive()?.meta.thebeSessionId;
-              if (sid) eventLog.appendEvent(sid, event);
-            },
-            onStop: () => {
-              if (sessionStop) {
-                void sessionStop();
-                return;
-              }
-              const sid =
-                eventSessionId ??
-                explicitSessionId ??
-                getActive()?.meta.thebeSessionId;
-              if (sid) void state.openedSessions.get(sid)?.session.abort();
-            },
+            sessionId,
+            onEvent,
+            onStop,
           }),
       builtinTools: effectiveBuiltinTools,
       systemPrompt: decoration?.systemPrompt
@@ -1113,9 +1096,9 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
       ...(workspacePath ? { cwd: workspacePath, workspacePath } : {}),
       permissionHandler: permissions.permissionHandler(
         permissionSessionId,
-        fullAccessScopeId
+        sessionId
       ),
-      fullAccess: () => isSessionFullAccess(fullAccessScopeId()),
+      fullAccess: () => isSessionFullAccess(explicitSessionId),
       toolsRequiringApproval,
       autoCompact: autoCompactOverride,
     };
@@ -1389,6 +1372,7 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
     runPrompt,
     pipelineAdvancer,
     pipelineBook,
+    downloadReferences,
     setPipelinePlacementLookup(lookup: typeof pipelinePlacementLookup) {
       pipelinePlacementLookup = lookup;
     },
@@ -1427,7 +1411,7 @@ function PIPELINE_PLAYBOOK(tools: readonly string[]): string {
     "Acquisition pipeline (find → download → place in library → scrape → verify). Work it as an explicit plan: state the steps once, then execute them, keeping a running checklist of what is done, pending and blocked. Writes are approved one by one, so batch related arguments (several URLs, several names) into one call and never repeat a step that already succeeded.",
     "1. Find: use navidrome_search / emby_search / jellyfin_search first to learn what already exists, and web_search, music_research or service_* for sources. Never download something the library already has unless asked. Ask the user to choose when several releases match.",
     has("download_add")
-      ? "2. Download: download_add with the chosen magnet or .torrent URL (set savePath or category when the library folder is known, or paused:true to review). Submission is not completion: poll download_status with the returned hash until state is completed or seeding, and report errors instead of waiting forever."
+      ? "2. Download: download_add with the chosen magnet or .torrent URL (set savePath or category when the library folder is known, or paused:true to review). Find the submitted task with download_list. Pass its exact ref to download_status to monitor completion. Refresh expired references with download_list and report errors instead of waiting forever."
       : "2. Download: no downloader tool is configured; use service_discover to find a download operation, or tell the user which connection is missing.",
     ...(has("download_delete")
       ? [
@@ -1436,7 +1420,7 @@ function PIPELINE_PLAYBOOK(tools: readonly string[]): string {
       : []),
     ...(has("download_pause") || has("download_resume")
       ? [
-          "Hold or restart a named download with download_pause / download_resume (hashes from download_list). Neither deletes the task or its files; confirm the new state with download_status.",
+          "Hold or restart a named download with download_pause / download_resume. Both keep the task and its files. Confirm the new state with download_status.",
         ]
       : []),
     has("files_copy")
