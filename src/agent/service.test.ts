@@ -2295,8 +2295,17 @@ describe("Thebe agent service (fake runtime)", () => {
       state = "exited";
       await vi.advanceTimersByTimeAsync(1_000);
 
+      // Session creation precedes both the assessment timer and prompt dispatch.
       await vi.waitFor(async () => {
-        expect(await fake.runtime.listSessions()).toHaveLength(2);
+        const sessions = await fake.runtime.listSessions();
+        expect(sessions).toHaveLength(2);
+        expect(
+          sessions.some(
+            ({ runtimeSessionId }) =>
+              runtimeSessionId !== user.runtimeSessionId &&
+              fake.hasHangingTurn(runtimeSessionId)
+          )
+        ).toBe(true);
       });
       expect(agent.lastThebeSessionId()).toBe(user.thebeSessionId);
 
