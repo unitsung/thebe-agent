@@ -366,6 +366,63 @@ restart is reported as `unknown` and must be checked at the external service.
 These routes require a full-access Core token. A token scoped to `/mcp` cannot
 read or decide the queue.
 
+## Batch write plans
+
+An interactive work session can propose one asynchronous approval with
+`write_plan_submit`. The model supplies a stable `idempotencyKey` and 1–20
+steps, each with its own session-issued download reference. For example,
+
+```json
+{
+  "idempotencyKey": "cleanup-1",
+  "steps": [
+    {
+      "id": "stop",
+      "action": "download_pause",
+      "ref": "dl_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "id": "remove",
+      "action": "download_delete",
+      "ref": "dl_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "deleteFiles": false,
+      "dependsOn": ["stop"]
+    }
+  ]
+}
+```
+
+Each target may appear once. Use real references from `download_list`.
+Only `download_pause`, `download_resume` and queue-only `download_delete`
+with explicit `deleteFiles:false` are supported. A queue read cannot verify
+file removal. Container restarts and library scans retain their own workflows.
+Read-only, unattended, Main Session, subagent and direct MCP invocations
+cannot issue plans. The submission does a live dry run and returns
+`{id,status:"pending",expiresAt}` immediately, without waiting for review.
+
+Review requires an unscoped Core credential. For HTTP turns, use the same
+credential that started the session prompt. Other credentials cannot list
+or look up that plan. Plans from local Agent turns are visible to full-access
+operators. Review in the App or use these operator endpoints.
+
+| Request                             | Result                                                                                                                                                                                              |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/write-plans`               | `{plans:[...]}` with previews and receipts, newest first.                                                                                                                                           |
+| `GET /v1/write-plans/{id}`          | Current status, digest, expiry in Unix milliseconds, ordered steps and evidence.                                                                                                                    |
+| `POST /v1/write-plans/{id}/preview` | Send `{"digest":"…","selected":["stop"]}`. A valid change immediately consumes the old digest, removes dependents of excluded steps, rechecks selected targets and returns a fresh pending preview. |
+| `POST /v1/write-plans/{id}/resolve` | Send `{"digest":"…","response":"allow"}` or `"deny"`. The decision consumes the current preview once. Stale, concurrent and repeated decisions return 409.                                          |
+
+Core persists each decision before dispatch. It rechecks permission, reference,
+capability and live target, then verifies the result with an independent read.
+Only a verified step releases dependents. Unrelated steps can still run.
+Each dispatched step records its idempotency key, timestamp and verification
+evidence. Plan status can be `partial`, `failed` or `unknown`. A lost response
+or interrupted write is unknown. Check the queue before taking further action.
+After losing the HTTP response, read the plan again. Core never repeats the write.
+The earliest reference expiry bounds review. Restart expires pending previews,
+preserves finished receipts, marks interrupted dispatches unknown and skips
+remaining work. The audit method `write_plan.resolve` links the plan ID and digest.
+
 ## Machine connection metadata
 
 `GET /v1/machines/services` returns configured service identifiers and their

@@ -52,6 +52,7 @@ export async function handleCompatibility(
             thebeSessionId: sessionId,
             mode: parsed.mode,
             listingCards: acceptsListingCards(request),
+            writePlanOwner: context.caller ?? null,
           }
         )
         .catch((error) => {
@@ -69,6 +70,7 @@ export async function handleCompatibility(
         mode: parsed.mode,
         nonInteractive: true,
         listingCards: acceptsListingCards(request),
+        writePlanOwner: context.caller ?? null,
       }
     );
     return json({

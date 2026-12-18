@@ -71,6 +71,7 @@ import type {
   MainSessionPromptOptions,
 } from "./main-session/service.ts";
 import type { McpApprovalView } from "./control/mcp-approvals.ts";
+import type { WritePlanReview } from "./pipeline/write-plans.ts";
 import type { Source, Trigger } from "./sources/types.ts";
 import type { ChannelAdapter } from "./channels/types.ts";
 import type { SourceHealth } from "./sources/runner.ts";
@@ -614,6 +615,7 @@ export interface ThebeAgent {
   ): Promise<{ text: string; isError: boolean }>;
   /** Writes held for a person's decision under `THEBE_MCP_WRITES=approval`, newest first. */
   listMcpApprovals(): McpApprovalView[];
+  writePlans: WritePlanReview;
   getMcpApproval(id: string): McpApprovalView | undefined;
   /**
    * Decides one held write. Allow dispatches it exactly once, after rechecking that writes are

@@ -17,6 +17,7 @@ import { handleScheduleRoutes } from "./routes/schedules.ts";
 import { handleMcpProductRoutes } from "./routes/mcp-product.ts";
 import { handlePermissionRoutes } from "./routes/permission.ts";
 import { handleMcpApprovalRoutes } from "./routes/mcp-approvals.ts";
+import { handleWritePlans } from "./routes/write-plans.ts";
 import { handleResourceRoutes } from "./routes/resources.ts";
 import { handleMemoryRoutes } from "./routes/memory.ts";
 import { handleNotificationRoutes } from "./routes/notifications.ts";
@@ -166,6 +167,8 @@ export function createThebeHttpRouter(options: ThebeHttpRouterOptions) {
       if (permissionResponse) {
         return permissionResponse;
       }
+      const writePlanResponse = await handleWritePlans(context);
+      if (writePlanResponse) return writePlanResponse;
       const mcpApprovalResponse = await handleMcpApprovalRoutes(context);
       if (mcpApprovalResponse) {
         return mcpApprovalResponse;

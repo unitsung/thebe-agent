@@ -748,6 +748,7 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
   return {
     runtime: options.runtime,
     workspacePath: ctx.workspacePath,
+    writePlans: ctx.writePlans,
     mainSessionId: mainSession.mainSessionId,
     getMainSession: mainSession.getMainSession,
     askMainSession: mainSession.askMainSession,
