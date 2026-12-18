@@ -1,4 +1,5 @@
 import { RESERVED_SUBAGENT_TOOLS } from "./profiles.ts";
+import type { PublishListing } from "../inspections/listing-cards.ts";
 import {
   GOAL_REPORT_TOOL_NAME,
   type GoalReportInbox,
@@ -111,7 +112,12 @@ export function createSubagentApi(
     now,
     maxConcurrent: options.maxSubagentConcurrency,
     maxPerParent: options.maxSubagentsPerParent,
-    createSession: async ({ runId, parentSessionId, profile }) => {
+    createSession: async ({
+      runId,
+      parentSessionId,
+      profile,
+      publishListing,
+    }) => {
       const parent = await ctx.openSession(parentSessionId);
       const childModel = profile.model ?? parent.session.currentModel?.();
       const wantsAllHomeTools = (profile.tools ?? []).includes("*");
@@ -139,7 +145,8 @@ export function createSubagentApi(
         childPolicy,
         `${ctx.callerId}:subagent:${runId}`,
         () => stopChild?.(),
-        wantsAllHomeTools
+        wantsAllHomeTools,
+        publishListing
       );
       // `*` is every home tool the session has; a read-only profile leaves out the ones that change something.
       // Either way the permission layer still decides each write.
@@ -227,6 +234,7 @@ export function createSubagentApi(
   registerSubagentParentCanceller(subagentRuns.cancelForParent);
 
   async function spawnSubagentRun(spawn: {
+    publishListing?: PublishListing;
     profileName: string;
     taskPrompt: string;
     parentSessionId: string;
@@ -248,6 +256,7 @@ export function createSubagentApi(
       );
     }
     const run = subagentRuns.spawn({
+      publishListing: spawn.publishListing,
       profile,
       task: spawn.taskPrompt,
       parentSessionId: spawn.parentSessionId,
@@ -292,6 +301,7 @@ export function createSubagentApi(
      * normal subagent run so concurrency, approvals, and audit are unchanged.
      */
     async askExpert(input: {
+      publishListing?: PublishListing;
       profileName: string;
       question: string;
       parentSessionId: string;
@@ -312,6 +322,7 @@ export function createSubagentApi(
           "expert_read_only_required"
         );
       const run = await spawnSubagentRun({
+        publishListing: input.publishListing,
         profileName: profile.name,
         taskPrompt: input.question,
         parentSessionId: input.parentSessionId,

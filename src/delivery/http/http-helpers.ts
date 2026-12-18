@@ -1,4 +1,5 @@
 import type { Server } from "node:http";
+import type { ThebeAgent, ThebePromptResult } from "../../agent/index.ts";
 import { normalizedPath } from "./context.ts";
 import type { createThebeHttpHandler } from "./handler.ts";
 import { isProtectedResourceMetadataPath } from "./oauth/metadata.ts";
@@ -257,4 +258,17 @@ export function mcpRateLimitFromEnv(
   if (!raw) return DEFAULT_MCP_RATE_LIMIT;
   const value = Number(raw);
   return Number.isInteger(value) && value >= 0 ? value : DEFAULT_MCP_RATE_LIMIT;
+}
+
+export function acceptsListingCards(request: Request) {
+  return request.headers.get("X-Thebe-Listing-Cards") === "1";
+}
+
+export function promptListings(agent: ThebeAgent, result: ThebePromptResult) {
+  const listings = result.events.flatMap((event) =>
+    event.type === "tool_end" && !event.isError
+      ? agent.listingRefs(result.thebeSessionId, event.toolCallId)
+      : []
+  );
+  return listings.length ? { listings } : {};
 }

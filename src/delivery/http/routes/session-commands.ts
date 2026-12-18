@@ -3,7 +3,14 @@ import {
   PERMISSION_RESPONSES,
 } from "../../../agent/runtime/interface.ts";
 import { quiescedWrite, type ThebeHttpContext } from "../context.ts";
-import { asObject, asStringMap, json, readJson } from "../http-helpers.ts";
+import {
+  acceptsListingCards,
+  asObject,
+  asStringMap,
+  json,
+  promptListings,
+  readJson,
+} from "../http-helpers.ts";
 import {
   promptBodyError,
   agentError,
@@ -165,12 +172,17 @@ export async function handleSessionCommands(
     }
     const result = await agent.prompt(
       { text: parsed.text, files: parsed.files },
-      { thebeSessionId: id, mode: parsed.mode }
+      {
+        thebeSessionId: id,
+        mode: parsed.mode,
+        listingCards: acceptsListingCards(request),
+      }
     );
     return json({
       text: result.text,
       tools: result.tools,
       thebeSessionId: result.thebeSessionId,
+      ...promptListings(agent, result),
     });
   }
   if (method === "POST" && action === "interrupt") {

@@ -1947,6 +1947,17 @@ const operations: Operation[] = [
   },
   {
     method: "get",
+    path: "/v1/session/{id}/listings/{snapshotId}",
+    summary: "Page a session listing snapshot without executing a tool",
+    tag: "session",
+    parameters: [
+      idParameter(),
+      idParameter("snapshotId"),
+      queryParameter("offset", { type: "integer", minimum: 0 }),
+    ],
+  },
+  {
+    method: "get",
     path: "/v1/session/{id}/log",
     summary: "Read events or follow an SSE log",
     tag: "events",

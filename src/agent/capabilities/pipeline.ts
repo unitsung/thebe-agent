@@ -390,6 +390,12 @@ export const PIPELINE_TOOL_SCHEMAS: Record<
   files_list: {
     type: "object",
     properties: {
+      view: {
+        type: "string",
+        enum: ["summary", "full"],
+        description:
+          "In App conversations use full only when you need file paths; the App displays the listing independently.",
+      },
       path: {
         type: "string",
         description: "Absolute path in the file manager, e.g. /media/movies.",

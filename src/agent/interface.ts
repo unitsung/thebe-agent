@@ -18,6 +18,7 @@ import type {
   ThebeSessionContext,
 } from "./runtime/index.ts";
 import type { ContainerInfoProvider } from "./capabilities/containers.ts";
+import type { ListingPage, ListingRef } from "./inspections/listing-cards.ts";
 import type { HomelabProviders } from "./capabilities/homelab.ts";
 import type { ServiceAPIProvider } from "./capabilities/service-api.ts";
 import type { GoalSchedule, GoalScheduleInput } from "./schedules/types.ts";
@@ -338,6 +339,12 @@ export interface ThebeAgent {
     listener: (event: NormalizedEvent) => void
   ): () => void;
   messages(): RuntimeMessage[];
+  listingRefs(sessionId: string, toolCallId: string): ListingRef[];
+  readListing(
+    sessionId: string,
+    snapshotId: string,
+    offset?: number
+  ): ListingPage;
   loadMessages(thebeSessionId: string): Promise<RuntimeMessage[]>;
   message(
     thebeSessionId: string,

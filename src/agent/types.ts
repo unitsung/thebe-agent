@@ -211,6 +211,7 @@ export type ThebeReply = ThebePromptResult;
 
 export type ThebePromptOptions = {
   thebeSessionId?: string;
+  listingCards?: boolean;
   mode?: PromptMode;
   /** Auto-deny pending tool approvals instead of waiting (JSON /v1/messages). */
   nonInteractive?: boolean;
