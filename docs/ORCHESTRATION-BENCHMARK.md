@@ -7,13 +7,13 @@ mkdir -p .build/verification/orchestration
 npm run --silent benchmark:orchestration > .build/verification/orchestration/offline.json
 ```
 
-The offline run needs no NAS, model key or network. It runs 18 samples.
+The offline run needs no NAS, model key or network. It runs 12 samples.
 A failed sample sets exit code 1 after the report is written. The benchmark
 does not change Core settings, default runtimes or plugin selection.
 
 ## Scope
 
-Each scenario runs on all three paths. The starting path rotates. Every
+Each scenario runs on both Pi paths. The starting path rotates. Every
 sample gets a fresh Pi Agent loop, the same task and model, and a fresh
 copy of the same fixture. The model chooses sources and returns JSON.
 
@@ -21,13 +21,12 @@ copy of the same fixture. The model chooses sources and returns JSON.
 | ---------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | `direct`   | The model calls Core's `container_inspect`, `container_list` or `download_list` through fixture bindings and follows page offsets. |
 | `codemode` | Pi's `CodemodeSandbox` runs the paging program in QuickJS.                                                                         |
-| `dsh-ptc`  | DSH's `NodePtcRuntime` runs the same program in a fresh worker.                                                                    |
 
-The two programs call the same read tools and keep status evidence from
+Both paths call the same read tools and keep status evidence from
 every page. The model selects instance IDs from a fixed inventory. The
 host compiles a reviewed program using only inventory constants. Neither
-path accepts executable model text. This measures the installed execution
-engines under a common model driver. Full production session startup,
+path accepts executable model text. The benchmark excludes experimental
+DSH support and does not load its PTC worker. Full production session startup,
 discovery, free-form code generation and real NAS latency are outside the
 measurement.
 
@@ -50,15 +49,11 @@ and checks exact findings, identity, source coverage and duplicates.
 ## Boundaries
 
 The only host calls are the listed reads. The CLI clears inherited
-credentials before loading the engines. Pi scripts have no Node globals,
-model helpers or network tools. DSH starts with a read grant for its
-carrier directory and opens an inherited control pipe. It drops the read
-grant and, on Node versions with a network permission, the startup network
-grant before executing the program. It checks for an empty environment
-and disables module imports, built-in module lookup, fetch and WebSocket.
+credentials before loading the model driver. Pi scripts have no Node
+globals, model helpers or network tools.
 The fixed program and validated source selection are required on every
 platform. These checks do not establish safe execution of arbitrary
-untrusted Node programs or change the [production sandbox](SANDBOX.md).
+untrusted programs or change the [production sandbox](SANDBOX.md).
 
 Each sample allows 12 fixture reads and eight model requests, with 2,048
 output tokens requested per model call. Programs have three seconds each.

@@ -3,7 +3,6 @@ import { execFileSync } from "node:child_process";
 import { grade } from "./grade.ts";
 import { runSample } from "./benchmark.ts";
 import { runCodemode } from "../../adapters/pi/benchmark.ts";
-import { runPtc } from "./ptc.ts";
 
 describe("Inspection benchmark", () => {
   it("meters a paired model transport only when usage is reported and never prints the key", async () => {
@@ -90,34 +89,22 @@ describe("Inspection benchmark", () => {
         signal
       )
     ).toBe('["undefined","undefined","undefined","undefined",0]');
-    expect(
-      await runPtc(
-        `const imported = await import("node:net").then(()=>true,()=>false);
-       return JSON.stringify([Object.keys(process.env), ...["child","fs.write","fs.read","net"].map(s=>process.permission.has(s)),typeof fetch,typeof WebSocket,typeof process.getBuiltinModule,imported])`,
-        [],
-        signal
-      )
-    ).toBe(
-      '[[],false,false,false,false,"undefined","undefined","undefined",false]'
-    );
-    for (const runtime of ["codemode", "dsh-ptc"] as const) {
-      const denied = await runSample({
-        scenario: "status",
-        runtime,
-        scriptedReply: () => [
-          {
-            name: runtime,
-            args: { instanceIds: ["unlisted"], code: "sensitive-canary" },
-          },
-        ],
-      });
-      expect(denied).toMatchObject({ passed: false, toolCalls: 0 });
-      expect(JSON.stringify(denied)).not.toContain("sensitive-canary");
-    }
+    const denied = await runSample({
+      scenario: "status",
+      runtime: "codemode",
+      scriptedReply: () => [
+        {
+          name: "codemode",
+          args: { instanceIds: ["unlisted"], code: "sensitive-canary" },
+        },
+      ],
+    });
+    expect(denied).toMatchObject({ passed: false, toolCalls: 0 });
+    expect(JSON.stringify(denied)).not.toContain("sensitive-canary");
   });
 
   it("stops nested and direct reads at the call budget or deadline", async () => {
-    for (const runtime of ["direct", "codemode", "dsh-ptc"] as const) {
+    for (const runtime of ["direct", "codemode"] as const) {
       expect(
         await runSample({ scenario: "paginated", runtime, maxReads: 2 })
       ).toMatchObject({
@@ -149,9 +136,9 @@ describe("Inspection benchmark", () => {
     );
     expect(output).not.toContain("sensitive-canary");
     const report = JSON.parse(output);
-    expect(report.samples).toHaveLength(18);
-    expect(report.summary).toHaveLength(6);
-    for (const runtime of ["direct", "codemode", "dsh-ptc"]) {
+    expect(report.samples).toHaveLength(12);
+    expect(report.summary).toHaveLength(4);
+    for (const runtime of ["direct", "codemode"]) {
       for (const scenario of [
         "status",
         "normal",
