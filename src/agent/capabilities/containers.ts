@@ -214,7 +214,7 @@ export const CONTAINER_TOOL_DESCRIPTIONS: Record<
   string
 > = {
   container_list:
-    "List containers. For inspections use view=summary to count healthy containers and show non-running, unhealthy, starting and missing health checks. Use view=full or a filter for matching rows. Follow page.nextOffset.",
+    "Inspect containers. counts covers all matching rows before pagination. summary lists exceptions, full lists all matches. Only running with healthy is confirmed healthy. Missing means no health data was reported; the reason is unknown. State and health overlap. Follow page.nextOffset for remaining names.",
   container_inspect: "Inspect one container (env already redacted)",
   container_logs: "Read recent container logs (redacted and truncated)",
   container_status_summary: "Host-level container counts",

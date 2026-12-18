@@ -68,6 +68,27 @@ export function containerPage(
   query: InspectionQuery,
   modelResultLimit?: number
 ) {
+  // State and health overlap. A stopped container can retain an old health check.
+  const counts = {
+    running: 0,
+    nonRunning: 0,
+    healthy: 0,
+    unhealthy: 0,
+    starting: 0,
+    missing: 0,
+    missingWhileRunning: 0,
+  };
+  for (const row of source.rows) {
+    const running = row.state === "running";
+    if (running) counts.running++;
+    else counts.nonRunning++;
+    if (!row.health) {
+      counts.missing++;
+      if (running) counts.missingWhileRunning++;
+    } else if (row.health !== "healthy" || running) {
+      counts[row.health]++;
+    }
+  }
   return inspectionPage(
     "containers",
     source,
@@ -86,6 +107,7 @@ export function containerPage(
             }
           : {}),
       })),
-    modelResultLimit
+    modelResultLimit,
+    { counts, missingHealthReason: counts.missing ? "unknown" : undefined }
   );
 }

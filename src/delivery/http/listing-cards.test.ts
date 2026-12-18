@@ -72,6 +72,28 @@ const inspect = {
 };
 
 describe("App listing cards", () => {
+  it("publishes the main Session's direct list from a single read", async () => {
+    const { fake, request, listContainers } = setup();
+    fake.queueTurns([inspect, { kind: "text", text: "One unhealthy." }]);
+    const response = await request("main-session/messages", "owner", {
+      text: "Check containers",
+    });
+    expect(await response.json()).toMatchObject({
+      listings: [
+        {
+          sessionId: "thebe-main",
+          toolCallId: "check",
+          toolName: "container_list",
+        },
+      ],
+    });
+    expect(listContainers).toHaveBeenCalledTimes(1);
+    expect(fake.inboundToolResults().map((r) => r.toolName)).toEqual([
+      "container_list",
+    ]);
+    expect(fake.inboundToolResults()[0]!.text).not.toContain("app-only");
+  });
+
   it("streams a bounded projection and gives the runtime only the exceptions from one read", async () => {
     const { fake, listContainers, agent, request } = setup();
     fake.queueTurns([inspect]);

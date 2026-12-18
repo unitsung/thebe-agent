@@ -59,7 +59,11 @@ export function modelItem(
   const nativeId = /^[0-9a-f]{16,64}$/i.test(id) ? new RegExp(id, "gi") : id;
   return {
     ...item,
-    name: item.name.replaceAll(nativeId, ref),
+    // aria2 falls back to the GID before a filename exists. A rotating ref is not a filename.
+    name:
+      item.engine === "aria2" && item.name.toLowerCase() === id.toLowerCase()
+        ? ""
+        : item.name.replaceAll(nativeId, ref),
     message: item.message?.replaceAll(nativeId, ref),
     category: item.category?.replaceAll(nativeId, ref),
     savePath: item.savePath?.replaceAll(nativeId, ref),

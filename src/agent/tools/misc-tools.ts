@@ -1,6 +1,7 @@
 import type { createPolicyEngine } from "../security/policy/policy-engine.ts";
 import {
   type ContainerInfoProvider,
+  ProviderError,
   CONTAINER_FILTERS,
   CONTAINER_TOOL_DESCRIPTIONS,
   CONTAINER_TOOL_NAMES,
@@ -65,10 +66,18 @@ export function createContainerTools(
           ))
       ) {
         const query = inspectionQuery(args, CONTAINER_FILTERS);
-        const source = inspectContainers(
-          await provider.listContainers({ inspection: true }),
-          query.filter
-        );
+        const containers = await provider
+          .listContainers({ inspection: true })
+          .catch((error) => {
+            if (error instanceof ProviderError && error.code === "UNREACHABLE")
+              throw new ProviderError(
+                error.code,
+                "UNREACHABLE: container source unavailable. Health and counts unknown.",
+                error
+              );
+            throw error;
+          });
+        const source = inspectContainers(containers, query.filter);
         const model = containerPage(source, query, options.modelResultLimit);
         if (!signal?.aborted) publish?.({ toolName: name, inspection: source });
         return textResult(model);

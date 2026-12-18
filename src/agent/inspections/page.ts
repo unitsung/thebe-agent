@@ -65,7 +65,11 @@ export function inspectionPage<T, R>(
   source: Inspection<T>,
   query: InspectionQuery,
   project: (rows: T[]) => R[],
-  modelResultLimit?: number
+  modelResultLimit?: number,
+  summary?: {
+    counts: Record<string, number>;
+    missingHealthReason?: "unknown";
+  }
 ) {
   const { rows, anomalies, unreachable } = source;
   const { view, offset, limit } = query;
@@ -87,6 +91,7 @@ export function inspectionPage<T, R>(
       total: rows.length,
       normal: rows.length - anomalies,
       anomalies,
+      ...summary,
       ...(unreachable?.length ? { unreachable } : {}),
       coverage: inspectionCoverage(source, hasMore),
       page: {
