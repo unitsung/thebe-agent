@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { createThebeAgent } from "./index.ts";
+import { parseCapabilityResult } from "./capabilities/misc.ts";
 import type { ContainerInfoProvider } from "./capabilities/containers.ts";
 import type { Source } from "./sources/types.ts";
 import type {
@@ -268,6 +269,130 @@ describe("Thebe agent", () => {
         "container_status_summary",
       ])
     );
+  });
+
+  it("keeps typed service rows readable after redaction and model truncation", async () => {
+    const fake = createFakeRuntime();
+    const row = {
+      bypass: true,
+      idempotencyKey: "restart:worker-7",
+      state: "running",
+      apiKey: 123,
+      accessToken: null,
+      "client-secret": false,
+      password: "first leakedTail",
+      api_key: "first,leakedTail",
+      refreshToken: { nested: ["leakedTail"] },
+      client_secret: ["leakedTail"],
+    };
+    fake.queueTurns([
+      {
+        kind: "tools",
+        calls: [
+          {
+            name: "service_read",
+            args: { service: "demo", method: "GET", path: "/rows" },
+          },
+        ],
+      },
+      { kind: "text", text: "checked" },
+    ]);
+    const agent = createThebeAgent({
+      runtime: fake.runtime,
+      provider: emptyProvider(),
+      modelResultLimit: 1500,
+      serviceAPIProviders: [
+        {
+          id: "demo",
+          catalog: () => ({}),
+          operations: async () => [
+            {
+              id: "rows",
+              method: "GET",
+              path: "/rows",
+              parameters: [],
+              writable: false,
+              readOnly: true,
+            },
+          ],
+          request: async () => ({ rows: Array(10).fill(row) }),
+        },
+      ],
+    });
+    const result = await agent.send("check rows");
+    const text = fake.inboundToolResults()[0]!.text;
+    const { rows } = parseCapabilityResult(text) as { rows: unknown[] };
+    expect(rows[0]).toEqual({
+      bypass: true,
+      idempotencyKey: "restart:worker-7",
+      state: "running",
+      apiKey: "***REDACTED***",
+      accessToken: "***REDACTED***",
+      "client-secret": "***REDACTED***",
+      password: "***REDACTED***",
+      api_key: "***REDACTED***",
+      refreshToken: "***REDACTED***",
+      client_secret: "***REDACTED***",
+    });
+    expect(rows.at(-1)).toContain("items omitted");
+    const direct = JSON.parse(
+      await agent.invokeTool("service__demo__rows", {})
+    );
+    expect(direct.rows[0]).toEqual(rows[0]);
+    expect(
+      JSON.stringify([text, result.events, agent.messages()])
+    ).not.toContain("leakedTail");
+  });
+
+  it("removes whole credential values from logs and provider errors before events and export", async () => {
+    const fake = createFakeRuntime();
+    const diagnostic = [
+      "password=first logTail",
+      "API_KEY=prefix,logTail",
+      'payload: {"accessToken": { "items": [\n"logTail"\n] }}',
+      'client-secret="first, logTail"',
+      "id=" + "a".repeat(40),
+      "service unavailable",
+    ].join("\n");
+    const agent = createThebeAgent({
+      runtime: fake.runtime,
+      provider: {
+        ...emptyProvider(),
+        getContainerLogs: async () => diagnostic,
+        inspectContainer: async () => {
+          throw new Error(diagnostic);
+        },
+      },
+    });
+    fake.queueTurns([
+      {
+        kind: "tools",
+        calls: [
+          { name: "container_logs", args: { id: "demo" } },
+          { name: "container_inspect", args: { id: "demo" } },
+        ],
+      },
+    ]);
+    const result = await agent.send("diagnose demo");
+    const [logs, error] = fake.inboundToolResults();
+    expect(parseCapabilityResult(logs!.text)).toContain("service unavailable");
+    expect(error).toMatchObject({
+      isError: true,
+      text: expect.stringContaining("service unavailable"),
+    });
+    const output = JSON.stringify([
+      logs,
+      error,
+      result.events,
+      await agent.exportSession(),
+    ]);
+    expect(output).not.toContain("logTail");
+    expect(output).not.toContain("a".repeat(40));
+    fake.queueTurns([
+      { kind: "error", message: "Offline password=secret runtimeTail" },
+    ]);
+    await expect(agent.prompt("Try again")).rejects.toThrow("Offline");
+    expect(JSON.stringify(agent.lastEvents())).not.toContain("runtimeTail");
   });
 
   it("inspect redacts secret env in the tool result", async () => {

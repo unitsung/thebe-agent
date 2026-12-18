@@ -127,6 +127,25 @@ describe("schedule product HTTP", () => {
     const document = createOpenApiDocument("test");
     expect(document.paths["/v1/schedules"]?.post).toBeDefined();
     expect(document.components.schemas.GoalSchedule).toBeDefined();
+    expect(document.paths["/v1/schedules"]?.get?.parameters).toMatchObject([
+      { name: "kind", in: "query", schema: { enum: ["recipe"] } },
+    ]);
+    expect(document.components.schemas.RecipeScheduleInput).toMatchObject({
+      additionalProperties: false,
+      properties: {
+        recipe: {
+          properties: {
+            capability: { enum: ["container_list", "download_list"] },
+          },
+        },
+      },
+    });
+    expect(document.components.schemas.RecipeSchedule).toMatchObject({
+      properties: {
+        quarantined: { type: "boolean" },
+        lastInspection: { properties: { findings: { maxItems: 10 } } },
+      },
+    });
   });
 
   it("keeps the chosen model and runs the Goal session on it", async () => {

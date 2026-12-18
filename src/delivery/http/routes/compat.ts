@@ -3,7 +3,7 @@ import {
   quiescedWrite,
   type ThebeHttpContext,
 } from "../context.ts";
-import { json } from "../http-helpers.ts";
+import { acceptsListingCards, json, promptListings } from "../http-helpers.ts";
 import { agentError, promptBodyError } from "../parsing/parsing.ts";
 import { readPromptBody } from "../parsing/parsing.ts";
 import { sessionLogStream } from "../protocol/sse.ts";
@@ -48,7 +48,12 @@ export async function handleCompatibility(
       void agent
         .prompt(
           { text: parsed.text, files: parsed.files },
-          { thebeSessionId: sessionId, mode: parsed.mode }
+          {
+            thebeSessionId: sessionId,
+            mode: parsed.mode,
+            listingCards: acceptsListingCards(request),
+            writePlanOwner: context.caller ?? null,
+          }
         )
         .catch((error) => {
           const message =
@@ -64,6 +69,8 @@ export async function handleCompatibility(
         thebeSessionId: sessionId,
         mode: parsed.mode,
         nonInteractive: true,
+        listingCards: acceptsListingCards(request),
+        writePlanOwner: context.caller ?? null,
       }
     );
     return json({
@@ -71,6 +78,7 @@ export async function handleCompatibility(
       text: result.text,
       tools: result.tools,
       thebeSessionId: result.thebeSessionId,
+      ...promptListings(agent, result),
     });
   } catch (error) {
     return agentError(error);

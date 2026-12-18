@@ -14,7 +14,7 @@ export function createSessionRegistry(input: {
   persist(meta: AgentSessionMeta): Promise<void>;
   stamp(meta: AgentSessionMeta): AgentSessionMeta;
   createSessionOptions(
-    explicitSessionId?: string,
+    explicitSessionId: string,
     builtinTools?: readonly string[]
   ): Parameters<AgentRuntime["createSession"]>[0];
   cancelAutoSummary(thebeSessionId: string): void;
@@ -119,11 +119,12 @@ export function createSessionRegistry(input: {
     }
     const current = getActive();
     if (current) return current;
+    const newSessionId = randomUUID();
     const session = await input.runtime.createSession(
-      input.createSessionOptions()
+      input.createSessionOptions(newSessionId)
     );
     const meta = input.stamp({
-      thebeSessionId: randomUUID(),
+      thebeSessionId: newSessionId,
       runtimeId: input.runtime.runtimeId,
       runtimeSessionId: session.runtimeSessionId,
     });

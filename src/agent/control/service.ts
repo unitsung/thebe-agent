@@ -16,6 +16,7 @@ import {
   type ServiceAPIProvider,
 } from "../capabilities/service-api.ts";
 import { NAVIDROME_WRITE_TOOL_NAMES } from "../capabilities/navidrome.ts";
+import { PIPELINE_TOOL_NAMES } from "../capabilities/pipeline.ts";
 import { hashParameters } from "../../agent/security/audit/audit-log.ts";
 import { DEFAULT_MCP_APPROVAL_TTL_MS } from "./mcp-approvals.ts";
 import type {
@@ -57,7 +58,12 @@ import {
 import { createMcpApprovalApi } from "./mcp-approval-service.ts";
 import { createCapabilityExecution } from "../capabilities/execution.ts";
 import type { ArtifactStore } from "../artifacts/store.ts";
-import { redactToolOutput } from "../security/redaction.ts";
+import {
+  REDACTED,
+  redactErrorMessage,
+  redactStructured,
+  redactToolOutput,
+} from "../security/redaction.ts";
 import { REMOTE_BASH_OUTPUT_LIMIT } from "../security/session-policies.ts";
 import {
   toProductBackgroundTask,
@@ -193,6 +199,13 @@ export function createControlApi(
     if (name === CONTAINER_RESTART_ACTION_ID) {
       throw httpError(403, RESTART_REQUIRES_ON_DEVICE_APPROVAL);
     }
+    // Control-plane invocations have no conversation to own references or approve writes.
+    if (
+      name.startsWith("download_") &&
+      (PIPELINE_TOOL_NAMES as readonly string[]).includes(name)
+    ) {
+      throw httpError(403, `${name} requires an agent conversation`);
+    }
     if (
       (NAVIDROME_WRITE_TOOL_NAMES as readonly string[]).includes(name) ||
       name === SERVICE_API_WRITE_TOOL_NAME
@@ -222,7 +235,11 @@ export function createControlApi(
           );
         }
       }
-      return ok(JSON.stringify(await options.strmRepairProvider.repair(input)));
+      return ok(
+        JSON.stringify(
+          redactStructured(await options.strmRepairProvider.repair(input))
+        )
+      );
     }
     const params = (args ?? {}) as Record<string, unknown>;
     if (name === SERVICE_API_CONFIRM_TOOL_NAME) {
@@ -232,7 +249,7 @@ export function createControlApi(
       return ok(JSON.stringify(await invokeServiceOperation(name, params)));
     }
     const external = await mcp.invokeTool(name, params);
-    if (external !== undefined) return ok(external);
+    if (external !== undefined) return ok(redactToolOutput(external));
     if (name in CORE_EVENT_TOOLS) {
       // Preserve the JSON control-plane contract. Conversation calls still go
       // through the untrusted-output wrapper and session policy.
@@ -378,7 +395,8 @@ export function createControlApi(
     const started = Date.now();
     const record = async (
       result: "ok" | "error" | "denied",
-      responseBytes: number
+      responseBytes: number,
+      redactionFired: boolean
     ) => {
       try {
         await audit?.append({
@@ -386,7 +404,7 @@ export function createControlApi(
           parameterHash: hashParameters(args),
           responseBytes,
           budgetConsumed: 0,
-          redactionFired: false,
+          redactionFired,
           source: "mcp",
           identity: caller.name ?? "anonymous",
           result,
@@ -401,16 +419,26 @@ export function createControlApi(
         throw httpError(403, caller.scopeError, "mcp_scope_required");
       }
       const done = await runMcpTool(name, args, caller);
-      await record(done.isError ? "error" : "ok", Buffer.byteLength(done.text));
+      await record(
+        done.isError ? "error" : "ok",
+        Buffer.byteLength(done.text),
+        done.text.includes(REDACTED)
+      );
       return done;
     } catch (error) {
-      const code = (error as { code?: unknown }).code;
+      const code = (error as { code?: unknown })?.code;
+      const message = redactErrorMessage(error);
       await record(
         typeof code === "string" && MCP_DENIAL_CODES.has(code)
           ? "denied"
           : "error",
-        0
+        0,
+        message.includes(REDACTED)
       );
+      if (message.includes(REDACTED)) {
+        const status = (error as { status?: unknown })?.status;
+        throw Object.assign(new Error(message), { code, status });
+      }
       throw error;
     }
   }
@@ -666,7 +694,7 @@ export function createControlApi(
     if (operation.readOnly) {
       if (!serviceOperationExposable(operation))
         throw httpError(403, `${name}: ${RUNTIME_APPROVAL_REQUIRED}`);
-      return provider.request(request);
+      return redactStructured(await provider.request(request));
     }
     if (!serviceOperationWritable(operation))
       throw httpError(403, `${name}: ${RUNTIME_APPROVAL_REQUIRED}`);
@@ -696,13 +724,13 @@ export function createControlApi(
       identity: `${provider.id}.${operation.id}`,
     });
     return {
-      preview: {
+      preview: redactStructured({
         service: provider.id,
         operation: operation.id,
         method: request.method,
         path: request.path,
         ...(request.body === undefined ? {} : { body: request.body }),
-      },
+      }),
       confirmToken: token,
       expiresInSeconds: Math.round(confirmTtlMs / 1000),
       note: `No change was made. Review the preview, then call ${SERVICE_API_CONFIRM_TOOL_NAME} with {"token":"..."} to execute exactly this request.`,
@@ -738,7 +766,7 @@ export function createControlApi(
       redactionFired: false,
       identity: `${entry.service}.${entry.operationId}`,
     });
-    return result;
+    return redactStructured(result);
   }
 
   return {

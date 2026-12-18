@@ -35,6 +35,22 @@ export async function handleSessionRead(
   if (method === "GET" && parts.length === 3) {
     return json(await agent.getSession(id));
   }
+  if (
+    method === "GET" &&
+    action === "listings" &&
+    extra &&
+    parts.length === 5
+  ) {
+    const offset = url.searchParams.get("offset") ?? "0";
+    if (!/^\d+$/.test(offset))
+      return json(
+        { ok: false, error: "Invalid listing offset", code: "invalid_offset" },
+        400
+      );
+    return json(agent.readListing(id, extra, Number(offset)), 200, {
+      "cache-control": "no-store",
+    });
+  }
   if (method === "GET" && action === "message" && !extra) {
     return readMessages(agent, id, url);
   }
@@ -123,7 +139,12 @@ async function readMessages(
   id: string,
   url: URL
 ): Promise<Response> {
-  const messages = await agent.loadMessages(id);
+  const messages = (await agent.loadMessages(id)).map((message) => {
+    if (message.role !== "tool" || !message.toolCallId || message.isError)
+      return message;
+    const listings = agent.listingRefs(id, message.toolCallId);
+    return listings.length ? { ...message, listings } : message;
+  });
   const limitResult = parseLimit(url.searchParams.get("limit"));
   if (!limitResult.ok) {
     return json({ error: limitResult.error }, 400);

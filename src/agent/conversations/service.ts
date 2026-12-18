@@ -14,6 +14,8 @@ export function createPromptApi(ctx: AgentContext) {
   } = ctx;
 
   return {
+    listingRefs: ctx.listingCards.refs,
+    readListing: ctx.listingCards.read,
     async prompt(
       input: string | PromptInput,
       promptOptions?: ThebePromptOptions

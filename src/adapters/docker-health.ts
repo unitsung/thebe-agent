@@ -1,10 +1,9 @@
-import type { ContainerHealth } from "../agent/capabilities/containers.ts";
+import {
+  CONTAINER_HEALTH,
+  type ContainerHealth,
+} from "../agent/capabilities/containers.ts";
 
-const HEALTH_STATES = new Set<ContainerHealth>([
-  "starting",
-  "healthy",
-  "unhealthy",
-]);
+const HEALTH_STATES = new Set<ContainerHealth>(CONTAINER_HEALTH);
 
 /**
  * Docker 29 adds a Health field to the list response. Older engines and Arcane

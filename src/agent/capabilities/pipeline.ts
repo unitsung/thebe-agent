@@ -1,3 +1,5 @@
+import { inspectionFields } from "./inspections.ts";
+
 /**
  * Media acquisition pipeline: find a release, download it, move it into the
  * library folder and make the media server pick it up and scrape metadata.
@@ -20,22 +22,26 @@ export const DOWNLOAD_ENGINES = ["qbittorrent", "aria2"] as const;
 export type DownloadEngine = (typeof DOWNLOAD_ENGINES)[number];
 
 /** Where a download stands, in one vocabulary for every engine (clients use the same one). */
-export type DownloadPhase =
-  | "queued"
-  | "downloading"
-  | "paused"
-  | "error"
-  | "completed";
+export const DOWNLOAD_PHASES = [
+  "queued",
+  "downloading",
+  "paused",
+  "error",
+  "completed",
+] as const;
+export type DownloadPhase = (typeof DOWNLOAD_PHASES)[number];
 /**
  * How a phase is qualified: a stalled download is still downloading, a seeding one is completed.
  * `retrying` and `cancelling` are part of the shared vocabulary; no engine here reports them yet.
  */
-export type DownloadBadge =
-  | "no_progress"
-  | "seeding"
-  | "retrying"
-  | "cancelling"
-  | "cancelled";
+export const DOWNLOAD_BADGES = [
+  "no_progress",
+  "seeding",
+  "retrying",
+  "cancelling",
+  "cancelled",
+] as const;
+export type DownloadBadge = (typeof DOWNLOAD_BADGES)[number];
 /**
  * What the engine really supports for this one download; a tool that cannot work is not offered.
  * `retry` and `cancel` are part of the shared vocabulary; no engine here offers them yet.
@@ -76,8 +82,47 @@ export type DownloadItem = {
   completedAt?: string;
 };
 
+export type DownloadConnection = {
+  instanceId: string;
+  connectionRevision: string;
+  capabilities?: readonly string[];
+};
+
+export const DOWNLOAD_FILTERS = [
+  "all",
+  "anomalies",
+  "downloading",
+  "completed",
+  "paused",
+  "queued",
+  "errored",
+  "no_progress",
+] as const;
+
+export const ARIA2_INSPECTION_WINDOW = {
+  source: "aria2",
+  active: "all",
+  waiting: 100,
+  recentStopped: 100,
+} as const;
+
+export type DownloadListInput = {
+  filter?: "all" | "downloading" | "completed" | "paused" | "errored";
+  category?: string;
+  limit?: number;
+  /** Only this engine's downloads, when several are configured. */
+  engine?: string;
+  /** Scan the available source before applying the caller's page limit. */
+  inspection?: true;
+};
+
+/** For approved writes, check the final provider read and recheck authority before each mutation. */
+export type DownloadWriteGuard = (items?: DownloadItem[]) => void;
+
 export interface DownloadProvider {
   readonly service: string;
+  /** The active Agent target. An absent result means this engine is missing or needs a restart. */
+  connection?(engine: DownloadEngine): DownloadConnection | undefined;
   add(input: {
     urls: string[];
     savePath?: string;
@@ -86,30 +131,25 @@ export interface DownloadProvider {
     /** Which engine takes it, when several are configured. Omitted: magnets and .torrent go to the torrent engine. */
     engine?: string;
   }): Promise<{ submitted: number; engine?: string }>;
-  list(input: {
-    filter?: "all" | "downloading" | "completed" | "paused" | "errored";
-    category?: string;
-    limit?: number;
-    /** Only this engine's downloads, when several are configured. */
-    engine?: string;
-  }): Promise<DownloadItem[]>;
+  list(input: DownloadListInput): Promise<DownloadItem[]>;
   /**
    * Optional. Like `list`, but an engine that did not answer is named instead of failing the whole read
    * (only when none answered). Providers with a single engine simply do not have it.
    */
-  listWithProblems?(input: {
-    filter?: "all" | "downloading" | "completed" | "paused" | "errored";
-    category?: string;
-    limit?: number;
-    engine?: string;
-  }): Promise<{ downloads: DownloadItem[]; unreachable: string[] }>;
+  listWithProblems?(
+    input: DownloadListInput
+  ): Promise<{ downloads: DownloadItem[]; unreachable: string[] }>;
   get(hash: string): Promise<DownloadItem | undefined>;
   /** Optional. Providers without it simply do not expose download_pause. */
-  pause?(hashes: string[]): Promise<void>;
+  pause?(hashes: string[], guard?: DownloadWriteGuard): Promise<void>;
   /** Optional. Providers without it simply do not expose download_resume. */
-  resume?(hashes: string[]): Promise<void>;
+  resume?(hashes: string[], guard?: DownloadWriteGuard): Promise<void>;
   /** Optional and irreversible. Removes the tasks; deleteFiles also removes downloaded data. */
-  remove?(hashes: string[], deleteFiles: boolean): Promise<void>;
+  remove?(
+    hashes: string[],
+    deleteFiles: boolean,
+    guard?: DownloadWriteGuard
+  ): Promise<void>;
 }
 
 export type FileEntry = {
@@ -254,6 +294,39 @@ const stringArray = (description: string) => ({
   description,
 });
 
+const downloadControl = (remove = false) => ({
+  type: "object",
+  properties: {
+    ref: {
+      type: "string",
+      description:
+        "One exact ref from download_list or download_status in this conversation.",
+    },
+    refs: stringArray(
+      "For several tasks, give their refs together and omit ref."
+    ),
+    idempotencyKey: {
+      type: "string",
+      minLength: 1,
+      maxLength: 128,
+      description:
+        "Optional unique request key. Reuse only for the identical request.",
+    },
+    ...(remove
+      ? {
+          deleteFiles: {
+            type: "boolean",
+            description:
+              "Required. false requests queue removal only and cannot stop an unfinished aria2 task. true irreversibly requests disk deletion and requires remove_with_files.",
+          },
+        }
+      : {}),
+  },
+  oneOf: [{ required: ["ref"] }, { required: ["refs"] }],
+  ...(remove ? { required: ["deleteFiles"] } : {}),
+  additionalProperties: false,
+});
+
 const providerField = {
   provider: {
     type: "string",
@@ -294,47 +367,18 @@ export const PIPELINE_TOOL_SCHEMAS: Record<
     },
     required: ["urls"],
   },
-  download_pause: {
-    type: "object",
-    properties: {
-      hashes: stringArray(
-        "Download ids (`id`) from download_list or download_status: torrent info-hashes or aria2 ids. Always name the downloads; there is no pause-all."
-      ),
-    },
-    required: ["hashes"],
-  },
-  download_resume: {
-    type: "object",
-    properties: {
-      hashes: stringArray(
-        "Download ids (`id`) from download_list or download_status: torrent info-hashes or aria2 ids. Always name the downloads; there is no resume-all."
-      ),
-    },
-    required: ["hashes"],
-  },
-  download_delete: {
-    type: "object",
-    properties: {
-      hashes: stringArray(
-        "Download ids (`id`) from download_list or download_status: torrent info-hashes or aria2 ids. Always name the downloads; there is no delete-all."
-      ),
-      deleteFiles: {
-        type: "boolean",
-        description:
-          "Required. true also deletes the downloaded files from disk and cannot be undone; false removes only the task and keeps the files. Only an item whose capabilities include remove_with_files accepts true; for aria2 that is an unfinished download, and the owner's own aria2 script does the deleting.",
-      },
-    },
-    required: ["hashes", "deleteFiles"],
-  },
+  download_pause: downloadControl(),
+  download_resume: downloadControl(),
+  download_delete: downloadControl(true),
   download_list: {
     type: "object",
     properties: {
+      ...inspectionFields,
       filter: {
         type: "string",
-        enum: ["all", "downloading", "completed", "paused", "errored"],
+        enum: [...DOWNLOAD_FILTERS],
       },
       category: { type: "string" },
-      limit: { type: "integer", minimum: 1, maximum: 100 },
       engine: {
         type: "string",
         enum: [...DOWNLOAD_ENGINES],
@@ -345,17 +389,24 @@ export const PIPELINE_TOOL_SCHEMAS: Record<
   download_status: {
     type: "object",
     properties: {
-      hash: {
+      ref: {
         type: "string",
         description:
-          "Download id from download_list: a torrent info-hash or an aria2 id.",
+          "Copy the exact ref returned by download_list in this conversation.",
       },
     },
-    required: ["hash"],
+    required: ["ref"],
+    additionalProperties: false,
   },
   files_list: {
     type: "object",
     properties: {
+      view: {
+        type: "string",
+        enum: ["summary", "full"],
+        description:
+          "In App conversations use full only when you need file paths; the App displays the listing independently.",
+      },
       path: {
         type: "string",
         description: "Absolute path in the file manager, e.g. /media/movies.",
@@ -502,15 +553,15 @@ export const PIPELINE_TOOL_DESCRIPTIONS: Record<PipelineToolName, string> = {
   download_add:
     "Submit magnet, .torrent or direct links to the configured download engines (qBittorrent for torrents, aria2 for direct links). Requires approval. Afterwards poll download_status until it completes; submission is not completion.",
   download_pause:
-    "Pause the named downloads without deleting them or their files. Requires approval. Afterwards confirm with download_status that state is paused.",
+    "Pause downloads by ref or refs after approval. Keeps the task and files. Report the read-back result. If unknown, check download_list before any further action.",
   download_delete:
-    "Remove the named downloads from the downloader. Irreversible and requires approval. deleteFiles must be stated: false keeps the downloaded files, true deletes them too. Prefer download_pause unless the user asked to delete. Afterwards confirm with download_list.",
+    "Remove downloads by ref or refs after approval. Ask whether to keep files. Set deleteFiles explicitly. True requests irreversible file deletion. Queue removal cannot prove files are gone. Never retry an unknown result.",
   download_resume:
-    "Resume the named paused downloads. Requires approval. A finished download resumes as seeding. Afterwards confirm with download_status.",
+    "Resume downloads by ref or refs after approval. A finished torrent resumes as seeding. Check download_status if the change is unverified. Never retry an unknown result.",
   download_list:
-    "List downloads from every configured engine (qBittorrent, aria2). Each has an engine, an id, a phase (queued, downloading, paused, error, completed), badges, progress and the actions its capabilities allow. An engine that did not answer is named in unreachable. Read-only.",
+    "List downloads. For inspections use view=summary to count normal downloads and show errors and no_progress stalls. Use view=full or a filter for matching rows. Follow page.nextOffset and report coverage limits. Each task has a short-lived ref for download_status.",
   download_status:
-    "Get one download by id (torrent info-hash or aria2 id): phase, progress, save path and content path. Read-only.",
+    "Read one download's current phase, progress, save path and content path using its ref. Refresh expired references with download_list.",
   files_list:
     "List a directory in the file manager (OpenList). Read-only. Use it to inspect a share or the library folder before copying.",
   files_mkdir: "Create a directory in the file manager. Requires approval.",

@@ -9,6 +9,8 @@ import type { EnabledResource } from "../../agent/runtime/interface.ts";
 import { createArtifactStore } from "../../agent/artifacts/store.ts";
 import { createThebeApp } from "../../app/create.ts";
 import { createFakeRuntime } from "../../testing/runtime/index.ts";
+import { downloadItem } from "../../testing/download-item.ts";
+import type { DownloadProvider } from "../../agent/capabilities/pipeline.ts";
 
 const provider: ContainerInfoProvider = {
   listContainers: async () => [],
@@ -29,6 +31,7 @@ function open(
   agentStoreDir?: string,
   fake = createFakeRuntime(),
   extra: {
+    pipeline?: { downloads: DownloadProvider };
     mcp?: McpRegistry;
     enabledResources?: EnabledResource[];
     artifactStore?: ReturnType<typeof createArtifactStore>;
@@ -58,6 +61,215 @@ function open(
 }
 
 describe("main Session", () => {
+  it("separates client connection failures, HTTP errors and unknowns without assuming NAS health", async () => {
+    const { app, fake, call } = open();
+    const selection = { service: "jellyfin", networkMode: "remote" };
+    for (const [facts, guidance] of [
+      [
+        { reachability: "unreachable", connectionError: -1004 },
+        "Check the client route first",
+      ],
+      [
+        { reachability: "reachable", httpStatus: 503, rttMs: 150 },
+        "Check the service or proxy",
+      ],
+      [
+        { reachability: "reachable", httpStatus: 401, rttMs: 12 },
+        "unauthenticated",
+      ],
+      [
+        { reachability: "unknown", connectionError: -1001 },
+        "Client state unknown",
+      ],
+      [
+        { reachability: "unknown", connectionError: -1009 },
+        "Client state unknown",
+      ],
+    ] as const) {
+      fake.queueTurns([{ kind: "text", text: "Received." }]);
+      const diagnostics = { ...selection, ...facts, playerError: -13 };
+      const result = await call("/v1/main-session/messages", {
+        method: "POST",
+        body: JSON.stringify({ text: "Why?", context: { diagnostics } }),
+      });
+      expect(result.status).toBe(200);
+      const history = await app.agent.loadMessages("thebe-main");
+      const prompt = history.filter((m) => m.role === "user").at(-1)?.text;
+      expect(prompt).toContain(guidance);
+      expect(prompt).toContain("no restart");
+      expect(prompt).toContain('"playerError":-13');
+      expect(prompt).toContain('"networkMode":"remote"');
+    }
+    fake.queueTurns([{ kind: "text", text: "OK." }]);
+    await call("/v1/main-session/messages", {
+      method: "POST",
+      body: JSON.stringify({ text: "Without diagnostics" }),
+    });
+    const history = await app.agent.loadMessages("thebe-main");
+    expect(history.filter((m) => m.role === "user").at(-1)?.text).toBe(
+      "Without diagnostics"
+    );
+  });
+
+  it("rejects extra fields, impossible results and a mismatched download probe before a turn", async () => {
+    const { call } = open();
+    const probe = {
+      service: "aria2",
+      networkMode: "local",
+      reachability: "reachable",
+      httpStatus: 200,
+      rttMs: 45,
+    };
+    const download = {
+      engine: "aria2",
+      instanceId: "ins_a",
+      connectionRevision: "rev_a",
+      nativeId: "0123456789abcdef",
+    };
+    for (const context of [
+      {},
+      { diagnostics: probe, url: "private-value" },
+      { diagnostics: { ...probe, headers: { token: "private-value" } } },
+      { diagnostics: { ...probe, service: "private-value" } },
+      { diagnostics: { ...probe, playerError: "private-value" } },
+      { diagnostics: { ...probe, connectionError: -1001 } },
+      { diagnostics: { ...probe, rttMs: 3001 } },
+      { diagnostics: { ...probe, httpStatus: 600 } },
+      { diagnostics: { ...probe, reachability: "unknown" } },
+      { diagnostics: { ...probe, service: "jellyfin" }, download },
+    ]) {
+      const result = await call("/v1/main-session/messages", {
+        method: "POST",
+        body: JSON.stringify({ text: "Why?", context }),
+      });
+      expect(result.status).toBe(400);
+      expect(JSON.stringify(result)).not.toContain("private-value");
+    }
+    expect((await call("/v1/main-session")).body.initialized).toBe(false);
+  });
+
+  it("rejects malformed or unverifiable selections before calling the model or falling back to lists", async () => {
+    const binding = { instanceId: "ins_a", connectionRevision: "rev_a" };
+    const nativeId = "0123456789abcdef";
+    const target = { ...binding, nativeId, engine: "aria2", errorCode: "13" };
+    const get = vi.fn<DownloadProvider["get"]>();
+    const downloads = {
+      service: "aria2",
+      connection: () => ({ ...binding, capabilities: ["download_status"] }),
+      add: vi.fn(),
+      list: vi.fn(),
+      get,
+    };
+    const { app, call } = open(undefined, undefined, {
+      pipeline: { downloads },
+    });
+    const send = (download: unknown) =>
+      call("/v1/main-session/messages", {
+        method: "POST",
+        body: JSON.stringify({ text: "Why?", context: { download } }),
+      });
+    for (const fields of [
+      { engine: "qbittorrent" },
+      { errorCode: "secret-value" },
+      { title: "secret-value" },
+    ]) {
+      expect((await send({ ...target, ...fields })).status).toBe(400);
+    }
+    expect((await send({ ...target, instanceId: "ins_b" })).status).toBe(409);
+    expect(
+      (await send({ ...target, connectionRevision: "rev_b" })).status
+    ).toBe(409);
+    expect(get).not.toHaveBeenCalled();
+    const task = downloadItem({
+      engine: "aria2",
+      hash: nativeId,
+      state: "error",
+      name: "same",
+      progress: 0,
+    });
+    get
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error(nativeId))
+      .mockResolvedValueOnce({ ...task, id: "fedcba9876543210" })
+      .mockImplementationOnce(async () => {
+        binding.connectionRevision = "rev_c";
+        return task;
+      });
+    for (let i = 0; i < 4; i++) {
+      const result = await send(target);
+      expect(result).toMatchObject({
+        status: 409,
+        body: { code: "download_unconfirmed" },
+      });
+      expect(JSON.stringify(result)).not.toContain(nativeId);
+    }
+    expect(downloads.list).not.toHaveBeenCalled();
+    expect(await app.agent.loadMessages("thebe-main")).toEqual([]);
+  });
+
+  it("reads only the selected bound download and gives the first turn a scoped reference", async () => {
+    const binding = { instanceId: "ins_a", connectionRevision: "rev_a" };
+    const nativeId = "a".repeat(40);
+    const item = downloadItem({
+      hash: nativeId,
+      name: nativeId,
+      state: "downloading",
+      progress: 0.25,
+      badges: ["no_progress"],
+      message: "private error",
+    });
+    const downloads = {
+      service: "qbittorrent",
+      connection: () => ({ ...binding, capabilities: ["download_status"] }),
+      add: vi.fn(),
+      list: vi.fn(),
+      get: vi.fn(async () => item),
+    };
+    const { app, fake, call } = open(undefined, undefined, {
+      pipeline: { downloads },
+    });
+    fake.queueTurns([{ kind: "text", text: "No progress." }]);
+    const result = await call("/v1/main-session/messages", {
+      method: "POST",
+      body: JSON.stringify({
+        text: "Why stopped?",
+        context: {
+          diagnostics: {
+            service: "qbittorrent",
+            networkMode: "local",
+            reachability: "unreachable",
+            connectionError: -1003,
+          },
+          download: {
+            ...binding,
+            nativeId,
+            engine: "qbittorrent",
+            errorCode: "no_progress",
+          },
+        },
+      }),
+    });
+    expect(result.status).toBe(200);
+    expect(downloads.get.mock.calls).toEqual([[nativeId]]);
+    expect(downloads.list).not.toHaveBeenCalled();
+    const history = await app.agent.loadMessages("thebe-main");
+    const prompt = history.find((m) => m.role === "user")?.text;
+    expect(prompt).toContain("Why stopped?");
+    expect(prompt).toMatch(/dl_[a-f0-9]{32}/);
+    expect(prompt).toContain('"phase":"downloading"');
+    expect(prompt).toContain('"connectionError":-1003');
+    expect(prompt).toContain("Check the client route first");
+    expect(prompt).toContain('"errorCode":"no_progress"');
+    const exposed = JSON.stringify([
+      result,
+      history,
+      app.agent.events("thebe-main"),
+      await app.agent.getMainSession(),
+    ]);
+    for (const secret of [nativeId, "private error", "ins_a", "rev_a"])
+      expect(exposed).not.toContain(secret);
+  });
+
   it("starts lazily and exposes only Decision and Ticket tools", async () => {
     const mcp: McpRegistry = {
       listTools: async () => [],

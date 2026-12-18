@@ -139,7 +139,13 @@ export function createThebeHttpHandler(options: ThebeHttpHandlerOptions) {
             oauthChallenge(options.oauth, path)
           );
         }
-        if (path === "/mcp" && !caller.fingerprint) {
+        if (
+          !caller.fingerprint &&
+          (path === "/mcp" ||
+            path === "/v1/messages" ||
+            path.startsWith("/v1/write-plans") ||
+            path.startsWith("/v1/session/"))
+        ) {
           caller = {
             ...caller,
             fingerprint: createHash("sha256").update(credential).digest("hex"),
