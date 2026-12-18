@@ -1,0 +1,73 @@
+import type {
+  CONTAINER_FILTERS,
+  ContainerSummary,
+} from "../capabilities/containers.ts";
+import {
+  evidenceText,
+  inspectionPage,
+  type Inspection,
+  type InspectionQuery,
+} from "./page.ts";
+
+function priority(item: ContainerSummary) {
+  if (item.health === "unhealthy") return 0;
+  if (item.state !== "running") return 1;
+  if (item.health !== "healthy") return 2;
+  return 3;
+}
+
+export function inspectContainers(
+  containers: ContainerSummary[],
+  filter?: (typeof CONTAINER_FILTERS)[number]
+): Inspection<ContainerSummary> {
+  const rows = containers.filter((item) => {
+    switch (filter) {
+      case undefined:
+      case "all":
+        return true;
+      case "anomalies":
+        return priority(item) < 3;
+      case "healthy":
+        return priority(item) === 3;
+      case "missing_health":
+        return !item.health;
+      case "non_running":
+        return item.state !== "running";
+      default:
+        return item.health === filter || item.state === filter;
+    }
+  });
+  rows.sort((a, b) => priority(a) - priority(b) || a.id.localeCompare(b.id));
+  return {
+    rows,
+    anomalies: rows.filter((item) => priority(item) < 3).length,
+    checked: containers.length,
+  };
+}
+
+export function containerPage(
+  source: Inspection<ContainerSummary>,
+  query: InspectionQuery,
+  modelResultLimit?: number
+) {
+  return inspectionPage(
+    "containers",
+    source,
+    query,
+    (rows) =>
+      rows.map(({ id, name, state, health, image, status, created }) => ({
+        id,
+        name: evidenceText(name),
+        state,
+        health: health ?? "missing",
+        ...(query.view === "full"
+          ? {
+              image: evidenceText(image),
+              status: evidenceText(status),
+              created,
+            }
+          : {}),
+      })),
+    modelResultLimit
+  );
+}

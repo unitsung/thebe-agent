@@ -1,0 +1,100 @@
+import {
+  ARIA2_INSPECTION_WINDOW,
+  type DOWNLOAD_FILTERS,
+  type DownloadItem,
+  type DownloadProvider,
+} from "../capabilities/pipeline.ts";
+import type { SessionDownloadReferences } from "../pipeline/download-references.ts";
+import {
+  evidenceText,
+  inspectionPage,
+  type Inspection,
+  type InspectionQuery,
+} from "./page.ts";
+
+function priority(item: DownloadItem) {
+  if (item.phase === "error") return 0;
+  if (item.badges.includes("no_progress")) return 1;
+  return 2;
+}
+
+export async function inspectDownloads(
+  provider: DownloadProvider,
+  input: {
+    engine?: string;
+    category?: string;
+    filter?: (typeof DOWNLOAD_FILTERS)[number];
+  }
+): Promise<Inspection<DownloadItem>> {
+  const { engine, category, filter } = input;
+  const request = { inspection: true as const, engine, category };
+  const { downloads, unreachable } = provider.listWithProblems
+    ? await provider.listWithProblems(request)
+    : { downloads: await provider.list(request), unreachable: [] };
+  const rows = downloads.filter((item) => {
+    if (category && item.category !== category) return false;
+    switch (filter) {
+      case undefined:
+      case "all":
+        return true;
+      case "anomalies":
+        return priority(item) < 2;
+      case "errored":
+        return item.phase === "error";
+      case "no_progress":
+        return item.badges.includes("no_progress");
+      default:
+        return item.phase === filter;
+    }
+  });
+  rows.sort(
+    (a, b) =>
+      priority(a) - priority(b) ||
+      a.engine.localeCompare(b.engine) ||
+      a.id.localeCompare(b.id)
+  );
+  const engines = engine ? [engine] : provider.service.split("+");
+  const includesAria =
+    engines.includes("aria2") &&
+    !unreachable.some((problem) => problem.split(":")[0] === "aria2");
+  return {
+    rows,
+    anomalies: rows.filter((item) => priority(item) < 2).length,
+    checked: downloads.length,
+    unreachable: unreachable.map(evidenceText),
+    windows: includesAria ? [ARIA2_INSPECTION_WINDOW] : [],
+  };
+}
+
+export function downloadPage(
+  source: Inspection<DownloadItem>,
+  query: InspectionQuery,
+  issue: ReturnType<SessionDownloadReferences["startList"]>,
+  modelResultLimit?: number
+) {
+  return inspectionPage(
+    "downloads",
+    source,
+    query,
+    (rows) =>
+      issue(rows).map((item) => ({
+        ref: item.ref,
+        engine: item.engine,
+        name: evidenceText(item.name),
+        state: item.state,
+        phase: item.phase,
+        progress: item.progress,
+        badges: item.badges,
+        capabilities: item.capabilities,
+        message: item.message && evidenceText(item.message),
+        ...(query.view === "full"
+          ? {
+              sizeBytes: item.sizeBytes,
+              downloadSpeedBytes: item.downloadSpeedBytes,
+              etaSeconds: item.etaSeconds,
+            }
+          : {}),
+      })),
+    modelResultLimit
+  );
+}

@@ -1,6 +1,7 @@
 import { stat, realpath } from "node:fs/promises";
 import { basename, isAbsolute, relative, resolve } from "node:path";
 import {
+  DOWNLOAD_FILTERS,
   PIPELINE_TOOL_DESCRIPTIONS,
   PIPELINE_TOOL_SCHEMAS,
   PIPELINE_WRITE_TOOL_NAMES,
@@ -29,6 +30,8 @@ import {
   type SessionDownloadReferences,
 } from "../pipeline/download-references.ts";
 import { httpError } from "../types.ts";
+import { downloadPage, inspectDownloads } from "../inspections/downloads.ts";
+import { inspectionQuery } from "../inspections/page.ts";
 import type { createPolicyEngine } from "../security/policy/policy-engine.ts";
 import {
   asObject,
@@ -283,6 +286,7 @@ export function createPipelineTools(
     policy: Policy;
     callerId: string;
     downloadReferences?: SessionDownloadReferences;
+    modelResultLimit?: number;
     /** Shared book so the background advancer and the tools step one job set. */
     book?: JobBook;
     placementContext?: () => Promise<PlacementContext | undefined> | undefined;
@@ -404,7 +408,13 @@ export function createPipelineTools(
         const args = asObject(params);
         try {
           return textResult(
-            await run(name, args, providers, options.downloadReferences)
+            await run(
+              name,
+              args,
+              providers,
+              options.downloadReferences,
+              options.modelResultLimit
+            )
           );
         } catch (error) {
           if (!(error instanceof DownloadReferenceError)) throw error;
@@ -465,7 +475,8 @@ async function run(
   name: PipelineToolName,
   args: Record<string, unknown>,
   providers: PipelineProviders,
-  references?: SessionDownloadReferences
+  references?: SessionDownloadReferences,
+  modelResultLimit?: number
 ): Promise<unknown> {
   switch (name) {
     case "download_add": {
@@ -519,6 +530,20 @@ async function run(
       };
       const provider = providers.downloads!;
       const issue = references?.startList(input.engine);
+      if (
+        issue &&
+        (args.view !== undefined ||
+          args.filter !== undefined ||
+          args.offset !== undefined)
+      ) {
+        const query = inspectionQuery(args, DOWNLOAD_FILTERS);
+        const source = await inspectDownloads(provider, {
+          engine: input.engine,
+          category: input.category,
+          filter: query.filter,
+        });
+        return downloadPage(source, query, issue, modelResultLimit);
+      }
       const { downloads, unreachable } = provider.listWithProblems
         ? await provider.listWithProblems(input)
         : { downloads: await provider.list(input), unreachable: [] };
