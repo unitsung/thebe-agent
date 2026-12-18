@@ -117,13 +117,15 @@ deletion does not delete or cancel the resulting Goal.
 Schedules persist atomically under `{agentStoreDir}/schedules/schedules.json`
 (maximum 200). Bootstrap provides a store directory; library embedders that
 omit it have an in-memory schedule store. The Agent owns the scheduler; HTTP
-never owns a timer or an execution loop. Each occurrence creates a fresh session
+never owns a timer or an execution loop. Each Goal occurrence creates a fresh session
 and goes through the existing Goal/subagent lifecycle, including approvals.
 Quiesce stops the scheduler. Core downtime dispatches at most one due occurrence
 and skips backlog; active or paused prior Goals prevent overlap. A reservation
 is persisted before dispatch. Interrupted reservations are surfaced for manual
 inspection and never replayed automatically. One Core process must own a given
-store directory. This does not add multi-process scheduling or remote push.
+store directory.
+
+For zero-token checks on the same timer, see [Deterministic inspections](#deterministic-inspections).
 
 qBittorrent is an additional native task source. Configure
 `THEBE_QBITTORRENT_URL`, `THEBE_QBITTORRENT_USERNAME` and
@@ -573,6 +575,75 @@ ordered by exception priority and stable identity. Restart at zero if the invent
 - `window_limited` describes bounds in `coverage.windows`. aria2 checks active tasks, the first 100
   waiting and the most recent 100 stopped tasks. An empty page cannot establish a clean history.
 - `truncated_paginated` indicates that more matching rows remain in this view.
+
+### Deterministic inspections
+
+`GET /v1/schedules` keeps its existing list of session schedules.
+`GET /v1/schedules?kind=recipe` returns only read-only inspection schedules.
+Both kinds share the same store, limit, cadence and management routes.
+Select one target from `GET /v1/instances` that advertises `container_list`
+or `download_list`. Copy its exact `instanceId` and `connectionRevision`
+into a `POST /v1/schedules` body, replacing the placeholders below.
+
+```json
+{
+  "kind": "recipe",
+  "title": "Check NAS containers",
+  "startAt": "2026-12-19T08:00:00+08:00",
+  "intervalMinutes": 5,
+  "recipe": {
+    "instanceId": "<instanceId>",
+    "connectionRevision": "<connectionRevision>",
+    "capability": "container_list",
+    "contract": "inspection.v1",
+    "assertion": "no_anomalies",
+    "minimumChecked": 1
+  }
+}
+```
+
+Only those two capabilities are accepted. Core rejects prompts, models, extra
+fields and credentials. For a download engine, set `capability` to
+`download_list` and use that engine's binding. Omit `minimumChecked` if an
+empty list is expected. A stale or incompatible binding returns
+`409 recipe_binding_changed` on create or edit. After changing connection
+settings, restart Core if required, refresh the directory and use
+`PUT /v1/schedules/{id}` with the updated body. A schedule's kind is fixed.
+
+The timer and `POST /v1/schedules/{id}/run` call the same inspection directly,
+even when the background token budget is exhausted. Neither starts a session,
+calls a model or spends tokens. Read `lastInspection` on the schedule and
+`GET /v1/audit?method=schedule.inspect` for history. Each result records the
+trigger, status, checked and abnormal counts, coverage flags and up to ten
+findings with hashed resource identifiers. Raw names, task IDs, provider
+messages and credentials stay out of the evidence.
+
+| Status | Meaning |
+| --- | --- |
+| `passed` | Complete coverage, no anomalies and the requested minimum count met. |
+| `anomaly` | Unhealthy, starting, non-running or missing-health containers, or errored or stalled downloads. |
+| `assertion_failed` | A complete listing contained fewer items than `minimumChecked`. |
+| `window_limited` | No anomaly in the aria2 window of active, first 100 waiting and latest 100 stopped tasks. Full-history assertions remain unverified. |
+| `binding_changed` | The target, revision or capability is unavailable. Refresh the binding. |
+| `offline`, `unauthorized` | The read failed, exceeded 30 seconds or was denied. Check connectivity or access. |
+| `contract_drift` | The provider returned an incompatible inspection response. |
+
+An anomaly or failed assertion opens a Ticket and sends an attention notice
+through configured owner channels. Read `GET /v1/tickets/{incident.ticketId}`
+for the original trigger and evidence. Repeated failures share the same
+incident until a clean observation in the inspected range, even across restarts.
+No worker starts automatically. While escalation is pending, Core retries the
+same trigger after a minute without repeating the inspection.
+
+Two consecutive contract failures quarantine the recipe, clear the next run
+and open a maintenance Ticket. Transport failures and denied reads reset the
+drift count. While quarantined, running or enabling returns HTTP 409. After
+repairing the adapter or service, submit the validated recipe again with
+`PUT /v1/schedules/{id}`, then `PATCH` it with `{"enabled":true}` to resume.
+
+Older clients can keep using the default schedule list. Before downgrading
+Core to a version that only understands session schedules, export your recipe
+inputs and delete those recipes or restore the matching pre-upgrade store.
 
 ### Native listing cards
 

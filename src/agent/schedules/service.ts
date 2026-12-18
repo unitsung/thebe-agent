@@ -5,7 +5,9 @@ import { httpError } from "../types.ts";
 import { redactToolOutput } from "../security/redaction.ts";
 import type { ThebeAgent } from "../interface.ts";
 import type { GoalRun } from "../types.ts";
-import type { GoalSchedule, GoalScheduleInput } from "./types.ts";
+import type { GoalSchedule, Schedule, ScheduleInput } from "./types.ts";
+import { recipeInput, recipeSchedule } from "./recipe-schema.ts";
+import { pendingEscalation, type RecipeRunner } from "./recipes.ts";
 import { isValidTimeZone, nextCronRun, parseCron } from "./cron.ts";
 import type { BackgroundBudgetService } from "../usage/budget.ts";
 
@@ -17,6 +19,7 @@ export function createScheduleApi(options: {
   dir?: string;
   now: () => Date;
   goals: GoalPort;
+  recipes?: RecipeRunner;
   onGoalStarted?: (
     run: GoalRun,
     schedule: GoalSchedule
@@ -25,13 +28,13 @@ export function createScheduleApi(options: {
   isQuiesced: () => boolean;
   backgroundBudget?: Pick<BackgroundBudgetService, "exhausted">;
 }) {
-  let rows: GoalSchedule[] = [];
+  let rows: Schedule[] = [];
   let loaded = false;
   let chain = Promise.resolve();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let active = false;
 
-  async function persist(next: GoalSchedule[]) {
+  async function persist(next: Schedule[]) {
     if (options.dir) {
       await mkdir(options.dir, { recursive: true });
       const temporary = join(options.dir, `${randomUUID()}.tmp`);
@@ -54,8 +57,21 @@ export function createScheduleApi(options: {
         if (!Array.isArray(data) || data.length > 200)
           throw new Error("Invalid schedule store");
         rows = data.map((value) => {
-          const row = value as GoalSchedule;
-          validate(row);
+          const row: Schedule =
+            value?.kind === "recipe" ? recipeSchedule.parse(value) : value;
+          validate(
+            row.kind === "recipe"
+              ? {
+                  kind: row.kind,
+                  title: row.title,
+                  recipe: row.recipe,
+                  startAt: row.startAt,
+                  intervalMinutes: row.intervalMinutes,
+                  cron: row.cron,
+                  timeZone: row.timeZone,
+                }
+              : row
+          );
           if (!row.id || typeof row.enabled !== "boolean")
             throw new Error("Invalid schedule store");
           return row.dispatching
@@ -63,7 +79,9 @@ export function createScheduleApi(options: {
                 ...row,
                 dispatching: false,
                 lastError:
-                  "Core restarted during dispatch; inspect the linked Goal before scheduling another run.",
+                  row.kind === "recipe"
+                    ? "Core restarted during inspection."
+                    : "Core restarted during dispatch; inspect the linked Goal before scheduling another run.",
               }
             : row;
         });
@@ -87,21 +105,46 @@ export function createScheduleApi(options: {
     return result;
   }
 
-  const copy = (row: GoalSchedule): GoalSchedule => ({
-    ...row,
-    criteria: row.criteria?.slice(),
-  });
+  const copy = (row: Schedule): Schedule => structuredClone(row);
   const find = (id: string) => {
     const row = rows.find((row) => row.id === id);
     if (!row) throw httpError(404, "Schedule not found");
     return row;
   };
-  async function save(row: GoalSchedule) {
+  async function save(row: Schedule) {
     await persist(rows.map((value) => (value.id === row.id ? row : value)));
   }
 
-  async function dispatch(row: GoalSchedule, manual = false) {
+  function recipes() {
+    if (!options.recipes)
+      throw httpError(503, "Inspection recipes are unavailable");
+    return options.recipes;
+  }
+
+  async function dispatch(row: Schedule, manual = false) {
     options.checkWritable();
+    if (row.kind === "recipe") {
+      if (row.quarantined)
+        throw httpError(409, "Revise the quarantined recipe first");
+      if (pendingEscalation(row))
+        throw httpError(409, "Inspection escalation pending");
+      const stamp = options.now().toISOString();
+      const reserved = {
+        ...(manual ? row : advance(row)),
+        lastRunAt: stamp,
+        updatedAt: stamp,
+        dispatching: true,
+        lastError: undefined,
+        lastInspection: undefined,
+      };
+      await save(reserved);
+      const completed = await recipes().run(reserved, manual);
+      // Persist the trigger before entering the Ticket and notification stores.
+      await save(completed);
+      if (pendingEscalation(completed))
+        await save(await recipes().escalate(completed));
+      return;
+    }
     if (!manual && (await options.backgroundBudget?.exhausted())) {
       await save({
         ...advance(row),
@@ -174,7 +217,7 @@ export function createScheduleApi(options: {
   }
 
   /** When a new or edited schedule first runs: its start, or for a cron the first match at or after it. */
-  function firstRun(input: GoalScheduleInput): string {
+  function firstRun(input: ScheduleInput): string {
     if (!input.cron) return input.startAt;
     const next = nextCronRun(
       parseCron(input.cron),
@@ -190,7 +233,7 @@ export function createScheduleApi(options: {
     return new Date(next).toISOString();
   }
 
-  function advance(row: GoalSchedule): GoalSchedule {
+  function advance<T extends Schedule>(row: T): T {
     const stamp = options.now().toISOString();
     if (row.cron) {
       // The next occurrence after now (and after the one just due): missed ones are not replayed.
@@ -226,6 +269,17 @@ export function createScheduleApi(options: {
     return serial(async () => {
       if (options.isQuiesced()) return;
       for (const row of rows.slice()) {
+        if (row.kind === "recipe") {
+          const pending = pendingEscalation(row);
+          if (pending) {
+            if (
+              !pending.retryAt ||
+              Date.parse(pending.retryAt) <= options.now().getTime()
+            )
+              await save(await recipes().escalate(row));
+            continue;
+          }
+        }
         if (
           row.enabled &&
           row.nextRunAt &&
@@ -250,14 +304,15 @@ export function createScheduleApi(options: {
   return {
     listSchedules: () => serial(async () => rows.map(copy)),
     getSchedule: (id: string) => serial(async () => copy(find(id))),
-    createSchedule: (input: GoalScheduleInput) =>
+    createSchedule: (input: ScheduleInput) =>
       serial(async () => {
         options.checkWritable();
         const normalized = validate(input);
+        if (normalized.kind === "recipe") recipes().check(normalized);
         if (rows.length >= 200)
           throw httpError(409, "Schedule limit reached (200)");
         const stamp = options.now().toISOString();
-        const row: GoalSchedule = {
+        const row: Schedule = {
           ...normalized,
           id: randomUUID(),
           enabled: true,
@@ -268,11 +323,20 @@ export function createScheduleApi(options: {
         await persist([...rows, row]);
         return copy(row);
       }),
-    updateSchedule: (id: string, input: GoalScheduleInput) =>
+    updateSchedule: (id: string, input: ScheduleInput) =>
       serial(async () => {
         options.checkWritable();
         const row = find(id);
         const normalized = validate(input);
+        if (normalized.kind !== row.kind)
+          throw httpError(
+            400,
+            "Cannot change a schedule's kind",
+            "invalid_body"
+          );
+        if (row.kind === "recipe" && pendingEscalation(row))
+          throw httpError(409, "Inspection escalation pending");
+        if (normalized.kind === "recipe") recipes().check(normalized);
         // Editing a title or goal must not move the next run. Recompute only
         // when the recurrence itself changed, and skip occurrences already
         // missed instead of firing one as soon as the edit is saved.
@@ -282,29 +346,30 @@ export function createScheduleApi(options: {
           (normalized.cron ?? undefined) !== (row.cron ?? undefined) ||
           (normalized.cron ? normalized.timeZone : undefined) !==
             (row.cron ? row.timeZone : undefined);
-        const scheduled = recurrenceChanged
-          ? advance({
-              ...row,
-              ...normalized,
-              nextRunAt: firstRun(normalized),
-            })
-          : row;
-        const updated = {
-          ...row,
+        const edited: Schedule = {
           ...normalized,
-          criteria: normalized.criteria,
-          intervalMinutes: normalized.intervalMinutes,
-          cron: normalized.cron,
-          timeZone: normalized.timeZone,
-          maxIterations: normalized.maxIterations,
-          acceptMode: normalized.acceptMode,
-          allowAsk: normalized.allowAsk,
-          reviewBeforeDone: normalized.reviewBeforeDone,
-          model: normalized.model,
-          enabled: row.enabled ? scheduled.enabled : false,
-          nextRunAt: row.enabled ? scheduled.nextRunAt : undefined,
+          id: row.id,
+          createdAt: row.createdAt,
+          enabled: row.enabled,
           updatedAt: options.now().toISOString(),
+          nextRunAt: recurrenceChanged ? firstRun(normalized) : row.nextRunAt,
+          lastRunAt: row.lastRunAt,
+          lastError: row.lastError,
+          dispatching: row.dispatching,
         };
+        if (edited.kind !== "recipe") edited.lastSessionId = row.lastSessionId;
+        else if (
+          row.kind === "recipe" &&
+          !row.quarantined &&
+          JSON.stringify(row.recipe) === JSON.stringify(edited.recipe)
+        ) {
+          edited.lastInspection = row.lastInspection;
+          edited.incident = row.incident;
+          edited.consecutiveDrift = row.consecutiveDrift;
+        }
+        const updated =
+          recurrenceChanged && row.enabled ? advance(edited) : edited;
+        if (!updated.enabled) updated.nextRunAt = undefined;
         await save(updated);
         return copy(updated);
       }),
@@ -312,7 +377,9 @@ export function createScheduleApi(options: {
       serial(async () => {
         options.checkWritable();
         const row = find(id);
-        let updated: GoalSchedule = {
+        if (enabled && row.kind === "recipe" && row.quarantined)
+          throw httpError(409, "Revise the quarantined recipe first");
+        let updated: Schedule = {
           ...row,
           enabled,
           updatedAt: options.now().toISOString(),
@@ -355,7 +422,7 @@ export function createScheduleApi(options: {
   };
 }
 
-export function validate(input: GoalScheduleInput): GoalScheduleInput {
+export function validate(input: ScheduleInput): ScheduleInput {
   if (!input || typeof input !== "object")
     throw httpError(400, "Invalid schedule", "invalid_body");
   const text = (value: unknown, name: string, max: number) => {
@@ -368,7 +435,6 @@ export function validate(input: GoalScheduleInput): GoalScheduleInput {
     return value.trim();
   };
   const title = text(input.title, "title", 200);
-  const goal = text(input.goal, "goal", 16000);
   if (
     typeof input.startAt !== "string" ||
     !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(
@@ -406,7 +472,9 @@ export function validate(input: GoalScheduleInput): GoalScheduleInput {
     } catch (error) {
       throw httpError(
         400,
-        `invalid cron: ${(error as Error).message}`,
+        input.kind === "recipe"
+          ? "Invalid recipe cron expression"
+          : `invalid cron: ${(error as Error).message}`,
         "invalid_body"
       );
     }
@@ -420,6 +488,26 @@ export function validate(input: GoalScheduleInput): GoalScheduleInput {
       "timeZone must be an IANA time zone such as Asia/Shanghai",
       "invalid_body"
     );
+  const cadence = {
+    title,
+    startAt: new Date(input.startAt).toISOString(),
+    intervalMinutes: input.intervalMinutes,
+    ...(input.cron
+      ? {
+          cron: input.cron.trim().replace(/\s+/g, " "),
+          timeZone: input.timeZone ?? hostZone(),
+        }
+      : {}),
+  };
+  if (input.kind === "recipe") {
+    const parsed = recipeInput.safeParse(input);
+    if (!parsed.success)
+      throw httpError(400, "Invalid inspection recipe", "invalid_body");
+    return { ...cadence, kind: "recipe", recipe: parsed.data.recipe };
+  }
+  if (input.kind !== undefined || input.recipe !== undefined)
+    throw httpError(400, "Invalid schedule kind", "invalid_body");
+  const goal = text(input.goal, "goal", 16000);
   if (
     input.maxIterations !== undefined &&
     (!Number.isSafeInteger(input.maxIterations) || input.maxIterations < 1)
@@ -469,17 +557,9 @@ export function validate(input: GoalScheduleInput): GoalScheduleInput {
       "invalid_body"
     );
   return {
-    title,
+    ...cadence,
     goal,
-    startAt: new Date(input.startAt).toISOString(),
     criteria: input.criteria?.map((value) => value.trim()),
-    intervalMinutes: input.intervalMinutes,
-    ...(input.cron
-      ? {
-          cron: input.cron.trim().replace(/\s+/g, " "),
-          timeZone: input.timeZone ?? hostZone(),
-        }
-      : {}),
     maxIterations: input.maxIterations,
     ...(input.acceptMode === "observe"
       ? { acceptMode: "observe" as const }

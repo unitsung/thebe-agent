@@ -21,7 +21,11 @@ import type { ContainerInfoProvider } from "./capabilities/containers.ts";
 import type { ListingPage, ListingRef } from "./inspections/listing-cards.ts";
 import type { HomelabProviders } from "./capabilities/homelab.ts";
 import type { ServiceAPIProvider } from "./capabilities/service-api.ts";
-import type { GoalSchedule, GoalScheduleInput } from "./schedules/types.ts";
+import type {
+  Schedule,
+  ScheduleInput,
+  InstanceBinding,
+} from "./schedules/types.ts";
 import type { NavidromeProvider } from "./capabilities/navidrome.ts";
 import type { PipelineProviders } from "./tools/pipeline-tools.ts";
 import type { MusicResearchProvider } from "./capabilities/misc.ts";
@@ -125,6 +129,11 @@ export type PermissionResolution = {
 export type CreateThebeAgentOptions = {
   runtime: AgentRuntime;
   provider: ContainerInfoProvider;
+  /** Identity of the container provider advertised in the configured instance directory. */
+  containerBinding?: () => InstanceBinding | undefined;
+  onRecipeIncident?: (
+    notice: import("./notifications/types.ts").Notification
+  ) => Promise<void>;
   /**
    * Reads a Session owned by another runtime through that runtime's own
    * transcript store. History stays viewable after switching runtimes; prompts
@@ -506,13 +515,13 @@ export interface ThebeAgent {
     /** After the independent review passes, wait for the person to accept before finishing. */
     reviewBeforeDone?: boolean;
   }): Promise<GoalRun>;
-  listSchedules(): Promise<GoalSchedule[]>;
-  getSchedule(id: string): Promise<GoalSchedule>;
-  createSchedule(input: GoalScheduleInput): Promise<GoalSchedule>;
-  updateSchedule(id: string, input: GoalScheduleInput): Promise<GoalSchedule>;
-  setScheduleEnabled(id: string, enabled: boolean): Promise<GoalSchedule>;
+  listSchedules(): Promise<Schedule[]>;
+  getSchedule(id: string): Promise<Schedule>;
+  createSchedule(input: ScheduleInput): Promise<Schedule>;
+  updateSchedule(id: string, input: ScheduleInput): Promise<Schedule>;
+  setScheduleEnabled(id: string, enabled: boolean): Promise<Schedule>;
   deleteSchedule(id: string): Promise<void>;
-  runSchedule(id: string): Promise<GoalSchedule>;
+  runSchedule(id: string): Promise<Schedule>;
   getGoal(thebeSessionId: string): GoalRun | undefined;
   listGoals(): Promise<GoalRun[]>;
   goalEvents(thebeSessionId: string): Array<{ event: GoalEvent; at: string }>;

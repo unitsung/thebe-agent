@@ -56,6 +56,10 @@ _Avoid_: pairing, subscription
 A short-lived platform authorization flow (QR, link or code) that yields credentials for an IM account; its challenge is never persisted or logged.
 _Avoid_: binding, stored QR
 
+**Inspection recipe**
+
+A `kind: "recipe"` schedule runs one versioned, read-only inspection bound to an instance and connection revision. The scheduler owns reservations, audit summaries, incident deduplication and quarantine. The owner's explicit schedule authorizes a direct Ticket with evidence and an owner notice on failure. It grants no worker assignment or write authority. See [Deterministic inspections](docs/CORE-PRODUCT-HTTP.md#deterministic-inspections).
+
 **Ticket**:
 An authorised unit of work in `src/agent/tickets/`. Created by a decision: a person asking (`direct`, through `POST /v1/tickets` or `/mcp`), an explicitly admitted human Source request bound by `ticket_delegate`, or Eval taking on an event under the person's policy (`eval`). Its id is derived from its content, so the same request or event produces the same Ticket; HTTP and `/mcp` delegation use the caller's stable `idempotencyKey`, while an explicitly bound Source event uses its stable Trigger id. A Ticket owns its Mandate, Subscriptions, Inputs, Channels, origins, and its `Assignment` history; its stage is derived on every read and not stored. Execution state belongs to the Assignment's Executor, not to the Ticket.
 A Ticket subscribes to resource threads (`subscriptions`). While the Ticket is open, subsequent events on those threads are fanned out to it directly as `inputs` (`seq`, `source`, `kind`, `thread`, `at`, `attachedAt`), skipping Eval (0 tokens). Actor, human, admission, addressing, and channel provenance remain on each input. The worker receives each fresh input as fenced untrusted data at its next checkpoint; the active checkpoint is not interrupted. An ended Ticket stops receiving inputs. Attention notices use only the Ticket's stored `ChannelRef`s and enter a durable Core outbox before delivery; failures retry after restart with the same idempotency key.
