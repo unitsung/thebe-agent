@@ -66,6 +66,19 @@ export function redactLogs(text: string, tail = DEFAULT_LOG_TAIL): string {
 }
 
 export function redactToolOutput(text: string): string {
+  // Runtime events can carry JSON that Core has already wrapped as untrusted.
+  const fence = /^<tool_output tool="[A-Za-z0-9_.:/@-]+">\n/.exec(text);
+  const end = "\n</tool_output>";
+  if (fence && text.endsWith(end))
+    return (
+      redactFreeText(fence[0]) +
+      redactPayload(text.slice(fence[0].length, -end.length)) +
+      end
+    );
+  return redactPayload(text);
+}
+
+function redactPayload(text: string): string {
   if (/^\s*(?:\[|\{|")/.test(text)) {
     let parsed: unknown;
     try {

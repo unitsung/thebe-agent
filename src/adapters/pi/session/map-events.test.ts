@@ -2,6 +2,41 @@ import { describe, expect, it } from "vitest";
 import { mapPiEvent, mapPiMessages } from "./map-events.ts";
 
 describe("mapPiEvent", () => {
+  it("keeps fenced tool JSON parseable after masking header lines", () => {
+    const event = mapPiEvent({
+      type: "tool_execution_end",
+      toolName: "logs",
+      result: {
+        text: '<tool_output tool="logs">\n{"note":"Cookie: a=x; b=tail","count":2}\n</tool_output>',
+      },
+    });
+    expect(event).toMatchObject({
+      text: '<tool_output tool="logs">\n{"note":"Cookie: ***REDACTED***","count":2}\n</tool_output>',
+    });
+  });
+  it("withholds split credentials in progress and masks final tool output, details and history", () => {
+    const call = { toolName: "bash", toolCallId: "shell" };
+    const progress = mapPiEvent({
+      ...call,
+      type: "tool_execution_update",
+      partialResult: { text: "splitTail" },
+    });
+    const result = {
+      content: "password=hidden finalTail",
+      details: { apiToken: ["detailsTail"], bypass: true },
+    };
+    const event = mapPiEvent({ ...call, type: "tool_execution_end", result });
+    const messages = mapPiMessages([
+      { ...call, ...result, role: "toolResult" },
+    ]);
+    expect(progress).toMatchObject({ ...call, type: "tool_update" });
+    expect(JSON.stringify([progress, event, messages])).not.toContain("Tail");
+    for (const row of [event, messages[0]])
+      expect(row).toMatchObject({
+        text: "password=***REDACTED***",
+        details: { apiToken: "***REDACTED***", bypass: true },
+      });
+  });
   it("normalizes tool and turn events without Pi names", async () => {
     const started = mapPiEvent({
       type: "tool_execution_start",

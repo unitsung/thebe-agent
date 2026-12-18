@@ -76,6 +76,19 @@ function dump(value: unknown): string {
 }
 
 describe("mixed tools and redaction", () => {
+  it("masks credentials in exported tool arguments without changing user text", async () => {
+    const { faux, agent } = await piProduct(providerWithCanary());
+    faux.setResponses([
+      fauxAssistantMessage([
+        fauxToolCall("container_inspect", { id: "password=piSecretTail" }),
+      ]),
+      fauxAssistantMessage("done"),
+    ]);
+    await agent.send("Inspect this");
+    const exported = await agent.exportSession();
+    expect(exported.jsonl).toContain("Inspect this");
+    expect(dump(exported).includes("piSecretTail")).toBe(false);
+  });
   it("keeps the native listing outside the Pi transcript and export", async () => {
     const { faux, agent } = await piProduct({
       ...providerWithCanary(),

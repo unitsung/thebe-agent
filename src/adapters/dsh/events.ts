@@ -4,6 +4,7 @@ import type {
 } from "../../agent/runtime/interface.ts";
 import {
   redactToolOutput,
+  redactStructured,
   summarizeArgs,
 } from "../../agent/security/redaction.ts";
 
@@ -39,6 +40,30 @@ function textBlocks(value: unknown): { text: string; thinking: string } {
     }
   }
   return { text: text.join(""), thinking: thinking.join("") };
+}
+
+export function safeTranscriptEvent(
+  event: DshSessionEventLike
+): DshSessionEventLike {
+  if (event.type === "tool/result") {
+    const data = record(event.data);
+    const message = record(data.message);
+    // One logical result can be split across several text blocks.
+    const content = [{ type: "text", text: textBlocks(message.content).text }];
+    return {
+      ...event,
+      data: redactStructured({ ...data, message: { ...message, content } }),
+    };
+  }
+  if (event.type.startsWith("tool/") && event.type !== "tool/call")
+    return { type: event.type, seq: event.seq, time: event.time };
+  if (
+    event.type === "tool/call" ||
+    event.type === "turn/end" ||
+    event.type.includes("error")
+  )
+    return { ...event, data: redactStructured(event.data) };
+  return event;
 }
 
 function parseArguments(value: unknown): unknown {
@@ -117,9 +142,7 @@ export function mapDshSessionEvent(
         : "unknown-tool-call";
     const toolName = toolNames.get(toolCallId) ?? "tool";
     const output = textBlocks(message.content).text;
-    const text = /^(?:tool-)?(?:bash|pwsh|shell)$/.test(toolName)
-      ? redactToolOutput(output)
-      : output;
+    const text = redactToolOutput(output);
     const isError = message.isError === true;
     return {
       events: [

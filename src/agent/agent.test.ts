@@ -388,6 +388,11 @@ describe("Thebe agent", () => {
     ]);
     expect(output).not.toContain("logTail");
     expect(output).not.toContain("a".repeat(40));
+    fake.queueTurns([
+      { kind: "error", message: "Offline password=secret runtimeTail" },
+    ]);
+    await expect(agent.prompt("Try again")).rejects.toThrow("Offline");
+    expect(JSON.stringify(agent.lastEvents())).not.toContain("runtimeTail");
   });
 
   it("inspect redacts secret env in the tool result", async () => {
