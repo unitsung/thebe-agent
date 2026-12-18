@@ -130,7 +130,7 @@ async function conversation(
   }
   const resolve = (id: string, response: "allow" | "deny") =>
     http(`permissions/${id}/resolve`, { response });
-  const rows = (await call("download_list", {})).value.downloads;
+  const rows = (await call("download_list", { view: "full" })).value.downloads;
   return {
     call,
     permission,
@@ -464,7 +464,7 @@ describe("download controls in a Core conversation", () => {
       const { ref } =
         engine === "qbittorrent"
           ? rows[0]
-          : (await call("download_list", {})).value.downloads[0];
+          : (await call("download_list", { view: "full" })).value.downloads[0];
       provider.remove = async () => {
         if (message === "empty write response") {
           await aria.remove(["1234567890abcdef"], false);
@@ -537,7 +537,8 @@ describe("download controls in a Core conversation", () => {
       agent.events().filter((event) => event.type === "permission_requested")
     ).toEqual([]);
     for (const change of ["capability", "revision", "expiry"]) {
-      const fresh = (await call("download_list", {})).value.downloads[0];
+      const fresh = (await call("download_list", { view: "full" })).value
+        .downloads[0];
       const pending = call("download_pause", { ref: fresh.ref });
       const preview = await permission();
       if (change === "capability") items[0]!.capabilities = ["resume"];

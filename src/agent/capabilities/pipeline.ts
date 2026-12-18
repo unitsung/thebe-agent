@@ -559,7 +559,7 @@ export const PIPELINE_TOOL_DESCRIPTIONS: Record<PipelineToolName, string> = {
   download_resume:
     "Resume downloads by ref or refs after approval. A finished torrent resumes as seeding. Check download_status if the change is unverified. Never retry an unknown result.",
   download_list:
-    "For inspections use view=summary to count normal downloads and show errors and no_progress stalls. Use view=full or a filter for matching rows. Follow page.nextOffset and report coverage limits. Each task has a short-lived ref for download_status. Without view or filter returns the legacy list.",
+    "For inspections use view=summary to count normal downloads and show errors and no_progress stalls. Use view=full or a filter for matching rows. Follow page.nextOffset and report coverage limits. Each task has a short-lived ref for download_status.",
   download_status:
     "Read one download's current phase, progress, save path and content path using its ref. Refresh expired references with download_list.",
   files_list:

@@ -298,6 +298,7 @@ export function createPipelineTools(
     controls?: SessionDownloadControls;
     modelResultLimit?: number;
     listing?: ListingPublisher;
+    inspectByDefault?: () => boolean;
     /** Shared book so the background advancer and the tools step one job set. */
     book?: JobBook;
     placementContext?: () => Promise<PlacementContext | undefined> | undefined;
@@ -437,7 +438,13 @@ export function createPipelineTools(
           return textResult(
             await run(
               name,
-              args,
+              name === "download_list" &&
+                args.limit === undefined &&
+                args.view === undefined &&
+                args.filter === undefined &&
+                options.inspectByDefault?.()
+                ? { ...args, view: "summary" }
+                : args,
               providers,
               options.downloadReferences,
               options.modelResultLimit,

@@ -494,6 +494,7 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
 
   const eventLog = createEventLog();
   const listingCards = createListingCards(now);
+  const legacyLists = new Set<string>();
   const clientToolBridge = createClientToolBridge({ now });
   const resourcesNeedingReload = new Set<string>();
   let getActive: () => OpenedSession | undefined = () => undefined;
@@ -918,7 +919,10 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
       : scopeId
         ? listingCards.publisher(scopeId)
         : undefined;
+    const inspectByDefault = () =>
+      modelResults && !!scopeId && !legacyLists.has(scopeId);
     const tools = createContainerTools(options.provider, {
+      inspectByDefault,
       listing,
       policy: toolPolicy,
       callerId: toolCallerId,
@@ -997,6 +1001,7 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
     if (options.pipeline)
       tools.push(
         ...createPipelineTools(options.pipeline, {
+          inspectByDefault,
           listing,
           policy: toolPolicy,
           callerId: toolCallerId,
@@ -1310,6 +1315,8 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
       state.streaming.add(sid);
       planOwners.set(sid, promptOptions.writePlanOwner);
       if (promptOptions.listingCards) listingCards.begin(sid);
+      // HTTP callers without listing support render the legacy list directly.
+      if (promptOptions.listingCards === false) legacyLists.add(sid);
       guard.beginRun();
       guard.armTtfb();
       try {
@@ -1332,6 +1339,7 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
         state.streaming.delete(sid);
         planOwners.delete(sid);
         listingCards.end(sid);
+        legacyLists.delete(sid);
         unsub();
         guard.dispose();
         policy.endRun(sid);
