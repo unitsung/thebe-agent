@@ -127,9 +127,23 @@ describe("ArtifactStore", () => {
     });
     const artifact = await store.create({
       kind: "report",
-      title: "Redacted report",
+      title: "Report: password=first artifactTail",
       contentType: "application/json",
-      content: JSON.stringify({ apiToken: secret, summary: "safe" }),
+      content: JSON.stringify({
+        apiToken: secret,
+        summary: "safe",
+        bypass: true,
+        idempotencyKey: "operation-7",
+        rows: [
+          {
+            apiKey: 42,
+            accessToken: null,
+            password: "a artifactTail",
+            client_secret: "b,artifactTail",
+            token: { parts: ["artifactTail"] },
+          },
+        ],
+      }),
     });
 
     const onDisk = await readFile(
@@ -137,10 +151,43 @@ describe("ArtifactStore", () => {
       "utf8"
     );
     expect(onDisk).not.toContain(secret);
+    expect(artifact.title).not.toContain("artifactTail");
+    expect(JSON.parse(onDisk)).toEqual({
+      apiToken: "***REDACTED***",
+      summary: "safe",
+      bypass: true,
+      idempotencyKey: "operation-7",
+      rows: [
+        {
+          apiKey: "***REDACTED***",
+          accessToken: "***REDACTED***",
+          password: "***REDACTED***",
+          client_secret: "***REDACTED***",
+          token: "***REDACTED***",
+        },
+      ],
+    });
     expect(onDisk).toContain("***REDACTED***");
     await expect(store.getContent(artifact.artifactId)).resolves.toEqual({
       artifact,
       content: onDisk,
+    });
+  });
+
+  it("does not restore shadowed credentials when the last duplicate value was already masked", async () => {
+    const store = createArtifactStore({ now: () => new Date() });
+    const artifact = await store.create({
+      kind: "report",
+      title: "Provider report",
+      contentType: "application/json",
+      content:
+        '{"token":"shadowedTail","token":"***REDACTED***","bypass":true}',
+    });
+    const saved = await store.getContent(artifact.artifactId);
+    expect(saved?.content).not.toContain("shadowedTail");
+    expect(JSON.parse(saved!.content)).toEqual({
+      token: "***REDACTED***",
+      bypass: true,
     });
   });
 

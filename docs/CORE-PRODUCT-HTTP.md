@@ -303,6 +303,13 @@ A worker or reviewer run that fails (provider, auth, runtime) ends the Ticket's 
 
 OpenAPI named schemas (not generic objects) for the new product types: `HomelabCapability`, `CapabilityInvokeResult`, `CapabilityRun`, `CapabilityRunList`, `DiagnosisResult`, `ActivityItem`, `ActivityDiagnosisItem`, `ActivityRunItem`, `ActivityWorkerItem`, `ActivityBackgroundTaskItem`, `ActivityList`, `ProductGoal`, `ProductGoalRun`, `GoalWatchdog`, `Ticket`, `TicketTask`, `TicketDelegation`, `TicketDelegateRequest`, `TicketReplyRequest`, `TicketNoteRequest`, `ProductWorker`, `ProductBackgroundTask`, `ProductBackgroundTaskResource`, `PendingPermission`, `PermissionResolution`, `Skill`, `McpServer`, `McpTool`, `EnabledResource`, `AgentArtifact`, `ArtifactList`, `ArtifactContent`, `PermissionModeSettings`, `AgentSettings`, `AgentSettingsPatch`, `StorageBackend`, `StorageSettings`, `StorageSettingsWrite`, `StorageTestRequest`, `StorageTestResult`, `AuditRecord`, `AuditList`, `BackgroundUsageTokens`, `BackgroundBudgetSummary`, `BackgroundBudgetUpdate`, `BackgroundBudgetSuggestionDecision`, `Health`, `SourceHealth`, `PushOutboxStatus`, `NotificationCategory`, `NotificationPriority`, `NotificationTarget`, `NotificationSettings`, `NotificationSettingsInput`, `NotificationStatus`, `NotificationTestRequest`, `NotificationTestResult`, `NotificationSendRequest`, `NotificationSendResult`, `ImChat`, `ImCapabilities`, `ImPlatformInfo`, `ImPlatformList`, `ImChannel`, `ImChannels`, `ImChannelResult`, `ImAddChannelRequest`, `ImBinding`, `ImBindingResult`, `ImBindRequest`, `ImLoginStartRequest`, `ImLoginCodeRequest`, `ImLogin`, `ImLoginResult`, `ImStatus`, `ImConversationList`, `ImSendRequest`, `ImSendResult`, `ImRecallRequest`, `ImRecallResult`, `OAuthPairingCode`, `OAuthConnection`, `OAuthConnectionList`, `DeviceRegistration`, `DeviceRegistrationList`, `DeviceRegistrationRequest`.
 
+Core masks complete credential values in JSON tool results, tool details,
+approval and audit summaries, and newly saved Artifacts. A masked number,
+boolean, object, array or null becomes the string `***REDACTED***`. Fields
+such as `bypass` and `idempotencyKey` retain their values. Credential patterns
+in text, including 40-digit hexadecimal strings, are still masked in logs,
+errors and external MCP results, including values under `id` and `hash`.
+
 Before sending an Activity approval push, Core checks that the approval is still
 pending and less than 30 minutes old. This check also runs for retries after
 restart and notices released by quiet hours. `GET /v1/health` includes skipped

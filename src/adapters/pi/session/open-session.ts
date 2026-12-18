@@ -31,7 +31,7 @@ import {
 } from "../packages.ts";
 import type { PiSession } from "./pi-tools.ts";
 import {
-  createMcpGuardExtension,
+  createToolGuardExtension,
   createMcpTransportFactory,
   toPiMcpConfig,
 } from "./mcp-extension.ts";
@@ -409,6 +409,15 @@ export async function openPiSession(
         `failed to install permission gate: ${error instanceof Error ? error.message : String(error)}`
       );
     }
+    permissionExtension.push(
+      await sdk.loadExtensionFromFactory(
+        createToolGuardExtension(sdk, create.mcp, permissionHandler) as never,
+        create.cwd ?? cwd,
+        sdk.createEventBus(),
+        extensionRuntime,
+        "thebe://tool-guard"
+      )
+    );
     if (create.mcp) {
       const mcp = create.mcp;
       const load = (
@@ -423,10 +432,6 @@ export async function openPiSession(
           path
         );
       permissionExtension.push(
-        await load(
-          createMcpGuardExtension(sdk, mcp, permissionHandler) as never,
-          "thebe://mcp-guard"
-        ),
         await load(
           sdk.createMcpExtension({
             loadConfig: () => toPiMcpConfig(mcp.servers()),
