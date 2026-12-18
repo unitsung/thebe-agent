@@ -1,7 +1,8 @@
 import { ProviderError } from "../../agent/capabilities/containers.ts";
-import type {
-  DownloadItem,
-  DownloadProvider,
+import {
+  ARIA2_INSPECTION_WINDOW,
+  type DownloadItem,
+  type DownloadProvider,
 } from "../../agent/capabilities/pipeline.ts";
 import { DIRECT_ENGINE, DIRECT_ID } from "./download-engines.ts";
 import { describeDirect } from "./download-phase.ts";
@@ -73,13 +74,6 @@ export class Aria2DownloadProvider implements DownloadProvider {
         `aria2 request failed (${response.status})`
       );
     return payload.result;
-  }
-
-  private async rows(method: string, params: unknown[]): Promise<Row[]> {
-    const result = await this.rpc(method, params);
-    return Array.isArray(result)
-      ? result.filter((row): row is Row => !!row && typeof row === "object")
-      : [];
   }
 
   async add(input: {
@@ -187,13 +181,18 @@ export class Aria2DownloadProvider implements DownloadProvider {
     filter?: string;
     category?: string;
     limit?: number;
+    inspection?: true;
   }): Promise<DownloadItem[]> {
     const limit = Math.min(Math.max(input.limit ?? 30, 1), 100);
-    const [active, waiting, stopped] = await Promise.all([
-      this.rows("aria2.tellActive", [KEYS]),
-      this.rows("aria2.tellWaiting", [0, 100, KEYS]),
+    const pages = await Promise.all([
+      this.rpc("aria2.tellActive", [KEYS]),
+      this.rpc("aria2.tellWaiting", [0, ARIA2_INSPECTION_WINDOW.waiting, KEYS]),
       // A negative offset counts from the most recently stopped, and lists them newest first.
-      this.rows("aria2.tellStopped", [-1, limit, KEYS]),
+      this.rpc("aria2.tellStopped", [
+        -1,
+        input.inspection ? ARIA2_INSPECTION_WINDOW.recentStopped : limit,
+        KEYS,
+      ]),
     ]);
     const wanted = (
       {
@@ -203,12 +202,27 @@ export class Aria2DownloadProvider implements DownloadProvider {
         errored: "error",
       } as Record<string, string>
     )[input.filter ?? ""];
-    return [...active, ...waiting, ...stopped]
-      .flatMap((row) => {
-        const item = toItem(row);
-        return item && (!wanted || item.phase === wanted) ? [item] : [];
-      })
-      .slice(0, limit);
+    const items: DownloadItem[] = [];
+    for (const page of pages) {
+      if (!Array.isArray(page)) {
+        if (input.inspection)
+          throw new ProviderError(
+            "UNKNOWN",
+            "aria2 returned an invalid task list"
+          );
+        continue;
+      }
+      for (const row of page) {
+        const item = row && typeof row === "object" ? toItem(row) : undefined;
+        if (
+          input.inspection &&
+          (!item || typeof row.status !== "string" || !row.status)
+        )
+          throw new ProviderError("UNKNOWN", "aria2 returned an invalid task");
+        if (item && (!wanted || item.phase === wanted)) items.push(item);
+      }
+    }
+    return input.inspection ? items : items.slice(0, limit);
   }
 
   async get(id: string): Promise<DownloadItem | undefined> {

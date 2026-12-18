@@ -206,6 +206,10 @@ export THEBE_OPENLIST_TOKEN=your-openlist-token
 # magnets and .torrent links go to qBittorrent, other links to aria2, unless download_add names an engine.
 ```
 
+[巡检容器与下载任务](CORE-PRODUCT-HTTP.md#read-only-inspections)时，给 `container_list` 或
+`download_list` 传入 `view: "summary"`，即可查看异常摘要。用 `view: "full"` 分页查看所有匹配项。
+通过 `page.nextOffset` 翻页，结合 `coverage.flags` 判断是否有离线来源、窗口限制或未读分页。
+
 Core 会话中的 `download_list` 会给每条任务返回唯一的 `ref`，同名任务也能区分。在同一会话中将
 `ref` 原样传给 `download_status` 即可查询进度。引用在五分钟后、Core 重启或连接变更时失效。
 收到 `download_ref_invalid` 后重新调用 `download_list`。修改下载器连接配置后，请先重启 Core

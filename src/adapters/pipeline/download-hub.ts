@@ -119,10 +119,19 @@ export function createDownloadHub(
         (result): result is PromiseRejectedResult =>
           result.status === "rejected"
       );
+      if (input.inspection)
+        throw new ProviderError(
+          first?.reason instanceof ProviderError
+            ? first.reason.code
+            : "UNREACHABLE",
+          `No download engines returned a usable list (${unreachable.join("; ")})`
+        );
       throw first!.reason;
     }
     return {
-      downloads: interleave(answers).slice(0, listLimit(input.limit)),
+      downloads: input.inspection
+        ? answers.flat()
+        : interleave(answers).slice(0, listLimit(input.limit)),
       unreachable,
     };
   };

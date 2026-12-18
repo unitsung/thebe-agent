@@ -1,5 +1,11 @@
-import type { ContainerSummary } from "./containers.ts";
-import type { DownloadItem, FileEntry } from "./pipeline.ts";
+import { CONTAINER_FILTERS, type ContainerSummary } from "./containers.ts";
+import { INSPECTION_FLAGS, inspectionFields } from "./inspections.ts";
+import {
+  ARIA2_INSPECTION_WINDOW,
+  DOWNLOAD_FILTERS,
+  type DownloadItem,
+  type FileEntry,
+} from "./pipeline.ts";
 
 /**
  * Results a client turns into tables and file lists, exported as data. Core owns the shapes; a
@@ -79,6 +85,15 @@ export function buildListingContract() {
       container_list: CONTAINER_LIST_EXAMPLE,
       download_list: DOWNLOAD_LIST_EXAMPLE,
       files_list: FILES_LIST_EXAMPLE,
+    },
+    inspections: {
+      views: inspectionFields.view.enum,
+      filters: {
+        container_list: CONTAINER_FILTERS,
+        download_list: DOWNLOAD_FILTERS,
+      },
+      coverageFlags: INSPECTION_FLAGS,
+      windows: [ARIA2_INSPECTION_WINDOW],
     },
   };
 }

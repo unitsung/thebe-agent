@@ -77,5 +77,52 @@
       ],
       "total": 2
     }
+  },
+  "inspections": {
+    "views": [
+      "summary",
+      "full"
+    ],
+    "filters": {
+      "container_list": [
+        "all",
+        "anomalies",
+        "healthy",
+        "unhealthy",
+        "starting",
+        "missing_health",
+        "non_running",
+        "running",
+        "exited",
+        "paused",
+        "dead",
+        "created",
+        "restarting"
+      ],
+      "download_list": [
+        "all",
+        "anomalies",
+        "downloading",
+        "completed",
+        "paused",
+        "queued",
+        "errored",
+        "no_progress"
+      ]
+    },
+    "coverageFlags": [
+      "checked_empty",
+      "partial_offline",
+      "window_limited",
+      "truncated_paginated"
+    ],
+    "windows": [
+      {
+        "source": "aria2",
+        "active": "all",
+        "waiting": 100,
+        "recentStopped": 100
+      }
+    ]
   }
 }
