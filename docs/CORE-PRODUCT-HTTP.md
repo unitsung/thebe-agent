@@ -592,6 +592,8 @@ ordered by exception priority and stable identity. Restart at zero if the invent
 `GET /v1/schedules` keeps its existing list of session schedules.
 `GET /v1/schedules?kind=recipe` returns only read-only inspection schedules.
 Both kinds share the same store, limit, cadence and management routes.
+Editing a recipe with a future start keeps its first scheduled occurrence,
+including for one-shot inspections.
 Select one target from `GET /v1/instances` that advertises `container_list`
 or `download_list`. Copy its exact `instanceId` and `connectionRevision`
 into a `POST /v1/schedules` body, replacing the placeholders below.

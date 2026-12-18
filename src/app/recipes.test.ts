@@ -131,6 +131,26 @@ it("rejects repeated healthy pages instead of satisfying minimum coverage", asyn
   });
 });
 
+it("keeps the first future run when editing a recurring or one-shot recipe", async () => {
+  start();
+  const body = await input();
+  const { id } = (await (await request("schedules", "POST", body)).json()) as {
+    id: string;
+  };
+  const future = "2026-12-19T13:00:00.000Z";
+  for (const intervalMinutes of [10, undefined]) {
+    const response = await request("schedules/" + id, "PUT", {
+      ...body,
+      startAt: future,
+      intervalMinutes,
+    });
+    expect(await response.json()).toMatchObject({
+      enabled: true,
+      nextRunAt: future,
+    });
+  }
+});
+
 it("ticks and audits a restored recipe with zero budget and no runtime session", async () => {
   const original = start();
   const body = await input();
