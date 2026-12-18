@@ -61,6 +61,93 @@ function open(
 }
 
 describe("main Session", () => {
+  it("separates client connection failures, HTTP errors and unknowns without assuming NAS health", async () => {
+    const { app, fake, call } = open();
+    const selection = { service: "jellyfin", networkMode: "remote" };
+    for (const [facts, guidance] of [
+      [
+        { reachability: "unreachable", connectionError: -1004 },
+        "Check the client route first",
+      ],
+      [
+        { reachability: "reachable", httpStatus: 503, rttMs: 150 },
+        "Check the service or proxy",
+      ],
+      [
+        { reachability: "reachable", httpStatus: 401, rttMs: 12 },
+        "unauthenticated",
+      ],
+      [
+        { reachability: "unknown", connectionError: -1001 },
+        "Client state unknown",
+      ],
+      [
+        { reachability: "unknown", connectionError: -1009 },
+        "Client state unknown",
+      ],
+    ] as const) {
+      fake.queueTurns([{ kind: "text", text: "Received." }]);
+      const diagnostics = { ...selection, ...facts, playerError: -13 };
+      const result = await call("/v1/main-session/messages", {
+        method: "POST",
+        body: JSON.stringify({ text: "Why?", context: { diagnostics } }),
+      });
+      expect(result.status).toBe(200);
+      const history = await app.agent.loadMessages("thebe-main");
+      const prompt = history.filter((m) => m.role === "user").at(-1)?.text;
+      expect(prompt).toContain(guidance);
+      expect(prompt).toContain("no restart");
+      expect(prompt).toContain('"playerError":-13');
+      expect(prompt).toContain('"networkMode":"remote"');
+    }
+    fake.queueTurns([{ kind: "text", text: "OK." }]);
+    await call("/v1/main-session/messages", {
+      method: "POST",
+      body: JSON.stringify({ text: "Without diagnostics" }),
+    });
+    const history = await app.agent.loadMessages("thebe-main");
+    expect(history.filter((m) => m.role === "user").at(-1)?.text).toBe(
+      "Without diagnostics"
+    );
+  });
+
+  it("rejects extra fields, impossible results and a mismatched download probe before a turn", async () => {
+    const { call } = open();
+    const probe = {
+      service: "aria2",
+      networkMode: "local",
+      reachability: "reachable",
+      httpStatus: 200,
+      rttMs: 45,
+    };
+    const download = {
+      engine: "aria2",
+      instanceId: "ins_a",
+      connectionRevision: "rev_a",
+      nativeId: "0123456789abcdef",
+    };
+    for (const context of [
+      {},
+      { diagnostics: probe, url: "private-value" },
+      { diagnostics: { ...probe, headers: { token: "private-value" } } },
+      { diagnostics: { ...probe, service: "private-value" } },
+      { diagnostics: { ...probe, playerError: "private-value" } },
+      { diagnostics: { ...probe, connectionError: -1001 } },
+      { diagnostics: { ...probe, rttMs: 3001 } },
+      { diagnostics: { ...probe, httpStatus: 600 } },
+      { diagnostics: { ...probe, reachability: "unknown" } },
+      { diagnostics: { ...probe, service: "jellyfin" }, download },
+    ]) {
+      const result = await call("/v1/main-session/messages", {
+        method: "POST",
+        body: JSON.stringify({ text: "Why?", context }),
+      });
+      expect(result.status).toBe(400);
+      expect(JSON.stringify(result)).not.toContain("private-value");
+    }
+    expect((await call("/v1/main-session")).body.initialized).toBe(false);
+  });
+
   it("rejects malformed or unverifiable selections before calling the model or falling back to lists", async () => {
     const binding = { instanceId: "ins_a", connectionRevision: "rev_a" };
     const nativeId = "0123456789abcdef";
@@ -147,6 +234,12 @@ describe("main Session", () => {
       body: JSON.stringify({
         text: "Why stopped?",
         context: {
+          diagnostics: {
+            service: "qbittorrent",
+            networkMode: "local",
+            reachability: "unreachable",
+            connectionError: -1003,
+          },
           download: {
             ...binding,
             nativeId,
@@ -164,6 +257,8 @@ describe("main Session", () => {
     expect(prompt).toContain("Why stopped?");
     expect(prompt).toMatch(/dl_[a-f0-9]{32}/);
     expect(prompt).toContain('"phase":"downloading"');
+    expect(prompt).toContain('"connectionError":-1003');
+    expect(prompt).toContain("Check the client route first");
     expect(prompt).toContain('"errorCode":"no_progress"');
     const exposed = JSON.stringify([
       result,
