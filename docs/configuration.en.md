@@ -632,8 +632,9 @@ Pass one `ref` or an array of 1–20 `refs` to `download_pause`, `download_resum
 `download_delete`. Core checks current capabilities before approval and dispatch. Even a
 full-access conversation requires a fresh confirmation. Pause and resume preserve files.
 Core detects the qBittorrent version and uses `stop`/`start` for version 5 or `pause`/`resume` for 4.x.
-Deletion requires an explicit boolean `deleteFiles`. Use `false` to keep the files. Use `true`
-only for irreversible deletion on a task with `remove_with_files`. Core can verify removal
+Deletion requires an explicit boolean `deleteFiles`. Use `false` for queue removal alone.
+Core rejects that choice for unfinished aria2 tasks because a stop hook can delete files.
+Use `true` only for irreversible deletion on a task with `remove_with_files`. Core can verify removal
 from the queue. Check disk separately for file deletion.
 
 An optional `idempotencyKey` identifies one request in this conversation. Without one, Core

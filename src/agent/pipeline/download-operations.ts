@@ -119,6 +119,18 @@ export async function readDownloadOperation(
     const target = refs.resolve(item.ref);
     if (!target || nativeIds.has(target.nativeId))
       throw new DownloadReferenceError();
+    // aria2.forceRemove runs the operator's on-download-stop hook even for a queue-only request.
+    if (
+      action === "delete" &&
+      !deleteFiles &&
+      item.engine === "aria2" &&
+      ((item.phase !== "completed" && item.phase !== "error") ||
+        item.capabilities.includes("remove_with_files"))
+    )
+      throw new DownloadControlError(
+        "download_unsupported",
+        "Stopping this aria2 task can run a cleanup script and delete files. Leave it in the queue unless file deletion was explicitly requested."
+      );
     if (
       !item.capabilities.includes(capability) ||
       (target.capabilities && !target.capabilities.includes(name))

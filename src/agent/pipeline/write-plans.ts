@@ -153,7 +153,7 @@ export function createWritePlans(options: Options) {
           ? "Pause this transfer."
           : op.action === "resume"
             ? "Resume this transfer."
-            : "Permanently remove this queue entry and keep downloaded files.",
+            : "Permanently remove this queue entry without requesting deletion of downloaded files.",
       fingerprint: read.fingerprint,
       expiresAt: binding.expiresAt,
     };
@@ -410,7 +410,7 @@ export function createWritePlans(options: Options) {
       name: "write_plan_submit",
       label: "Submit a write plan",
       description:
-        "Submit up to 20 dependent download changes for one asynchronous owner approval. Use one download_list ref per task and step IDs in dependsOn. download_delete requires deleteFiles:false. Reuse idempotencyKey for the same request. Pending is not completion. Never retry an unknown write.",
+        "Submit up to 20 dependent download changes for one asynchronous owner approval. Use one download_list ref per task and step IDs in dependsOn. download_delete requires deleteFiles:false and excludes unfinished aria2 tasks. Reuse idempotencyKey for the same request. Pending is not completion. Never retry an unknown write.",
       parameters: z.toJSONSchema(submission, { io: "input" }),
       async execute(_callId, args, signal) {
         try {

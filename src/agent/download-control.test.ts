@@ -413,6 +413,49 @@ describe("download references in a conversation", () => {
   });
 });
 
+describe("aria2 removal in a session", () => {
+  it("requires irreversible consent when removing a live task can run the owner's cleanup script", async () => {
+    const { runtime, creates } = recordingRuntime();
+    const item = downloadItem({
+      engine: "aria2",
+      hash: "a123456789abcdef",
+      name: "Backup",
+      state: "paused",
+      progress: 0.1,
+      capabilities: ["remove", "remove_with_files", "resume"],
+    });
+    const remove = vi.fn();
+    const agent = createThebeAgent({
+      runtime,
+      provider: containerProvider(),
+      pipeline: {
+        downloads: downloads({
+          service: "aria2",
+          list: async () => [item],
+          get: async () => item,
+          remove,
+        }),
+      },
+    });
+    await agent.createSession();
+    const { customTools, permissionHandler } = creates[0]!;
+    const listed = await customTools
+      .find((t) => t.name === "download_list")!
+      .execute("list", {});
+    const ref = listed.content[0]!.text.match(/dl_[a-f0-9]{32}/)?.[0];
+    const check = (deleteFiles: boolean) =>
+      permissionHandler!.preflight!({
+        permissionId: "check",
+        toolCallId: "remove",
+        toolName: "download_delete",
+        args: { ref, deleteFiles },
+      });
+    expect(await check(false)).toBe("deny");
+    expect(await check(true)).toBe("ask");
+    expect(remove).not.toHaveBeenCalled();
+  });
+});
+
 describe("download pause and resume in a session", () => {
   it("checks an exact one-shot approval across concurrent resume replays, including a stalled write", async () => {
     const { runtime, creates } = recordingRuntime();

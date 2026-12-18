@@ -330,8 +330,11 @@ describe("download controls in a Core conversation", () => {
       });
       provider.get = read;
       items[0]!.engine = engine;
-      if (engine === "aria2")
+      if (engine === "aria2") {
         items[0]!.id = items[0]!.hash = "1234567890abcdef";
+        items[0]!.phase = items[0]!.state = "completed";
+        items[0]!.capabilities = ["remove"];
+      }
       const { ref } =
         engine === "qbittorrent"
           ? rows[0]
