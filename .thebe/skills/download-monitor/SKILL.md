@@ -9,8 +9,9 @@ Use Core's download and pipeline tools. They exist only when the downloader and 
 
 ## Check progress
 
-- `download_list` shows tasks. Filter with `filter` (`downloading`, `completed`, `paused`, `errored`) and `category`; keep `limit` small. Keep each torrent info-hash so a later reference such as "the second one" stays exact.
-- `download_status` takes that `hash` and returns progress, state, save path and content path. Submission is not completion: a task only counts as finished when it reports completed.
+- Start inspections with `download_list` and `view: "summary"` to find errors and stalled downloads. A task can have the `no_progress` badge while still downloading. Use `filter: "no_progress"` or `"errored"` to narrow the results.
+- For a named task, use `view: "full"` with an optional phase filter or category. Follow `page.nextOffset` as `offset` with the same view and filters. Report unreachable engines, limited windows and unread pages. The recent aria2 window cannot establish that the entire history is clear.
+- Pass the task's exact `ref` to `download_status` for progress, state and paths. Refresh expired references with `download_list`. A task only counts as finished when it reports completed.
 - `pipeline_status` lists acquisition jobs, their stage, attempt counts, log and any failure advice. Pass `jobId` for one job.
 
 ## Find what is stuck

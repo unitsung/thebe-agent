@@ -182,12 +182,14 @@ export class QBittorrentDownloadProvider implements DownloadProvider {
     filter?: string;
     category?: string;
     limit?: number;
+    inspection?: true;
   }): Promise<DownloadItem[]> {
     const query = new URLSearchParams({
       sort: "added_on",
       reverse: "true",
-      limit: String(Math.min(Math.max(input.limit ?? 30, 1), 100)),
     });
+    if (!input.inspection)
+      query.set("limit", String(Math.min(Math.max(input.limit ?? 30, 1), 100)));
     const filter = (
       {
         downloading: "downloading",
@@ -208,6 +210,14 @@ export class QBittorrentDownloadProvider implements DownloadProvider {
       );
     return data.flatMap((row) => {
       const item = toItem(row);
+      if (
+        input.inspection &&
+        (!item || typeof row?.state !== "string" || !row.state)
+      )
+        throw new ProviderError(
+          "UNKNOWN",
+          "qBittorrent returned an invalid torrent"
+        );
       return item ? [item] : [];
     });
   }

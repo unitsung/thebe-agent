@@ -609,6 +609,10 @@ use (`contracts/download-states.json`). aria2's RPC cannot delete files: an unfi
 aria2 download offers `remove_with_files` because removing it makes the owner's own `on-download-stop` script
 clean up; a finished one cannot have its files deleted through aria2 and offers only `remove`.
 
+For [container and download inspections](CORE-PRODUCT-HTTP.md#read-only-inspections), use
+`view: "summary"` on `container_list` or `download_list`. Use `view: "full"` for all matching rows.
+Follow `page.nextOffset` and check `coverage.flags` before drawing conclusions about empty results.
+
 In a Core conversation, `download_list` gives each task a unique `ref`. Pass it unchanged to
 `download_status` in the same conversation. The reference expires after five minutes, a Core restart
 or a connection change. On `download_ref_invalid`, call `download_list` again. If the engine's

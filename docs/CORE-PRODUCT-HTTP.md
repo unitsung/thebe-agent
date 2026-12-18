@@ -412,6 +412,34 @@ Keep the owner-only `instance-identity.key` with Core's configuration backups.
 Core creates it in the configuration directory on first use. Losing the key
 changes all instance IDs and requires clients to bind again.
 
+## Read-only inspections
+
+Core conversations use `container_list` and `download_list` with `{"view":"summary"}` for inspections.
+Core counts normal rows and shows the exceptions first, before applying the model output budget.
+Use `{"view":"full"}` to page through normal rows too. Plain list calls keep their legacy shapes.
+Direct `/v1/downloads` and acquisition jobs keep their existing limits and native IDs.
+
+| Tool | Exceptions | Useful filters | Follow-up |
+| --- | --- | --- | --- |
+| `container_list` | Unhealthy, starting, missing health or non-running | `anomalies`, `unhealthy`, `missing_health`, `non_running`, specific state or health | Pass `id` to `container_inspect` |
+| `download_list` | Error phase or `no_progress` badge | `anomalies`, `errored`, `no_progress`, `downloading`, `paused`, `completed`, `queued` | Pass the same-session `ref` to `download_status` |
+
+Use `filter` to select matching rows. An explicit state or health filter defaults to the full view.
+The `anomalies` filter defaults to the summary. `coverage.checked` counts observed rows before the
+state filter. `total`, `normal` and `anomalies` count the matches. `page.total` counts rows in
+the requested view. `page.offset` starts at zero and `page.count` gives the actual number returned.
+The default `limit` is 30, with a maximum of 100. If `page.hasMore` is true, pass
+`page.nextOffset` as `offset` with the same view and filters. Each page reads current data,
+ordered by exception priority and stable identity. Restart at zero if the inventory changes.
+
+`coverage.flags` can combine several facts.
+
+- `checked_empty` confirms zero matching rows across an exhaustive read.
+- `partial_offline` names failed sources in `unreachable`. If all engines fail, the tool returns an error.
+- `window_limited` describes bounds in `coverage.windows`. aria2 checks active tasks, the first 100
+  waiting and the most recent 100 stopped tasks. An empty page cannot establish a clean history.
+- `truncated_paginated` indicates that more matching rows remain in this view.
+
 ## Composable service APIs (2026-10-07)
 
 The execution primitives are `service_discover`, `service_read` and

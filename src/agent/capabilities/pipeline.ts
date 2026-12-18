@@ -1,3 +1,5 @@
+import { inspectionFields } from "./inspections.ts";
+
 /**
  * Media acquisition pipeline: find a release, download it, move it into the
  * library folder and make the media server pick it up and scrape metadata.
@@ -82,6 +84,34 @@ export type DownloadConnection = {
   capabilities?: readonly string[];
 };
 
+export const DOWNLOAD_FILTERS = [
+  "all",
+  "anomalies",
+  "downloading",
+  "completed",
+  "paused",
+  "queued",
+  "errored",
+  "no_progress",
+] as const;
+
+export const ARIA2_INSPECTION_WINDOW = {
+  source: "aria2",
+  active: "all",
+  waiting: 100,
+  recentStopped: 100,
+} as const;
+
+export type DownloadListInput = {
+  filter?: "all" | "downloading" | "completed" | "paused" | "errored";
+  category?: string;
+  limit?: number;
+  /** Only this engine's downloads, when several are configured. */
+  engine?: string;
+  /** Scan the available source before applying the caller's page limit. */
+  inspection?: true;
+};
+
 export interface DownloadProvider {
   readonly service: string;
   /** The active Agent target. An absent result means this engine is missing or needs a restart. */
@@ -94,23 +124,14 @@ export interface DownloadProvider {
     /** Which engine takes it, when several are configured. Omitted: magnets and .torrent go to the torrent engine. */
     engine?: string;
   }): Promise<{ submitted: number; engine?: string }>;
-  list(input: {
-    filter?: "all" | "downloading" | "completed" | "paused" | "errored";
-    category?: string;
-    limit?: number;
-    /** Only this engine's downloads, when several are configured. */
-    engine?: string;
-  }): Promise<DownloadItem[]>;
+  list(input: DownloadListInput): Promise<DownloadItem[]>;
   /**
    * Optional. Like `list`, but an engine that did not answer is named instead of failing the whole read
    * (only when none answered). Providers with a single engine simply do not have it.
    */
-  listWithProblems?(input: {
-    filter?: "all" | "downloading" | "completed" | "paused" | "errored";
-    category?: string;
-    limit?: number;
-    engine?: string;
-  }): Promise<{ downloads: DownloadItem[]; unreachable: string[] }>;
+  listWithProblems?(
+    input: DownloadListInput
+  ): Promise<{ downloads: DownloadItem[]; unreachable: string[] }>;
   get(hash: string): Promise<DownloadItem | undefined>;
   /** Optional. Providers without it simply do not expose download_pause. */
   pause?(hashes: string[]): Promise<void>;
@@ -337,12 +358,12 @@ export const PIPELINE_TOOL_SCHEMAS: Record<
   download_list: {
     type: "object",
     properties: {
+      ...inspectionFields,
       filter: {
         type: "string",
-        enum: ["all", "downloading", "completed", "paused", "errored"],
+        enum: [...DOWNLOAD_FILTERS],
       },
       category: { type: "string" },
-      limit: { type: "integer", minimum: 1, maximum: 100 },
       engine: {
         type: "string",
         enum: [...DOWNLOAD_ENGINES],
@@ -517,7 +538,7 @@ export const PIPELINE_TOOL_DESCRIPTIONS: Record<PipelineToolName, string> = {
   download_resume:
     "Resume the named paused downloads. Requires approval. A finished download resumes as seeding. Afterwards confirm with download_status.",
   download_list:
-    "List downloads from every configured engine (qBittorrent, aria2). Each has a short-lived ref for download_status, an engine, a phase (queued, downloading, paused, error, completed), badges, progress and capabilities. Engines that did not answer appear in unreachable. Read-only.",
+    "For inspections use view=summary to count normal downloads and show errors and no_progress stalls. Use view=full or a filter for matching rows. Follow page.nextOffset and report coverage limits. Each task has a short-lived ref for download_status. Without view or filter returns the legacy list.",
   download_status:
     "Read one download's current phase, progress, save path and content path using its ref. Refresh expired references with download_list.",
   files_list:
