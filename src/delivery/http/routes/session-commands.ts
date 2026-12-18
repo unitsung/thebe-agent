@@ -177,6 +177,7 @@ export async function handleSessionCommands(
         mode: parsed.mode,
         context: parsed.context,
         listingCards: acceptsListingCards(request),
+        writePlanOwner: context.caller ?? null,
       }
     );
     return json({

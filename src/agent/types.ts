@@ -210,6 +210,8 @@ export type GoalRun = {
 export type ThebeReply = ThebePromptResult;
 
 export type ThebePromptOptions = {
+  /** Set only by an authenticated delivery boundary, never from prompt content. */
+  writePlanOwner?: import("./pipeline/write-plans.ts").WritePlanOwner | null;
   context?: import("./conversations/prompt-context.ts").PromptContext;
   thebeSessionId?: string;
   listingCards?: boolean;

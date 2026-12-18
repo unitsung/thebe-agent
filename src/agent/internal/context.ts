@@ -68,6 +68,7 @@ import {
   type PlacementContext,
 } from "../pipeline/job-runner.ts";
 import { createFileJobStore } from "../pipeline/job-store.ts";
+import { createWritePlans } from "../pipeline/write-plans.ts";
 import { createDownloadReferences } from "../pipeline/download-references.ts";
 import {
   createDownloadControls,
@@ -438,6 +439,21 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
           options.artifactStore
         )
       : undefined;
+  const writePlans = createWritePlans({
+    dir: options.agentStoreDir
+      ? join(options.agentStoreDir, "write-plans")
+      : undefined,
+    audit,
+    provider: pipelineProviders?.downloads,
+    references: downloadReferences,
+    now,
+    checkNotQuiesced,
+    preflight: async (id, request) => {
+      await state.lookup(id);
+      return permissions.permissionHandler(id).preflight(request);
+    },
+  });
+  const planOwners = new Map<string, ThebePromptOptions["writePlanOwner"]>();
   const pipelineBook =
     pipelineProviders && canRunPipelineJobs(pipelineProviders)
       ? createJobBook(
@@ -1014,6 +1030,12 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
     // operate the person's App on the parent session's behalf.
     if (permissionScopeId && scopeId === permissionScopeId) {
       const sessionId = permissionScopeId;
+      if (downloadReferences)
+        tools.push(
+          writePlans.tool(sessionId, toolCallerId, () =>
+            planOwners.get(sessionId)
+          )
+        );
       tools.push(
         ...createAppControlTools({
           sessionId,
@@ -1286,6 +1308,7 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
           guard.notifyAgentEnd();
       });
       state.streaming.add(sid);
+      planOwners.set(sid, promptOptions.writePlanOwner);
       if (promptOptions.listingCards) listingCards.begin(sid);
       guard.beginRun();
       guard.armTtfb();
@@ -1307,6 +1330,7 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
         throw error;
       } finally {
         state.streaming.delete(sid);
+        planOwners.delete(sid);
         listingCards.end(sid);
         unsub();
         guard.dispose();
@@ -1345,11 +1369,13 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
   // The policy allows exactly the tools the host builds: no second list to keep in step with them.
   policy.registerTools([
     ...baseTools().map((tool) => tool.name),
+    ...(downloadReferences ? ["write_plan_submit"] : []),
     ...APP_CONTROL_TOOL_NAMES,
   ]);
 
   return {
     options,
+    writePlans: writePlans.review,
     now,
     callerId,
     policy,
