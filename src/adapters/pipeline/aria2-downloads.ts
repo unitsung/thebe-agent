@@ -68,7 +68,7 @@ export class Aria2DownloadProvider implements DownloadProvider {
         `aria2: ${message.slice(0, 200)}`
       );
     }
-    if (!response.ok || !payload)
+    if (!response.ok || payload?.result == null)
       throw new ProviderError(
         "UNKNOWN",
         `aria2 request failed (${response.status})`
@@ -138,7 +138,9 @@ export class Aria2DownloadProvider implements DownloadProvider {
     } catch (error) {
       if (
         error instanceof ProviderError &&
-        /^aria2: GID #?\S+ is not found\.?$/i.test(error.message)
+        /^aria2: GID #?([0-9a-f]{16}) is not found\.?$/i
+          .exec(error.message)?.[1]
+          ?.toLowerCase() === gid
       )
         return undefined;
       throw error;
