@@ -367,8 +367,14 @@ export function createScheduleApi(options: {
           edited.incident = row.incident;
           edited.consecutiveDrift = row.consecutiveDrift;
         }
+        const futureRecipe =
+          edited.kind === "recipe" &&
+          edited.nextRunAt &&
+          Date.parse(edited.nextRunAt) > options.now().getTime();
         const updated =
-          recurrenceChanged && row.enabled ? advance(edited) : edited;
+          recurrenceChanged && row.enabled && !futureRecipe
+            ? advance(edited)
+            : edited;
         if (!updated.enabled) updated.nextRunAt = undefined;
         await save(updated);
         return copy(updated);
