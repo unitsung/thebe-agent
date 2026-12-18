@@ -19,6 +19,7 @@ import {
 } from "./tool-support.ts";
 import { containerPage, inspectContainers } from "../inspections/containers.ts";
 import { inspectionQuery } from "../inspections/page.ts";
+import type { ListingPublisher } from "../inspections/listing-cards.ts";
 import {
   CORE_EVENT_TOOLS,
   DIAGNOSE_FROM_EVENTS_TOOL,
@@ -40,32 +41,35 @@ export function createContainerTools(
     policy: Policy;
     callerId: string;
     modelResultLimit?: number;
+    listing?: ListingPublisher;
   }
 ): CustomToolDefinition[] {
   const layer = createToolLayer(provider);
 
   const run =
     (name: (typeof CONTAINER_TOOL_NAMES)[number]) =>
-    async (_toolCallId: string, params: unknown) => {
+    async (toolCallId: string, params: unknown, signal?: AbortSignal) => {
       const args = asObject(params);
       const decision = options.policy.allow(name, options.callerId);
       if (!decision.ok) {
         throw new Error(decision.reason);
       }
+      const publish = options.listing?.(toolCallId);
       if (
         name === "container_list" &&
-        ["view", "filter", "limit", "offset"].some(
-          (key) => args[key] !== undefined
-        )
+        (publish ||
+          ["view", "filter", "limit", "offset"].some(
+            (key) => args[key] !== undefined
+          ))
       ) {
         const query = inspectionQuery(args, CONTAINER_FILTERS);
         const source = inspectContainers(
           await provider.listContainers({ inspection: true }),
           query.filter
         );
-        return textResult(
-          containerPage(source, query, options.modelResultLimit)
-        );
+        const model = containerPage(source, query, options.modelResultLimit);
+        if (!signal?.aborted) publish?.({ toolName: name, inspection: source });
+        return textResult(model);
       }
       return textResult(await layer.invoke(name, args));
     };

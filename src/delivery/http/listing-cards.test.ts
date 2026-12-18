@@ -1,0 +1,245 @@
+import { describe, expect, it, vi } from "vitest";
+import { createThebeAgent } from "../../agent/index.ts";
+import type {
+  ListingRef,
+  ListingPage,
+} from "../../agent/inspections/listing-cards.ts";
+import {
+  DOWNLOAD_LIST_EXAMPLE,
+  FILES_LIST_EXAMPLE,
+} from "../../agent/capabilities/listing-contract.ts";
+import type { PipelineProviders } from "../../agent/tools/pipeline-tools.ts";
+import { createFakeRuntime } from "../../testing/runtime/index.ts";
+import { createThebeHttpHandler } from "./handler.ts";
+
+function setup(pipeline?: PipelineProviders) {
+  let time = Date.now();
+  const fake = createFakeRuntime();
+  const listContainers = vi.fn(async () =>
+    Array.from({ length: 41 }, (_, i) => ({
+      id: String(i),
+      name: i === 40 ? "unhealthy" : `app-only-${i}`,
+      image: "server:v1",
+      state: "running" as const,
+      health: i === 40 ? ("unhealthy" as const) : ("healthy" as const),
+      status: "password=hidden, secret tail",
+      created: 0,
+    }))
+  );
+  const agent = createThebeAgent({
+    now: () => new Date(time),
+    runtime: fake.runtime,
+    pipeline,
+    provider: {
+      listContainers,
+      inspectContainer: vi.fn(),
+      getContainerLogs: vi.fn(),
+      getStatusSummary: vi.fn(),
+    },
+    modelResultLimit: 600,
+  });
+  const handler = createThebeHttpHandler({
+    version: "test",
+    agent,
+    token: "owner",
+  });
+  const request = (path: string, token = "owner", body?: object) =>
+    handler.handle(
+      new Request("http://127.0.0.1/v1/" + path, {
+        method: body ? "POST" : "GET",
+        headers: {
+          authorization: "Bearer " + token,
+          "content-type": "application/json",
+          "X-Thebe-Listing-Cards": "1",
+        },
+        body: body && JSON.stringify(body),
+      })
+    );
+  return {
+    agent,
+    fake,
+    listContainers,
+    request,
+    expire: () => {
+      time += 300_000;
+    },
+  };
+}
+
+const inspect = {
+  kind: "tools" as const,
+  calls: [{ name: "container_list", id: "check", args: {} }],
+};
+
+describe("App listing cards", () => {
+  it("streams a bounded projection and gives the runtime only the exceptions from one read", async () => {
+    const { fake, listContainers, agent, request } = setup();
+    fake.queueTurns([inspect]);
+    const stream = await request("messages", "owner", {
+      text: "inspect",
+      stream: true,
+    });
+    const events = (await stream.text())
+      .split("\n")
+      .filter((line) => line.startsWith("data: "))
+      .map((line) => JSON.parse(line.slice(6)));
+    const listing = events.find((event) => event.type === "listing");
+    expect(listing).toMatchObject({
+      sessionId: agent.lastThebeSessionId(),
+      toolName: "container_list",
+      toolCallId: "check",
+      total: 41,
+      coverage: { checked: 41, flags: ["truncated_paginated"] },
+      offset: 0,
+      nextOffset: 10,
+    });
+    expect(listing.rows).toHaveLength(10);
+    expect(listing.rows[1]).toEqual({
+      name: "app-only-0",
+      image: "server:v1",
+      state: "running",
+      status: "password=***REDACTED***",
+    });
+    const model = fake.inboundToolResults()[0]!.text;
+    expect(model).toContain("unhealthy");
+    expect(model.length).toBeLessThan(600);
+    expect(
+      JSON.stringify([agent.messages(), agent.lastEvents(), model])
+    ).not.toMatch(/app-only|secret tail|snapshotId/);
+    expect(listContainers).toHaveBeenCalledTimes(1);
+  });
+  it("shows download and file details only in the App, preserves coverage and keeps follow-up references", async () => {
+    const { downloads } = DOWNLOAD_LIST_EXAMPLE;
+    const listWithProblems = vi.fn(async () => ({
+      downloads: [
+        { ...downloads[0]!, badges: ["no_progress" as const] },
+        downloads[1]!,
+      ],
+      unreachable: ["secondary: timeout"],
+    }));
+    const list = vi.fn(async () => ({ ...FILES_LIST_EXAMPLE, total: 14 }));
+    const { fake, agent } = setup({
+      downloads: {
+        service: "qbittorrent+aria2",
+        list: vi.fn(),
+        listWithProblems,
+        get: vi.fn(),
+        add: vi.fn(),
+      },
+      files: {
+        service: "openlist",
+        list,
+        mkdir: vi.fn(),
+        copy: vi.fn(),
+        move: vi.fn(),
+      },
+    });
+    fake.queueTurns([
+      {
+        kind: "tools",
+        calls: [
+          { name: "download_list", id: "tasks", args: {} },
+          { name: "files_list", id: "files", args: { path: "/media" } },
+        ],
+      },
+    ]);
+    const { thebeSessionId: id } = await agent.prompt("inspect", {
+      listingCards: true,
+    });
+    const model = JSON.stringify(fake.inboundToolResults());
+    expect(model).toContain("dl_");
+    expect(model).toContain("no_progress");
+    expect(model).not.toMatch(/Album.FLAC|Dune.mkv|modifiedAt|snapshotId/);
+    const cards = ["tasks", "files"].map((call) =>
+      agent.readListing(id, agent.listingRefs(id, call)[0]!.snapshotId)
+    );
+    expect(cards[0]).toMatchObject({
+      total: 2,
+      coverage: { flags: ["partial_offline", "window_limited"] },
+      unreachable: ["secondary: timeout"],
+      rows: [{ name: downloads[0]!.name }, { name: "Album.FLAC" }],
+    });
+    expect(cards[1]).toMatchObject({
+      total: 14,
+      coverage: { flags: ["window_limited"] },
+      rows: [{ isDirectory: true }, { name: "Dune.mkv" }],
+    });
+    expect(JSON.stringify(cards)).not.toMatch(/dl_|hash|\/media|capabilities/);
+    expect(listWithProblems).toHaveBeenCalledTimes(1);
+    expect(list).toHaveBeenCalledTimes(1);
+  });
+  it("recovers the original read from the transcript and enforces session, TTL and pagination", async () => {
+    const { fake, listContainers, agent, request, expire } = setup();
+    const id = (await agent.createSession()).thebeSessionId;
+    const other = (await agent.createSession()).thebeSessionId;
+    fake.queueTurns([inspect]);
+    const reply = await request(`session/${id}/prompt`, "owner", {
+      text: "inspect",
+    });
+    const { listings } = (await reply.json()) as { listings: ListingRef[] };
+    expect(listings).toMatchObject([{ sessionId: id, toolCallId: "check" }]);
+    const history = (await (await request(`session/${id}/message`)).json()) as {
+      messages: { role: string; listings?: ListingRef[] }[];
+    };
+    expect(history.messages.find((m) => m.role === "tool")?.listings).toEqual(
+      listings
+    );
+    expect(JSON.stringify(history)).not.toContain("app-only");
+    const snapshot = (session: string) =>
+      `session/${session}/listings/${listings[0]!.snapshotId}`;
+    expect((await request(snapshot(id), "stranger")).status).toBe(401);
+    expect((await request(snapshot(other))).status).toBe(404);
+    expect((await request(snapshot(id) + "?offset=-1")).status).toBe(400);
+    const names: unknown[] = [];
+    do {
+      const result = await request(snapshot(id) + "?offset=" + names.length);
+      const card = (await result.json()) as ListingPage;
+      names.push(...card.rows.map((row) => row.name));
+      if (card.nextOffset === undefined) break;
+      expect(card.nextOffset).toBe(names.length);
+    } while (names.length < 50);
+    expect(new Set(names).size).toBe(41);
+    expire();
+    const expired = await request(snapshot(id));
+    expect(expired.status).toBe(410);
+    expect(await expired.json()).toMatchObject({ code: "listing_expired" });
+    expect(listContainers).toHaveBeenCalledTimes(1);
+  });
+  it("delivers a read-only expert's listing with the parent Main Session call", async () => {
+    const { fake, request, listContainers, agent } = setup();
+    fake.queueTurns([
+      {
+        kind: "tools",
+        calls: [
+          {
+            name: "subagent_ask",
+            id: "expert",
+            args: { profile: "diagnostics", question: "inspect" },
+          },
+        ],
+      },
+      inspect,
+      { kind: "text", text: "Check the unhealthy instance." },
+      { kind: "text", text: "One problem." },
+    ]);
+    const response = await request("main-session/messages", "owner", {
+      text: "inspect",
+    });
+    const reply = (await response.json()) as { listings: ListingRef[] };
+    expect(reply.listings).toMatchObject([
+      {
+        sessionId: "thebe-main",
+        toolCallId: "expert",
+        toolName: "container_list",
+      },
+    ]);
+    const card = await request(
+      "session/thebe-main/listings/" + reply.listings[0]!.snapshotId
+    );
+    expect(await card.json()).toMatchObject({ total: 41 });
+    expect(
+      JSON.stringify([agent.messages(), fake.inboundToolResults()])
+    ).not.toContain("app-only");
+    expect(listContainers).toHaveBeenCalledTimes(1);
+  });
+});

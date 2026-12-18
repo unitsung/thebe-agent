@@ -1,5 +1,62 @@
 {
   "version": 1,
+  "listing": {
+    "columns": {
+      "container_list": [
+        "name",
+        "image",
+        "state",
+        "status"
+      ],
+      "download_list": [
+        "name",
+        "state",
+        "progress",
+        "sizeBytes",
+        "downloadSpeedBytes",
+        "etaSeconds"
+      ],
+      "files_list": [
+        "name",
+        "isDirectory",
+        "sizeBytes",
+        "modifiedAt"
+      ]
+    },
+    "example": {
+      "type": "listing",
+      "sessionId": "thebe-main",
+      "toolCallId": "check",
+      "snapshotId": "f29e6c44-8172-4f66-9d2f-566b7b155b97",
+      "toolName": "download_list",
+      "expiresAt": 1800000000000,
+      "total": 2,
+      "offset": 0,
+      "unreachable": [
+        "aria2: timeout"
+      ],
+      "coverage": {
+        "checked": 2,
+        "flags": [
+          "partial_offline"
+        ]
+      },
+      "rows": [
+        {
+          "name": "Dune.Part.Two.2024.2160p",
+          "state": "downloading",
+          "progress": 0.42,
+          "sizeBytes": 21474836480
+        },
+        {
+          "name": "Album.FLAC",
+          "state": "completed",
+          "progress": 1,
+          "sizeBytes": 734003200
+        }
+      ]
+    }
+  },
   "examples": {
     "container_list": [
       {

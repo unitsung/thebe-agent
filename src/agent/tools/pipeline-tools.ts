@@ -37,6 +37,10 @@ import {
 import { httpError } from "../types.ts";
 import { downloadPage, inspectDownloads } from "../inspections/downloads.ts";
 import { inspectionQuery } from "../inspections/page.ts";
+import {
+  listingCoverage,
+  type ListingPublisher,
+} from "../inspections/listing-cards.ts";
 import type { createPolicyEngine } from "../security/policy/policy-engine.ts";
 import {
   asObject,
@@ -293,6 +297,7 @@ export function createPipelineTools(
     downloadReferences?: SessionDownloadReferences;
     controls?: SessionDownloadControls;
     modelResultLimit?: number;
+    listing?: ListingPublisher;
     /** Shared book so the background advancer and the tools step one job set. */
     book?: JobBook;
     placementContext?: () => Promise<PlacementContext | undefined> | undefined;
@@ -435,7 +440,9 @@ export function createPipelineTools(
               args,
               providers,
               options.downloadReferences,
-              options.modelResultLimit
+              options.modelResultLimit,
+              options.listing?.(toolCallId),
+              signal
             )
           );
         } catch (error) {
@@ -486,7 +493,9 @@ async function run(
   args: Record<string, unknown>,
   providers: PipelineProviders,
   references?: SessionDownloadReferences,
-  modelResultLimit?: number
+  modelResultLimit?: number,
+  publish?: ReturnType<ListingPublisher>,
+  signal?: AbortSignal
 ): Promise<unknown> {
   switch (name) {
     case "download_add": {
@@ -513,7 +522,8 @@ async function run(
       const issue = references?.startList(input.engine);
       if (
         issue &&
-        (args.view !== undefined ||
+        (publish ||
+          args.view !== undefined ||
           args.filter !== undefined ||
           args.offset !== undefined)
       ) {
@@ -523,7 +533,9 @@ async function run(
           category: input.category,
           filter: query.filter,
         });
-        return downloadPage(source, query, issue, modelResultLimit);
+        const model = downloadPage(source, query, issue, modelResultLimit);
+        if (!signal?.aborted) publish?.({ toolName: name, inspection: source });
+        return model;
       }
       const { downloads, unreachable } = provider.listWithProblems
         ? await provider.listWithProblems(input)
@@ -549,6 +561,24 @@ async function run(
         page: integerOptional(args.page),
         perPage: integerOptional(args.perPage),
       });
+      if (publish && !signal?.aborted) {
+        const { entries, total } = listing;
+        const source = {
+          toolName: name,
+          total,
+          inspection: { rows: entries, anomalies: 0, checked: entries.length },
+        } as const;
+        publish(source);
+        if (args.view !== "full") {
+          return {
+            view: "summary",
+            total,
+            directories: entries.filter((entry) => entry.isDirectory).length,
+            files: entries.filter((entry) => !entry.isDirectory).length,
+            coverage: listingCoverage(source, false),
+          };
+        }
+      }
       const all = fileProviders(providers);
       return all.length > 1
         ? {

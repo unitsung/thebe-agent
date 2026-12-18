@@ -1,6 +1,10 @@
 import { CONTAINER_FILTERS, type ContainerSummary } from "./containers.ts";
 import { INSPECTION_FLAGS, inspectionFields } from "./inspections.ts";
 import {
+  listingColumns,
+  type ListingPage,
+} from "../inspections/listing-cards.ts";
+import {
   ARIA2_INSPECTION_WINDOW,
   DOWNLOAD_FILTERS,
   type DownloadItem,
@@ -81,6 +85,29 @@ export const FILES_LIST_EXAMPLE = {
 export function buildListingContract() {
   return {
     version: 1,
+    listing: {
+      columns: listingColumns,
+      example: {
+        type: "listing",
+        sessionId: "thebe-main",
+        toolCallId: "check",
+        snapshotId: "f29e6c44-8172-4f66-9d2f-566b7b155b97",
+        toolName: "download_list",
+        expiresAt: 1800000000000,
+        total: 2,
+        offset: 0,
+        unreachable: ["aria2: timeout"],
+        coverage: { checked: 2, flags: ["partial_offline"] },
+        rows: DOWNLOAD_LIST_EXAMPLE.downloads.map(
+          ({ name, state, progress, sizeBytes }) => ({
+            name,
+            state,
+            progress,
+            sizeBytes,
+          })
+        ),
+      } satisfies ListingPage,
+    },
     examples: {
       container_list: CONTAINER_LIST_EXAMPLE,
       download_list: DOWNLOAD_LIST_EXAMPLE,

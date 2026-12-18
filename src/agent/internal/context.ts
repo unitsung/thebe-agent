@@ -104,6 +104,10 @@ import {
 } from "../app-control/client-tools.ts";
 export { DEFAULT_AUTO_SUMMARY_DELAY_MS } from "./auto-summary.ts";
 import { createEventLog } from "./event-log.ts";
+import {
+  createListingCards,
+  type PublishListing,
+} from "../inspections/listing-cards.ts";
 import { createPermissionControl } from "./permission-control.ts";
 import {
   createSessionRegistry,
@@ -469,6 +473,7 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
     : undefined;
 
   const eventLog = createEventLog();
+  const listingCards = createListingCards(now);
   const clientToolBridge = createClientToolBridge({ now });
   const resourcesNeedingReload = new Set<string>();
   let getActive: () => OpenedSession | undefined = () => undefined;
@@ -885,9 +890,16 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
     modelResults = false,
     scopeId?: string,
     permissionScopeId = scopeId,
-    controls?: SessionDownloadControls
+    controls?: SessionDownloadControls,
+    publishListing?: PublishListing
   ) {
+    const listing = publishListing
+      ? () => publishListing
+      : scopeId
+        ? listingCards.publisher(scopeId)
+        : undefined;
     const tools = createContainerTools(options.provider, {
+      listing,
       policy: toolPolicy,
       callerId: toolCallerId,
       modelResultLimit: modelResults ? options.modelResultLimit : undefined,
@@ -965,6 +977,7 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
     if (options.pipeline)
       tools.push(
         ...createPipelineTools(options.pipeline, {
+          listing,
           policy: toolPolicy,
           callerId: toolCallerId,
           modelResultLimit: modelResults ? options.modelResultLimit : undefined,
@@ -1035,7 +1048,8 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
     sessionPolicy = policy,
     sessionCallerId = callerId,
     sessionStop?: () => void | Promise<void>,
-    forceTools = false
+    forceTools = false,
+    publishListing?: PublishListing
   ) {
     const decoration = decorateSessionOptions?.(explicitSessionId);
     if (decoration) {
@@ -1057,7 +1071,8 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
           true,
           eventSessionId,
           permissionSessionId,
-          controls
+          controls,
+          publishListing
         ));
     // The tools that ask first say so themselves; the rest of the list is the host's own tools.
     const toolsRequiringApproval = [
@@ -1240,6 +1255,7 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
             .catch(() => {}),
       });
       const unsub = opened.session.subscribe((event) => {
+        if (event.type === "tool_end") listingCards.complete(sid, event);
         eventLog.appendEvent(sid, event);
         if (
           [
@@ -1257,6 +1273,7 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
           guard.notifyAgentEnd();
       });
       state.streaming.add(sid);
+      if (promptOptions.listingCards) listingCards.begin(sid);
       guard.beginRun();
       guard.armTtfb();
       try {
@@ -1274,6 +1291,7 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
         throw error;
       } finally {
         state.streaming.delete(sid);
+        listingCards.end(sid);
         unsub();
         guard.dispose();
         policy.endRun(sid);
@@ -1331,6 +1349,7 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
       return currentSystemPrompt();
     },
     ...eventLog,
+    listingCards,
     ...state,
     ...permissions,
     setPermissionMode,

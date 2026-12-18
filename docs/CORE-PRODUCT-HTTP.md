@@ -440,6 +440,31 @@ ordered by exception priority and stable identity. Restart at zero if the invent
   waiting and the most recent 100 stopped tasks. An empty page cannot establish a clean history.
 - `truncated_paginated` indicates that more matching rows remain in this view.
 
+### Native listing cards
+
+Send `X-Thebe-Listing-Cards: 1` on a Main Session message, session prompt or
+`/v1/messages` request to enable cards for that turn. The Main Session continues
+to use `subagent_ask` for read-only inspections. Its cards use the parent call ID.
+The default model result counts normal containers and downloads and includes
+exceptions and their references. Files report counts for the observed directory
+page. Use `view: full` only when the model needs individual rows or paths.
+Older clients retain their plain list results.
+
+The session log SSE stream sends a `listing` event before the matching
+`tool_end`. Both replay together at the same cursor. The payload includes
+`sessionId`, `toolCallId`, `toolName`, `snapshotId`, `expiresAt` (Unix milliseconds),
+`total`, `coverage`, optional `unreachable`, `offset`, optional `nextOffset` and up
+to ten rows. See `contracts/listing-results.json` for columns and an example.
+Only the last 64 snapshots are retained in memory, each for five minutes
+and at most 500 rows. A limited provider page or snapshot sets `window_limited`.
+
+JSON prompt replies and paged session tool messages carry `listings` references
+for recovery. Read `GET /v1/session/{id}/listings/{snapshotId}?offset=0` with
+session access to restore the first page. Pass the returned `nextOffset` to
+continue. The route reads only the stored projection. A missing, evicted or
+cross-session snapshot returns 404. Expiration returns 410 `listing_expired`.
+Never resubmit a prompt or tool call to recover a missing card.
+
 ## Composable service APIs (2026-10-07)
 
 The execution primitives are `service_discover`, `service_read` and

@@ -273,7 +273,24 @@ export function sessionLogStream(
         if (closed) {
           return;
         }
-        const line = `id: ${nextId}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`;
+        // Prefix the matching completion so reconnects replay both under the original cursor.
+        const cards =
+          event.type === "tool_end" && !event.isError
+            ? agent
+                .listingRefs(thebeSessionId, event.toolCallId)
+                .flatMap((ref) => {
+                  try {
+                    return [agent.readListing(thebeSessionId, ref.snapshotId)];
+                  } catch {
+                    return [];
+                  }
+                })
+            : [];
+        const line =
+          cards
+            .map((card) => `event: listing\ndata: ${JSON.stringify(card)}\n\n`)
+            .join("") +
+          `id: ${nextId}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`;
         nextId += 1;
         try {
           controller.enqueue(encoder.encode(line));

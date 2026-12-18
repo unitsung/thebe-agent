@@ -76,6 +76,40 @@ function dump(value: unknown): string {
 }
 
 describe("mixed tools and redaction", () => {
+  it("keeps the native listing outside the Pi transcript and export", async () => {
+    const { faux, agent } = await piProduct({
+      ...providerWithCanary(),
+      listContainers: async () => [
+        {
+          id: "app",
+          name: "display-only",
+          state: "running",
+          health: "healthy",
+          image: "server",
+          created: 0,
+          status: "up",
+        },
+      ],
+    });
+    faux.setResponses([
+      fauxAssistantMessage([
+        fauxToolCall("tool_search", { query: "container_list", limit: 1 }),
+      ]),
+      fauxAssistantMessage([fauxToolCall("container_list", {})]),
+      fauxAssistantMessage("done"),
+    ]);
+    const { thebeSessionId: id } = await agent.prompt("inspect", {
+      listingCards: true,
+    });
+    const call = agent
+      .messages()
+      .find((message) => message.toolName === "container_list")!;
+    expect(call.text).toContain('"normal":1');
+    expect(agent.listingRefs(id, call.toolCallId!)).toHaveLength(1);
+    expect(dump([agent.messages(), await agent.exportSession()])).not.toMatch(
+      /display-only|snapshotId/
+    );
+  });
   it("one session lists Pi built-ins and container tools", async () => {
     const { agent } = await piProduct(providerWithCanary());
     expect(agent.toolNames()).toEqual(

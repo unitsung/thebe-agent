@@ -3,7 +3,7 @@ import {
   quiescedWrite,
   type ThebeHttpContext,
 } from "../context.ts";
-import { json } from "../http-helpers.ts";
+import { acceptsListingCards, json, promptListings } from "../http-helpers.ts";
 import { agentError, promptBodyError } from "../parsing/parsing.ts";
 import { readPromptBody } from "../parsing/parsing.ts";
 import { PRODUCT_HTTP_PATH, PRODUCT_HTTP_SEGMENT } from "../http-helpers.ts";
@@ -44,6 +44,7 @@ export async function handleMainSessionRoutes(
         { text: parsed.text, files: parsed.files },
         {
           mode: parsed.mode,
+          listingCards: acceptsListingCards(request),
           model: parsed.model,
           thinking: parsed.thinking,
         }
@@ -52,6 +53,7 @@ export async function handleMainSessionRoutes(
         text: result.text,
         tools: result.tools,
         thebeSessionId: result.thebeSessionId,
+        ...promptListings(agent, result),
       });
     }
     if (

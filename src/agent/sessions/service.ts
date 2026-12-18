@@ -229,6 +229,7 @@ export function createSessionApi(
       ctx.nonActiveSessions.delete(thebeSessionId);
       memory.delete(thebeSessionId);
       logs.delete(thebeSessionId);
+      ctx.listingCards.clear(thebeSessionId);
       await options.runtime.deleteSession(meta.runtimeSessionId);
       await store.delete(thebeSessionId);
     },
