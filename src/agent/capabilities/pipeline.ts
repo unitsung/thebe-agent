@@ -76,8 +76,16 @@ export type DownloadItem = {
   completedAt?: string;
 };
 
+export type DownloadConnection = {
+  instanceId: string;
+  connectionRevision: string;
+  capabilities?: readonly string[];
+};
+
 export interface DownloadProvider {
   readonly service: string;
+  /** The active Agent target. An absent result means this engine is missing or needs a restart. */
+  connection?(engine: DownloadEngine): DownloadConnection | undefined;
   add(input: {
     urls: string[];
     savePath?: string;

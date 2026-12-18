@@ -3,6 +3,10 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { thebeUserConfigPath } from "./config/user-config.ts";
 import { writeFileAtomicSync } from "../atomic-write.ts";
+import {
+  DOWNLOAD_ENGINES,
+  type DownloadEngine,
+} from "../agent/capabilities/pipeline.ts";
 
 const integrationsRevisionKey = randomBytes(32);
 
@@ -405,6 +409,7 @@ export type IntegrationsConfigData = {
 };
 
 export type LoadedIntegrationsConfig = {
+  downloadGenerations: Partial<Record<DownloadEngine, string>>;
   configured: boolean;
   source: IntegrationConfigSource;
   services: IntegrationsConfigData;
@@ -622,8 +627,18 @@ export function loadIntegrationsConfig(
       ? "env"
       : "none";
 
+  const generations = document.downloadGenerations;
+  const downloadGenerations: LoadedIntegrationsConfig["downloadGenerations"] =
+    {};
+  if (generations && typeof generations === "object") {
+    for (const engine of DOWNLOAD_ENGINES) {
+      const value = (generations as Record<string, unknown>)[engine];
+      if (typeof value === "string") downloadGenerations[engine] = value;
+    }
+  }
   return {
     configured: Boolean(rawSection),
+    downloadGenerations,
     source,
     services,
     serviceSources,
@@ -839,6 +854,18 @@ export function saveIntegrationsConfig(
     }
   }
 
+  // Rotating and then restoring a credential must not resurrect an old download reference.
+  for (const engine of DOWNLOAD_ENGINES) {
+    if (!Object.hasOwn(inputServices, engine)) continue;
+    if (
+      JSON.stringify(existingParsed[engine]) !==
+      JSON.stringify(nextSection[engine])
+    ) {
+      currentLoaded.downloadGenerations[engine] =
+        randomBytes(16).toString("base64url");
+      document.downloadGenerations = currentLoaded.downloadGenerations;
+    }
+  }
   if (Object.keys(nextSection).length === 0) {
     delete document.integrations;
   } else {
@@ -873,12 +900,14 @@ export function saveIntegrationsConfig(
  */
 export function buildEffectiveIntegrationsEnv(
   baseEnv: Record<string, string | undefined> = process.env,
-  options: { path?: string } = {}
+  options: { path?: string; loaded?: LoadedIntegrationsConfig } = {}
 ): Record<string, string | undefined> {
-  const loaded = loadIntegrationsConfig({
-    path: options.path,
-    env: baseEnv,
-  });
+  const loaded =
+    options.loaded ??
+    loadIntegrationsConfig({
+      path: options.path,
+      env: baseEnv,
+    });
   const merged: Record<string, string | undefined> = { ...baseEnv };
   const { services, serviceSources } = loaded;
 
