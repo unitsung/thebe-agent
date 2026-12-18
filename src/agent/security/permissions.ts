@@ -63,7 +63,11 @@ export function toProductPendingPermission(
     input,
     argsSummary,
     requestedAt: pending.requestedAt,
-    rememberScopes: network ? ["request"] : [...PERMISSION_REMEMBER_SCOPES],
+    rememberScopes: request.oneShot
+      ? []
+      : network
+        ? ["request"]
+        : [...PERMISSION_REMEMBER_SCOPES],
     risk,
   };
 }

@@ -54,7 +54,15 @@ import { createBackgroundBudgetService } from "./usage/budget.ts";
 
 /** Authoritative composition root for the agent layer. */
 export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
-  const ctx = createAgentContext(options);
+  const artifactStore =
+    options.artifactStore ??
+    createArtifactStore({
+      dir: options.agentStoreDir
+        ? join(options.agentStoreDir, "artifacts")
+        : undefined,
+      now: options.now ?? (() => new Date()),
+    });
+  const ctx = createAgentContext({ ...options, artifactStore });
   const backgroundBudget = createBackgroundBudgetService({
     dir: options.agentStoreDir
       ? join(options.agentStoreDir, "usage")
@@ -66,14 +74,6 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
     onThreshold: options.onBackgroundBudgetThreshold,
     onNotice: options.onBackgroundBudgetNotice,
   });
-  const artifactStore =
-    options.artifactStore ??
-    createArtifactStore({
-      dir: options.agentStoreDir
-        ? join(options.agentStoreDir, "artifacts")
-        : undefined,
-      now: ctx.now,
-    });
   const extensions = createExtensionApi(ctx, artifactStore);
   const reportInbox = createGoalReportInbox(ctx.now);
   const subagents = createSubagentApi(

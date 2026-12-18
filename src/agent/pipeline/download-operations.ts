@@ -1,0 +1,244 @@
+import type { DownloadProvider } from "../capabilities/pipeline.ts";
+import { irreversibleReason } from "../security/irreversible.ts";
+import { hashParameters } from "../security/audit/audit-log.ts";
+import {
+  DownloadReferenceError,
+  type SessionDownloadReferences,
+} from "./download-references.ts";
+
+const actions = {
+  download_pause: "pause",
+  download_resume: "resume",
+  download_delete: "delete",
+} as const;
+type ControlName = keyof typeof actions;
+export function isDownloadControl(name: string): name is ControlName {
+  return Object.hasOwn(actions, name);
+}
+
+export class DownloadControlError extends Error {
+  constructor(
+    readonly code: string,
+    message: string
+  ) {
+    super(message);
+  }
+}
+
+export function downloadOperation(
+  name: ControlName,
+  args: Record<string, unknown>
+) {
+  const action = actions[name];
+  const { idempotencyKey } = args;
+  if (
+    idempotencyKey !== undefined &&
+    (typeof idempotencyKey !== "string" ||
+      !idempotencyKey.trim() ||
+      idempotencyKey.length > 128)
+  )
+    throw new DownloadControlError(
+      "invalid_args",
+      "Use a non-empty idempotencyKey of up to 128 characters."
+    );
+  if (
+    action === "delete"
+      ? typeof args.deleteFiles !== "boolean"
+      : "deleteFiles" in args
+  )
+    throw new DownloadControlError(
+      "invalid_args",
+      "State deleteFiles as true or false only for download_delete."
+    );
+  // Older session handles use hashes. All spellings accept issued references only.
+  const fields = ["ref", "refs", "hashes"].filter((key) => key in args);
+  const refs = "ref" in args ? [args.ref] : (args.refs ?? args.hashes);
+  if (
+    fields.length !== 1 ||
+    !Array.isArray(refs) ||
+    !refs.length ||
+    refs.length > 20 ||
+    !refs.every((value): value is string => typeof value === "string") ||
+    Object.keys(args).some(
+      (key) =>
+        key !== fields[0] && key !== "deleteFiles" && key !== "idempotencyKey"
+    )
+  )
+    throw new DownloadReferenceError();
+  const deleteFiles =
+    action === "delete" ? (args.deleteFiles as boolean) : undefined;
+  const capability =
+    action === "delete"
+      ? deleteFiles
+        ? "remove_with_files"
+        : "remove"
+      : action;
+  return {
+    name,
+    action,
+    capability,
+    deleteFiles,
+    idempotencyKey,
+    refs: [...refs],
+    irreversible: irreversibleReason({ name, args }),
+  } as const;
+}
+
+export type DownloadOperation = ReturnType<typeof downloadOperation>;
+type Task = NonNullable<
+  Awaited<ReturnType<SessionDownloadReferences["status"]>>
+>;
+
+async function untilAbort<T>(
+  signal: AbortSignal,
+  run: () => Promise<T>
+): Promise<T> {
+  if (signal.aborted) throw new DownloadReferenceError("download_unavailable");
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () =>
+      reject(new DownloadReferenceError("download_unavailable"));
+    signal.addEventListener("abort", onAbort, { once: true });
+    run()
+      .then(resolve, reject)
+      .finally(() => signal.removeEventListener("abort", onAbort));
+  });
+}
+
+export async function readDownloadOperation(
+  refs: SessionDownloadReferences,
+  operation: DownloadOperation,
+  signal = AbortSignal.timeout(60_000)
+) {
+  const { name, action, capability, deleteFiles, irreversible } = operation;
+  const items = await untilAbort(signal, () =>
+    Promise.all(operation.refs.map((ref) => refs.status(ref)))
+  );
+  const nativeIds = new Set<string>();
+  const targets = items.map((item) => {
+    if (!item) throw new DownloadReferenceError();
+    const target = refs.resolve(item.ref);
+    if (!target || nativeIds.has(target.nativeId))
+      throw new DownloadReferenceError();
+    if (
+      !item.capabilities.includes(capability) ||
+      (target.capabilities && !target.capabilities.includes(name))
+    )
+      throw new DownloadControlError(
+        "download_unsupported",
+        `This download does not offer ${capability}. Refresh with download_list.`
+      );
+    nativeIds.add(target.nativeId);
+    return {
+      ref: item.ref,
+      instanceId: target.instanceId,
+      engine: item.engine,
+      name: item.name,
+      phase: item.phase,
+    };
+  });
+  const preview = { action, deleteFiles, irreversible, targets };
+  const identity = items.map((item) => [
+    item?.addedAt,
+    item?.contentPath,
+    item?.savePath,
+  ]);
+  return {
+    preview,
+    ids: [...nativeIds],
+    fingerprint: hashParameters({ preview, identity }),
+  };
+}
+
+function verifiedChange(
+  action: DownloadOperation["action"],
+  item: Task | undefined
+) {
+  if (action === "delete") return item === undefined;
+  if (!item) return false;
+  if (item.phase === "completed" && item.engine === "qbittorrent")
+    return action === "resume"
+      ? item.badges.includes("seeding") && item.capabilities.includes("pause")
+      : !item.badges.includes("seeding") &&
+          item.capabilities.includes("resume");
+  return action === "pause"
+    ? item.phase === "paused"
+    : item.phase === "downloading" || item.phase === "queued";
+}
+
+export const unknownDownloadResult = {
+  status: "unknown",
+  verified: false,
+  message:
+    "The write outcome is unknown. Do not retry. Check the current queue with download_list first.",
+} as const;
+
+export async function dispatchDownloadOperation(
+  provider: DownloadProvider,
+  refs: SessionDownloadReferences,
+  operation: DownloadOperation,
+  approvedFingerprint: string,
+  parent?: AbortSignal
+) {
+  const { action, deleteFiles } = operation;
+  const deadline = AbortSignal.timeout(60_000);
+  const signal = parent ? AbortSignal.any([parent, deadline]) : deadline;
+  const { fingerprint, ids, preview } = await readDownloadOperation(
+    refs,
+    operation,
+    signal
+  );
+  if (fingerprint !== approvedFingerprint)
+    throw new DownloadControlError(
+      "download_changed",
+      "The approved download changed. Refresh with download_list."
+    );
+  const result = {
+    action,
+    deleteFiles,
+    idempotencyKey: operation.idempotencyKey,
+  };
+  try {
+    await untilAbort(signal, () =>
+      action === "delete"
+        ? provider.remove!(ids, deleteFiles!)
+        : provider[action]!(ids)
+    );
+    const targets = await untilAbort(signal, () =>
+      Promise.all(
+        preview.targets.map(async (target) => {
+          const item = await refs.status(target.ref);
+          return {
+            ...target,
+            phase: item?.phase,
+            badges: item?.badges,
+            verified: verifiedChange(action, item),
+          };
+        })
+      )
+    );
+    const queueVerified = targets.every((target) => target.verified);
+    // A queue read cannot confirm that a downloader or the operator's cleanup script erased files.
+    const verified = queueVerified && !deleteFiles;
+    return {
+      ...result,
+      verified,
+      queueVerified,
+      targets,
+      status: verified ? "verified" : "unverified",
+      ...(deleteFiles
+        ? {
+            filesVerified: false,
+            message:
+              "Check disk separately. Queue removal cannot verify file deletion.",
+          }
+        : !verified
+          ? {
+              message:
+                "The queue has not confirmed this change. Check download_status before another action.",
+            }
+          : {}),
+    };
+  } catch {
+    return { ...result, ...unknownDownloadResult, refs: operation.refs };
+  }
+}

@@ -5,7 +5,6 @@ import {
   PIPELINE_TOOL_SCHEMAS,
   PIPELINE_WRITE_TOOL_NAMES,
   type CloudTransferProvider,
-  type DownloadCapability,
   type DownloadProvider,
   type FilesProvider,
   type FilesProviderRegistry,
@@ -24,6 +23,12 @@ import {
   type PlacementContext,
 } from "../pipeline/job-runner.ts";
 import type { CustomToolDefinition } from "../runtime/index.ts";
+import type { SessionDownloadControls } from "../pipeline/download-controls.ts";
+import {
+  DownloadControlError,
+  isDownloadControl,
+  unknownDownloadResult,
+} from "../pipeline/download-operations.ts";
 import {
   DownloadReferenceError,
   type SessionDownloadReferences,
@@ -283,6 +288,7 @@ export function createPipelineTools(
     policy: Policy;
     callerId: string;
     downloadReferences?: SessionDownloadReferences;
+    controls?: SessionDownloadControls;
     /** Shared book so the background advancer and the tools step one job set. */
     book?: JobBook;
     placementContext?: () => Promise<PlacementContext | undefined> | undefined;
@@ -398,16 +404,36 @@ export function createPipelineTools(
       label: name,
       description: PIPELINE_TOOL_DESCRIPTIONS[name],
       parameters: PIPELINE_TOOL_SCHEMAS[name],
-      execute: async (_toolCallId: string, params: unknown) => {
+      ...(isDownloadControl(name)
+        ? { watchdogFailure: JSON.stringify(unknownDownloadResult) }
+        : {}),
+      execute: async (
+        toolCallId: string,
+        params: unknown,
+        signal?: AbortSignal
+      ) => {
         const decision = options.policy.allow(name, options.callerId);
         if (!decision.ok) throw new Error(decision.reason);
         const args = asObject(params);
         try {
+          if (isDownloadControl(name)) {
+            if (!options.controls) throw new DownloadReferenceError();
+            return await options.controls.execute(
+              name,
+              toolCallId,
+              args,
+              signal
+            );
+          }
           return textResult(
             await run(name, args, providers, options.downloadReferences)
           );
         } catch (error) {
-          if (!(error instanceof DownloadReferenceError)) throw error;
+          if (!(
+            error instanceof DownloadReferenceError ||
+            error instanceof DownloadControlError
+          ))
+            throw error;
           return {
             ...textResult({
               code: error.code,
@@ -445,22 +471,6 @@ function view(job: import("../pipeline/job-runner.ts").Job) {
   };
 }
 
-/** Every named download must offer the control, so a batch is refused whole rather than half done. */
-async function requireCapability(
-  downloads: DownloadProvider,
-  ids: string[],
-  capability: DownloadCapability
-): Promise<void> {
-  for (const id of ids) {
-    const item = await downloads.get(id);
-    if (!item) throw new Error(`Unknown download: ${id.slice(0, 8)}`);
-    if (!item.capabilities.includes(capability))
-      throw new Error(
-        `${item.name} (${item.engine}) does not offer ${capability} while ${item.phase}`
-      );
-  }
-}
-
 async function run(
   name: PipelineToolName,
   args: Record<string, unknown>,
@@ -479,35 +489,6 @@ async function run(
       return {
         ...submitted,
         note: "Submitted, not finished. Poll download_list or download_status for progress.",
-      };
-    }
-    case "download_pause":
-    case "download_resume": {
-      const hashes = stringArray(args.hashes, "hashes");
-      const verb = name === "download_pause" ? "pause" : "resume";
-      await requireCapability(providers.downloads!, hashes, verb);
-      await providers.downloads![verb]!(hashes);
-      return {
-        requested: hashes.length,
-        hashes,
-        note: `Requested ${verb}. Confirm with download_status.`,
-      };
-    }
-    case "download_delete": {
-      const hashes = stringArray(args.hashes, "hashes");
-      if (typeof args.deleteFiles !== "boolean")
-        throw new Error("deleteFiles must be stated as true or false");
-      await requireCapability(
-        providers.downloads!,
-        hashes,
-        args.deleteFiles ? "remove_with_files" : "remove"
-      );
-      await providers.downloads!.remove!(hashes, args.deleteFiles);
-      return {
-        requested: hashes.length,
-        hashes,
-        deleteFiles: args.deleteFiles,
-        note: "Requested removal. Confirm with download_list.",
       };
     }
     case "download_list": {

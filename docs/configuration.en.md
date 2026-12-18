@@ -624,8 +624,19 @@ so an import finishes while the phone is asleep. A job restored after a Core
 restart is not auto-resumed — call `pipeline_advance` to continue it — and a
 failed job is never retried automatically.
 
-- `download_pause` and `download_resume` take `hashes` (1 to 20 download ids: torrent info-hashes, or aria2 ids when aria2 is configured; there is no "pause all"), keep the task and files, and need approval. qBittorrent 5 uses `stop`/`start` and 4.x uses `pause`/`resume`; Core detects the version. Unknown hashes are rejected rather than silently ignored. If the downloader lacks the operation, the tool does not appear.
-- `download_delete` also takes `hashes` (1 to 20), is irreversible, and needs approval. `deleteFiles` must be explicitly `true` or `false`: `false` removes only the task, `true` also deletes files on disk. A missing or non-boolean value is rejected; nothing is deleted by default.
+Pass one `ref` or an array of 1–20 `refs` to `download_pause`, `download_resume` or
+`download_delete`. Core checks current capabilities before approval and dispatch. Even a
+full-access conversation requires a fresh confirmation. Pause and resume preserve files.
+Core detects the qBittorrent version and uses `stop`/`start` for version 5 or `pause`/`resume` for 4.x.
+Deletion requires an explicit boolean `deleteFiles`. Use `false` to keep the files. Use `true`
+only for irreversible deletion on a task with `remove_with_files`. Core can verify removal
+from the queue. Check disk separately for file deletion.
+
+An optional `idempotencyKey` identifies one request in this conversation. Without one, Core
+uses the action, references and deletion flag. While the references are valid, duplicate
+requests return the original receipt. A status of `verified` means an independent read
+confirmed the change. For `unverified` or `unknown` (including timeout or a lost response),
+check `download_list` or `download_status` first. Core never automatically retries a write.
 
 qBittorrent also supplies native download tasks to the Activity feed and, for
 completed tasks, bounded `task_output` Artifacts (Web API v4 and v5).

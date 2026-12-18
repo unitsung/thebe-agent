@@ -129,9 +129,23 @@ export class Aria2DownloadProvider implements DownloadProvider {
   private async status(gid: string, keys: string[]): Promise<Row | undefined> {
     try {
       const result = await this.rpc("aria2.tellStatus", [gid, keys]);
-      return result && typeof result === "object" ? (result as Row) : undefined;
+      const row =
+        result && typeof result === "object" ? (result as Row) : undefined;
+      if (
+        typeof row?.gid !== "string" ||
+        row.gid.toLowerCase() !== gid ||
+        typeof row.status !== "string"
+      )
+        throw new ProviderError(
+          "UNKNOWN",
+          "aria2 returned an invalid download status"
+        );
+      return row;
     } catch (error) {
-      if (error instanceof Error && /not found/i.test(error.message))
+      if (
+        error instanceof ProviderError &&
+        /^aria2: GID #?\S+ is not found\.?$/i.test(error.message)
+      )
         return undefined;
       throw error;
     }
@@ -165,7 +179,7 @@ export class Aria2DownloadProvider implements DownloadProvider {
     for (const [gid, status] of known) {
       if (!STOPPED.has(status)) await this.rpc("aria2.forceRemove", [gid]);
       // A running download becomes "removed" in the stopped list; forget that record as well.
-      await this.rpc("aria2.removeDownloadResult", [gid]).catch(() => {});
+      await this.rpc("aria2.removeDownloadResult", [gid]);
     }
   }
 

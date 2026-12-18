@@ -123,33 +123,31 @@ export function createDownloadReferences(
       if (typeof ref !== "string") return undefined;
       const target = entries.get(ref);
       if (!target || target.sessionId !== sessionId) return undefined;
-      if (
-        target.expiresAt <= now().getTime() ||
-        !matches(target, connection(target.engine))
-      ) {
+      const current = connection(target.engine);
+      if (target.expiresAt <= now().getTime() || !matches(target, current)) {
         entries.delete(ref);
         return undefined;
       }
-      return target;
+      return { ...target, capabilities: current?.capabilities };
     }
 
     async function status(ref: unknown) {
       const target = resolve(ref);
-      if (!target) return undefined;
+      if (!target) throw new DownloadReferenceError();
       let item: DownloadItem | undefined;
       try {
         item = await provider.get(target.nativeId);
       } catch {
         throw new DownloadReferenceError("download_unavailable");
       }
+      if (!resolve(ref)) throw new DownloadReferenceError();
+      if (item === undefined) return undefined;
       if (
-        !item ||
         item.engine !== target.engine ||
         item.id !== target.nativeId ||
-        item.hash !== target.nativeId ||
-        !resolve(ref)
+        item.hash !== target.nativeId
       )
-        return undefined;
+        throw new DownloadReferenceError();
       return modelItem(item, target.ref);
     }
 

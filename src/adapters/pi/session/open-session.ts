@@ -376,7 +376,7 @@ export async function openPiSession(
                 return undefined;
               }
               const permissionId = randomUUID();
-              const request = {
+              const request: PermissionRequest = {
                 permissionId,
                 toolName,
                 toolCallId: event.toolCallId ?? permissionId,
@@ -389,7 +389,10 @@ export async function openPiSession(
                 return undefined;
               }
               if (preflight === "deny") {
-                return { block: true, reason: "denied by policy" };
+                return {
+                  block: true,
+                  reason: request.denialReason ?? "denied by policy",
+                };
               }
               const decision = await permissionHandler.request(request);
               if (decision !== "allow") {

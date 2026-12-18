@@ -9,6 +9,7 @@ import type {
   CustomToolDefinition,
   NormalizedEvent,
   PermissionHandler,
+  PermissionRequest,
 } from "../agent/runtime/interface.ts";
 import {
   redactErrorMessage,
@@ -191,6 +192,10 @@ async function handleSessionMcp(
     };
   }
   const args = params.arguments;
+  const callId =
+    typeof params.callId === "string"
+      ? params.callId
+      : `session-tool-${String(id)}`;
   const requiresApproval =
     tool.requiresApproval === true ||
     binding.toolsRequiringApproval?.includes(name) === true;
@@ -207,11 +212,7 @@ async function handleSessionMcp(
           }),
         };
       }
-      const callId =
-        typeof params.callId === "string"
-          ? params.callId
-          : `session-tool-${String(id)}`;
-      const permission = {
+      const permission: PermissionRequest = {
         permissionId: `dsh:${name}:${randomUUID()}`,
         toolName: name,
         toolCallId: callId,
@@ -226,9 +227,9 @@ async function handleSessionMcp(
           ...(args === undefined
             ? {}
             : {
-                argsSummary: summarizeArgs(args),
+                argsSummary: permission.argsSummary ?? summarizeArgs(args),
               }),
-          risk: "standard",
+          risk: permission.risk ?? "standard",
         });
         return await abortable(handler.request(permission), controller.signal);
       };
@@ -242,7 +243,12 @@ async function handleSessionMcp(
           return {
             status: 200,
             body: mcpResult(id, {
-              content: [{ type: "text", text: "denied by policy" }],
+              content: [
+                {
+                  type: "text",
+                  text: permission.denialReason ?? "denied by policy",
+                },
+              ],
               isError: true,
             }),
           };
@@ -269,11 +275,7 @@ async function handleSessionMcp(
       }
       if (controller.signal.aborted) return cancelledResponse(id);
     }
-    const result = await tool.execute(
-      typeof params.callId === "string" ? params.callId : String(id),
-      args,
-      controller.signal
-    );
+    const result = await tool.execute(callId, args, controller.signal);
     if (controller.signal.aborted) return cancelledResponse(id);
     return {
       status: 200,
