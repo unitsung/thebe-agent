@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { HOMELAB_CAPABILITY_CATEGORIES } from "../../agent/extensions/mcp.ts";
+import { diagnosticServices } from "../../agent/conversations/prompt-context.ts";
 import { PRODUCT_HTTP_PATH, PRODUCT_HTTP_SEGMENT } from "./http-helpers.ts";
 
 /**
@@ -2652,10 +2653,75 @@ export function createOpenApiDocument(version: string): OpenApiDocument {
         PromptContext: {
           type: "object",
           description:
-            "One selected App target. Only available for prompt mode.",
-          required: ["download"],
+            "A selected download, a consented device probe, or both for the same service. Only available for prompt mode.",
+          minProperties: 1,
           additionalProperties: false,
           properties: {
+            diagnostics: {
+              type: "object",
+              additionalProperties: false,
+              required: ["service", "networkMode", "reachability"],
+              properties: {
+                service: { type: "string", enum: diagnosticServices },
+                networkMode: {
+                  type: "string",
+                  enum: ["local", "remote", "remoteUsingLocal"],
+                },
+                reachability: {
+                  type: "string",
+                  enum: ["reachable", "unreachable", "unknown"],
+                },
+                rttMs: { type: "integer", minimum: 0, maximum: 3000 },
+                httpStatus: { type: "integer", minimum: 100, maximum: 599 },
+                connectionError: {
+                  type: "integer",
+                  enum: [
+                    -1001, -1003, -1004, -1005, -1006, -1009, -1200, -1202,
+                  ],
+                },
+                playerError: {
+                  type: "integer",
+                  minimum: -100,
+                  maximum: -1,
+                  description:
+                    "Recent libmpv failure for this Emby or Jellyfin service only.",
+                },
+              },
+              oneOf: [
+                {
+                  properties: { reachability: { enum: ["reachable"] } },
+                  required: ["httpStatus", "rttMs"],
+                  not: { required: ["connectionError"] },
+                },
+                {
+                  properties: {
+                    reachability: { enum: ["unreachable"] },
+                    connectionError: {
+                      enum: [-1003, -1004, -1005, -1006, -1200, -1202],
+                    },
+                  },
+                  required: ["connectionError"],
+                  not: {
+                    anyOf: [
+                      { required: ["httpStatus"] },
+                      { required: ["rttMs"] },
+                    ],
+                  },
+                },
+                {
+                  properties: {
+                    reachability: { enum: ["unknown"] },
+                    connectionError: { enum: [-1001, -1009] },
+                  },
+                  not: {
+                    anyOf: [
+                      { required: ["httpStatus"] },
+                      { required: ["rttMs"] },
+                    ],
+                  },
+                },
+              ],
+            },
             download: {
               type: "object",
               additionalProperties: false,
