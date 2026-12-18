@@ -767,11 +767,11 @@ both runtimes are `mcp__<server>__<tool>`.
 }
 ```
 
-- `exposure`: `codemode` (default; tools can only be called from `codemode` scripts and take no space in the model's tool list), `deferred` (declared after `tool_search` loads them), `direct`, or `hidden`.
+- Pi sessions support `exposure` values of `codemode` (default), `deferred` (loaded via `tool_search`), `direct` and `hidden`. DSH skips `hidden` servers and bridges the remaining tools into the session. The separate `dsh-ptc` plugin enables `run_code` on DSH and is off by default.
 - URL servers accept a `headers` map (string values) sent on every request, so a provider's own MCP that needs a token — for example `"headers": { "X-Api-Key": "..." }` or a service-specific header such as `{"sqmusic":"<JWT>"}` — is attached without Core growing a vendor adapter. Prefer this over hard-coding the service: point Core at the provider's MCP and it gets those tools instead. `headers` are stored in `.thebe/mcp.json` (mode `600`), never logged, and never sent anywhere but the configured URL.
 - `permission`: servers other than `read` need approval on every call. If omitted, only the tools named in `readTools` run as reads and every other tool asks first. The server's own `readOnlyHint` is not the operator's confirmation: a compromised server could claim it on a write.
 - `readTools` (optional list of tool names as the server declares them): tools you confirm only read. A listed tool no longer asks per call, and over `/mcp` it is not held as a write by `THEBE_MCP_WRITES` or a token's `mcp:write`. A server-level `permission: "read"` covers all of its tools.
-- Scripts run in Pi's QuickJS sandbox and reach the outside only through tools. Every MCP call from a script still goes through policy, approval, audit, and redaction. The `models` global in `codemode` is disabled.
+- Pi enables `nas-codemode` by default in sessions with tool discovery. Core loads the QuickJS extension with `models: true`. Each MCP call from a script still goes through policy, approval, audit and redaction. Include any model calls made by scripts when measuring usage.
 - stdio servers inherit only basic variables such as `HOME` and `PATH`, plus their own `env`, never Core's environment.
 - Newly added servers are disabled. Enable, disable, or delete them with `/v1/extensions/mcp/servers`; sessions pick up the change on the next reload.
 - From the terminal: `thebe mcp add <name> --url <url> --header K=V` (repeat `--header`, `--env`, `--arg`), then `thebe mcp enable <name>`; `thebe mcp list` and `thebe mcp tools` show the inventory, and `thebe mcp remove <name>` deletes a server Thebe wrote.

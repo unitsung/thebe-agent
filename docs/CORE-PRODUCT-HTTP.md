@@ -414,10 +414,16 @@ remove refresh idle conversations immediately; busy conversations pick up the
 new resources before their next prompt. MCP server toggles use the same reload
 boundary. No new conversation is required.
 
-Enabled MCP tools are declared directly to the model, including their input
-schemas. There is no `tool_search` discovery call or empty-search result in the
-execution flow. Enabling or disabling a server updates this direct tool set at
-the existing session reload boundary; write approvals remain in effect.
+The public `/mcp` catalog and a chat session have different audiences. Check
+`tools/list` with the caller's token for the public inventory. Configuring the
+built-in download providers makes `download_list` available to a regular
+tool-enabled Core chat without adding it to the public catalog.
+
+DSH, the default runtime, exposes session tools through its authenticated
+bridge. The optional `dsh-ptc` plugin switches the tool registry for new
+tool-enabled sessions. Pi supports `tool_search`, direct tools and `codemode`.
+The number of tool definitions in a model request depends on the runtime and
+configuration. Write approvals still apply after discovery.
 
 Permission preflight applies remembered decisions and the current permission
 mode before emitting approval events. Full-access and remembered approvals do
