@@ -107,6 +107,30 @@ async function input(serviceType = "arcane") {
   };
 }
 
+it("rejects repeated healthy pages instead of satisfying minimum coverage", async () => {
+  start({
+    provider: new ArcaneAdapter({
+      apiKey: "fixture",
+      apiStyle: "legacy",
+      baseUrl: "https://fixture.invalid",
+      fetch: async () =>
+        Response.json({ data: [healthy], pagination: { totalItems: 2 } }),
+    }),
+  });
+  const body = await input();
+  const { id } = (await (
+    await request("schedules", "POST", {
+      ...body,
+      recipe: { ...body.recipe, minimumChecked: 2 },
+    })
+  ).json()) as { id: string };
+  expect(
+    await (await request("schedules/" + id + "/run", "POST")).json()
+  ).toMatchObject({
+    lastInspection: { status: "contract_drift", checked: 0 },
+  });
+});
+
 it("ticks and audits a restored recipe with zero budget and no runtime session", async () => {
   const original = start();
   const body = await input();

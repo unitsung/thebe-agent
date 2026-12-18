@@ -48,7 +48,9 @@ export async function inspectDownloads(
         !DOWNLOAD_PHASES.includes(item.phase) ||
         !Array.isArray(item.badges) ||
         item.badges.some((badge) => !DOWNLOAD_BADGES.includes(badge))
-    )
+    ) ||
+    new Set(result.downloads.map((item) => `${item.engine}:${item.id}`))
+      .size !== result.downloads.length
   )
     throw new ProviderError(
       "CONTRACT_DRIFT",

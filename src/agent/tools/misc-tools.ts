@@ -42,6 +42,7 @@ export function createContainerTools(
     callerId: string;
     modelResultLimit?: number;
     listing?: ListingPublisher;
+    inspectByDefault?: () => boolean;
   }
 ): CustomToolDefinition[] {
   const layer = createToolLayer(provider);
@@ -58,6 +59,7 @@ export function createContainerTools(
       if (
         name === "container_list" &&
         (publish ||
+          options.inspectByDefault?.() ||
           ["view", "filter", "limit", "offset"].some(
             (key) => args[key] !== undefined
           ))

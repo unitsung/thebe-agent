@@ -319,7 +319,7 @@ describe("download references in a conversation", () => {
       }),
     ])!;
     const { call } = conversations(hub);
-    const listed = await call("download_list", {});
+    const listed = await call("download_list", { view: "full" });
     expect(listed.text).not.toContain(gid);
     const [qb, aria] = listed.value.downloads;
     expect(aria.message).toBe(`Stopped ${aria.ref}`);
@@ -343,10 +343,12 @@ describe("download references in a conversation", () => {
       capabilities: ["remove"],
     });
     online = false;
-    expect((await call("download_list", {})).value).toMatchObject({
-      downloads: [{ engine: "aria2" }],
-      unreachable: ["qbittorrent: offline"],
-    });
+    expect((await call("download_list", { view: "full" })).value).toMatchObject(
+      {
+        downloads: [{ engine: "aria2" }],
+        unreachable: ["qbittorrent: offline"],
+      }
+    );
     unavailable = true;
     const offline = await call("download_status", { ref: aria.ref });
     expect(offline).toMatchObject({
@@ -441,7 +443,7 @@ describe("aria2 removal in a session", () => {
     const { customTools, permissionHandler } = creates[0]!;
     const listed = await customTools
       .find((t) => t.name === "download_list")!
-      .execute("list", {});
+      .execute("list", { view: "full" });
     const ref = listed.content[0]!.text.match(/dl_[a-f0-9]{32}/)?.[0];
     const check = (deleteFiles: boolean) =>
       permissionHandler!.preflight!({
@@ -491,7 +493,7 @@ describe("download pause and resume in a session", () => {
     const { customTools, permissionHandler } = creates[0]!;
     const tool = (name: string) =>
       customTools.find((item) => item.name === name)!;
-    const list = await tool("download_list").execute("list", {});
+    const list = await tool("download_list").execute("list", { view: "full" });
     const refs: string[] = JSON.parse(
       list.content[0]!.text.split("\n")[1]!
     ).downloads.map((item: { ref: string }) => item.ref);

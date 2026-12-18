@@ -558,7 +558,12 @@ route. Neither outcome establishes NAS health or justifies a restart.
 
 Core conversations use `container_list` and `download_list` with `{"view":"summary"}` for inspections.
 Core counts normal rows and shows the exceptions first, before applying the model output budget.
-Use `{"view":"full"}` to page through normal rows too. Plain list calls keep their legacy shapes.
+Use `{"view":"full"}` to page through normal rows too. Internal Agent sessions
+default to summary for unqualified lists. Older HTTP clients without listing
+card support keep the legacy list format. An explicit download limit without
+a view or filter still requests the bounded list in internal sessions.
+Repeated container IDs or repeated download IDs within an engine fail inspection,
+so they cannot satisfy a recipe's minimum coverage.
 Direct `/v1/downloads` and acquisition jobs keep their existing limits and native IDs.
 
 | Tool | Exceptions | Useful filters | Follow-up |

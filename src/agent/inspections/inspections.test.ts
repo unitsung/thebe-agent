@@ -72,7 +72,7 @@ describe("Read-only inspections in a conversation", () => {
       ],
       modelResultLimit: 1200,
     });
-    const summary = await call("container_list", { view: "summary" });
+    const summary = await call("container_list", {});
     expect(summary.value).toMatchObject({
       total: 50,
       normal: 48,
@@ -205,6 +205,12 @@ describe("Read-only inspections in a conversation", () => {
       },
     });
     const call = conversation({ downloads: createDownloadHub([qb]) });
+    expect((await call("download_list", {})).value).toMatchObject({
+      total: 122,
+      normal: 120,
+      anomalies: 2,
+      downloads: [{ phase: "error" }, { badges: ["no_progress"] }],
+    });
     const first = await call("download_list", { view: "summary", limit: 1 });
     expect(first.value).toMatchObject({
       total: 122,

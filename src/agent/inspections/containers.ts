@@ -31,7 +31,8 @@ export function inspectContainers(
         !item.id.trim() ||
         !CONTAINER_STATES.includes(item.state) ||
         (item.health !== undefined && !CONTAINER_HEALTH.includes(item.health))
-    )
+    ) ||
+    new Set(containers.map((item) => item.id)).size !== containers.length
   )
     throw new ProviderError(
       "CONTRACT_DRIFT",
