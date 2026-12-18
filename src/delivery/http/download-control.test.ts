@@ -308,13 +308,26 @@ describe("download controls in a Core conversation", () => {
           ? new Response("Ok.", { headers: { "set-cookie": "SID=test;" } })
           : Response.json({ error: "offline" }),
     });
-    const aria = new Aria2DownloadProvider({
-      baseUrl: "https://aria.example",
-      fetch: async () =>
-        Response.json({ error: { message: "method not found" } }),
-    });
     const read = provider.get;
-    for (const engine of ["qbittorrent", "aria2"] as const) {
+    for (const [engine, message] of [
+      ["qbittorrent", "offline"],
+      ["aria2", "method not found"],
+      ["aria2", "GID 0000000000000001 is not found"],
+      ["aria2", "empty write response"],
+    ] as const) {
+      const aria = new Aria2DownloadProvider({
+        baseUrl: "https://aria.example",
+        fetch: async (_, init) => {
+          if (message !== "empty write response")
+            return Response.json({ error: { message } });
+          const { method } = JSON.parse(String(init?.body));
+          return Response.json(
+            method === "aria2.tellStatus"
+              ? { result: { gid: "1234567890abcdef", status: "complete" } }
+              : {}
+          );
+        },
+      });
       provider.get = read;
       items[0]!.engine = engine;
       if (engine === "aria2")
@@ -324,6 +337,11 @@ describe("download controls in a Core conversation", () => {
           ? rows[0]
           : (await call("download_list", {})).value.downloads[0];
       provider.remove = async () => {
+        if (message === "empty write response") {
+          await aria.remove(["1234567890abcdef"], false);
+          provider.get = async () => undefined;
+          return;
+        }
         provider.get = () =>
           engine === "qbittorrent"
             ? qb.get(items[0]!.id)

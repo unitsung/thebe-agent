@@ -209,7 +209,7 @@ describe("aria2 downloads", () => {
     ]);
 
     const unknown = aria({
-      "aria2.tellStatus": new Error("GID x is not found"),
+      "aria2.tellStatus": new Error(`GID ${gid} is not found`),
     });
     await expect(unknown.provider.pause([gid])).rejects.toThrow(
       /Unknown download/
