@@ -12,7 +12,7 @@ Run it on a NAS, a mini PC, a Raspberry Pi, or a cloud server. Use it three ways
 
 The name comes from Thebe, a moon of Jupiter (Jupiter XIV), pronounced /ˈθiːbi/.
 
-> **Status: v0.1.0 Preview.** The test suite and container smoke test pass, and Thebe Agent has been run on real servers. Claude Code, Codex, and OpenCode have listed and called `/mcp` tools in real sessions, and the official MCP TypeScript SDK passes `initialize`, `tools/list`, and `tools/call`. DeepSeek Harness is a developer preview upstream and Thebe Agent currently exposes the SDK-compatible subset of its session lifecycle. Read [SECURITY.md](SECURITY.md) before exposing Thebe Agent beyond your own machine.
+> **[v0.1.1](https://github.com/unitsung/thebe-agent/releases/tag/v0.1.1)** · Upgrading from 0.1.0? Review the [breaking changes](CHANGELOG.md#breaking-changes) and [security guidance](SECURITY.md) before deployment.
 
 ## What it can do
 
