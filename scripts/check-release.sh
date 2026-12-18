@@ -26,7 +26,7 @@ for arg in "$@"; do
 done
 
 bin=node_modules/.bin
-if [ ! -x "$bin/tsc" ] || [ ! -x "$bin/tsdown" ] || [ ! -x "$bin/vitest" ] || [ ! -x "$bin/oxlint" ]; then
+if [ ! -x "$bin/tsc" ] || [ ! -x "$bin/tsdown" ] || [ ! -x "$bin/vite" ] || [ ! -x "$bin/vitest" ] || [ ! -x "$bin/oxlint" ]; then
   echo "missing local binaries under $bin." >&2
   echo "install dependencies first, for example:" >&2
   echo "  npm ci" >&2
@@ -39,8 +39,8 @@ echo "== typecheck: $bin/tsc --noEmit"
 echo "== lint: $bin/oxlint"
 "$bin/oxlint"
 
-echo "== build: $bin/tsdown"
-"$bin/tsdown"
+echo "== build: npm run build"
+npm run build
 
 echo "== test: $bin/vitest run"
 "$bin/vitest" run
