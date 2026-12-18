@@ -99,6 +99,7 @@ export function createSubagentRunManager(options: {
     const {
       cancelRequested: _cancelRequested,
       profile: _profile,
+      publishListing: _publishListing,
       nextActivityId: _nextActivityId,
       ...publicRun
     } = run;
@@ -293,6 +294,7 @@ export function createSubagentRunManager(options: {
 
   return {
     spawn(input: {
+      publishListing?: SubagentExecutionRun["publishListing"];
       profile: SubagentProfile;
       task: string;
       parentSessionId: string;
@@ -302,6 +304,7 @@ export function createSubagentRunManager(options: {
       const task = input.task.trim();
       if (!task) throw new Error("subagent task cannot be empty");
       const run: MutableRun = {
+        publishListing: input.publishListing,
         runId: randomUUID(),
         parentSessionId: input.parentSessionId,
         profileName: input.profile.name,

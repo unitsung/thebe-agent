@@ -1,6 +1,6 @@
 # Thebe Agent
 
-The homelab Agent and capability plane. DeepSeek Harness (DSH) is the default reasoning runtime behind the `AgentRuntime` interface; Pi remains an explicit compatibility implementation. This repo does not write its own reasoning loop. Core turns user intent into discoverable homelab capabilities, normalized events, safe operations, and auditable task results. Service-specific behavior belongs in built-in adapters or external plugins/MCP integrations.
+The homelab Agent and capability plane. Pi is the default reasoning runtime behind the `AgentRuntime` interface. DeepSeek Harness (DSH) requires explicit selection. This repo does not write its own reasoning loop. Core turns user intent into discoverable homelab capabilities, normalized events, safe operations, and auditable task results. Service-specific behavior belongs in built-in adapters or external plugins/MCP integrations.
 
 ## Language
 
@@ -9,7 +9,7 @@ One name for one capability, `<service>_<action>` in lower-case snake case (`con
 _Avoid_: dotted ids (`container_list`), `service_api_*`, one name for clients and another for the model
 
 **Thebe Agent**:
-This repository is `thebe-agent`; the published npm package keeps the name `thebe-core`. The Core is its server and capability plane. It replaces `core_v0`, an earlier repository that has been deleted; nothing here depends on it, and it is not a version of this one.
+This repository is `thebe-agent`. Its local `package.json` uses the name `thebe-core`. The public npm package with that name belongs to another project. Core is the server and capability plane. It replaces the deleted `core_v0` repository.
 _Avoid_: thebe-agent-core, Thebe Agent Core, core_v0 (the deleted predecessor, not a release line), a dashboard proxy with no Agent
 
 **Source**:
@@ -56,6 +56,10 @@ _Avoid_: pairing, subscription
 A short-lived platform authorization flow (QR, link or code) that yields credentials for an IM account; its challenge is never persisted or logged.
 _Avoid_: binding, stored QR
 
+**Inspection recipe**
+
+A `kind: "recipe"` schedule runs one versioned, read-only inspection bound to an instance and connection revision. The scheduler owns reservations, audit summaries, incident deduplication and quarantine. The owner's explicit schedule authorizes a direct Ticket with evidence and an owner notice on failure. It grants no worker assignment or write authority. See [Deterministic inspections](docs/CORE-PRODUCT-HTTP.md#deterministic-inspections).
+
 **Ticket**:
 An authorised unit of work in `src/agent/tickets/`. Created by a decision: a person asking (`direct`, through `POST /v1/tickets` or `/mcp`), an explicitly admitted human Source request bound by `ticket_delegate`, or Eval taking on an event under the person's policy (`eval`). Its id is derived from its content, so the same request or event produces the same Ticket; HTTP and `/mcp` delegation use the caller's stable `idempotencyKey`, while an explicitly bound Source event uses its stable Trigger id. A Ticket owns its Mandate, Subscriptions, Inputs, Channels, origins, and its `Assignment` history; its stage is derived on every read and not stored. Execution state belongs to the Assignment's Executor, not to the Ticket.
 A Ticket subscribes to resource threads (`subscriptions`). While the Ticket is open, subsequent events on those threads are fanned out to it directly as `inputs` (`seq`, `source`, `kind`, `thread`, `at`, `attachedAt`), skipping Eval (0 tokens). Actor, human, admission, addressing, and channel provenance remain on each input. The worker receives each fresh input as fenced untrusted data at its next checkpoint; the active checkpoint is not interrupted. An ended Ticket stops receiving inputs. Attention notices use only the Ticket's stored `ChannelRef`s and enter a durable Core outbox before delivery; failures retry after restart with the same idempotency key.
@@ -82,7 +86,7 @@ Assignment when the Ticket is retried or reopened.
 _Avoid_: treating a later Assignment's outcome as the earlier Report
 
 **AgentRuntime**:
-Agent-owned runtime Interface in `src/agent/runtime`. Delivery code imports the Agent Interface. `selectRuntimeName` defaults to `dsh` and accepts `pi` through `THEBE_RUNTIME`; unknown names fail at startup. DSH is DeepSeek Harness, a Cordis-based general agent harness, not the separate `dsh-superagent-prototype` reference bundle. Core's adapter drives its SDK profile over stdio JSON-RPC. Core's Ticket/Assignment vocabulary is independent from both DSH Source/Eval/Ticket orchestration and a runtime Session.
+Agent-owned runtime Interface in `src/agent/runtime`. Delivery code imports the Agent Interface. `selectRuntimeName` defaults to `pi` and accepts `dsh` through `THEBE_RUNTIME` or config.json; unknown names fail at startup. DSH is DeepSeek Harness, a Cordis-based general agent harness, not the separate `dsh-superagent-prototype` reference bundle. Core's adapter drives its SDK profile over stdio JSON-RPC. Core's Ticket/Assignment vocabulary is independent from both DSH Source/Eval/Ticket orchestration and a runtime Session.
 _Avoid_: a top-level runtime grab bag, AgentAdapter, raw `Agent`/`AgentHarness`, Pi session objects in Agent or delivery code
 
 **CommandRisk**:
@@ -94,11 +98,11 @@ The one setting that decides how much a session may do without asking: `plan` (r
 _Avoid_: a second permission-mode name, a remote-controlled switch for `bypassPermissions`, command-safety lists (the sandbox is what makes running unasked acceptable)
 
 **OsSandbox**:
-Host bash isolation for the Pi compatibility runtime in `src/agent/security/os-sandbox.ts`, pinned to `@anthropic-ai/sandbox-runtime` (Seatbelt on macOS, bubblewrap on Linux). A container (`/.dockerenv` or `/run/.containerenv`) does not start it. On a host it is on unless Agent settings set `sandboxEnabled` false, `THEBE_SANDBOX=off`, or that session is in `bypassPermissions`. `SandboxManager.initialize` runs once per process; `wrapWithSandbox` runs inside the async bash `exec`. Pi's `spawnHook` only sanitizes the environment. Writes are the workspace and the temp directory; reads are open except `~/.ssh`, `~/.aws`, `~/.gnupg` and `~/.thebe`. The network allowlist starts empty; a host that matches nothing asks through the session permission prompt, and remembering it saves the host. Missing dependencies refuse the command. Any `THEBE_SANDBOX` value other than `off` is ignored, the same as leaving it unset. `bootstrapThebe().disposeSandboxVms` resets the proxies.
+Host bash isolation for the Pi runtime in `src/agent/security/os-sandbox.ts`, pinned to `@anthropic-ai/sandbox-runtime` (Seatbelt on macOS, bubblewrap on Linux). A container (`/.dockerenv` or `/run/.containerenv`) does not start it. On a host it is on unless Agent settings set `sandboxEnabled` false, `THEBE_SANDBOX=off`, or that session is in `bypassPermissions`. `SandboxManager.initialize` runs once per process; `wrapWithSandbox` runs inside the async bash `exec`. Pi's `spawnHook` only sanitizes the environment. Writes are the workspace and the temp directory; reads are open except `~/.ssh`, `~/.aws`, `~/.gnupg` and `~/.thebe`. The network allowlist starts empty; a host that matches nothing asks through the session permission prompt, and remembering it saves the host. Missing dependencies refuse the command. Any `THEBE_SANDBOX` value other than `off` is ignored, the same as leaving it unset. `bootstrapThebe().disposeSandboxVms` resets the proxies.
 _Avoid_: a backend menu, nesting this sandbox inside the release container, wrapping the command in the synchronous spawn hook, a Pi sandbox extension
 
 **DeepSeekHarnessRuntime**:
-Default `AgentRuntime`. Spawns the official `@deepseek-ai/dsh` SDK profile through `@deepseek-ai/dsh-sdk-client`, one persistent DSH home per Core Session. It maps durable DSH Session events into Core's normalized events, forwards DSH approval requests through Core's permission handler, and keeps DSH's native file sandbox on a host. The SDK approval payload names the tool but omits its arguments, so Core's argument-level command-risk preflight cannot inspect a DSH-native shell call; DSH's approval and file sandbox are the current boundary for that call. Every entry point starts a loopback-only internal HTTP face over the same Core handler. It mounts the product `/mcp` surface as `thebe`, and a session-scoped `/sessions/<id>/mcp` surface carries `goal_report`, ticket, decision and other custom tools with their real schemas and Core approval handler. In a container DSH uses the container boundary while approval remains `ask`. The SDK protocol has no fork, revert, per-tool cancellation, model hot-switch, transcript export, or historical event replay, so those Core operations fail explicitly instead of pretending to work. DSH's own sandbox governs file effects only; the Core host network allowlist does not cover DSH native tools. That network gap is a documented follow-up.
+Experimental `AgentRuntime`. Spawns the official `@deepseek-ai/dsh` SDK profile through `@deepseek-ai/dsh-sdk-client`, one persistent DSH home per Core Session. It maps durable DSH Session events into Core's normalized events, forwards DSH approval requests through Core's permission handler, and keeps DSH's native file sandbox on a host. The SDK approval payload names the tool but omits its arguments, so Core's argument-level command-risk preflight cannot inspect a DSH-native shell call; DSH's approval and file sandbox are the current boundary for that call. Every entry point starts a loopback-only internal HTTP face over the same Core handler. It mounts the product `/mcp` surface as `thebe`, and a session-scoped `/sessions/<id>/mcp` surface carries `goal_report`, ticket, decision and other custom tools with their real schemas and Core approval handler. In a container DSH uses the container boundary while approval remains `ask`. The SDK protocol has no fork, revert, per-tool cancellation, model hot-switch, transcript export, or historical event replay, so those Core operations fail explicitly instead of pretending to work. DSH's own sandbox governs file effects only; the Core host network allowlist does not cover DSH native tools. That network gap is a documented follow-up.
 _Avoid_: calling `dsh-superagent-prototype` DSH itself, reporting DSH's file sandbox as Anthropic Sandbox Runtime, or silently treating unsupported session operations as success
 
 **PiCodingAgentRuntime**:
@@ -106,7 +110,7 @@ Compatibility `AgentRuntime` implementation selected with `THEBE_RUNTIME=pi`. Em
 _Avoid_: depending on Pi types outside `src/adapters/pi`, wrapping the Pi CLI
 
 **Pi version pin**:
-`@earendil-works/pi-coding-agent`, `pi-mcp`, `pi-tui` (dependencies) and `pi-ai` (dev) move together (currently `^1.6.0`, locked in `package-lock.json`); bump all four in one change. Pi's dist is loaded by URL from its own `node_modules` (`src/adapters/pi/sdk/load-pi.ts`), including `pi-ai` for providers that need its helpers, so Core never depends on pi-ai directly and never bundles a second copy. Provider streams receive a normalized transcript (`getCurrentSystemPrompt` / `getCurrentTools`), not `context.systemPrompt`/`context.tools`.
+`@earendil-works/pi-coding-agent`, `pi-mcp`, `pi-tui` (dependencies) and `pi-ai` (dev) move together (currently `^1.10.0`, locked in `package-lock.json`); bump all four in one change. Pi's dist is loaded by URL from its own `node_modules` (`src/adapters/pi/sdk/load-pi.ts`), including `pi-ai` for providers that need its helpers, so Core never depends on pi-ai directly and never bundles a second copy. Provider streams receive a normalized transcript (`getCurrentSystemPrompt` / `getCurrentTools`), not `context.systemPrompt`/`context.tools`.
 _Avoid_: bumping one Pi package alone, importing pi-ai outside `src/adapters/pi`, reading `context.systemPrompt` in a provider
 
 **MCP Integration**:
@@ -114,7 +118,7 @@ External MCP servers (command- or URL-based) are configured in `.thebe/mcp.json`
 _Avoid_: putting Agent runtime, HTTP routes, TUI commands, or homelab business state inside the MCP Adapter; treating server names as the product API
 
 **MCP stdio server**:
-`thebe-mcp` (`src/delivery/mcp/`) is Core's local MCP server for hosts that spawn a command instead of connecting to `/mcp`. It reads one newline-delimited JSON-RPC object at a time on stdin and writes only protocol messages on stdout. Diagnostics and bootstrap warnings go to stderr. It calls the same MCP route and Agent methods as HTTP, so tool visibility, write gates, irreversible checks, quiesce behavior and audit are shared. A stdio process is the owner's explicit local caller with shared-token authority. EOF quiesces Core and closes OS-sandbox proxies. The npm package exposes `thebe-mcp` for `npx -y -p thebe-core thebe-mcp` smoke use and for an MCP host's command configuration.
+`thebe-mcp` (`src/delivery/mcp/`) is Core's local MCP server for hosts that spawn a command instead of connecting to `/mcp`. It reads one newline-delimited JSON-RPC object at a time on stdin and writes only protocol messages on stdout. Diagnostics and bootstrap warnings go to stderr. It calls the same MCP route and Agent methods as HTTP, so tool visibility, write gates, irreversible checks, quiesce behavior and audit are shared. A stdio process is the owner's explicit local caller with shared-token authority. EOF quiesces Core and closes OS-sandbox proxies. Run `npm ci` and `npm run build` at the repository root. The host runs `node /absolute/path/to/thebe-agent/dist/mcp-stdio.js` with a workspace set by `workspacePath` or `THEBE_WORKSPACE_DIR`, in that order. Stdio works independently of Core's public HTTP server. With the experimental DSH runtime, `bootstrapThebe` starts an internal HTTP bridge on `127.0.0.1`.
 _Avoid_: using stdout for logs, creating a second tool dispatcher, or treating an unauthenticated network socket as the stdio caller
 
 **HomelabCapability**:
@@ -218,7 +222,17 @@ Agent-owned Immich capability in the same module. `immich_search` is semantic se
 _Avoid_: treating semantic search as a filename filter, or hiding an unavailable search as an empty library
 
 **Download**:
-One task on a download engine, in the shape `download_list` returns: `engine`, `id` (a torrent info-hash or an aria2 id), `phase` (`queued`, `downloading`, `paused`, `error`, `completed`), `badges`, `capabilities`, progress, size, speed and ETA. `src/adapters/pipeline/download-hub.ts` puts qBittorrent and aria2 behind the one `DownloadProvider`: links go to the engine that suits them unless one is named, and an id belongs to the engine its shape says. The engine-state → phase table is `contracts/download-states.json`, which a client can run through its own readers. A Download is not an AcquisitionJob: a job is the durable download → place → scan → verify state machine that uses one.
+Core conversations receive a short-lived `ref` in each `download_list` row and pass it to
+`download_status`, `download_pause`, `download_resume` or `download_delete`.
+An App prompt can instead identify one explicitly bound Download. Core resolves
+the ID through the active instance and revision before the first model turn,
+then supplies bounded status evidence and a reference for that Session only.
+Controls require a fresh one-call approval. Core checks the target and its capabilities before
+approval and dispatch, then records a read-back receipt. An unknown outcome prevents automatic
+replay. Queue removal cannot verify file deletion.
+The in-memory map binds the reference to one Session, instance, connection revision
+and engine for five minutes. The direct HTTP API and acquisition jobs keep using native ids.
+Each provider task includes `engine`, `id` (a torrent info-hash or an aria2 id), `phase` (`queued`, `downloading`, `paused`, `error`, `completed`), `badges`, `capabilities`, progress, size, speed and ETA. `src/adapters/pipeline/download-hub.ts` puts qBittorrent and aria2 behind one `DownloadProvider`. Links go to the engine that suits them unless one is named, and an id belongs to the engine its shape says. The engine-state → phase table is `contracts/download-states.json`, which a client can run through its own readers. An AcquisitionJob uses a Download as one step in a durable download → place → scan → verify state machine.
 _Avoid_: a second vocabulary of states per engine in the tools, or offering an action the engine does not support for that download (`capabilities` is what it allows)
 
 **AcquisitionJob**:
@@ -261,5 +275,5 @@ The deterministic inactivity supervisor in `src/agent/watchdog/`, currently atta
 _Avoid_: treating audit traffic as progress, asking the active worker to diagnose itself, or retrying without a bound
 
 **Release line**:
-Day-to-day work is on `dev`; `main` is the default branch and holds the tagged releases. A `v*` tag on `main` runs `publish-image`, which builds amd64 and arm64 and pushes `ghcr.io/unitsung/thebe-agent`. `docker/metadata-action` drops the `v`: tag `v0.1.0` gives `0.1.0`, `0.1`, `0`, `latest` and `sha-<short>`. While the major version is 0, `:0` and `:0.1` float over releases that may break, so pin the full version (`:0.1.0`) in a deployment. A published package version is one index plus its platform images and attestations, so removing old builds means deleting all of that build's versions, never only the tagged one. Pre-1.0, minor versions may change the API.
+Day-to-day work is on `dev`. The default branch `main` holds tagged releases. During development, `publish-image` is manual and requires a `v*` tag on `main`. It publishes amd64 and arm64 images to `ghcr.io/unitsung/thebe-agent`. For example, a published `v0.1.0` would produce image tags `0.1.0`, `0.1`, `0`, `latest` and `sha-<short>`. Pin the full version in a deployment because pre-1.0 minor versions may change the API. To remove a published build, delete its index, platform images, and attestations.
 _Avoid_: pulling `:latest` or `:0` in production, a `v` prefix on image tags, tagging a commit that is not on `main`

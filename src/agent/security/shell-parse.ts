@@ -17,7 +17,7 @@ let parser: Promise<Parser> | undefined;
 function bashParser(): Promise<Parser> {
   parser ??= (async () => {
     await Parser.init({
-      locateFile: () => require.resolve("web-tree-sitter/tree-sitter.wasm"),
+      locateFile: () => require.resolve("web-tree-sitter/web-tree-sitter.wasm"),
     });
     const bash = await Language.load(
       require.resolve("tree-sitter-bash/tree-sitter-bash.wasm")

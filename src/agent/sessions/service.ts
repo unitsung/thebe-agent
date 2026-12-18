@@ -20,6 +20,7 @@ type SessionCreateInput = {
   selectedContext?: AgentSessionMeta["selectedContext"];
   model?: RuntimeModelRef;
   builtinTools?: readonly string[];
+  setActive?: boolean;
 };
 
 export function createSessionApi(
@@ -32,6 +33,7 @@ export function createSessionApi(
     sessionOptions,
     touchMeta,
     persist,
+    updateMeta,
     lookup,
     openSession,
     listMetas,
@@ -78,7 +80,13 @@ export function createSessionApi(
         : undefined,
     });
     await persist(meta);
-    ctx.active = { meta, session };
+    if (init?.setActive === false) {
+      ctx.nonActiveSessions.add(thebeSessionId);
+      ctx.registerSession({ meta, session }, false);
+    } else {
+      ctx.nonActiveSessions.delete(thebeSessionId);
+      ctx.active = { meta, session };
+    }
     if (effectiveModel) {
       try {
         await session.setModel(effectiveModel);
@@ -177,23 +185,19 @@ export function createSessionApi(
       >,
     ): Promise<AgentSessionMeta> {
       checkNotQuiesced();
-      const current = await lookup(thebeSessionId);
-      const meta = touchMeta({
-        ...current,
-        title: patch.title ?? current.title,
-        labels: patch.labels ?? current.labels,
-        selectedContext: patch.selectedContext ?? current.selectedContext,
-        shareMetadata: patch.shareMetadata ?? current.shareMetadata,
-        rememberedPermissions:
-          patch.rememberedPermissions !== undefined
-            ? patch.rememberedPermissions
-            : current.rememberedPermissions,
-      });
-      await persist(meta);
-      const opened = ctx.openedSessions.get(thebeSessionId);
-      if (opened) {
-        opened.meta = meta;
-      }
+      const meta = await updateMeta(thebeSessionId, (current) =>
+        touchMeta({
+          ...current,
+          title: patch.title ?? current.title,
+          labels: patch.labels ?? current.labels,
+          selectedContext: patch.selectedContext ?? current.selectedContext,
+          shareMetadata: patch.shareMetadata ?? current.shareMetadata,
+          rememberedPermissions:
+            patch.rememberedPermissions !== undefined
+              ? patch.rememberedPermissions
+              : current.rememberedPermissions,
+        })
+      );
       if (ctx.active?.meta.thebeSessionId === thebeSessionId) {
         ctx.active.meta = meta;
       }
@@ -222,8 +226,10 @@ export function createSessionApi(
       if (ctx.active?.meta.thebeSessionId === thebeSessionId) {
         ctx.active = undefined;
       }
+      ctx.nonActiveSessions.delete(thebeSessionId);
       memory.delete(thebeSessionId);
       logs.delete(thebeSessionId);
+      ctx.listingCards.clear(thebeSessionId);
       await options.runtime.deleteSession(meta.runtimeSessionId);
       await store.delete(thebeSessionId);
     },
@@ -445,11 +451,12 @@ export function createSessionApi(
       }
       const opened = await openSession(thebeSessionId);
       await opened.session.setModel(model);
-      opened.meta = touchMeta({
-        ...opened.meta,
-        model: { providerId: model.providerId, modelId: model.modelId },
-      });
-      await persist(opened.meta);
+      opened.meta = await updateMeta(thebeSessionId, (current) =>
+        touchMeta({
+          ...current,
+          model: { providerId: model.providerId, modelId: model.modelId },
+        })
+      );
     },
     async setThinkingLevel(
       thebeSessionId: string,

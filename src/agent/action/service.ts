@@ -7,6 +7,7 @@ import {
 } from "../capabilities/containers.ts";
 import { hashParameters } from "../security/audit/audit-log.ts";
 import type { createAuditLog } from "../security/audit/audit-log.ts";
+import { redactErrorMessage } from "../security/redaction.ts";
 import type { DiagnosisResult } from "../diagnosis/types.ts";
 import { verifyRestart, type ProbeHealth } from "./verify.ts";
 import { MCP_CLIENT_APPROVAL } from "./types.ts";
@@ -217,7 +218,7 @@ export function createActionApi(options: {
           status: unavailable ? "provider_unavailable" : "failed",
           startedAt,
           finishedAt: options.now().toISOString(),
-          summary: error instanceof Error ? error.message : String(error),
+          summary: redactErrorMessage(error),
         };
         const failed = receipt({
           receiptId,

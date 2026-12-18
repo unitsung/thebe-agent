@@ -3,7 +3,11 @@ import type {
   RuntimeMessage,
   ThinkingLevel,
 } from "../../../agent/runtime/interface.ts";
-import { summarizeArgs } from "../../../agent/security/redaction.ts";
+import {
+  redactToolOutput,
+  redactStructured,
+  summarizeArgs,
+} from "../../../agent/security/redaction.ts";
 
 type AgentSessionEvent = {
   type: string;
@@ -50,7 +54,7 @@ export function mapPiEvent(
         type: "tool_update",
         toolName: fromWire(event.toolName ?? ""),
         toolCallId: event.toolCallId ?? "",
-        text: toolText(event.partialResult ?? event),
+        // A fragment may contain only the tail of a shell or MCP credential.
         args: redactedArgs(event.args),
       };
     case "tool_execution_end":
@@ -59,9 +63,9 @@ export function mapPiEvent(
         toolName: fromWire(event.toolName ?? ""),
         toolCallId: event.toolCallId ?? "",
         isError: Boolean(event.isError),
-        text: toolText(event.result),
+        text: redactToolOutput(toolText(event.result)),
         args: redactedArgs(event.args),
-        details: resultDetails(event.result),
+        details: redactStructured(resultDetails(event.result)),
       };
     case "thinking_level_changed":
       if (
@@ -96,7 +100,8 @@ export function mapPiEvent(
         reason: event.reason,
         tokensBefore: result?.tokensBefore,
         estimatedTokensAfter: result?.estimatedTokensAfter,
-        errorMessage: event.errorMessage,
+        errorMessage:
+          event.errorMessage && redactToolOutput(event.errorMessage),
       };
     }
     case "queue_update": {
@@ -171,7 +176,13 @@ export function mapPiMessages(
       out.push({
         id,
         role: "assistant",
-        text: contentToText(message.content) || message.errorMessage || "",
+        text:
+          message.stopReason === "error"
+            ? redactToolOutput(
+                contentToText(message.content) || message.errorMessage || ""
+              )
+            : contentToText(message.content) ||
+              redactToolOutput(message.errorMessage ?? ""),
         thinking: contentThinking(message.content),
         ...(message.stopReason === "error" ? { isError: true } : {}),
         attachments: contentAttachments(message.content),
@@ -185,14 +196,14 @@ export function mapPiMessages(
       out.push({
         id,
         role: "tool",
-        text: contentToText(message.content),
+        text: redactToolOutput(contentToText(message.content)),
         toolName: message.toolName
           ? fromWire(message.toolName)
           : message.toolName,
         toolCallId: message.toolCallId,
         isError: message.isError,
         args: redactedArgs(args),
-        details: message.details,
+        details: redactStructured(message.details),
       });
     }
   }

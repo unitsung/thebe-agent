@@ -25,6 +25,22 @@ import { createWechatLoginAdapter } from "./login.ts";
 
 const BACKOFF_MS = [1_000, 2_000, 5_000, 15_000, 30_000, 60_000];
 
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  if (ms <= 0 || signal?.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    timer.unref?.();
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
 function tokenOf(credentials: ImAdapterCredentials): string {
   return credentials.token?.trim() ?? "";
 }
@@ -114,7 +130,10 @@ export function createWechatImAdapter(input: {
     };
   }
 
-  async function pollLoop(active: AbortController): Promise<void> {
+  async function pollLoop(
+    active: AbortController,
+    clearActiveLoop: () => void
+  ): Promise<void> {
     let backoff = 0;
     while (!active.signal.aborted) {
       try {
@@ -126,24 +145,41 @@ export function createWechatImAdapter(input: {
           signal: active.signal,
         });
         setHealth({ state: "connected", since: now().toISOString() });
-        backoff = 0;
-        if (updates.cursor && updates.cursor !== cursor) {
-          cursor = updates.cursor;
-          input.onCursor(cursor);
-        }
+        let deliveredAll = true;
         for (const raw of updates.messages) {
           if (active.signal.aborted) return;
           const message = parseMessage(raw, input.account.id);
           if (!message || !inbound) continue;
           try {
             await inbound(message);
-          } catch {
-            // The gateway records its own failure; a poison message must not stop polling.
+          } catch (error) {
+            deliveredAll = false;
+            const detail =
+              error instanceof Error ? error.message : "Weixin inbound failed";
+            input.onError?.(detail);
+            break;
           }
+        }
+        if (!deliveredAll) {
+          if (active.signal.aborted) return;
+          const wait = BACKOFF_MS[Math.min(backoff, BACKOFF_MS.length - 1)]!;
+          backoff += 1;
+          await sleep(wait, active.signal);
+          continue;
+        }
+        backoff = 0;
+        if (
+          !active.signal.aborted &&
+          updates.cursor &&
+          updates.cursor !== cursor
+        ) {
+          cursor = updates.cursor;
+          input.onCursor(cursor);
         }
       } catch (error) {
         if (active.signal.aborted) return;
         if (isWechatSessionExpired(error)) {
+          clearActiveLoop();
           setHealth({
             state: "needs_login",
             detail: "Weixin session expired; scan a new QR code",
@@ -159,7 +195,7 @@ export function createWechatImAdapter(input: {
         setHealth({ state: "error", detail, since: now().toISOString() });
         const wait = BACKOFF_MS[Math.min(backoff, BACKOFF_MS.length - 1)]!;
         backoff += 1;
-        await new Promise((resolve) => setTimeout(resolve, wait));
+        await sleep(wait, active.signal);
       }
     }
   }
@@ -168,6 +204,7 @@ export function createWechatImAdapter(input: {
     platform: "wechat",
     capabilities,
     async start() {
+      if (loop) return;
       if (!token) {
         setHealth({
           state: "needs_login",
@@ -176,9 +213,18 @@ export function createWechatImAdapter(input: {
         });
         return;
       }
-      controller = new AbortController();
+      const activeController = new AbortController();
+      controller = activeController;
       setHealth({ state: "starting", since: now().toISOString() });
-      loop = pollLoop(controller);
+      let activeLoop: Promise<void> | undefined;
+      const clearActiveLoop = () => {
+        if (activeLoop && loop === activeLoop) loop = undefined;
+        if (controller === activeController) controller = undefined;
+      };
+      activeLoop = pollLoop(activeController, clearActiveLoop).finally(
+        clearActiveLoop
+      );
+      loop = activeLoop;
     },
     async stop() {
       controller?.abort();

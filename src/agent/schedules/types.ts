@@ -1,4 +1,11 @@
+import type { RecipeInput, RecipeSchedule } from "./recipe-schema.ts";
+export type InstanceBinding = {
+  instanceId: string;
+  connectionRevision: string;
+};
 export type GoalScheduleInput = {
+  kind?: never;
+  recipe?: never;
   title: string;
   goal: string;
   criteria?: string[];
@@ -35,3 +42,6 @@ export type GoalSchedule = GoalScheduleInput & {
   lastError?: string;
   dispatching?: boolean;
 };
+
+export type Schedule = GoalSchedule | RecipeSchedule;
+export type ScheduleInput = GoalScheduleInput | RecipeInput;

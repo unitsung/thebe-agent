@@ -1,4 +1,5 @@
 import type { NormalizedEvent } from "../runtime/index.ts";
+import { redactStructured, redactToolOutput } from "../security/redaction.ts";
 
 export type SessionLog = {
   events: NormalizedEvent[];
@@ -18,7 +19,11 @@ export function createEventLog(maxEvents = 5_000) {
     return created;
   }
 
-  function appendEvent(thebeSessionId: string, event: NormalizedEvent): void {
+  function appendEvent(
+    thebeSessionId: string,
+    incoming: NormalizedEvent
+  ): void {
+    const event = safeEvent(incoming);
     lastEvents.push(event);
     if (lastEvents.length > maxEvents) {
       lastEvents.splice(0, lastEvents.length - maxEvents);
@@ -56,3 +61,23 @@ export function createEventLog(maxEvents = 5_000) {
 }
 
 export type EventLog = ReturnType<typeof createEventLog>;
+
+function safeEvent(event: NormalizedEvent): NormalizedEvent {
+  switch (event.type) {
+    case "error":
+      return { ...event, message: redactToolOutput(event.message) };
+    case "tool_start":
+      return { ...event, args: redactStructured(event.args) };
+    case "tool_update":
+      return { ...event, args: redactStructured(event.args), text: undefined };
+    case "tool_end":
+      return {
+        ...event,
+        text: redactToolOutput(event.text),
+        args: redactStructured(event.args),
+        details: redactStructured(event.details),
+      };
+    default:
+      return event;
+  }
+}

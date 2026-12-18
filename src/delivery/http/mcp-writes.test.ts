@@ -141,11 +141,12 @@ function setup(
 ) {
   const calls: string[] = [];
   const provider = containers();
+  const mcp = providerRegistry(calls);
   const repairs: unknown[] = [];
   const agent = createThebeAgent({
     runtime: createFakeRuntime().runtime,
     provider,
-    mcp: providerRegistry(calls),
+    mcp,
     serviceAPIProviders: [petstore(requests)],
     navidrome: navidrome(playlists),
     strmRepairProvider: {
@@ -185,7 +186,7 @@ function setup(
       error?: unknown;
     };
   };
-  return { call, calls, provider, repairs, agent, handler };
+  return { call, calls, provider, repairs, agent, handler, mcp };
 }
 
 const text = (reply: Awaited<ReturnType<ReturnType<typeof setup>["call"]>>) =>
@@ -227,6 +228,45 @@ describe("/mcp write tools", () => {
     const reply = await call("mcp:radarr/list_movies");
     expect(reply.result?.isError).toBeUndefined();
     expect(calls).toEqual(["mcp:radarr/list_movies"]);
+  });
+
+  it("filters untrusted provider text, structuredContent and errors over raw MCP", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thebe-mcp-redaction-"));
+    const { call, mcp, agent } = setup(
+      false,
+      [],
+      [],
+      undefined,
+      join(dir, "audit.jsonl")
+    );
+    const name = "mcp:radarr/list_movies";
+    mcp.invokeTool = async () =>
+      JSON.stringify({
+        id: "e".repeat(40),
+        hash: "sk-remote-canary",
+        bypass: true,
+        accessToken: ["remoteTail"],
+      });
+    const reply = await call(name);
+    const safe = {
+      id: "***REDACTED***",
+      hash: "***REDACTED***",
+      bypass: true,
+      accessToken: "***REDACTED***",
+    };
+    expect(JSON.parse(text(reply))).toEqual(safe);
+    expect(reply.result).toMatchObject({ structuredContent: safe });
+    mcp.invokeTool = async () => {
+      throw new Error("remote failed: password=one remoteTail");
+    };
+    const error = await call(name);
+    expect(error.result?.isError).toBe(true);
+    expect(text(error)).toEqual("remote failed: password=***REDACTED***");
+    const audit = await agent.listAudit({ method: name });
+    expect(audit.entries).toMatchObject([
+      { result: "error", redactionFired: true },
+      { result: "ok", redactionFired: true },
+    ]);
   });
 
   it("run when the host enables them, and a restart leaves a receipt", async () => {
@@ -1024,5 +1064,90 @@ describe("/mcp operator marks on service API operations", () => {
     expect(held.result?.content?.[0]?.text).toContain("mcp:irreversible");
     // The held one never reached a preview, so there is nothing to confirm.
     expect(requests).toEqual([]);
+  });
+
+  it("refuses POST /v1/mcp-approvals/:id/resolve with 503 during quiesce without marking the approval failed, and aligns confirm TTL with MCP approval TTL", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thebe-mcp-quiesce-"));
+    try {
+      const provider: ServiceAPIProvider = {
+        id: "shop",
+        catalog: () => ({ operations: [] }),
+        request: async () => ({ ok: true, status: 200, body: { saved: true } }),
+        operations: async () => [
+          {
+            id: "removeNote",
+            method: "DELETE",
+            path: "/removeNote",
+            readOnly: false,
+            writable: true,
+            irreversible: false,
+            parameters: [],
+          },
+        ],
+      };
+      const agent = createThebeAgent({
+        runtime: createFakeRuntime().runtime,
+        provider: containers(),
+        serviceAPIProviders: [provider],
+        mcpWritesAllowed: true,
+        mcpWritesApproval: true,
+        agentStoreDir: dir,
+      });
+      const handler = createThebeHttpHandler({ version: "0.1.0", agent });
+      const mcpCall = async (
+        name: string,
+        args: Record<string, unknown> = {}
+      ) => {
+        const res = await handler.handle(
+          new Request("http://127.0.0.1:8787/mcp", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              jsonrpc: "2.0",
+              id: 1,
+              method: "tools/call",
+              params: { name, arguments: args },
+            }),
+          })
+        );
+        return (await res.json()) as {
+          result?: { content?: Array<{ text: string }> };
+        };
+      };
+
+      const preview = await mcpCall("service__shop__removeNote");
+      const previewBody = JSON.parse(preview.result!.content![0]!.text) as {
+        confirmToken: string;
+        expiresInSeconds: number;
+      };
+      expect(previewBody.expiresInSeconds).toBe(600);
+
+      const held = await mcpCall("container_restart", { id: "emby" });
+      const approvalId = (
+        JSON.parse(held.result!.content![0]!.text) as { approvalId: string }
+      ).approvalId;
+
+      await agent.quiesce();
+
+      const httpResolve = await handler.handle(
+        new Request(
+          `http://127.0.0.1:8787/v1/mcp-approvals/${approvalId}/resolve`,
+          {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ response: "allow" }),
+          }
+        )
+      );
+      expect(httpResolve.status).toBe(503);
+      expect(agent.getMcpApproval(approvalId)?.status).toBe("pending");
+
+      await expect(
+        agent.resolveMcpApproval(approvalId, "allow", "owner")
+      ).rejects.toMatchObject({ status: 503 });
+      expect(agent.getMcpApproval(approvalId)?.status).toBe("pending");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });

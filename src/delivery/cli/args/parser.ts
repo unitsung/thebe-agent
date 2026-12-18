@@ -1,6 +1,9 @@
 import type { CliCommand, CliModel } from "./types.ts";
 
 export function parseCliArgs(argv: string[]): CliCommand {
+  if (argv[0] === "token") {
+    return { kind: "token", argv: argv.slice(1) };
+  }
   const args = argv.slice();
   const flags = new Map<string, string | true>();
   const positionals: string[] = [];
@@ -13,11 +16,14 @@ export function parseCliArgs(argv: string[]): CliCommand {
     }
     if (arg.startsWith("--")) {
       const eq = arg.indexOf("=");
+      const key = eq > 0 ? arg.slice(2, eq) : arg.slice(2);
+      if (!VALUE_FLAGS.has(key) && !BOOLEAN_FLAGS.has(key)) {
+        return { kind: "error", message: `unknown flag: --${key}` };
+      }
       if (eq > 0) {
-        flags.set(arg.slice(2, eq), arg.slice(eq + 1));
+        flags.set(key, arg.slice(eq + 1));
         continue;
       }
-      const key = arg.slice(2);
       const next = args[i + 1];
       const consumes =
         next !== undefined &&
@@ -57,11 +63,19 @@ export function parseCliArgs(argv: string[]): CliCommand {
   const title = flagString(flags, "name") ?? flagString(flags, "title");
   const sessionId = flagString(flags, "session") ?? flagString(flags, "resume");
   const continueLast = flags.has("continue");
-  const modeFlag = flagString(flags, "mode");
-  const mode =
-    modeFlag === "steer" || modeFlag === "followUp" || modeFlag === "prompt"
-      ? modeFlag
-      : undefined;
+  const rawMode = flags.get("mode");
+  if (
+    rawMode !== undefined &&
+    rawMode !== "steer" &&
+    rawMode !== "followUp" &&
+    rawMode !== "prompt"
+  ) {
+    return {
+      kind: "error",
+      message: `invalid --mode: "${String(rawMode)}"; want prompt, steer, or followUp`,
+    };
+  }
+  const mode = rawMode;
 
   const tuiModeFlag = flagString(flags, "tui-mode");
   if (
@@ -310,34 +324,45 @@ function flagString(
   return typeof value === "string" ? value : undefined;
 }
 
+const BOOLEAN_FLAGS = new Set<string>([
+  "help",
+  "print",
+  "continue",
+  "fullscreen",
+  "regular",
+  "all",
+  "default",
+]);
+
+const VALUE_FLAGS = new Set<string>([
+  "session",
+  "resume",
+  "model",
+  "thinking",
+  "name",
+  "title",
+  "provider",
+  "format",
+  "out",
+  "o",
+  "at",
+  "mode",
+  "list-models",
+  "tui-mode",
+  "url",
+  "command",
+  "header",
+  "env",
+  "arg",
+  "type",
+  "token",
+  "username",
+  "password",
+  "roots",
+]);
+
 function takesValue(key: string): boolean {
-  return (
-    key === "session" ||
-    key === "resume" ||
-    key === "model" ||
-    key === "thinking" ||
-    key === "name" ||
-    key === "title" ||
-    key === "provider" ||
-    key === "format" ||
-    key === "out" ||
-    key === "o" ||
-    key === "at" ||
-    key === "mode" ||
-    key === "list-models" ||
-    key === "fork" ||
-    key === "tui-mode" ||
-    key === "url" ||
-    key === "command" ||
-    key === "header" ||
-    key === "env" ||
-    key === "arg" ||
-    key === "type" ||
-    key === "token" ||
-    key === "username" ||
-    key === "password" ||
-    key === "roots"
-  );
+  return VALUE_FLAGS.has(key);
 }
 
 const REPEATED_CLI_KEYS = ["header", "env", "arg", "roots"] as const;
@@ -535,7 +560,7 @@ function parsePairs(
   for (const entry of values) {
     const eq = entry.indexOf("=");
     const colon = entry.indexOf(":");
-    const at = eq > 0 ? eq : colon;
+    const at = eq > 0 && colon > 0 ? Math.min(eq, colon) : eq > 0 ? eq : colon;
     if (at <= 0) return { error: `"${entry}" is not KEY=VALUE` };
     const key = entry.slice(0, at).trim();
     const value = entry.slice(at + 1).trim();

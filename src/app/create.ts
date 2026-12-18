@@ -54,7 +54,11 @@ import { createImIntegration } from "./im.ts";
 import type { ImGateway } from "../agent/im/gateway.ts";
 import type { ImAdapterFactory } from "../agent/im/types.ts";
 import { isPendingApproval } from "../agent/activity/types.ts";
-import { createMachineServices, type ContainerConnection } from "./machines.ts";
+import {
+  containerBinding,
+  createMachineServices,
+  type ContainerConnection,
+} from "./machines.ts";
 
 const APPROVAL_PUSH_CATEGORY = "thebe.permission";
 const APPROVAL_PUSH_ID_PREFIX = "approval-";
@@ -193,7 +197,13 @@ export function createThebeApp(options: {
   immich?: PhotoLibraryProvider;
   backgroundTaskProviders?: readonly ProductBackgroundTaskProvider[];
   serviceAPIProviders?: readonly ServiceAPIProvider[];
-  machines?: { configDir: string; containerConnection?: ContainerConnection };
+  machines?: {
+    configDir: string;
+    env?: NodeJS.ProcessEnv;
+    integrations?: import("./integrations-config.ts").LoadedIntegrationsConfig;
+    probeTimeoutMs?: number;
+    containerConnection?: ContainerConnection;
+  };
   oauth?: OAuthHttpIntegration;
 }): {
   agent: ThebeAgent;
@@ -314,6 +324,10 @@ export function createThebeApp(options: {
       enabled: true,
     }));
   const agent = createThebeAgent({
+    onRecipeIncident: async (notice) => {
+      await notifications.notify(notice);
+      await notifyTicketPush(notice);
+    },
     onSourceFollowUpNotice: async (notice, channel) => {
       await notifications.notify(
         {
@@ -480,6 +494,7 @@ export function createThebeApp(options: {
     },
     runtime: options.runtime,
     provider: options.provider,
+    containerBinding: options.machines && containerBinding(options.machines),
     foreignSessionMessages: options.foreignSessionMessages,
     auditPath: options.auditPath,
     agentStoreDir: options.agentStoreDir,
@@ -636,11 +651,15 @@ export function createThebeApp(options: {
     await notifications.stop();
     await pushRevocations?.stop();
     await im?.stop();
+    notificationConfig?.stop();
+    notifier?.close();
     await quiesce();
   };
   agent.unquiesce = async () => {
     await unquiesce();
+    await notificationConfig?.start();
     pushRevocations?.start();
+    await notifier?.resume();
     await im?.start();
     notifications.start();
   };
@@ -712,6 +731,24 @@ export function createThebeApp(options: {
     machines: options.machines
       ? createMachineServices({
           configDir: options.machines.configDir,
+          env: options.machines.env,
+          probeTimeoutMs: options.machines.probeTimeoutMs,
+          media: {
+            emby: options.emby,
+            jellyfin: options.jellyfin,
+            immich: options.immich,
+            navidrome: options.navidrome,
+          },
+          uploadRoots: options.pipeline?.uploadRoots,
+          downloads: options.pipeline?.downloads,
+          integrations: options.machines.integrations,
+          providers: {
+            homelab: options.homelab,
+            prowlarr: Boolean(options.pipeline?.search),
+            webSearch: Boolean(options.webSearch),
+            sqmusic: Boolean(options.musicSources?.sqmusic),
+            netease: Boolean(options.musicSources?.netease),
+          },
           containers: options.machines.containerConnection
             ? {
                 via: options.machines.containerConnection,

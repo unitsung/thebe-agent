@@ -16,6 +16,7 @@ import {
   type McpWireTool,
 } from "../../../agent/extensions/mcp.ts";
 import { parseCapabilityResult } from "../../../agent/capabilities/misc.ts";
+import { redactErrorMessage } from "../../../agent/security/redaction.ts";
 import type { McpCaller } from "../../../agent/index.ts";
 import { asObject, json, readJson } from "../http-helpers.ts";
 import {
@@ -470,7 +471,12 @@ function mcpError(
 }
 
 export async function handleMcp(context: ThebeHttpContext): Promise<Response> {
-  const body = await readJson(context.request);
+  let body: Record<string, unknown>;
+  try {
+    body = await readJson(context.request);
+  } catch {
+    return mcpError(null, -32700, "Parse error", 400);
+  }
   const { agent } = context;
   const id = body.id ?? null;
   const method = typeof body.method === "string" ? body.method : "";
@@ -576,7 +582,7 @@ export async function handleMcp(context: ThebeHttpContext): Promise<Response> {
         result: modern ? modernResult(result, context.version) : result,
       });
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+      const message = redactErrorMessage(error);
       if (error instanceof McpProtocolError)
         return mcpError(id, error.code, message);
       // The model can read and recover from a tool failure only when it is a result, not a protocol error.

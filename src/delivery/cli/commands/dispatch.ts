@@ -162,8 +162,9 @@ export async function runCliCommand(
     }
     case "session-export": {
       const exported = await agent.exportSession(command.sessionId);
-      if (command.format === "jsonl" || command.format === "both") {
-        const path = exportPath(command.out, "jsonl");
+      const splitBoth = command.format === "both";
+      if (command.format === "jsonl" || splitBoth) {
+        const path = exportPath(command.out, "jsonl", splitBoth);
         if (path) {
           await mkdir(dirname(path), { recursive: true });
           await writeFile(path, exported.jsonl, "utf8");
@@ -172,8 +173,8 @@ export async function runCliCommand(
           log(exported.jsonl);
         }
       }
-      if (command.format === "html" || command.format === "both") {
-        const path = exportPath(command.out, "html");
+      if (command.format === "html" || splitBoth) {
+        const path = exportPath(command.out, "html", splitBoth);
         if (path) {
           await mkdir(dirname(path), { recursive: true });
           await writeFile(path, exported.html, "utf8");
@@ -309,6 +310,7 @@ export async function runCliCommand(
       return 0;
     }
     case "doctor":
+    case "token":
     case "storage-list":
     case "storage-add":
     case "storage-remove":
@@ -410,14 +412,20 @@ async function latestSessionId(agent: ThebeAgent): Promise<string | undefined> {
 
 function exportPath(
   out: string | undefined,
-  ext: "jsonl" | "html"
+  ext: "jsonl" | "html",
+  forceExt = false
 ): string | undefined {
   if (!out) {
     return undefined;
   }
   const resolved = resolve(out);
-  if (out.endsWith(".jsonl") || out.endsWith(".html")) {
+  if (resolved.endsWith(`.${ext}`)) {
     return resolved;
+  }
+  if (resolved.endsWith(".jsonl") || resolved.endsWith(".html")) {
+    return forceExt
+      ? `${resolved.replace(/\.(jsonl|html)$/, "")}.${ext}`
+      : resolved;
   }
   return `${resolved}.${ext}`;
 }

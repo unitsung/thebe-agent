@@ -101,7 +101,8 @@ describe("thebe token", () => {
   const run = async (
     args: string[],
     configDir: string,
-    env: NodeJS.ProcessEnv = {}
+    env: NodeJS.ProcessEnv = {},
+    isTTY = true
   ) => {
     const out: string[] = [];
     const err: string[] = [];
@@ -109,6 +110,7 @@ describe("thebe token", () => {
       log: (l) => out.push(l),
       error: (l) => err.push(l),
       env,
+      isTTY,
     });
     return { code, out, err };
   };
@@ -122,6 +124,11 @@ describe("thebe token", () => {
     const token = rotated.out[0]!;
     expect(token).toMatch(/^[0-9a-f]{64}$/);
     expect((await run(["show"], configDir)).out[0]).toBe(token);
+    const nonTty = await run(["show"], configDir, {}, false);
+    expect(nonTty.code).toBe(1);
+    expect(nonTty.out).toEqual([]);
+    expect(nonTty.err[0]).toContain("terminal");
+    expect((await run(["--help"], configDir)).code).toBe(0);
     expect((await run(["status"], configDir)).out[0]).toContain("changed");
     expect((await run(["revoke"], configDir)).code).toBe(2);
     const revoked = await run(["revoke", "--all"], configDir);

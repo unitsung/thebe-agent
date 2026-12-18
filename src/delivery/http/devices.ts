@@ -90,8 +90,10 @@ export function createDeviceRegistry(
 
   async function load(): Promise<DeviceStore> {
     if (loaded) return store;
-    loaded = true;
-    if (!file) return store;
+    if (!file) {
+      loaded = true;
+      return store;
+    }
     try {
       const raw = JSON.parse(await readFile(file, "utf8")) as unknown;
       const entries = Array.isArray(raw)
@@ -102,11 +104,13 @@ export function createDeviceRegistry(
       store = {
         devices: entries.filter(isStoredDeviceRegistration),
       };
+      loaded = true;
     } catch (error) {
       // A missing file is an empty registry. A corrupt one is an error:
       // registering a device would otherwise replace every other device.
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
       store = { devices: [] };
+      loaded = true;
     }
     return store;
   }

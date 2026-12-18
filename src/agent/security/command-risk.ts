@@ -1,4 +1,12 @@
-import { isAbsolute, relative, resolve } from "node:path";
+import { realpathSync } from "node:fs";
+import {
+  basename,
+  dirname,
+  isAbsolute,
+  posix,
+  relative,
+  resolve,
+} from "node:path";
 import { parsedCommandRisk } from "./parsed-command-risk.ts";
 import { inspectDockerCommandSafety } from "./docker-command-guard.ts";
 import {
@@ -419,12 +427,14 @@ const CAUTION_PATTERNS: RiskRule[] = [
 
 /** Docker Engine API paths the guard understands, as seen in curl/podman calls. */
 const DOCKER_API_PATH =
-  /\/v?[0-9.]*\/(containers\/create|containers\/prune|volumes\/prune|images\/prune|build\/prune|system\/prune)/i;
+  /\/v?[0-9.]*\/(containers\/create|containers\/prune|volumes\/prune|images\/prune|build\/prune|system\/prune)(?:\/|\?|$|\s)/i;
 const DOCKER_API_MARKER = /\bdocker\.sock\b|DOCKER_HOST=|\/v1\.[0-9]+\//;
 
 function extractDockerApiBody(command: string): unknown | undefined {
   const match =
-    /(?:-d|--data|--data-binary|--data-raw)\s+(['"])([\s\S]*?)\1/.exec(command);
+    /(?:^|\s)(?:-d|--data(?:-binary|-raw)?|--json)(?:\s*=\s*|\s*)(['"])([\s\S]*?)\1/.exec(
+      command
+    );
   if (!match?.[2]) return undefined;
   try {
     return JSON.parse(match[2]);
@@ -447,10 +457,13 @@ function assessDockerApiCall(
   if (!pathMatch) return undefined;
 
   const pathname = `/${(pathMatch[1] ?? "").toLowerCase()}`;
-  const methodMatch = /(?:-X|--request)\s+([A-Za-z]+)/.exec(command);
+  const methodMatch =
+    /(?:^|\s)(?:-X\s*=?\s*|--request(?:\s+|=))([A-Za-z]+)\b/.exec(command);
+  const hasBodyFlag =
+    /(?:^|\s)(?:-d|--data(?:-binary|-raw)?|--json)(?:[\s='"]|$)/.test(command);
   const method = methodMatch?.[1]
     ? methodMatch[1].toUpperCase()
-    : /(?:^|\s)(?:-d|--data|--data-binary|--data-raw)\s/.test(command)
+    : hasBodyFlag
       ? "POST"
       : "GET";
   const body = extractDockerApiBody(command);
@@ -489,6 +502,22 @@ function assessDockerApiCall(
   };
 }
 
+function resolveRealWithParent(targetPath: string): string {
+  let existing = resolve(targetPath);
+  const rest: string[] = [];
+  for (;;) {
+    try {
+      const real = realpathSync(existing);
+      return resolve(real, ...rest);
+    } catch {
+      const parent = dirname(existing);
+      if (parent === existing) return resolve(targetPath);
+      rest.unshift(basename(existing));
+      existing = parent;
+    }
+  }
+}
+
 /** Whether a target path escapes the workspace root (ported `checkWorkspaceEscape`). */
 export function detectWorkspaceEscape(
   targetPath: string,
@@ -498,10 +527,11 @@ export function detectWorkspaceEscape(
   normalizedTarget: string;
   normalizedWorkspace: string;
 } {
-  const normWorkspace = resolve(workspacePath);
-  const normTarget = isAbsolute(targetPath)
+  const normWorkspace = resolveRealWithParent(workspacePath);
+  const lexicalTarget = isAbsolute(targetPath)
     ? resolve(targetPath)
     : resolve(normWorkspace, targetPath);
+  const normTarget = resolveRealWithParent(lexicalTarget);
 
   const rel = relative(normWorkspace, normTarget);
   const isEscape = rel.startsWith("..") || isAbsolute(rel);
@@ -732,8 +762,25 @@ export function assessToolCall(
       input && typeof input === "object"
         ? String((input as Record<string, unknown>).path ?? "")
         : "";
+    const lexicalTarget = target
+      ? isAbsolute(target)
+        ? resolve(posix.normalize(target))
+        : options.workspacePath
+          ? resolve(options.workspacePath, target)
+          : posix.normalize(target)
+      : "";
+    const realTarget = lexicalTarget
+      ? resolveRealWithParent(resolve(lexicalTarget))
+      : "";
+    const targetCandidates = realTarget
+      ? [
+          lexicalTarget,
+          realTarget,
+          realTarget.replace(/^\/private(?=\/etc\/)/, ""),
+        ]
+      : [];
     const systemPath = SENSITIVE_WRITE_PREFIXES.find((prefix) =>
-      target.startsWith(prefix)
+      targetCandidates.some((candidate) => candidate.startsWith(prefix))
     );
     if (systemPath) {
       return {

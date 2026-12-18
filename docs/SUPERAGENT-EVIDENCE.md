@@ -56,6 +56,11 @@ acceptance criteria. The domain model follows ADR 0003. [ADR 0003](adr/0003-dsh-
 
 ## Core pilot acceptance
 
+The [read-only orchestration benchmark](ORCHESTRATION-BENCHMARK.md) compares
+direct tools, Pi Code Mode and DSH PTC against the same inspection fixtures.
+Its offline run checks correctness and isolation. Provider costs require
+explicit live sampling.
+
 Use one existing NAS workflow across the checks below. The existing
 `AcquisitionJob` is a candidate because it copies files to the library, checks
 the destination and searches the media library after scanning. Its current

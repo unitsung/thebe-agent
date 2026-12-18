@@ -1,8 +1,10 @@
 import type { NormalizedEvent, RuntimeSession } from "../runtime/index.ts";
 import type { SubagentProfile } from "./catalog.ts";
+import type { PublishListing } from "../inspections/listing-cards.ts";
 import { appendActivity, type ActivityRun } from "./activity.ts";
 
 export type SubagentExecutionRun = ActivityRun & {
+  publishListing?: PublishListing;
   cancelRequested: boolean;
   profile: SubagentProfile;
   background: boolean;
@@ -10,6 +12,7 @@ export type SubagentExecutionRun = ActivityRun & {
 };
 
 export type SubagentSessionFactory = (input: {
+  publishListing?: PublishListing;
   runId: string;
   parentSessionId: string;
   profile: SubagentProfile;
@@ -55,6 +58,7 @@ export async function executeSubagentRun(
     await deps.onSnapshot?.(run);
     deps.notify(run);
     session = await deps.createSession({
+      publishListing: run.publishListing,
       runId: run.runId,
       parentSessionId: run.parentSessionId,
       profile: run.profile,

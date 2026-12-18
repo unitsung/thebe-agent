@@ -27,6 +27,7 @@ export type FakeRuntimeOptions = {
 export type FakeRuntimeHarness = {
   runtime: AgentRuntime;
   queueTurns(turns: FakeQueuedTurn[]): void;
+  hasHangingTurn(runtimeSessionId: string): boolean;
   apiKeys: Map<string, string>;
   oauthLogins: string[];
   compactCalls(): number;
@@ -246,6 +247,9 @@ export function createFakeRuntime(
 
   return {
     runtime,
+    hasHangingTurn(runtimeSessionId: string): boolean {
+      return getState(runtimeSessionId).abortWaiters.length > 0;
+    },
     queueTurns(turns: FakeQueuedTurn[]): void {
       queue.push(...turns);
     },

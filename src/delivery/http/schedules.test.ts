@@ -96,6 +96,19 @@ describe("schedule product HTTP", () => {
     };
     expect(run.lastSessionId).toEqual(expect.any(String));
     expect(run.enabled).toBe(false);
+    // Scheduled Goal must appear in /v1/tickets immediately without waiting for Core restart.
+    const ticketsRes = await router.handle(
+      new Request("http://127.0.0.1:8787/v1/tickets")
+    );
+    expect(ticketsRes.status).toBe(200);
+    const ticketsBody = (await ticketsRes.json()) as {
+      tickets: Array<{ links: { legacyGoalId?: string }; title: string }>;
+    };
+    expect(
+      ticketsBody.tickets.some(
+        (row) => row.links.legacyGoalId === run.lastSessionId
+      )
+    ).toBe(true);
     await agent.waitGoal(run.lastSessionId);
     expect(
       (await agent.listGoals()).some(
@@ -114,6 +127,25 @@ describe("schedule product HTTP", () => {
     const document = createOpenApiDocument("test");
     expect(document.paths["/v1/schedules"]?.post).toBeDefined();
     expect(document.components.schemas.GoalSchedule).toBeDefined();
+    expect(document.paths["/v1/schedules"]?.get?.parameters).toMatchObject([
+      { name: "kind", in: "query", schema: { enum: ["recipe"] } },
+    ]);
+    expect(document.components.schemas.RecipeScheduleInput).toMatchObject({
+      additionalProperties: false,
+      properties: {
+        recipe: {
+          properties: {
+            capability: { enum: ["container_list", "download_list"] },
+          },
+        },
+      },
+    });
+    expect(document.components.schemas.RecipeSchedule).toMatchObject({
+      properties: {
+        quarantined: { type: "boolean" },
+        lastInspection: { properties: { findings: { maxItems: 10 } } },
+      },
+    });
   });
 
   it("keeps the chosen model and runs the Goal session on it", async () => {
@@ -185,5 +217,50 @@ describe("schedule product HTTP", () => {
       modelId: "fake-2",
     });
     await agent.waitGoal(run.lastSessionId);
+  });
+
+  it("rejects malformed percent-encoding in schedule ids with 400 invalid_body", async () => {
+    const fake = createFakeRuntime();
+    const agent = createThebeAgent({
+      runtime: fake.runtime,
+      provider: {
+        listContainers: async () => [],
+        inspectContainer: async () => {
+          throw new Error("unused");
+        },
+        getContainerLogs: async () => "",
+        getStatusSummary: async () => ({
+          totalContainers: 0,
+          runningContainers: 0,
+          pausedContainers: 0,
+          exitedContainers: 0,
+          lastUpdated: 1,
+        }),
+      },
+    });
+    const router = createThebeHttpRouter({ agent, version: "test" });
+    for (const [method, path, body] of [
+      ["GET", "/v1/schedules/%E0", undefined],
+      ["DELETE", "/v1/schedules/%E0", undefined],
+      ["PATCH", "/v1/schedules/%E0", { enabled: false }],
+      ["POST", "/v1/schedules/%E0/run", undefined],
+    ] as const) {
+      const res = await router.handle(
+        new Request(`http://127.0.0.1:8787${path}`, {
+          method,
+          ...(body
+            ? {
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify(body),
+              }
+            : {}),
+        })
+      );
+      expect(res.status).toBe(400);
+      await expect(res.json()).resolves.toMatchObject({
+        ok: false,
+        code: "invalid_body",
+      });
+    }
   });
 });

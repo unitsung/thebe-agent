@@ -57,6 +57,7 @@ export function createDiagnosisApi(options: {
     title?: string;
     builtinTools?: readonly string[];
     labels?: Record<string, string>;
+    setActive?: boolean;
   }) => Promise<AgentSessionMeta>;
   prompt: (
     input: string,
@@ -353,6 +354,7 @@ async function reasonWithAgent(input: {
     title?: string;
     builtinTools?: readonly string[];
     labels?: Record<string, string>;
+    setActive?: boolean;
   }) => Promise<AgentSessionMeta>;
   prompt: (
     text: string,
@@ -367,6 +369,7 @@ async function reasonWithAgent(input: {
     title: `diagnose ${input.resource.kind}:${input.resource.id}`,
     builtinTools: [],
     labels: { purpose: "container-diagnosis" },
+    setActive: false,
   });
   const prompt = [
     "Complete a structured container diagnosis.",

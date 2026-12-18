@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { appendFile, mkdir } from "node:fs/promises";
+import { appendFile, chmod, mkdir, rename, stat } from "node:fs/promises";
 import { dirname } from "node:path";
 import { createInterface } from "node:readline";
 
@@ -9,6 +9,13 @@ export type AuditResult = (typeof AUDIT_RESULTS)[number];
 
 export const DEFAULT_AUDIT_LIMIT = 100;
 export const MAX_AUDIT_LIMIT = 200;
+export const DEFAULT_AUDIT_MAX_BYTES = 10 * 1024 * 1024;
+export const DEFAULT_AUDIT_MAX_BACKUPS = 3;
+
+export type AuditLogOptions = {
+  maxBytes?: number;
+  maxBackups?: number;
+};
 
 export type AuditRecord = {
   id: string;
@@ -73,7 +80,54 @@ export function canonicalJson(
   return `{${entries.join(",")}}`;
 }
 
-export function createAuditLog(path: string, now: () => Date) {
+export function createAuditLog(
+  path: string,
+  now: () => Date,
+  options?: AuditLogOptions
+) {
+  const maxBytes = options?.maxBytes ?? DEFAULT_AUDIT_MAX_BYTES;
+  const maxBackups = Math.max(
+    1,
+    Math.floor(options?.maxBackups ?? DEFAULT_AUDIT_MAX_BACKUPS)
+  );
+  let appendChain = Promise.resolve();
+
+  function enqueueAppend(work: () => Promise<void>): Promise<void> {
+    const run = appendChain.then(work, work);
+    appendChain = run.catch(() => {});
+    return run;
+  }
+
+  async function tightenPermissions(target: string): Promise<void> {
+    if (process.platform === "win32") return;
+    await chmod(target, 0o600);
+  }
+
+  async function rotateIfNeeded(nextBytes: number): Promise<void> {
+    if (maxBytes <= 0) return;
+    let size = 0;
+    try {
+      size = (await stat(path)).size;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+      throw error;
+    }
+    if (size === 0 || size + nextBytes <= maxBytes) return;
+    for (let index = maxBackups - 1; index >= 1; index -= 1) {
+      const from = `${path}.${index}`;
+      const to = `${path}.${index + 1}`;
+      try {
+        await rename(from, to);
+        await tightenPermissions(to).catch(() => {});
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      }
+    }
+    const primaryBackup = `${path}.1`;
+    await rename(path, primaryBackup);
+    await tightenPermissions(primaryBackup);
+  }
+
   return {
     async append(record: Omit<AuditRecord, "id" | "timestamp">): Promise<void> {
       const row: AuditRecord = {
@@ -81,8 +135,13 @@ export function createAuditLog(path: string, now: () => Date) {
         timestamp: now().toISOString(),
         ...record,
       };
-      await mkdir(dirname(path), { recursive: true });
-      await appendFile(path, `${JSON.stringify(row)}\n`, "utf8");
+      const line = `${JSON.stringify(row)}\n`;
+      await enqueueAppend(async () => {
+        await mkdir(dirname(path), { recursive: true });
+        await rotateIfNeeded(Buffer.byteLength(line, "utf8"));
+        await appendFile(path, line, { encoding: "utf8", mode: 0o600 });
+        await tightenPermissions(path);
+      });
     },
     async get(id: string): Promise<AuditRecord | undefined> {
       if (!id.trim()) return undefined;

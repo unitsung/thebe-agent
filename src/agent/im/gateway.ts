@@ -576,26 +576,12 @@ export function createImGateway(options: ImGatewayOptions) {
       prepared.files.length > 0
         ? { text: prepared.prompt, files: prepared.files }
         : prepared.prompt;
-    const promptText = prepared.prompt;
     let result: { text: string };
     try {
       if (options.agent.isMainSessionBusy?.()) {
-        if (options.agent.isMainSessionStreaming?.()) {
-          if (prepared.files.length > 0) return "busy";
-          try {
-            result = await options.agent.askMainSession(promptText, {
-              mode: "followUp",
-            });
-          } catch (error) {
-            if (isSessionRunning(error)) return "busy";
-            throw error;
-          }
-        } else {
-          return "busy";
-        }
-      } else {
-        result = await options.agent.askMainSession(promptInput);
+        return "busy";
       }
+      result = await options.agent.askMainSession(promptInput);
     } catch (error) {
       if (isSessionRunning(error)) return "busy";
       onError(error);

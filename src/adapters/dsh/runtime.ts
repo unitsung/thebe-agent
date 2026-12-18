@@ -36,7 +36,15 @@ import {
 } from "../../agent/runtime/interface.ts";
 import { sanitizeBashEnv } from "../../agent/security/session-policies.ts";
 import { readDshApiKey, writeDshApiKey } from "./auth-store.ts";
-import { mapDshSessionEvent, type DshSessionEventLike } from "./events.ts";
+import {
+  mapDshSessionEvent,
+  safeTranscriptEvent,
+  type DshSessionEventLike,
+} from "./events.ts";
+import {
+  redactErrorMessage,
+  redactStructured,
+} from "../../agent/security/redaction.ts";
 import {
   createExternalMcpSession,
   type ExternalMcpSession,
@@ -412,7 +420,11 @@ class DshRuntimeSession implements RuntimeSession {
             ["user", "assistant", "tool"].includes(String(message.role)) &&
             typeof message.text === "string"
           ) {
-            this.#messages.push(message as RuntimeMessage);
+            this.#messages.push(
+              (message.role === "tool"
+                ? redactStructured(message)
+                : message) as RuntimeMessage
+            );
             if (message.role === "assistant") {
               this.#lastAssistant = message.text;
             }
@@ -428,7 +440,9 @@ class DshRuntimeSession implements RuntimeSession {
         } else if (row.kind === "event") {
           const event = record(row.value);
           if (typeof event.type === "string") {
-            this.#events.push(event as DshSessionEventLike);
+            this.#events.push(
+              safeTranscriptEvent(event as DshSessionEventLike)
+            );
           }
         }
       } catch {
@@ -444,8 +458,9 @@ class DshRuntimeSession implements RuntimeSession {
         : `event:${value.type}:${JSON.stringify(value.data ?? {})}`;
     if (this.#seenEvents.has(key)) return;
     this.#seenEvents.add(key);
-    this.#events.push(value);
-    this.#persist("event", value);
+    const safe = safeTranscriptEvent(value);
+    this.#events.push(safe);
+    this.#persist("event", safe);
 
     if (value.type === "tool/call") {
       const data = record(value.data);
@@ -600,7 +615,7 @@ class DshRuntimeSession implements RuntimeSession {
       if (!this.#abortRequested) {
         this.#emit({
           type: "error",
-          message: error instanceof Error ? error.message : String(error),
+          message: redactErrorMessage(error),
         });
       }
       throw error;

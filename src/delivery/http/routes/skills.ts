@@ -10,7 +10,12 @@ import {
   type ThebeHttpContext,
 } from "../context.ts";
 import { json, readJson } from "../http-helpers.ts";
-import { agentError, invalidBody, notFound } from "../parsing/parsing.ts";
+import {
+  agentError,
+  decodeSegment,
+  invalidBody,
+  notFound,
+} from "../parsing/parsing.ts";
 import { PRODUCT_HTTP_PATH } from "../http-helpers.ts";
 
 export async function handleSkillRoutes(
@@ -112,7 +117,10 @@ export async function handleSkillRoutes(
       }
       return undefined;
     }
-    const name = parts[2] ? decodeURIComponent(parts[2]) : "";
+    if (!parts[2]) return undefined;
+    const decodedName = decodeSegment(parts[2], "skill name");
+    if (!decodedName.ok) return decodedName.response;
+    const name = decodedName.value;
     if (!name) return undefined;
     if (
       request.method === "GET" &&
@@ -160,11 +168,18 @@ export async function handleSkillRoutes(
       if (typeof body.enabled !== "boolean") {
         return invalidBody("enabled must be a boolean");
       }
+      const existing = (await agent.listSkills()).find(
+        (item) => item.name === name
+      );
+      if (!existing) return notFound("skill not found");
       if (body.enabled) await agent.enableSkill(name);
       else await agent.disableSkill(name);
-      const skill = await agent.getSkill(name);
-      if (!skill) return notFound("skill not found");
-      return json(toProductSkill(skill));
+      const skill = (await agent.listSkills()).find(
+        (item) => item.name === name
+      );
+      return json(
+        toProductSkill(skill ?? { ...existing, enabled: body.enabled })
+      );
     }
     if (request.method === "DELETE" && parts.length === 3) {
       const blocked = quiescedWrite(context);

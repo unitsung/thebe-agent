@@ -50,7 +50,34 @@ async function handleNode(
 ): Promise<void> {
   try {
     if (await nodeMiddleware?.(req, res)) return;
-    const request = await toRequest(req);
+    const abort = new AbortController();
+    const onReqClose = () => {
+      if (!req.complete && !abort.signal.aborted) {
+        abort.abort();
+      }
+    };
+    const onReqAborted = () => {
+      if (!abort.signal.aborted) {
+        abort.abort();
+      }
+    };
+    const onResAbortCheck = () => {
+      if (!res.writableFinished && !abort.signal.aborted) {
+        abort.abort();
+      }
+    };
+    req.on("close", onReqClose);
+    req.on("aborted", onReqAborted);
+    res.on("close", onResAbortCheck);
+    let request: Request;
+    try {
+      request = await toRequest(req, abort.signal);
+    } catch (error) {
+      req.off("close", onReqClose);
+      req.off("aborted", onReqAborted);
+      res.off("close", onResAbortCheck);
+      throw error;
+    }
     const response = await app.handle(request);
     const headers: Record<string, string> = {};
     response.headers.forEach((value, key) => {
@@ -58,6 +85,9 @@ async function handleNode(
     });
     res.writeHead(response.status, headers);
     if (!response.body) {
+      req.off("close", onReqClose);
+      req.off("aborted", onReqAborted);
+      res.off("close", onResAbortCheck);
       res.end();
       return;
     }
@@ -88,6 +118,9 @@ async function handleNode(
         }
       }
     } finally {
+      req.off("close", onReqClose);
+      req.off("aborted", onReqAborted);
+      res.off("close", onResAbortCheck);
       res.off("close", onResponseClose);
     }
     if (!res.destroyed && !res.writableEnded) {
@@ -147,7 +180,10 @@ function waitForResponseDrain(
   });
 }
 
-async function toRequest(req: IncomingMessage): Promise<Request> {
+async function toRequest(
+  req: IncomingMessage,
+  signal: AbortSignal
+): Promise<Request> {
   const host = req.headers.host ?? "127.0.0.1";
   const url = `http://${host}${req.url ?? "/"}`;
   const headers = new Headers();
@@ -158,15 +194,9 @@ async function toRequest(req: IncomingMessage): Promise<Request> {
       headers.set(key, value.join(", "));
     }
   }
-  const abort = new AbortController();
-  req.on("close", () => {
-    if (!abort.signal.aborted) {
-      abort.abort();
-    }
-  });
   const method = req.method ?? "GET";
   if (method === "GET" || method === "HEAD") {
-    return new Request(url, { method, headers, signal: abort.signal });
+    return new Request(url, { method, headers, signal });
   }
   const chunks: Buffer[] = [];
   let size = 0;
@@ -186,6 +216,6 @@ async function toRequest(req: IncomingMessage): Promise<Request> {
     method,
     headers,
     body: Buffer.concat(chunks),
-    signal: abort.signal,
+    signal,
   });
 }

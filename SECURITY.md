@@ -30,7 +30,7 @@ Thebe Agent (Thebe Core) is designed to run on your own hardware:
   authorization boundary; a runtime process can still see the mounted `/data`
   tree.
 - **Runtime sandbox boundary.** Pi on a host uses the pinned Anthropic sandbox
-  for file and host network policy. Default DSH has a runtime-owned file sandbox
+  for file and host network policy. Experimental DSH has a runtime-owned file sandbox
   and fails unsupported session operations closed, but its current SDK profile
   does not expose a Core-equivalent network allowlist. `/v1/system/isolation`
   reports this as `sandbox.mode: "dsh"` with a warning. Do not treat it as

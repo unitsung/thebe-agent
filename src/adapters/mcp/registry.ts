@@ -224,6 +224,7 @@ export function createMcpClientRegistry(
         command: input.command,
         url: input.url,
         status: "disabled",
+        removable: true,
         disabled: true,
       };
     },
@@ -258,15 +259,10 @@ export function createMcpClientRegistry(
     },
     async listTools(): Promise<McpToolInfo[]> {
       sync();
-      const tools: McpToolInfo[] = [];
-      for (const state of states.values()) {
-        try {
-          tools.push(...(await loadTools(state)));
-        } catch {
-          /* an unreachable server lists no tools */
-        }
-      }
-      return tools;
+      const lists = await Promise.all(
+        [...states.values()].map((state) => loadTools(state).catch(() => []))
+      );
+      return lists.flat();
     },
     async listServers(): Promise<McpServerView[]> {
       sync();

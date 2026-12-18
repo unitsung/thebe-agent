@@ -206,6 +206,7 @@ async function failIfConfiguredElsewhere(
 }
 
 export type McpServerConfig = {
+  removable?: boolean;
   name: string;
   configSource?: "config" | "env";
   command?: string;
@@ -303,6 +304,7 @@ export function listConfiguredMcpServersSync(options?: {
           configs.set(name, {
             name,
             configSource: "config",
+            removable: !!cwd && file === join(cwd, ".thebe", "mcp.json"),
             command: typeof s.command === "string" ? s.command : undefined,
             args: Array.isArray(s.args)
               ? s.args.filter((arg): arg is string => typeof arg === "string")

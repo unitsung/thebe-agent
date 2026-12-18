@@ -1,4 +1,4 @@
-import { mkdtemp, readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -253,6 +253,47 @@ describe("runCliCommand", () => {
       )
     ).toBe(1);
     expect(errors.join("\n")).toContain("unknown MCP server");
+  });
+
+  it("writes distinct .jsonl and .html files for session-export --format both even when --out ends with .jsonl or .html", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thebe-cli-export-both-"));
+    try {
+      const fake = createFakeRuntime();
+      fake.queueTurns([{ kind: "text", text: "export me" }]);
+      const agent = createThebeAgent({ runtime: fake.runtime, provider });
+      const lines: string[] = [];
+      const log = (line: string) => lines.push(line);
+
+      await runCliCommand(agent, { kind: "session-create" }, { log });
+      const id = lines.at(-1)!;
+      await runCliCommand(
+        agent,
+        { kind: "print", text: "hi", sessionId: id },
+        { log }
+      );
+
+      const outWithJsonl = join(dir, "bundle.jsonl");
+      expect(
+        await runCliCommand(
+          agent,
+          {
+            kind: "session-export",
+            sessionId: id,
+            format: "both",
+            out: outWithJsonl,
+          },
+          { log }
+        )
+      ).toBe(0);
+
+      const jsonlContent = await readFile(join(dir, "bundle.jsonl"), "utf8");
+      const htmlContent = await readFile(join(dir, "bundle.html"), "utf8");
+      expect(jsonlContent).toContain('"role":"assistant"');
+      expect(jsonlContent).not.toContain("<html");
+      expect(htmlContent).toContain("<html");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });
 

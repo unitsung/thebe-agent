@@ -5,6 +5,17 @@ All notable changes to Thebe Agent are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-18
+
+### Release highlights
+
+- Pi is now the default runtime. Explicit DeepSeek Harness configurations remain available for experiments.
+- Inspect containers and configured downloads from the main conversation, with health counts, coverage limits and separate App listing snapshots.
+- Bind service instances, share selected targets and device diagnostics, and review dependent download changes with per-step verification.
+- Schedule read-only inspections without starting a model session. Repeated contract failures isolate the recipe for maintenance.
+- Improve Lite Admin maintenance controls, session recovery and the reliability of CLI and terminal shutdown.
+- Strengthen credential redaction, workspace boundaries and approval checks. Update Vite, cross-spawn and minimatch.
+
 ### Added
 
 - Add an opt-in crash-safe approval queue for external MCP writes, with one-time
@@ -177,6 +188,10 @@ All notable changes to Thebe Agent are documented here. The format is based on
 
 ### Fixed
 
+- Use the same source polling configuration at Core startup and in settings.
+- Report unavailable container monitoring when Core has no container provider.
+- Show failed data reads in Lite Admin, label enabled MCP servers accurately,
+  and disable App pairing when Core cannot issue invitations.
 - `npm start` now builds the TypeScript server and Lite Admin assets before
   launching, preventing a branch switch from serving stale `dist/` files.
 - CloudSaver "测试连接" now logs in with the saved username/password (and retries

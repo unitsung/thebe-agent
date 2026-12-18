@@ -54,6 +54,15 @@ describe("push identity", () => {
       allowedHosts: ["core.example"],
     });
     apps.push(app);
+    const identity = await app.handler.handle(
+      new Request("http://core.example/v1/push/identity", {
+        headers: { "x-thebe-token": "owner" },
+      })
+    );
+    expect(await identity.json()).toMatchObject({
+      invitationsAvailable: true,
+      testPushAvailable: true,
+    });
     const request = (
       path: string,
       body: object,
@@ -114,6 +123,33 @@ describe("push identity", () => {
       ).status
     ).toBe(410);
   });
+
+  it("does not advertise invitations when the Relay uses HTTP", async () => {
+    const app = createThebeApp({
+      runtime: createFakeRuntime().runtime,
+      provider: emptyContainers(),
+      token: "owner",
+      pushRelayUrl: "http://relay.example",
+      pushPairingRequired: true,
+      allowedHosts: ["core.example"],
+    });
+    apps.push(app);
+    const headers = { "x-thebe-token": "owner" };
+    const response = await app.handler.handle(
+      new Request("https://core.example/v1/push/identity", { headers })
+    );
+    const identity = await response.json();
+    expect(identity).toMatchObject({ pairingRequired: true });
+    expect(identity).not.toHaveProperty("invitationsAvailable");
+    const invite = await app.handler.handle(
+      new Request("https://core.example/v1/push/invitations", {
+        method: "POST",
+        headers,
+      })
+    );
+    expect(invite.status).toBe(400);
+  });
+
   it("keeps the same key across restarts and signs what the public half verifies", async () => {
     const dir = await tempDir();
     const first = createPushIdentity({ dir });

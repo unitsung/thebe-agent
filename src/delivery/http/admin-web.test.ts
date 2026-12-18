@@ -6,6 +6,7 @@ import { withAdminWeb, withWebFrontDoor } from "./admin-web.ts";
 import { createThebeHttpHandler } from "./handler.ts";
 import { createMcpOnlyHandler } from "./http-helpers.ts";
 
+import { oauthPublicHosts, resolveOAuthConfig } from "./oauth/config.ts";
 const origin = "http://127.0.0.1";
 const token = "admin-test-token";
 
@@ -162,6 +163,44 @@ describe("Agent Web on a dedicated web port", () => {
     await rm(dir, { recursive: true, force: true });
   });
 
+  it("accepts OAuth issuer and resource hosts on both web listeners and checks explicit Host before redirects", async () => {
+    const config = resolveOAuthConfig({
+      configDir: dir,
+      env: {
+        THEBE_OAUTH_ISSUER: "https://login.example",
+        THEBE_MCP_RESOURCE_URL: "https://resource.example/mcp",
+        THEBE_OAUTH_DYNAMIC_REGISTRATION: "true",
+      },
+    });
+    const allowed = ["127.0.0.1", ...oauthPublicHosts(config!)];
+    const api = createThebeHttpHandler({
+      version: "test",
+      token,
+      allowedHosts: allowed,
+    });
+    for (const wrap of [withAdminWeb, withWebFrontDoor]) {
+      const web = wrap(api, dir, allowed);
+      for (const host of ["login.example", "resource.example"]) {
+        expect(
+          (await web.handle(new Request("https://" + host + "/web/"))).status
+        ).toBe(200);
+      }
+    }
+    const denied = await front(
+      new Request(origin + "/", { headers: { host: "unknown.example" } })
+    );
+    expect(denied.status).toBe(403);
+    expect(denied.headers.has("location")).toBe(false);
+  });
+  it("keeps asset read failures private on HEAD requests", async () => {
+    await mkdir(join(dir, "assets", "broken-abc123_d.js"));
+    const result = await front(
+      new Request(origin + "/web/assets/broken-abc123_d.js", { method: "HEAD" })
+    );
+    expect(result.status).toBe(500);
+    expect(await result.text()).toBe("");
+    expect(JSON.stringify([...result.headers])).not.toContain(dir);
+  });
   it("opens the shell from the bare port and keeps same-origin API calls working", async () => {
     const root = await front(new Request(`${origin}/`));
     expect(root.status).toBe(308);
@@ -189,5 +228,22 @@ describe("Agent Web on a dedicated web port", () => {
     expect(
       (await front(new Request("http://rebound.example/web/"))).status
     ).toBe(403);
+  });
+
+  it("checks Host and method before front-door / redirect and hides non-ENOENT read errors", async () => {
+    const forgedRoot = await front(new Request("http://rebound.example/"));
+    expect(forgedRoot.status).toBe(403);
+    expect(forgedRoot.headers.get("location")).toBeNull();
+
+    const postRoot = await front(new Request(`${origin}/`, { method: "POST" }));
+    expect(postRoot.status).toBe(405);
+    expect(postRoot.headers.get("allow")).toBe("GET, HEAD");
+
+    await mkdir(join(dir, "assets", "dirasset-abc123_d.js"));
+    const errRes = await front(
+      new Request(`${origin}/web/assets/dirasset-abc123_d.js`)
+    );
+    expect(errRes.status).toBe(500);
+    expect(await errRes.text()).not.toContain(dir);
   });
 });

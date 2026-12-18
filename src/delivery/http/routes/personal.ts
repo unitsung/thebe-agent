@@ -7,6 +7,7 @@ import {
   resolvePersonalServices,
   type ResolvePersonalServicesOptions,
 } from "../../../app/personal-service.ts";
+import { redactToolOutput } from "../../../agent/security/redaction.ts";
 import { quiescedWrite, type ThebeHttpContext } from "../context.ts";
 import { json, PRODUCT_HTTP_PATH, readJson } from "../http-helpers.ts";
 import { invalidBody } from "../parsing/parsing.ts";
@@ -46,13 +47,21 @@ export async function handlePersonalRoutes(
     // --- CloudSaver ---
     if (parts[2] === "cloudsaver") {
       if (!cloudsaver) return notConfigured("CloudSaver");
-      if (parts[3] === "search" && request.method === "GET") {
+      if (
+        parts.length === 4 &&
+        parts[3] === "search" &&
+        request.method === "GET"
+      ) {
         const q = context.url.searchParams.get("q") ?? "";
         const lastMessageId =
           context.url.searchParams.get("lastMessageId") ?? undefined;
         return json(await cloudsaver.search(q, lastMessageId));
       }
-      if (parts[3] === "douban" && request.method === "GET") {
+      if (
+        parts.length === 4 &&
+        parts[3] === "douban" &&
+        request.method === "GET"
+      ) {
         const type = context.url.searchParams.get("type") ?? undefined;
         const category = context.url.searchParams.get("category") ?? undefined;
         const api = context.url.searchParams.get("api") ?? undefined;
@@ -66,7 +75,11 @@ export async function handlePersonalRoutes(
         });
         return json({ items });
       }
-      if (parts[3] === "folders" && request.method === "GET") {
+      if (
+        parts.length === 4 &&
+        parts[3] === "folders" &&
+        request.method === "GET"
+      ) {
         const cloudType = parseCloudType(
           context.url.searchParams.get("cloudType")
         );
@@ -78,15 +91,24 @@ export async function handlePersonalRoutes(
           folders: await cloudsaver.listFolders(cloudType, parentCid),
         });
       }
-      if (parts[3] === "share-info" && request.method === "POST") {
+      if (
+        parts.length === 4 &&
+        parts[3] === "share-info" &&
+        request.method === "POST"
+      ) {
         const blocked = quiescedWrite(context);
         if (blocked) return blocked;
-        const body = await readJson(request);
-        const cloudType = parseCloudType(body.cloudType);
+        const body = await readBody(request);
+        if (!body.ok) return body.response;
+        const cloudType = parseCloudType(body.value.cloudType);
         const shareCode =
-          typeof body.shareCode === "string" ? body.shareCode.trim() : "";
+          typeof body.value.shareCode === "string"
+            ? body.value.shareCode.trim()
+            : "";
         const receiveCode =
-          typeof body.receiveCode === "string" ? body.receiveCode.trim() : "";
+          typeof body.value.receiveCode === "string"
+            ? body.value.receiveCode.trim()
+            : "";
         if (!cloudType || !shareCode) {
           return invalidBody(
             "cloudType (115|quark) and shareCode are required"
@@ -96,19 +118,30 @@ export async function handlePersonalRoutes(
           await cloudsaver.shareInfo({ cloudType, shareCode, receiveCode })
         );
       }
-      if (parts[3] === "save" && request.method === "POST") {
+      if (
+        parts.length === 4 &&
+        parts[3] === "save" &&
+        request.method === "POST"
+      ) {
         const blocked = quiescedWrite(context);
         if (blocked) return blocked;
-        const body = await readJson(request);
-        const cloudType = parseCloudType(body.cloudType);
+        const body = await readBody(request);
+        if (!body.ok) return body.response;
+        const cloudType = parseCloudType(body.value.cloudType);
         const shareCode =
-          typeof body.shareCode === "string" ? body.shareCode.trim() : "";
+          typeof body.value.shareCode === "string"
+            ? body.value.shareCode.trim()
+            : "";
         const receiveCode =
-          typeof body.receiveCode === "string" ? body.receiveCode.trim() : "";
+          typeof body.value.receiveCode === "string"
+            ? body.value.receiveCode.trim()
+            : "";
         const folderId =
-          typeof body.folderId === "string" ? body.folderId.trim() : "";
-        const files = Array.isArray(body.files)
-          ? (body.files as CloudSaverShareFile[])
+          typeof body.value.folderId === "string"
+            ? body.value.folderId.trim()
+            : "";
+        const files = Array.isArray(body.value.files)
+          ? (body.value.files as CloudSaverShareFile[])
           : [];
         if (!cloudType || !shareCode || !folderId || files.length === 0) {
           return invalidBody(
@@ -130,7 +163,11 @@ export async function handlePersonalRoutes(
     // --- AutoBangumi ---
     if (parts[2] === "autobangumi") {
       if (!autobangumi) return notConfigured("AutoBangumi");
-      if (parts[3] === "overview" && request.method === "GET") {
+      if (
+        parts.length === 4 &&
+        parts[3] === "overview" &&
+        request.method === "GET"
+      ) {
         const [status, bangumi, feeds] = await Promise.all([
           autobangumi.status().catch(() => ({})),
           autobangumi.listBangumi(),
@@ -138,27 +175,42 @@ export async function handlePersonalRoutes(
         ]);
         return json({ status, bangumi, feeds });
       }
-      if (parts[3] === "search" && request.method === "GET") {
+      if (
+        parts.length === 4 &&
+        parts[3] === "search" &&
+        request.method === "GET"
+      ) {
         const q = context.url.searchParams.get("q") ?? "";
         const site = context.url.searchParams.get("site") ?? "mikan";
         return json({ results: await autobangumi.searchBangumi(q, site) });
       }
-      if (parts[3] === "rss" && request.method === "POST") {
+      if (
+        parts.length === 4 &&
+        parts[3] === "rss" &&
+        request.method === "POST"
+      ) {
         const blocked = quiescedWrite(context);
         if (blocked) return blocked;
-        const body = await readJson(request);
-        const url = typeof body.url === "string" ? body.url.trim() : "";
+        const body = await readBody(request);
+        if (!body.ok) return body.response;
+        const url =
+          typeof body.value.url === "string" ? body.value.url.trim() : "";
         if (!url) return invalidBody("url is required");
         return json(
           await autobangumi.addRss({
             url,
-            name: typeof body.name === "string" ? body.name : undefined,
-            parser: typeof body.parser === "string" ? body.parser : undefined,
+            name:
+              typeof body.value.name === "string" ? body.value.name : undefined,
+            parser:
+              typeof body.value.parser === "string"
+                ? body.value.parser
+                : undefined,
           }),
           201
         );
       }
       if (
+        parts.length === 6 &&
         parts[3] === "bangumi" &&
         parts[4] &&
         parts[5] === "toggle" &&
@@ -170,11 +222,16 @@ export async function handlePersonalRoutes(
         if (!Number.isInteger(id) || id <= 0) {
           return invalidBody("valid bangumi id is required");
         }
-        const body = await readJson(request);
-        const archived = Boolean(body.archived);
+        const body = await readBody(request);
+        if (!body.ok) return body.response;
+        const archived = Boolean(body.value.archived);
         return json(await autobangumi.toggleBangumi(id, archived));
       }
-      if (parts[3] === "refresh" && request.method === "POST") {
+      if (
+        parts.length === 4 &&
+        parts[3] === "refresh" &&
+        request.method === "POST"
+      ) {
         const blocked = quiescedWrite(context);
         if (blocked) return blocked;
         return json(await autobangumi.refreshAll());
@@ -184,7 +241,11 @@ export async function handlePersonalRoutes(
     // --- QMediaSync ---
     if (parts[2] === "qmediasync") {
       if (!qmediasync) return notConfigured("QMediaSync");
-      if (parts[3] === "overview" && request.method === "GET") {
+      if (
+        parts.length === 4 &&
+        parts[3] === "overview" &&
+        request.method === "GET"
+      ) {
         const [accounts, paths, runs] = await Promise.all([
           qmediasync.listAccounts().catch(() => []),
           qmediasync.listSyncPaths(),
@@ -192,11 +253,16 @@ export async function handlePersonalRoutes(
         ]);
         return json({ accounts, paths, runs });
       }
-      if (parts[3] === "sync" && request.method === "POST") {
+      if (
+        parts.length === 4 &&
+        parts[3] === "sync" &&
+        request.method === "POST"
+      ) {
         const blocked = quiescedWrite(context);
         if (blocked) return blocked;
-        const body = await readJson(request);
-        const pathId = Number(body.pathId);
+        const body = await readBody(request);
+        if (!body.ok) return body.response;
+        const pathId = Number(body.value.pathId);
         if (!Number.isInteger(pathId) || pathId <= 0) {
           return invalidBody("valid pathId is required");
         }
@@ -207,19 +273,34 @@ export async function handlePersonalRoutes(
     // --- Quark Auto Save ---
     if (parts[2] === "quark-autosave") {
       if (!quarkAutoSave) return notConfigured("Quark Auto Save");
-      if (parts[3] === "tasks" && request.method === "GET") {
+      if (
+        parts.length === 4 &&
+        parts[3] === "tasks" &&
+        request.method === "GET"
+      ) {
         return json(await quarkAutoSave.listTasks());
       }
-      if (parts[3] === "tasks" && request.method === "POST") {
+      if (
+        parts.length === 4 &&
+        parts[3] === "tasks" &&
+        request.method === "POST"
+      ) {
         const blocked = quiescedWrite(context);
         if (blocked) return blocked;
-        const body = await readJson(request);
+        const body = await readBody(request);
+        if (!body.ok) return body.response;
         const taskname =
-          typeof body.taskname === "string" ? body.taskname.trim() : "";
+          typeof body.value.taskname === "string"
+            ? body.value.taskname.trim()
+            : "";
         const shareurl =
-          typeof body.shareurl === "string" ? body.shareurl.trim() : "";
+          typeof body.value.shareurl === "string"
+            ? body.value.shareurl.trim()
+            : "";
         const savepath =
-          typeof body.savepath === "string" ? body.savepath.trim() : "";
+          typeof body.value.savepath === "string"
+            ? body.value.savepath.trim()
+            : "";
         if (!taskname || !shareurl || !savepath) {
           return invalidBody("taskname, shareurl, and savepath are required");
         }
@@ -228,17 +309,21 @@ export async function handlePersonalRoutes(
             taskname,
             shareurl,
             savepath,
-            ...(typeof body.pattern === "string"
-              ? { pattern: body.pattern }
+            ...(typeof body.value.pattern === "string"
+              ? { pattern: body.value.pattern }
               : {}),
-            ...(typeof body.replace === "string"
-              ? { replace: body.replace }
+            ...(typeof body.value.replace === "string"
+              ? { replace: body.value.replace }
               : {}),
           }),
           201
         );
       }
-      if (parts[3] === "run" && request.method === "POST") {
+      if (
+        parts.length === 4 &&
+        parts[3] === "run" &&
+        request.method === "POST"
+      ) {
         const blocked = quiescedWrite(context);
         if (blocked) return blocked;
         return json(await quarkAutoSave.runTasks());
@@ -248,7 +333,11 @@ export async function handlePersonalRoutes(
     // --- Arr / Seerr ---
     if (parts[2] === "arr") {
       const serviceParam = context.url.searchParams.get("service");
-      if (parts[3] === "search" && request.method === "GET") {
+      if (
+        parts.length === 4 &&
+        parts[3] === "search" &&
+        request.method === "GET"
+      ) {
         const kind = parseArrKind(serviceParam);
         if (!kind) {
           return invalidBody("service must be radarr, sonarr, or seerr");
@@ -258,7 +347,11 @@ export async function handlePersonalRoutes(
         const q = context.url.searchParams.get("q") ?? "";
         return json({ results: await adapter.search(q) });
       }
-      if (parts[3] === "options" && request.method === "GET") {
+      if (
+        parts.length === 4 &&
+        parts[3] === "options" &&
+        request.method === "GET"
+      ) {
         const kind = parseArrKind(serviceParam);
         if (!kind || kind === "seerr") {
           return invalidBody("service must be radarr or sonarr");
@@ -267,32 +360,37 @@ export async function handlePersonalRoutes(
         if (!adapter) return notConfigured(kind);
         return json(await adapter.options());
       }
-      if (parts[3] === "request" && request.method === "POST") {
+      if (
+        parts.length === 4 &&
+        parts[3] === "request" &&
+        request.method === "POST"
+      ) {
         const blocked = quiescedWrite(context);
         if (blocked) return blocked;
-        const body = await readJson(request);
-        const kind = parseArrKind(body.service);
+        const body = await readBody(request);
+        if (!body.ok) return body.response;
+        const kind = parseArrKind(body.value.service);
         if (!kind) {
           return invalidBody("service must be radarr, sonarr, or seerr");
         }
         const adapter = getArr(kind);
         if (!adapter) return notConfigured(kind);
-        const mediaType = body.mediaType === "tv" ? "tv" : "movie";
+        const mediaType = body.value.mediaType === "tv" ? "tv" : "movie";
         const item =
-          body.item &&
-          typeof body.item === "object" &&
-          !Array.isArray(body.item)
-            ? (body.item as Record<string, unknown>)
+          body.value.item &&
+          typeof body.value.item === "object" &&
+          !Array.isArray(body.value.item)
+            ? (body.value.item as Record<string, unknown>)
             : undefined;
         if (!item) return invalidBody("item object is required");
         const result = await adapter.submitRequest({
           mediaType,
           item,
-          ...(typeof body.rootFolderPath === "string"
-            ? { rootFolderPath: body.rootFolderPath }
+          ...(typeof body.value.rootFolderPath === "string"
+            ? { rootFolderPath: body.value.rootFolderPath }
             : {}),
-          ...(typeof body.qualityProfileId === "number"
-            ? { qualityProfileId: body.qualityProfileId }
+          ...(typeof body.value.qualityProfileId === "number"
+            ? { qualityProfileId: body.value.qualityProfileId }
             : {}),
         });
         return json({ ok: true, result }, 201);
@@ -304,10 +402,32 @@ export async function handlePersonalRoutes(
     return json(
       {
         ok: false,
-        error: error instanceof Error ? error.message : String(error),
+        error: redactToolOutput(
+          error instanceof Error ? error.message : String(error)
+        ),
       },
       502
     );
+  }
+}
+
+async function readBody(
+  request: Request
+): Promise<
+  | { ok: true; value: Record<string, unknown> }
+  | { ok: false; response: Response }
+> {
+  try {
+    return { ok: true, value: await readJson(request) };
+  } catch (error) {
+    return {
+      ok: false,
+      response: invalidBody(
+        error instanceof Error
+          ? error.message
+          : "Request body must be valid JSON"
+      ),
+    };
   }
 }
 

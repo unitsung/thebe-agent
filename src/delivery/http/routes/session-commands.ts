@@ -3,8 +3,19 @@ import {
   PERMISSION_RESPONSES,
 } from "../../../agent/runtime/interface.ts";
 import { quiescedWrite, type ThebeHttpContext } from "../context.ts";
-import { asObject, asStringMap, json, readJson } from "../http-helpers.ts";
-import { promptBodyError, agentError } from "../parsing/parsing.ts";
+import {
+  acceptsListingCards,
+  asObject,
+  asStringMap,
+  json,
+  promptListings,
+  readJson,
+} from "../http-helpers.ts";
+import {
+  promptBodyError,
+  agentError,
+  invalidBody,
+} from "../parsing/parsing.ts";
 import { asMember, parseThinkingLevel } from "../parsing/parsing.ts";
 import { readPromptBody } from "../parsing/parsing.ts";
 import {
@@ -120,6 +131,10 @@ export async function handleSessionCommands(
   }
   if (method === "PATCH" && parts.length === 3) {
     const body = await readJson(request);
+    const remembered = parseRememberedPermissions(body.rememberedPermissions);
+    if (!remembered.ok) {
+      return invalidBody(remembered.error);
+    }
     const patch: SessionPatchInput = {
       title: typeof body.title === "string" ? body.title : undefined,
       labels: asStringMap(body.labels),
@@ -132,11 +147,7 @@ export async function handleSessionCommands(
         body.shareMetadata && typeof body.shareMetadata === "object"
           ? (body.shareMetadata as SessionPatchInput["shareMetadata"])
           : undefined,
-      rememberedPermissions:
-        body.rememberedPermissions &&
-        typeof body.rememberedPermissions === "object"
-          ? (body.rememberedPermissions as SessionPatchInput["rememberedPermissions"])
-          : undefined,
+      rememberedPermissions: remembered.value,
     };
     return json(await agent.patchSession(id, patch));
   }
@@ -145,7 +156,7 @@ export async function handleSessionCommands(
     return json({ ok: true });
   }
   if (method === "POST" && action === "prompt") {
-    const parsed = await readPromptBody(request);
+    const parsed = await readPromptBody(request, { allowContext: true });
     if (!parsed.ok) {
       return promptBodyError(parsed);
     }
@@ -161,12 +172,19 @@ export async function handleSessionCommands(
     }
     const result = await agent.prompt(
       { text: parsed.text, files: parsed.files },
-      { thebeSessionId: id, mode: parsed.mode }
+      {
+        thebeSessionId: id,
+        mode: parsed.mode,
+        context: parsed.context,
+        listingCards: acceptsListingCards(request),
+        writePlanOwner: context.caller ?? null,
+      }
     );
     return json({
       text: result.text,
       tools: result.tools,
       thebeSessionId: result.thebeSessionId,
+      ...promptListings(agent, result),
     });
   }
   if (method === "POST" && action === "interrupt") {
@@ -238,12 +256,19 @@ export async function handleSessionCommands(
         400
       );
     }
+    const rememberScope =
+      body.rememberScope === undefined
+        ? PERMISSION_REMEMBER_SCOPES[0]
+        : asMember(body.rememberScope, PERMISSION_REMEMBER_SCOPES);
+    if (!rememberScope) {
+      return invalidBody(
+        "rememberScope must be request, tool, or conversation"
+      );
+    }
     await agent.resolvePermission(id, extra, {
       response,
       remember: Boolean(body.remember),
-      rememberScope:
-        asMember(body.rememberScope, PERMISSION_REMEMBER_SCOPES) ??
-        PERMISSION_REMEMBER_SCOPES[0],
+      rememberScope,
     });
     return json({ ok: true });
   }
@@ -311,10 +336,7 @@ export async function handleSessionCommands(
       typeof model.providerId === "string" ? model.providerId : "";
     const modelId = typeof model.modelId === "string" ? model.modelId : "";
     if (!providerId || !modelId) {
-      return json(
-        { error: "model.providerId and model.modelId required" },
-        400
-      );
+      return invalidBody("model.providerId and model.modelId required");
     }
     await agent.setModel(id, { providerId, modelId });
     return json({ ok: true });
@@ -323,12 +345,8 @@ export async function handleSessionCommands(
     const body = await readJson(request);
     const level = parseThinkingLevel(body.level);
     if (!level) {
-      return json(
-        {
-          error:
-            "invalid thinking level; want off, minimal, low, medium, high, xhigh, or max",
-        },
-        400
+      return invalidBody(
+        "invalid thinking level; want off, minimal, low, medium, high, xhigh, or max"
       );
     }
     return json({
@@ -370,7 +388,7 @@ async function createSession(
     typeof model.providerId === "string" ? model.providerId : "";
   const modelId = typeof model.modelId === "string" ? model.modelId : "";
   if (body.model !== undefined && (!providerId || !modelId)) {
-    return json({ error: "model.providerId and model.modelId required" }, 400);
+    return invalidBody("model.providerId and model.modelId required");
   }
   const init: SessionCreateInput = {
     title: typeof body.title === "string" ? body.title : undefined,
@@ -386,4 +404,38 @@ async function createSession(
       : undefined,
   };
   return json(await agent.createSession(init), 201);
+}
+
+const RESERVED_OBJECT_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+function parseRememberedPermissions(
+  value: unknown
+):
+  | { ok: true; value: SessionPatchInput["rememberedPermissions"] }
+  | { ok: false; error: string } {
+  if (value === undefined) return { ok: true, value: undefined };
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return {
+      ok: false,
+      error: "rememberedPermissions must be an object of allow or deny rules",
+    };
+  }
+  const out: Record<string, "allow" | "deny"> = {};
+  for (const key of Object.getOwnPropertyNames(value)) {
+    const decision = (value as Record<string, unknown>)[key];
+    if (RESERVED_OBJECT_KEYS.has(key)) {
+      return {
+        ok: false,
+        error: "rememberedPermissions contains a reserved key",
+      };
+    }
+    if (!key.trim() || (decision !== "allow" && decision !== "deny")) {
+      return {
+        ok: false,
+        error: "rememberedPermissions values must be 'allow' or 'deny'",
+      };
+    }
+    out[key] = decision;
+  }
+  return { ok: true, value: out };
 }

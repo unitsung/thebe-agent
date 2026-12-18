@@ -2,7 +2,11 @@ import type {
   NormalizedEvent,
   RuntimeMessage,
 } from "../../agent/runtime/interface.ts";
-import { summarizeArgs } from "../../agent/security/redaction.ts";
+import {
+  redactToolOutput,
+  redactStructured,
+  summarizeArgs,
+} from "../../agent/security/redaction.ts";
 
 export type DshSessionEventLike = {
   seq?: number;
@@ -36,6 +40,30 @@ function textBlocks(value: unknown): { text: string; thinking: string } {
     }
   }
   return { text: text.join(""), thinking: thinking.join("") };
+}
+
+export function safeTranscriptEvent(
+  event: DshSessionEventLike
+): DshSessionEventLike {
+  if (event.type === "tool/result") {
+    const data = record(event.data);
+    const message = record(data.message);
+    // One logical result can be split across several text blocks.
+    const content = [{ type: "text", text: textBlocks(message.content).text }];
+    return {
+      ...event,
+      data: redactStructured({ ...data, message: { ...message, content } }),
+    };
+  }
+  if (event.type.startsWith("tool/") && event.type !== "tool/call")
+    return { type: event.type, seq: event.seq, time: event.time };
+  if (
+    event.type === "tool/call" ||
+    event.type === "turn/end" ||
+    event.type.includes("error")
+  )
+    return { ...event, data: redactStructured(event.data) };
+  return event;
 }
 
 function parseArguments(value: unknown): unknown {
@@ -113,7 +141,8 @@ export function mapDshSessionEvent(
         ? message.toolCallId
         : "unknown-tool-call";
     const toolName = toolNames.get(toolCallId) ?? "tool";
-    const content = textBlocks(message.content);
+    const output = textBlocks(message.content).text;
+    const text = redactToolOutput(output);
     const isError = message.isError === true;
     return {
       events: [
@@ -122,7 +151,7 @@ export function mapDshSessionEvent(
           toolName,
           toolCallId,
           isError,
-          text: content.text,
+          text,
         },
       ],
       message: {
@@ -131,7 +160,7 @@ export function mapDshSessionEvent(
         role: "tool",
         toolName,
         toolCallId,
-        text: content.text,
+        text,
         isError,
       },
     };

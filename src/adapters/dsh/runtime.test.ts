@@ -2,6 +2,8 @@ import { mkdir, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { createThebeAgent } from "../../agent/index.ts";
+import { startInternalMcpBridge } from "../../app/internal-mcp.ts";
 import type { PermissionHandler } from "../../agent/runtime/interface.ts";
 import {
   createDeepSeekHarnessRuntime,
@@ -87,6 +89,165 @@ function fakeHarness(options: { resume?: boolean; seq?: number } = {}) {
 }
 
 describe("DeepSeek Harness AgentRuntime", () => {
+  it("keeps credentials out of local tool events, exports and resumed histories", async () => {
+    const root = await mkdtemp(join(tmpdir(), "thebe-dsh-safe-"));
+    const runtime = createDeepSeekHarnessRuntime({
+      cwd: root,
+      sessionRoot: root,
+      harnessFactory: () => ({
+        ...fakeHarness().harness,
+        session: () => ({
+          async run() {
+            return {
+              events: [
+                {
+                  seq: 1,
+                  type: "tool/call",
+                  data: {
+                    callId: "s",
+                    name: "bash",
+                    arguments: '{"password":"argTail"}',
+                  },
+                },
+                {
+                  seq: 2,
+                  type: "tool/result",
+                  data: {
+                    message: {
+                      toolCallId: "s",
+                      content: [
+                        { type: "text", text: "password=private " },
+                        { type: "text", text: "splitTail" },
+                      ],
+                      details: { token: "detailsTail" },
+                    },
+                  },
+                },
+                {
+                  seq: 3,
+                  type: "turn/end",
+                  data: {
+                    reason: { kind: "error", message: "token=errorTail" },
+                  },
+                },
+              ],
+            };
+          },
+        }),
+      }),
+    });
+    const first = await runtime.createSession({ customTools: [] });
+    await first.prompt("Check");
+    first.dispose();
+    const saved = await readFile(
+      join(root, first.runtimeSessionId, "thebe-transcript.jsonl"),
+      "utf8"
+    );
+    const restored = await runtime.resumeSession(first.runtimeSessionId, {
+      customTools: [],
+    });
+    expect(restored.messages()).toMatchObject([
+      { role: "user", text: "Check" },
+      { role: "tool", text: "password=***REDACTED***" },
+    ]);
+    expect(
+      JSON.stringify([saved, await restored.exportSession()])
+    ).not.toContain("Tail");
+    restored.dispose();
+  });
+  it("keeps App rows out of MCP structuredContent and correlates an unlabelled request with the DSH call", async () => {
+    const root = await mkdtemp(join(tmpdir(), "thebe-dsh-listing-"));
+    const bridge = await startInternalMcpBridge({
+      token: "fixture",
+      handler: { handle: vi.fn() },
+    });
+    let url = "";
+    const fake = fakeHarness();
+    const runtime = createDeepSeekHarnessRuntime({
+      cwd: root,
+      sessionRoot: join(root, "sessions"),
+      coreMcp: {
+        token: "fixture",
+        registerSession(id, binding) {
+          url = bridge.registerSession(id, binding).url;
+          return { url };
+        },
+      },
+      harnessFactory: () => ({
+        ...fake.harness,
+        session: () => ({
+          async run() {
+            const response = await fetch(url, {
+              method: "POST",
+              headers: {
+                authorization: "Bearer fixture",
+                "content-type": "application/json",
+              },
+              body: JSON.stringify({
+                jsonrpc: "2.0",
+                id: 7,
+                method: "tools/call",
+                params: { name: "container_list", arguments: {} },
+              }),
+            });
+            const { result } = (await response.json()) as {
+              result: { content: unknown[]; structuredContent: unknown };
+            };
+            expect(result.structuredContent).toEqual({});
+            expect(JSON.stringify(result)).not.toMatch(
+              /display-only|snapshotId/
+            );
+            return {
+              events: [
+                {
+                  seq: 1,
+                  type: "tool/call",
+                  data: { callId: "dsh-42", name: "container_list" },
+                },
+                {
+                  seq: 2,
+                  type: "tool/result",
+                  data: {
+                    message: { toolCallId: "dsh-42", content: result.content },
+                  },
+                },
+              ],
+            };
+          },
+        }),
+      }),
+    });
+    const agent = createThebeAgent({
+      runtime,
+      provider: {
+        listContainers: async () => [
+          {
+            id: "app",
+            name: "display-only",
+            state: "running",
+            health: "healthy",
+            image: "server",
+            created: 0,
+            status: "up",
+          },
+        ],
+        inspectContainer: vi.fn(),
+        getContainerLogs: vi.fn(),
+        getStatusSummary: vi.fn(),
+      },
+    });
+    try {
+      const { thebeSessionId: id } = await agent.prompt("Check", {
+        listingCards: true,
+      });
+      expect(JSON.stringify(agent.messages())).not.toMatch(
+        /display-only|snapshotId/
+      );
+      expect(agent.listingRefs(id, "dsh-42")).toHaveLength(1);
+    } finally {
+      await bridge.close();
+    }
+  });
   it("creates a session, streams normalized events, and records messages", async () => {
     const root = await mkdtemp(join(tmpdir(), "thebe-dsh-runtime-"));
     const fake = fakeHarness();

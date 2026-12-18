@@ -70,6 +70,10 @@ export function createPermissionControl(input: {
   openedSessions: Map<string, OpenedSession>;
   lookup(thebeSessionId: string): Promise<AgentSessionMeta>;
   persist(meta: AgentSessionMeta): Promise<void>;
+  updateMeta?(
+    thebeSessionId: string,
+    mutator: (meta: AgentSessionMeta) => AgentSessionMeta
+  ): Promise<AgentSessionMeta>;
   touchMeta(meta: AgentSessionMeta): AgentSessionMeta;
   recordDecision?(
     pending: PendingPermission,
@@ -185,7 +189,26 @@ export function createPermissionControl(input: {
   ) {
     const sessionOf = () =>
       explicitSessionId ?? input.active()?.meta.thebeSessionId;
-    const modeOf = () => modeFor(modeScope ? modeScope() : sessionOf());
+    const scopeOf = () => (modeScope ? modeScope() : sessionOf());
+    const modeOf = () => modeFor(scopeOf());
+    const rememberedFor = async (
+      thebeSessionId: string | undefined,
+      request: PermissionRequest
+    ): Promise<"allow" | "deny" | undefined> => {
+      const map = thebeSessionId
+        ? await input.lookupRemembered(thebeSessionId)
+        : input.active()?.meta.rememberedPermissions;
+      const decision = rememberedDecision(map, request);
+      const scopeId = scopeOf();
+      const isSubagentScope =
+        scopeId !== undefined &&
+        thebeSessionId !== undefined &&
+        scopeId !== thebeSessionId;
+      // Subagents ask under their parent session so approvals reach the parent UI,
+      // but never inherit parent-remembered allows.
+      if (isSubagentScope && decision === "allow") return undefined;
+      return decision;
+    };
     return {
       async preflight(
         request: PermissionRequest
@@ -195,13 +218,13 @@ export function createPermissionControl(input: {
         const bypass = effective === "bypassPermissions";
         const policy = await input.preflight(request, bypass);
         if (policy === "deny") return deny(thebeSessionId, request);
-        const remembered = rememberedDecision(
-          thebeSessionId
-            ? await input.lookupRemembered(thebeSessionId)
-            : input.active()?.meta.rememberedPermissions,
-          request
-        );
+        const remembered = await rememberedFor(thebeSessionId, request);
         if (remembered === "deny") return deny(thebeSessionId, request);
+        if (request.oneShot) {
+          return effective === "plan" || (await noOneIsThere(thebeSessionId))
+            ? deny(thebeSessionId, request)
+            : "ask";
+        }
         // Bypass lifts the command guard and the sandbox; an explicit remembered
         // denial and the workspace boundary still win, and a turn nobody is watching
         // is still held to its Ticket's Mandate.
@@ -215,7 +238,12 @@ export function createPermissionControl(input: {
           !input.workspaceReadTools.includes(request.toolName)
         )
           return deny(thebeSessionId, request);
-        if (policy === "allow" || remembered === "allow") return "allow";
+        if (policy === "allow") return "allow";
+        if (remembered === "allow") {
+          if (await bypassLeavesTheMandate(thebeSessionId, request))
+            return deny(thebeSessionId, request);
+          return "allow";
+        }
         if (
           thebeSessionId &&
           (await input.mandateAllows?.(thebeSessionId, request)) === true
@@ -233,24 +261,24 @@ export function createPermissionControl(input: {
       async request(request: PermissionRequest): Promise<"allow" | "deny"> {
         const thebeSessionId = sessionOf();
         const effective = modeOf();
-        const remembered = rememberedDecision(
-          thebeSessionId
-            ? await input.lookupRemembered(thebeSessionId)
-            : input.active()?.meta.rememberedPermissions,
-          request
-        );
+        const remembered = await rememberedFor(thebeSessionId, request);
         if (remembered === "deny") return deny(thebeSessionId, request);
-        if (effective === "bypassPermissions") {
+        if (!request.oneShot && effective === "bypassPermissions") {
           if (await bypassLeavesTheMandate(thebeSessionId, request))
             return deny(thebeSessionId, request);
           return "allow";
         }
-        if (effective === "plan") {
-          return input.workspaceReadTools.includes(request.toolName)
-            ? "allow"
-            : deny(thebeSessionId, request);
+        if (
+          effective === "plan" &&
+          !input.workspaceReadTools.includes(request.toolName)
+        ) {
+          return deny(thebeSessionId, request);
         }
-        if (remembered === "allow") return remembered;
+        if (!request.oneShot && remembered === "allow") {
+          if (await bypassLeavesTheMandate(thebeSessionId, request))
+            return deny(thebeSessionId, request);
+          return "allow";
+        }
         if (await noOneIsThere(thebeSessionId))
           return deny(thebeSessionId, request);
         return new Promise<"allow" | "deny">((resolve) => {
@@ -304,20 +332,35 @@ export function createPermissionControl(input: {
       await input.recordDecision?.(pending, decision.response);
       return;
     }
-    if (decision.remember) {
-      const meta = await input.lookup(thebeSessionId);
+    if (decision.remember && !pending.request.oneShot) {
       const key = rememberedPermissionKey(
         pending.request,
         decision.response,
         decision.rememberScope ?? "request"
       );
-      meta.rememberedPermissions = {
-        ...meta.rememberedPermissions,
-        [key]: decision.response,
-      };
-      await input.persist(input.touchMeta(meta));
-      const opened = input.openedSessions.get(thebeSessionId);
-      if (opened) opened.meta = meta;
+      if (input.updateMeta) {
+        await input.updateMeta(thebeSessionId, (meta) =>
+          input.touchMeta({
+            ...meta,
+            rememberedPermissions: {
+              ...meta.rememberedPermissions,
+              [key]: decision.response,
+            },
+          })
+        );
+      } else {
+        const meta = await input.lookup(thebeSessionId);
+        const updated = input.touchMeta({
+          ...meta,
+          rememberedPermissions: {
+            ...meta.rememberedPermissions,
+            [key]: decision.response,
+          },
+        });
+        await input.persist(updated);
+        const opened = input.openedSessions.get(thebeSessionId);
+        if (opened) opened.meta = updated;
+      }
     }
     pending.resolve(decision.response);
     await input.recordDecision?.(pending, decision.response);

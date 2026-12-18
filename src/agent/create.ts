@@ -4,9 +4,9 @@ import { join } from "node:path";
 import { createActionApi } from "./action/service.ts";
 import { createTicketStore } from "./tickets/store.ts";
 import { createTicketControlApi } from "./tickets/control.ts";
-import { createTicketExecutionLog } from "./tickets/helpers.ts";
+import { createTicketExecutionLog, ticketIdFor } from "./tickets/helpers.ts";
 import { isTerminalGoalStatus } from "./goals/product.ts";
-import { recoverInterruptedTicketGoals } from "./tickets/helpers.ts";
+import { recoverTicketExecution } from "./tickets/recovery.ts";
 import type { Ticket } from "./tickets/types.ts";
 import {
   createTicketChannelNotifier,
@@ -30,13 +30,12 @@ import { createCandidateApi } from "./eval/candidates.ts";
 import { createEvalRoutingApi } from "./eval/routing.ts";
 import { executorTask } from "./eval/executor-task.ts";
 import { prepareForEval } from "./eval/preparation.ts";
-import { ticketIdFor } from "./tickets/helpers.ts";
 import {
   inferScope,
   mandateAllows,
   revalidateMandate,
 } from "./tickets/mandate.ts";
-import { httpError } from "./types.ts";
+import { httpError, type GoalRun } from "./types.ts";
 import { createActivityStore } from "./activity/store.ts";
 import { createDiagnosisApi } from "./diagnosis/service.ts";
 import { createGoalApi } from "./goals/service.ts";
@@ -48,6 +47,7 @@ import { createSubagentApi } from "./subagents/api.ts";
 import { createGoalReportInbox } from "./goals/report.ts";
 import { createArtifactStore } from "./artifacts/store.ts";
 import { createScheduleApi } from "./schedules/service.ts";
+import { createRecipeRunner } from "./schedules/recipes.ts";
 import { canRunPipelineJobs } from "./tools/pipeline-tools.ts";
 import { createMainSessionApi } from "./main-session/service.ts";
 import { createResidentMainSession } from "./main-session/resident.ts";
@@ -55,7 +55,15 @@ import { createBackgroundBudgetService } from "./usage/budget.ts";
 
 /** Authoritative composition root for the agent layer. */
 export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
-  const ctx = createAgentContext(options);
+  const artifactStore =
+    options.artifactStore ??
+    createArtifactStore({
+      dir: options.agentStoreDir
+        ? join(options.agentStoreDir, "artifacts")
+        : undefined,
+      now: options.now ?? (() => new Date()),
+    });
+  const ctx = createAgentContext({ ...options, artifactStore });
   const backgroundBudget = createBackgroundBudgetService({
     dir: options.agentStoreDir
       ? join(options.agentStoreDir, "usage")
@@ -67,14 +75,6 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
     onThreshold: options.onBackgroundBudgetThreshold,
     onNotice: options.onBackgroundBudgetNotice,
   });
-  const artifactStore =
-    options.artifactStore ??
-    createArtifactStore({
-      dir: options.agentStoreDir
-        ? join(options.agentStoreDir, "artifacts")
-        : undefined,
-      now: ctx.now,
-    });
   const extensions = createExtensionApi(ctx, artifactStore);
   const reportInbox = createGoalReportInbox(ctx.now);
   const subagents = createSubagentApi(
@@ -83,10 +83,16 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
     reportInbox,
     backgroundBudget
   );
+  let checkTicketActive:
+    | ((ticket: Ticket) => Promise<boolean> | boolean)
+    | undefined;
+  let syncGoalTicket: ((run: GoalRun) => Promise<void>) | undefined;
+  let recordScheduledGoal: ((run: GoalRun) => Promise<void>) | undefined;
   const ticketStore = createTicketStore({
     dir: options.agentStoreDir
       ? join(options.agentStoreDir, "tickets")
       : undefined,
+    isActive: (ticket) => checkTicketActive?.(ticket) ?? false,
   });
   const channelNotifier = createTicketChannelNotifier({
     tickets: ticketStore,
@@ -181,6 +187,7 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
         void channelNotifier.flush().catch(() => {});
       }
     },
+    onGoalPersisted: (run) => syncGoalTicket?.(run),
     onNeedsPerson: async (notice) => {
       if (options.onGoalNeedsPerson) {
         // The app-level notification layer owns both the owner targets and the Ticket's channels.
@@ -232,6 +239,16 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
       : undefined,
     now: ctx.now,
     goals: { ...sessions, ...goals },
+    recipes: createRecipeRunner({
+      provider: options.provider,
+      containerBinding: options.containerBinding,
+      downloads: options.pipeline?.downloads,
+      audit: ctx.audit,
+      tickets: ticketStore,
+      now: ctx.now,
+      onRecipeIncident: options.onRecipeIncident,
+    }),
+    onGoalStarted: (run) => recordScheduledGoal?.(run),
     checkWritable: ctx.checkNotQuiesced,
     isQuiesced: () => options.runtime.isQuiesced(),
     backgroundBudget,
@@ -390,6 +407,7 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
       const session = await sessions.createSession({
         title: intent,
         labels: { kind: "goal", ticketId },
+        setActive: false,
       });
       await ticketStore.recordAccepted({
         evalId: input.evalId,
@@ -436,29 +454,35 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
         builtinTools: [],
         labels: { purpose: "eval-assessment" },
         model,
+        setActive: false,
       });
+      const promptRun = prompts.prompt(prompt, {
+        thebeSessionId: session.thebeSessionId,
+        nonInteractive: true,
+      });
+      // If the timeout wins the race, promptRun must not become an unhandled rejection when interrupted.
+      void promptRun.catch(() => {});
+      let timedOut = false;
       try {
         let timer: ReturnType<typeof setTimeout> | undefined;
         const timeout = new Promise<never>((_, reject) => {
-          timer = setTimeout(
-            () => reject(new Error("assessment timed out")),
-            60_000
-          );
+          timer = setTimeout(() => {
+            timedOut = true;
+            reject(new Error("assessment timed out"));
+          }, 60_000);
           timer.unref?.();
         });
         try {
-          const reply = await Promise.race([
-            prompts.prompt(prompt, {
-              thebeSessionId: session.thebeSessionId,
-              nonInteractive: true,
-            }),
-            timeout,
-          ]);
+          const reply = await Promise.race([promptRun, timeout]);
           return reply.text;
         } finally {
           if (timer) clearTimeout(timer);
         }
       } finally {
+        if (timedOut) {
+          await sessions.interrupt(session.thebeSessionId).catch(() => {});
+          await promptRun.catch(() => {});
+        }
         try {
           const opened = await ctx.openSession(session.thebeSessionId);
           const context = await opened.session.getContextUsage();
@@ -500,7 +524,10 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
     );
   }
 
+  let ticketRecovery: Promise<void> = Promise.resolve();
+
   async function dispatchTriggers(triggers: readonly Trigger[]): Promise<void> {
+    await ticketRecovery.catch(() => {});
     await correlationStore.record(triggers);
     const unattached: Trigger[] = [];
     const explicit: Trigger[] = [];
@@ -564,6 +591,7 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
   });
   async function recoverSourceTriggers(): Promise<void> {
     if (enabledSources.length === 0) return;
+    await ticketRecovery.catch(() => {});
     const rows = await triggerStore.list();
     await correlationStore.record(rows);
     const unattached: Trigger[] = [];
@@ -603,10 +631,7 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
     .catch(() => {
       // A later explicit requeue retries; restart recovery must not block Core.
     });
-  // The recovery promise is created after this API, but every caller reaches its reads only after
-  // composition finishes, so the placeholder is never observed. Gating inside the API covers HTTP,
-  // MCP tools, and the main Session with one rule instead of trusting each call site to wait.
-  let ticketReady: Promise<unknown> = Promise.resolve();
+  // All Ticket entry points wait for the same startup recovery.
   const ticketControl = createTicketControlApi({
     store: ticketStore,
     placements: (id) =>
@@ -619,65 +644,25 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
     goals,
     sessions,
     now: ctx.now,
-    ready: () => ticketReady,
+    ready: () => ticketRecovery,
   });
-  // A Ticket whose executor was mid-checkpoint when the previous process ended continues without
-  // waiting for the person; a paused, stopped, or attention-waiting Ticket is deliberately left alone.
-  const placementRecovery =
-    ctx.pipelineBook?.recoverPlacements() ?? Promise.resolve();
-  const ticketRecovery = placementRecovery
-    .catch(() => {
-      // A placement whose outcome cannot be persisted still cannot dispatch twice.
-    })
-    .then(() =>
-      recoverInterruptedTicketGoals({
-        tickets: ticketStore,
-        lookup: (goalId) => ctx.lookup(goalId),
-        restore: (goal, events) => goals.restoreGoal(goal, events),
-        revalidate: async (goalId) => {
-          const ticket = await ticketStore.getByGoal(goalId);
-          const waitingForPlacement = ctx.pipelineBook
-            ?.status()
-            .some(
-              (job) =>
-                job.ticketId === ticket?.id &&
-                job.placement &&
-                (job.placement.stoppedAt ||
-                  ["pending", "dispatching", "uncertain", "denied"].includes(
-                    job.placement.state
-                  ))
-            );
-          if (waitingForPlacement)
-            return {
-              allowed: false,
-              reason: "Placement is awaiting an operator",
-            };
-          return revalidateTicketGoal(goalId);
-        },
-        resume: async (goalId, goal, ticketId) => {
-          const assignment = await ticketStore.recoverAssignment(ticketId, {
-            executorId: goalId,
-            executorCreatedAt: goal.createdAt,
-            acceptedAssignmentId: goal.recoveryAssignmentId,
-            at: ctx.now().toISOString(),
-          });
-          if (!assignment)
-            throw new Error("Ticket disappeared during recovery");
-          const resumed = await goals.resumeGoal(goalId, assignment.id);
-          if (resumed.recoveryAssignmentId === assignment.id) {
-            await ticketStore.updateAssignment(ticketId, assignment.id, {
-              state: "running",
-              startedAt: assignment.createdAt,
-            });
-          }
-        },
-        onError: () => {
-          // The Ticket stays paused and its view carries the error; startup must not fail.
-        },
-      })
-    )
-    .catch(() => []);
-  ticketReady = ticketRecovery;
+  checkTicketActive = (ticket) => {
+    const latest = ticket.assignments.at(-1);
+    if (!latest || latest.state !== "ended") return true;
+    return isTicketLive(ticket);
+  };
+  syncGoalTicket = (run) => ticketControl.syncGoal(run);
+  recordScheduledGoal = async (run) => {
+    await ticketControl.recordGoal(run, { requester: "schedule" });
+  };
+  ticketRecovery = recoverTicketExecution({
+    tickets: ticketStore,
+    pipeline: ctx.pipelineBook,
+    goals,
+    lookup: ctx.lookup,
+    revalidateMandate: revalidateTicketGoal,
+    now: ctx.now,
+  });
   const candidates = createCandidateApi({
     decisions: decisionStore,
     dispositions: evalDispositions,
@@ -724,7 +709,10 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
     waitForEval: () => evalService.idle(),
     prompt: (input) => mainSession.askResidentMainSession(input),
     budget: backgroundBudget,
-    abort: () => ctx.requestStop(),
+    abort: async () => {
+      if (!ctx.openedSessions.has(mainSession.mainSessionId)) return;
+      await sessions.interrupt(mainSession.mainSessionId);
+    },
     maxProactiveWords: options.maxProactiveWords,
     onProactiveMessage: options.onProactiveMessage,
     onError: () => {
@@ -770,6 +758,7 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
   return {
     runtime: options.runtime,
     workspacePath: ctx.workspacePath,
+    writePlans: ctx.writePlans,
     mainSessionId: mainSession.mainSessionId,
     getMainSession: mainSession.getMainSession,
     askMainSession: mainSession.askMainSession,
@@ -985,6 +974,7 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
     deleteSchedule: schedules.deleteSchedule,
     runSchedule: schedules.runSchedule,
     async quiesce() {
+      ctx.stopReaper();
       goalWatchdog.stop();
       evalService.stop();
       await sourceRunner.stop();
@@ -1001,6 +991,7 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
     },
     async unquiesce() {
       await options.runtime.unquiesce();
+      ctx.startReaper();
       goalWatchdog.start();
       schedules.start();
       evalService.start();

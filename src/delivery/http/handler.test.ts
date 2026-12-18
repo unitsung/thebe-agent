@@ -1588,6 +1588,30 @@ describe("Thebe HTTP handler", () => {
     expect(missing.status).toBe(400);
   });
 
+  it("keeps a quiet session stream alive without extending the idle deadline", async () => {
+    const { app, session } = await sessionApp([]);
+    vi.useFakeTimers();
+    try {
+      const stream = sessionLogStream(
+        app.agent,
+        session,
+        new Request("http://127.0.0.1:8787/log"),
+        0,
+        { idleMs: 20_000 }
+      );
+      const reader = stream.body!.getReader();
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(new TextDecoder().decode((await reader.read()).value)).toBe(
+        ": heartbeat\n\n"
+      );
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect((await reader.read()).done).toBe(true);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("closes idle follow log streams and caps concurrent streams", async () => {
     resetSessionLogStreamsForTests({ max: 2 });
     try {
