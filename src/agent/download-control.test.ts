@@ -373,6 +373,92 @@ describe("download references in a conversation", () => {
 });
 
 describe("download pause and resume in a session", () => {
+  it("checks an exact one-shot approval across concurrent resume replays, including a stalled write", async () => {
+    const { runtime, creates } = recordingRuntime();
+    const items = [torrent(7), torrent(8)].map((item): DownloadItem => ({
+      ...item,
+      phase: "completed",
+      state: "completed",
+      badges: [],
+      capabilities: ["resume", "remove"],
+    }));
+    const writes: string[][] = [];
+    const agent = createThebeAgent({
+      runtime,
+      provider: containerProvider(),
+      toolWatchdogMs: 100,
+      pipeline: {
+        downloads: downloads({
+          list: async () => items,
+          get: async (id) => items.find((item) => item.id === id),
+          resume: async (ids) => {
+            writes.push(ids);
+            if (ids.length === 1) await new Promise(() => {});
+            for (const item of items) {
+              item.badges = ["seeding"];
+              item.state = "seeding";
+              item.capabilities = ["pause", "remove"];
+            }
+          },
+        }),
+      },
+    });
+    const { thebeSessionId } = await agent.createSession();
+    const { customTools, permissionHandler } = creates[0]!;
+    const tool = (name: string) =>
+      customTools.find((item) => item.name === name)!;
+    const list = await tool("download_list").execute("list", {});
+    const refs: string[] = JSON.parse(
+      list.content[0]!.text.split("\n")[1]!
+    ).downloads.map((item: { ref: string }) => item.ref);
+    const resume = tool("download_resume");
+    const approve = async (toolCallId: string, args: unknown) => {
+      const request = {
+        toolName: "download_resume",
+        toolCallId,
+        permissionId: "p-" + toolCallId,
+        args,
+      };
+      expect(await permissionHandler!.preflight!(request)).toBe("ask");
+      const waiting = permissionHandler!.request(request);
+      await vi.waitFor(() =>
+        expect(agent.pendingPermissionIds()).toContain(request.permissionId)
+      );
+      await agent.resolvePermission(thebeSessionId, request.permissionId, {
+        response: "allow",
+      });
+      expect(await waiting).toBe("allow");
+    };
+    const single = { ref: refs[0] };
+    expect((await resume.execute("unapproved", single)).isError).toBe(true);
+    await approve("tampered", single);
+    expect((await resume.execute("tampered", { ref: refs[1] })).isError).toBe(
+      true
+    );
+    expect(writes).toEqual([]);
+    await approve("stalled", single);
+    const timeout = await resume.execute("stalled", single);
+    expect(timeout.isError).toBe(true);
+    expect(timeout.content[0]!.text).toContain('"status":"unknown"');
+    expect((await resume.execute("retry", single)).content[0]!.text).toContain(
+      '"status":"unknown"'
+    );
+    await Promise.all([approve("a", { refs }), approve("b", { refs })]);
+    const results = await Promise.all([
+      resume.execute("a", { refs }),
+      resume.execute("b", { refs }),
+    ]);
+    expect(results[0]).toEqual(results[1]);
+    expect(results[0]!.content[0]!.text).toContain('"verified":true');
+    expect(writes).toEqual([[items[0]!.id], items.map((item) => item.id)]);
+    expect(resume.parameters).toMatchObject({
+      properties: {
+        ref: { type: "string" },
+        refs: { type: "array" },
+        idempotencyKey: { type: "string" },
+      },
+    });
+  });
   it("registers both tools and gates them behind approval", async () => {
     const { runtime, creates } = recordingRuntime();
     const agent = createThebeAgent({

@@ -126,7 +126,12 @@ export function wrapCustomTools(
         await options.audit?.append({
           method: tool.name,
           parameterHash: hashParameters(params),
-          summary,
+          summary: result.auditSummary
+            ? redactToolOutput(result.auditSummary).slice(
+                0,
+                AUDIT_SUMMARY_MAX_CHARS
+              )
+            : summary,
           responseBytes: Buffer.byteLength(text),
           budgetConsumed: 0,
           redactionFired:
@@ -139,11 +144,15 @@ export function wrapCustomTools(
         });
         return wrapped;
       } catch (error) {
-        const message = redactErrorMessage(error);
+        const uncertain =
+          timedOut && tool.watchdogFailure
+            ? redactToolOutput(tool.watchdogFailure)
+            : undefined;
+        const message = uncertain ?? redactErrorMessage(error);
         await options.audit?.append({
           method: tool.name,
           parameterHash: hashParameters(params),
-          summary,
+          summary: uncertain?.slice(0, AUDIT_SUMMARY_MAX_CHARS) ?? summary,
           responseBytes: 0,
           budgetConsumed: 0,
           redactionFired: summaryRedacted || message.includes(REDACTED),

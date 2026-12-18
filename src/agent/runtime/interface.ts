@@ -247,6 +247,10 @@ export type PermissionRequest = {
   toolCallId: string;
   args?: unknown;
   argsSummary?: string;
+  /** A live preview that requires an explicit decision on this one call. */
+  oneShot?: boolean;
+  /** A safe explanation for a refusal before the prompt. */
+  denialReason?: string;
   risk?: "high" | "standard";
 };
 
@@ -273,6 +277,8 @@ export type RuntimeExport = {
 
 export type CustomToolResult = {
   content: Array<{ type: "text"; text: string }>;
+  /** Short Core-owned result evidence for the audit log, excluded from model output. */
+  auditSummary?: string;
   details?: Record<string, unknown>;
   isError?: boolean;
 };
@@ -289,6 +295,8 @@ export type CustomToolDefinition = {
   ) => Promise<CustomToolResult>;
   /** A call asks the person first (a write); the session's approval list is made from the tools that say so. */
   requiresApproval?: boolean;
+  /** A timeout can leave an external write in an unknown state. */
+  watchdogFailure?: string;
   /** `direct`: the model has the tool from its first call. Otherwise it finds it with `tool_search`. */
   exposure?: "direct";
 };

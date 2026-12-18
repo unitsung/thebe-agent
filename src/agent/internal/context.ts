@@ -66,6 +66,10 @@ import {
 import { createFileJobStore } from "../pipeline/job-store.ts";
 import { createDownloadReferences } from "../pipeline/download-references.ts";
 import {
+  createDownloadControls,
+  type SessionDownloadControls,
+} from "../pipeline/download-controls.ts";
+import {
   createPipelineAdvancer,
   DEFAULT_INTERVAL_MS as PIPELINE_ADVANCE_INTERVAL_MS,
 } from "../pipeline/advancer.ts";
@@ -417,6 +421,15 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
   const downloadReferences = pipelineProviders?.downloads
     ? createDownloadReferences(pipelineProviders.downloads, now)
     : undefined;
+  const downloadControls =
+    pipelineProviders?.downloads && downloadReferences
+      ? createDownloadControls(
+          pipelineProviders.downloads,
+          downloadReferences,
+          now,
+          options.artifactStore
+        )
+      : undefined;
   const pipelineBook =
     pipelineProviders && canRunPipelineJobs(pipelineProviders)
       ? createJobBook(
@@ -871,7 +884,8 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
     toolCallerId = callerId,
     modelResults = false,
     scopeId?: string,
-    permissionScopeId = scopeId
+    permissionScopeId = scopeId,
+    controls?: SessionDownloadControls
   ) {
     const tools = createContainerTools(options.provider, {
       policy: toolPolicy,
@@ -954,6 +968,7 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
           callerId: toolCallerId,
           downloadReferences:
             scopeId !== undefined ? downloadReferences?.(scopeId) : undefined,
+          controls,
           book: pipelineBook,
           placementContext: permissionScopeId
             ? () => pipelinePlacementLookup?.(permissionScopeId)
@@ -1030,6 +1045,7 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
       !forceTools &&
       effectiveBuiltinTools.length === 0 &&
       (decoration?.customTools.length ?? 0) === 0;
+    const controls = downloadControls?.(eventSessionId);
     const homeTools = isChatOnly
       ? []
       : (decoration?.customTools ??
@@ -1038,7 +1054,8 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
           sessionCallerId,
           true,
           eventSessionId,
-          permissionSessionId
+          permissionSessionId,
+          controls
         ));
     // The tools that ask first say so themselves; the rest of the list is the host's own tools.
     const toolsRequiringApproval = [
@@ -1049,6 +1066,10 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
         .map((tool) => tool.name),
     ];
     const sessionId = () => explicitSessionId;
+    const handler = permissions.permissionHandler(
+      permissionSessionId,
+      sessionId
+    );
     const onEvent = (event: NormalizedEvent) =>
       eventLog.appendEvent(eventSessionId, event);
     const onStop =
@@ -1094,10 +1115,7 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
         : currentSystemPrompt(),
       enabledResources: isChatOnly || usesIsolatedTools ? [] : enabledResources,
       ...(workspacePath ? { cwd: workspacePath, workspacePath } : {}),
-      permissionHandler: permissions.permissionHandler(
-        permissionSessionId,
-        sessionId
-      ),
+      permissionHandler: controls?.guard(handler) ?? handler,
       fullAccess: () => isSessionFullAccess(explicitSessionId),
       toolsRequiringApproval,
       autoCompact: autoCompactOverride,
@@ -1420,7 +1438,7 @@ function PIPELINE_PLAYBOOK(tools: readonly string[]): string {
       : []),
     ...(has("download_pause") || has("download_resume")
       ? [
-          "Hold or restart a named download with download_pause / download_resume. Both keep the task and its files. Confirm the new state with download_status.",
+          "For download controls pass the exact ref from download_list. Report only verified changes. If the result is unknown, do not retry. Read download_list first.",
         ]
       : []),
     has("files_copy")

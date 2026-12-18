@@ -211,14 +211,18 @@ Core 会话中的 `download_list` 会给每条任务返回唯一的 `ref`，同�
 收到 `download_ref_invalid` 后重新调用 `download_list`。修改下载器连接配置后，请先重启 Core
 加载新连接。直连 `/v1/downloads` 接口和采集任务仍使用下载器原生 ID。
 
-`download_pause` / `download_resume` 按 `hashes`（1–20 个下载 id：种子 info-hash，配了 aria2 时也可以是 aria2 的 id；没有"全部暂停"）暂停或恢复
-下载，不删除任务和文件，需要审批。qBittorrent 5 使用 `stop`/`start`，4.x 使用 `pause`/`resume`，
-Core 自动识别版本。未知 hash 会被拒绝，不会静默成功（qBittorrent 自身会忽略未知 hash）。下载器若不
-支持这两个操作，对应工具不会出现。
+`download_pause`、`download_resume` 和 `download_delete` 接收单个 `ref` 或包含 1–20 个引用的
+`refs` 数组。每次操作都需要用户单独审批，包括全权限会话。Core 在展示审批前和派发前检查实时任务和
+当前能力。暂停、恢复保留任务和文件。Core 自动识别 qBittorrent 版本，5 使用 `stop`/`start`，
+4.x 使用 `pause`/`resume`。
 
-`download_delete` 同样按 `hashes` 工作（1–20 个，没有"全部删除"），不可撤销，需要审批。`deleteFiles`
-必须明确给出 true 或 false：false 只移除任务并保留已下载文件，true 连同磁盘上的文件一起删除；缺省或
-非布尔值会被拒绝，不会默认删除。未知 hash 同样会被拒绝。下载器不支持时该工具不会出现。
+删除必须明确指定布尔值 `deleteFiles`。`false` 只移除任务并保留下载文件。`true` 请求不可撤销的
+文件删除，仅对具有 `remove_with_files` 能力的任务开放。队列回读只能验证移除任务，需另行核对磁盘。
+
+可用 `idempotencyKey` 标记同一会话中的一次操作。省略时按动作、引用和删除选项识别重复请求。
+在引用有效期内，重复请求返回原回执。`verified` 表示独立回读已确认结果。收到 `unverified` 或
+`unknown`（包括超时或响应丢失）时，先用 `download_list` 或 `download_status` 核对现状。
+Core 不会自动重试写入。
 
 采集任务可以从种子开始，也可以从网盘转存开始：`pipeline_acquire` 传 `kind: "cloud_transfer"` 和
 `transferSource` 时，先由 OpenList 的离线下载取回分享/直链，再走同样的 place → scan → verify。Core 会

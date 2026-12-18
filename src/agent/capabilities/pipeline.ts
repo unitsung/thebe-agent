@@ -262,6 +262,39 @@ const stringArray = (description: string) => ({
   description,
 });
 
+const downloadControl = (remove = false) => ({
+  type: "object",
+  properties: {
+    ref: {
+      type: "string",
+      description:
+        "One exact ref from download_list or download_status in this conversation.",
+    },
+    refs: stringArray(
+      "For several tasks, give their refs together and omit ref."
+    ),
+    idempotencyKey: {
+      type: "string",
+      minLength: 1,
+      maxLength: 128,
+      description:
+        "Optional unique request key. Reuse only for the identical request.",
+    },
+    ...(remove
+      ? {
+          deleteFiles: {
+            type: "boolean",
+            description:
+              "Required. false keeps files. true irreversibly requests disk deletion and requires remove_with_files.",
+          },
+        }
+      : {}),
+  },
+  oneOf: [{ required: ["ref"] }, { required: ["refs"] }],
+  ...(remove ? { required: ["deleteFiles"] } : {}),
+  additionalProperties: false,
+});
+
 const providerField = {
   provider: {
     type: "string",
@@ -302,38 +335,9 @@ export const PIPELINE_TOOL_SCHEMAS: Record<
     },
     required: ["urls"],
   },
-  download_pause: {
-    type: "object",
-    properties: {
-      hashes: stringArray(
-        "Download ids (`id`) from download_list or download_status: torrent info-hashes or aria2 ids. Always name the downloads; there is no pause-all."
-      ),
-    },
-    required: ["hashes"],
-  },
-  download_resume: {
-    type: "object",
-    properties: {
-      hashes: stringArray(
-        "Download ids (`id`) from download_list or download_status: torrent info-hashes or aria2 ids. Always name the downloads; there is no resume-all."
-      ),
-    },
-    required: ["hashes"],
-  },
-  download_delete: {
-    type: "object",
-    properties: {
-      hashes: stringArray(
-        "Download ids (`id`) from download_list or download_status: torrent info-hashes or aria2 ids. Always name the downloads; there is no delete-all."
-      ),
-      deleteFiles: {
-        type: "boolean",
-        description:
-          "Required. true also deletes the downloaded files from disk and cannot be undone; false removes only the task and keeps the files. Only an item whose capabilities include remove_with_files accepts true; for aria2 that is an unfinished download, and the owner's own aria2 script does the deleting.",
-      },
-    },
-    required: ["hashes", "deleteFiles"],
-  },
+  download_pause: downloadControl(),
+  download_resume: downloadControl(),
+  download_delete: downloadControl(true),
   download_list: {
     type: "object",
     properties: {
@@ -511,11 +515,11 @@ export const PIPELINE_TOOL_DESCRIPTIONS: Record<PipelineToolName, string> = {
   download_add:
     "Submit magnet, .torrent or direct links to the configured download engines (qBittorrent for torrents, aria2 for direct links). Requires approval. Afterwards poll download_status until it completes; submission is not completion.",
   download_pause:
-    "Pause the named downloads without deleting them or their files. Requires approval. Afterwards confirm with download_status that state is paused.",
+    "Pause downloads by ref or refs after approval. Keeps the task and files. Report the read-back result. If unknown, check download_list before any further action.",
   download_delete:
-    "Remove the named downloads from the downloader. Irreversible and requires approval. deleteFiles must be stated: false keeps the downloaded files, true deletes them too. Prefer download_pause unless the user asked to delete. Afterwards confirm with download_list.",
+    "Remove downloads by ref or refs after approval. Ask whether to keep files. Set deleteFiles explicitly. True requests irreversible file deletion. Queue removal cannot prove files are gone. Never retry an unknown result.",
   download_resume:
-    "Resume the named paused downloads. Requires approval. A finished download resumes as seeding. Afterwards confirm with download_status.",
+    "Resume downloads by ref or refs after approval. A finished torrent resumes as seeding. Check download_status if the change is unverified. Never retry an unknown result.",
   download_list:
     "List downloads from every configured engine (qBittorrent, aria2). Each has a short-lived ref for download_status, an engine, a phase (queued, downloading, paused, error, completed), badges, progress and capabilities. Engines that did not answer appear in unreachable. Read-only.",
   download_status:

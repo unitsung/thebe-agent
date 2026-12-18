@@ -673,6 +673,16 @@ return `{ settings }`. Budget alert thresholds are greater than zero and at most
 
 ## Core API integrations, downloads, and personal services (2026-12-09)
 
+The native downloads routes keep using engine IDs. Conversation tools use a session's
+five-minute `ref` or `refs`. A pause, resume or deletion appears under `GET /v1/permissions`
+after a live target check. Only a fresh decision can authorize one dispatch, including in
+full-access mode. The approval lists the instance, engine, task name, phase and reference.
+`deleteFiles: true` carries a high-risk warning and requires `remove_with_files`.
+Core logs the decision under `runtime.approval_resolved` and the outcome under the tool
+name in `GET /v1/audit`. The result links to an `operation_receipt` Artifact. A queue read
+can confirm task removal only. Check files separately. A timeout or failed read-back
+produces an `unknown` result. Inspect the queue before any further action.
+
 - **Service Integrations (`GET/PUT /v1/settings/integrations`, `POST /v1/settings/integrations/test`)**:
   Persists redacted configuration for `qbittorrent`, `aria2`, `prowlarr`, `cloudsaver`, `webSearch`,
   `sqmusic`, `netease`, `autobangumi`, `qmediasync`, `quarkAutoSave`, `radarr`, `sonarr`, `seerr`,

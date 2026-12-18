@@ -3,6 +3,7 @@ import {
   asPromptInput,
   type BackgroundTask,
   type NormalizedEvent,
+  type PermissionRequest,
   type PromptInput,
   type RuntimeExport,
   type RuntimeMessage,
@@ -132,7 +133,7 @@ export function createFakeSession(
       const needsApproval = state.toolsRequiringApproval.includes(call.name);
       if (needsApproval && state.permissionHandler) {
         const permissionId = randomUUID();
-        const request = {
+        const request: PermissionRequest = {
           permissionId,
           toolName: call.name,
           toolCallId,
@@ -153,13 +154,13 @@ export function createFakeSession(
                     permissionId,
                     toolName: call.name,
                     toolCallId,
-                    argsSummary: summarizeArgs(call.args),
-                    risk: permissionRisk(call.name),
+                    argsSummary: request.argsSummary,
+                    risk: request.risk,
                   });
                   return state.permissionHandler!.request(request);
                 })();
         if (decision !== "allow") {
-          const text = "denied by user";
+          const text = request.denialReason ?? "denied by user";
           emit({
             type: "tool_end",
             toolName: call.name,

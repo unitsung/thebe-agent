@@ -218,7 +218,15 @@ export class QBittorrentDownloadProvider implements DownloadProvider {
     const data: unknown = await (
       await this.request(`torrents/info?hashes=${hash.toLowerCase()}`)
     ).json();
-    return Array.isArray(data) ? toItem(data[0]) : undefined;
+    if (Array.isArray(data) && data.length === 0) return undefined;
+    const item =
+      Array.isArray(data) && data.length === 1 ? toItem(data[0]) : undefined;
+    if (!item || item.id !== hash.toLowerCase())
+      throw new ProviderError(
+        "UNKNOWN",
+        "qBittorrent returned an invalid download status"
+      );
+    return item;
   }
 }
 
