@@ -10,6 +10,15 @@ import {
 const LIFETIME_MS = 5 * 60_000;
 const MAX_REFERENCES = 10_000;
 
+export type DownloadTarget = Pick<
+  DownloadConnection,
+  "instanceId" | "connectionRevision"
+> & {
+  engine: DownloadEngine;
+  nativeId: string;
+  errorCode?: string;
+};
+
 type ScopedDownloadRef = DownloadConnection & {
   ref: string;
   sessionId: string;
@@ -151,7 +160,30 @@ export function createDownloadReferences(
       return modelItem(item, target.ref);
     }
 
-    return { issue, resolve, status, startList };
+    async function selected(target: DownloadTarget) {
+      const current = provider.connection && connection(target.engine);
+      if (
+        !current ||
+        !matches(target, current) ||
+        !current.capabilities?.includes("download_status")
+      )
+        throw new DownloadReferenceError();
+      const nativeId = target.nativeId.toLowerCase();
+      const item = await provider.get(nativeId);
+      const latest = connection(target.engine);
+      if (
+        !item ||
+        item.engine !== target.engine ||
+        item.id !== nativeId ||
+        item.hash !== nativeId ||
+        !matches(target, latest) ||
+        !latest?.capabilities?.includes("download_status")
+      )
+        throw new DownloadReferenceError();
+      return issue(item, latest);
+    }
+
+    return { issue, resolve, status, startList, selected };
   };
 }
 

@@ -149,7 +149,7 @@ export async function handleSessionCommands(
     return json({ ok: true });
   }
   if (method === "POST" && action === "prompt") {
-    const parsed = await readPromptBody(request);
+    const parsed = await readPromptBody(request, { allowContext: true });
     if (!parsed.ok) {
       return promptBodyError(parsed);
     }
@@ -165,7 +165,7 @@ export async function handleSessionCommands(
     }
     const result = await agent.prompt(
       { text: parsed.text, files: parsed.files },
-      { thebeSessionId: id, mode: parsed.mode }
+      { thebeSessionId: id, mode: parsed.mode, context: parsed.context }
     );
     return json({
       text: result.text,
