@@ -74,7 +74,9 @@ function runLocalCommand(
   onData: (chunk: string) => void
 ): Promise<number | undefined> {
   return new Promise((resolve, reject) => {
+    const useProcessGroup = process.platform !== "win32";
     const child = spawn(command, {
+      detached: useProcessGroup,
       cwd,
       shell: true,
       stdio: ["ignore", "pipe", "pipe"],
@@ -82,7 +84,18 @@ function runLocalCommand(
     const forward = (data: Buffer) => onData(data.toString("utf8"));
     child.stdout.on("data", forward);
     child.stderr.on("data", forward);
-    const abort = () => child.kill("SIGTERM");
+    const abort = () => {
+      // Descendants can keep the output pipes open after the shell exits.
+      if (useProcessGroup && child.pid) {
+        try {
+          process.kill(-child.pid, "SIGTERM");
+          return;
+        } catch {
+          // Fall back to the direct child if the group is unavailable.
+        }
+      }
+      child.kill("SIGTERM");
+    };
     if (signal.aborted) abort();
     signal.addEventListener("abort", abort, { once: true });
     child.once("error", reject);
