@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { ChannelAdapter } from "../../agent/channels/types.ts";
 import type {
   ChannelRef,
@@ -257,8 +258,11 @@ export function createFeishuChannelAdapter(
           content: JSON.stringify({
             text: truncate(input.notice.message, 20_000),
           }),
-          // Feishu deduplicates repeated sends with the same uuid.
-          uuid: input.idempotencyKey.slice(0, 50),
+          // Feishu deduplicates repeated sends with the same uuid (at most 50 chars).
+          uuid: createHash("sha256")
+            .update(input.idempotencyKey)
+            .digest("hex")
+            .slice(0, 32),
         },
       });
     },
@@ -357,7 +361,9 @@ async function toTrigger(
     admission,
     ...(mention
       ? { addressed: "mention" as const }
-      : { addressed: "direct" as const }),
+      : policy.mode === "p2p"
+        ? { addressed: "direct" as const }
+        : {}),
     channel,
   };
 }

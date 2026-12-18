@@ -1,4 +1,5 @@
 import { RESERVED_SUBAGENT_TOOLS } from "./profiles.ts";
+import type { PublishListing } from "../inspections/listing-cards.ts";
 import {
   GOAL_REPORT_TOOL_NAME,
   type GoalReportInbox,
@@ -13,6 +14,42 @@ import { httpError } from "../types.ts";
 import type { BackgroundBudgetService } from "../usage/budget.ts";
 
 const SUBAGENT_WRITE_TOOLS = new Set(["edit", "write"]);
+const READ_ONLY_EXCLUDED_TOOLS = new Set(["edit", "write", "bash"]);
+
+function serverMcpPrefix(name: string): string {
+  return `mcp__${name.replace(/[^A-Za-z0-9_]/g, "_")}__`;
+}
+
+function readOnlyMcpOptions(
+  base: NonNullable<
+    Parameters<AgentContext["options"]["runtime"]["createSession"]>[0]["mcp"]
+  >
+): NonNullable<
+  Parameters<AgentContext["options"]["runtime"]["createSession"]>[0]["mcp"]
+> {
+  return {
+    ...base,
+    async beforeCall(call) {
+      const server = base
+        .servers()
+        .find((entry) => call.toolName.startsWith(serverMcpPrefix(entry.name)));
+      if (server) {
+        const prefix = serverMcpPrefix(server.name);
+        const toolName = call.toolName.slice(prefix.length);
+        const readAllowed =
+          server.permission === "read" ||
+          server.readTools?.includes(toolName) === true;
+        if (!readAllowed) {
+          return {
+            block:
+              "read-only subagent cannot invoke mutating external MCP tools",
+          };
+        }
+      }
+      return base.beforeCall(call);
+    },
+  };
+}
 
 export function createSubagentApi(
   ctx: AgentContext,
@@ -23,7 +60,6 @@ export function createSubagentApi(
   const {
     options,
     checkNotQuiesced,
-    lookup,
     sessionOptions,
     systemPrompt,
     now,
@@ -31,7 +67,8 @@ export function createSubagentApi(
     takeMandateDenial,
     registerSubagentParentCanceller,
     workspacePath,
-    persist,
+    lookup,
+    updateMeta,
     touchMeta,
   } = ctx;
   const subagentPersistence = new Map<string, Promise<void>>();
@@ -41,13 +78,14 @@ export function createSubagentApi(
       subagentPersistence.get(run.parentSessionId) ?? Promise.resolve();
     const current = previous.then(async () => {
       try {
-        const meta = await lookup(run.parentSessionId);
-        const previousRuns = meta.subagentRuns ?? [];
-        const next = [
-          ...previousRuns.filter((item) => item.runId !== run.runId),
-          run,
-        ].slice(-100);
-        await persist(touchMeta({ ...meta, subagentRuns: next }));
+        await updateMeta(run.parentSessionId, (meta) => {
+          const previousRuns = meta.subagentRuns ?? [];
+          const next = [
+            ...previousRuns.filter((item) => item.runId !== run.runId),
+            run,
+          ].slice(-100);
+          return touchMeta({ ...meta, subagentRuns: next });
+        });
       } catch {
         // Persistence is best-effort; the in-memory task record remains usable.
       }
@@ -74,7 +112,12 @@ export function createSubagentApi(
     now,
     maxConcurrent: options.maxSubagentConcurrency,
     maxPerParent: options.maxSubagentsPerParent,
-    createSession: async ({ runId, parentSessionId, profile }) => {
+    createSession: async ({
+      runId,
+      parentSessionId,
+      profile,
+      publishListing,
+    }) => {
       const parent = await ctx.openSession(parentSessionId);
       const childModel = profile.model ?? parent.session.currentModel?.();
       const wantsAllHomeTools = (profile.tools ?? []).includes("*");
@@ -82,14 +125,16 @@ export function createSubagentApi(
         (name) =>
           name !== "*" &&
           !RESERVED_SUBAGENT_TOOLS.has(name) &&
-          (profile.allowWrites || !SUBAGENT_WRITE_TOOLS.has(name))
+          (profile.readOnly
+            ? !READ_ONLY_EXCLUDED_TOOLS.has(name)
+            : profile.allowWrites || !SUBAGENT_WRITE_TOOLS.has(name))
       );
       const childPolicy = createPolicyEngine({
         now,
         maxToolCalls: options.maxToolCalls,
         maxBlocks: options.maxBlocks,
       });
-      childPolicy.beginRun();
+      childPolicy.beginRun(runId);
       let stopChild: (() => Promise<void>) | undefined;
       const childOptions = sessionOptions(
         runId,
@@ -99,16 +144,18 @@ export function createSubagentApi(
         runId,
         childPolicy,
         `${ctx.callerId}:subagent:${runId}`,
-        () => stopChild?.()
+        () => stopChild?.(),
+        wantsAllHomeTools,
+        publishListing
       );
       // `*` is every home tool the session has; a read-only profile leaves out the ones that change something.
       // Either way the permission layer still decides each write.
       const asksApproval = new Set(childOptions.toolsRequiringApproval ?? []);
       const homeTools = childOptions.customTools
-        .filter((tool) =>
-          wantsAllHomeTools
-            ? !profile.readOnly || !asksApproval.has(tool.name)
-            : childTools.includes(tool.name)
+        .filter(
+          (tool) =>
+            (wantsAllHomeTools || childTools.includes(tool.name)) &&
+            (!profile.readOnly || !asksApproval.has(tool.name))
         )
         .map((tool) =>
           profile.directTools ? { ...tool, exposure: "direct" as const } : tool
@@ -120,6 +167,9 @@ export function createSubagentApi(
       ]);
       const session = await options.runtime.createSession({
         ...childOptions,
+        ...(profile.readOnly && childOptions.mcp
+          ? { mcp: readOnlyMcpOptions(childOptions.mcp) }
+          : {}),
         customTools: [
           ...homeTools,
           // The report tool is bound to this worker's Goal, so it exists only for a profile that lists it.
@@ -184,6 +234,7 @@ export function createSubagentApi(
   registerSubagentParentCanceller(subagentRuns.cancelForParent);
 
   async function spawnSubagentRun(spawn: {
+    publishListing?: PublishListing;
     profileName: string;
     taskPrompt: string;
     parentSessionId: string;
@@ -205,6 +256,7 @@ export function createSubagentApi(
       );
     }
     const run = subagentRuns.spawn({
+      publishListing: spawn.publishListing,
       profile,
       task: spawn.taskPrompt,
       parentSessionId: spawn.parentSessionId,
@@ -249,6 +301,7 @@ export function createSubagentApi(
      * normal subagent run so concurrency, approvals, and audit are unchanged.
      */
     async askExpert(input: {
+      publishListing?: PublishListing;
       profileName: string;
       question: string;
       parentSessionId: string;
@@ -269,6 +322,7 @@ export function createSubagentApi(
           "expert_read_only_required"
         );
       const run = await spawnSubagentRun({
+        publishListing: input.publishListing,
         profileName: profile.name,
         taskPrompt: input.question,
         parentSessionId: input.parentSessionId,

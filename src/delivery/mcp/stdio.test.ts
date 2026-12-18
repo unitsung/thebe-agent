@@ -175,4 +175,99 @@ describe("MCP stdio transport", () => {
       error: { code: -32600 },
     });
   });
+
+  it("supports server/discover without _meta and sets stdio fingerprint for THEBE_MCP_WRITES=approval", async () => {
+    const restarted: string[] = [];
+    const agent = createThebeAgent({
+      runtime: createFakeRuntime().runtime,
+      provider: {
+        ...provider(),
+        restartContainer: async (id) => {
+          restarted.push(id);
+        },
+      },
+      mcpWritesAllowed: true,
+      mcpWritesApproval: true,
+      mcpCallerActive: async (_name, fingerprint) => Boolean(fingerprint),
+    });
+    const server = createMcpStdioServer({ agent, version: "9.9.9" });
+
+    const discovered = JSON.parse(
+      (await server.handleLine(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: 10,
+          method: "server/discover",
+          params: {},
+        })
+      ))!
+    );
+    expect(discovered.result).toMatchObject({
+      resultType: "complete",
+      supportedVersions: expect.arrayContaining(["2026-07-28"]),
+    });
+
+    const held = JSON.parse(
+      (await server.handleLine(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: 11,
+          method: "tools/call",
+          params: { name: "container_restart", arguments: { id: "emby" } },
+        })
+      ))!
+    );
+    const approvalId = (
+      JSON.parse(held.result.content[0].text) as { approvalId: string }
+    ).approvalId;
+    const resolved = await agent.resolveMcpApproval(
+      approvalId,
+      "allow",
+      "owner"
+    );
+    expect(resolved.status).toBe("succeeded");
+    expect(restarted).toEqual(["emby"]);
+  });
+
+  it("rejects oversized partial chunk before buffering past maxLineBytes and resumes next line", async () => {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const chunks: Buffer[] = [];
+    output.on("data", (chunk: Buffer) => chunks.push(chunk));
+    const handled: string[] = [];
+    const served = serveMcpStdio({
+      server: {
+        async handleLine(line) {
+          handled.push(line);
+          return JSON.stringify({
+            jsonrpc: "2.0",
+            id: 2,
+            result: { ok: true },
+          });
+        },
+      },
+      input,
+      output,
+      maxLineBytes: 64,
+    });
+    input.write("x".repeat(100));
+    input.write(
+      `${"y".repeat(20)}\n{"jsonrpc":"2.0","id":2,"method":"ping"}\n`
+    );
+    input.end();
+
+    await served;
+    const lines = chunks
+      .join("")
+      .trim()
+      .split("\n")
+      .map(
+        (line) =>
+          JSON.parse(line) as { error?: { code: number }; id: number | null }
+      );
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toMatchObject({ id: null, error: { code: -32600 } });
+    expect(lines[1]).toMatchObject({ id: 2 });
+    expect(handled).toEqual(['{"jsonrpc":"2.0","id":2,"method":"ping"}']);
+  });
 });

@@ -110,6 +110,25 @@ describe("DeepSeek Harness event mapping", () => {
     expect(JSON.stringify(mapped.events)).not.toContain("super-secret");
   });
 
+  it("keeps shell credentials out of the result event and session history", () => {
+    const mapped = mapDshSessionEvent(
+      {
+        type: "tool/result",
+        data: {
+          message: {
+            toolCallId: "shell-1",
+            content: [{ type: "text", text: "API_TOKEN=secret shellTail" }],
+          },
+        },
+      },
+      new Map([["shell-1", "bash"]])
+    );
+    expect(mapped.message?.text).toBe(`API_TOKEN=${REDACTED}`);
+    expect(mapped.events).toMatchObject([
+      { type: "tool_end", text: `API_TOKEN=${REDACTED}` },
+    ]);
+  });
+
   it("maps an aborted turn to interrupted", () => {
     expect(
       mapDshSessionEvent({

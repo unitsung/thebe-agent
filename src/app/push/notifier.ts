@@ -44,6 +44,8 @@ export type DurablePushNotifier = PushNotifier & {
   history(limit: number): NotificationDeliveryRecord[];
   /** Stops the retry timer. Queued notices stay on disk. */
   close(): void;
+  /** Re-arms the retry scheduler after a temporary quiesce. */
+  resume?(): void;
 };
 
 type OutboxEntry = {
@@ -629,6 +631,10 @@ export function createPushNotifier(options: {
       closed = true;
       if (timer) clearTimeout(timer);
       timer = undefined;
+    },
+    resume() {
+      closed = false;
+      kick();
     },
   };
 }

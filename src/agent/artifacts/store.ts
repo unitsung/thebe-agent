@@ -127,7 +127,7 @@ export function createArtifactStore(options: {
       const artifact: AgentArtifact = {
         artifactId: randomUUID(),
         kind: input.kind,
-        title: input.title.trim(),
+        title: redactToolOutput(input.title.trim()),
         ...(input.sessionId ? { sessionId: input.sessionId } : {}),
         ...(input.runId ? { runId: input.runId } : {}),
         ...(input.resource ? { resource: { ...input.resource } } : {}),

@@ -19,21 +19,27 @@ describe("Node packaging", () => {
     expect(config).not.toContain("dts: true");
   });
 
-  it("pins @earendil-works/pi-coding-agent in package.json and the lockfile", async () => {
+  it("keeps all Pi packages on one release without shipping pi-ai directly", async () => {
     const pkg = JSON.parse(
       await readFile(join(root, "package.json"), "utf8")
-    ) as { dependencies?: Record<string, string> };
-    expect(pkg.dependencies?.["@earendil-works/pi-coding-agent"]).toBe(
-      "^1.8.0"
-    );
-    expect(pkg.dependencies?.["@earendil-works/pi-agent-core"]).toBeUndefined();
-    expect(pkg.dependencies?.["@earendil-works/pi-ai"]).toBeUndefined();
+    ) as {
+      dependencies: Record<string, string>;
+      devDependencies: Record<string, string>;
+    };
     const lock = JSON.parse(
       await readFile(join(root, "package-lock.json"), "utf8")
-    ) as { packages?: Record<string, { version?: string }> };
-    expect(
-      lock.packages?.["node_modules/@earendil-works/pi-coding-agent"]?.version
-    ).toBe("1.8.0");
+    ) as {
+      packages: Record<string, { version?: string }>;
+    };
+    const version = "1.10.0";
+    for (const name of ["pi-coding-agent", "pi-mcp", "pi-tui", "pi-ai"]) {
+      const id = "@earendil-works/" + name;
+      const deps = name === "pi-ai" ? pkg.devDependencies : pkg.dependencies;
+      expect(deps[id], id).toBe("^" + version);
+      expect(lock.packages["node_modules/" + id]?.version, id).toBe(version);
+    }
+    expect(pkg.dependencies["@earendil-works/pi-agent-core"]).toBeUndefined();
+    expect(pkg.dependencies["@earendil-works/pi-ai"]).toBeUndefined();
   });
 
   it("keeps sandbox runtime on the patched Zod release", async () => {

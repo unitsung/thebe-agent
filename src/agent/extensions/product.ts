@@ -31,6 +31,7 @@ export function toProductMcpServer(server: McpServerInfo): McpServerInfo {
   return {
     name: server.name,
     configSource: server.configSource,
+    removable: server.removable,
     command: server.command,
     url: server.url,
     service: server.service,

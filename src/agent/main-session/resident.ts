@@ -85,8 +85,9 @@ export function createResidentMainSession(options: {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let running: Promise<void> | undefined;
   let started = false;
-  let pausedForPerson = false;
+  let personPauseDepth = 0;
   let promptActive = false;
+  const isPausedForPerson = () => personPauseDepth > 0;
 
   async function load(): Promise<void> {
     if (state) return;
@@ -126,7 +127,7 @@ export function createResidentMainSession(options: {
   }
 
   function schedule(delay = batchWindowMs): void {
-    if (!started || pausedForPerson || timer || running) return;
+    if (!started || isPausedForPerson() || timer || running) return;
     timer = setTimeout(() => {
       timer = undefined;
       void pollOnce();
@@ -164,7 +165,7 @@ export function createResidentMainSession(options: {
 
   async function runBatch(): Promise<void> {
     await ensureLoaded();
-    if (!started || pausedForPerson) return;
+    if (!started || isPausedForPerson()) return;
 
     const triggerIds = state!.pendingTriggerIds.slice(0, BATCH_LIMIT);
     const recovery = state!.recoveryPending;
@@ -200,7 +201,7 @@ export function createResidentMainSession(options: {
       return;
     }
 
-    if (!started || pausedForPerson) return;
+    if (!started || isPausedForPerson()) return;
     promptActive = true;
     try {
       const promptResult = (await options.prompt(
@@ -293,7 +294,7 @@ export function createResidentMainSession(options: {
       schedule(0);
     },
     async pauseForPerson() {
-      pausedForPerson = true;
+      personPauseDepth += 1;
       if (timer) clearTimeout(timer);
       timer = undefined;
       if (running && promptActive) {
@@ -302,8 +303,8 @@ export function createResidentMainSession(options: {
       if (running) await running.catch(() => {});
     },
     resumeAfterPerson() {
-      pausedForPerson = false;
-      schedule(0);
+      if (personPauseDepth > 0) personPauseDepth -= 1;
+      if (personPauseDepth === 0) schedule(0);
     },
     start() {
       if (started) return;

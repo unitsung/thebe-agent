@@ -1,4 +1,4 @@
-import type { ThebeHttpContext } from "../context.ts";
+import { quiescedWrite, type ThebeHttpContext } from "../context.ts";
 import { json, readJson } from "../http-helpers.ts";
 import { AGENT_RUNTIME_NAMES } from "../../../app/runtime-registry.ts";
 import type { AgentRuntimeName } from "../../../app/runtime-registry.ts";
@@ -20,6 +20,8 @@ export async function handleRuntimeRoutes(
     return json(settings.get());
   }
   if (context.request.method !== "PATCH") return undefined;
+  const blocked = quiescedWrite(context);
+  if (blocked) return blocked;
 
   const body = await readJson(context.request);
   const value = body.runtime;

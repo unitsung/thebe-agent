@@ -36,7 +36,7 @@ export async function runChatBash(
           opts.onData(chunk);
           tui.requestRender();
         },
-        { excludeFromContext }
+        { excludeFromContext, signal: opts.signal }
       );
       bashComp.setComplete(res.exitCode, res.cancelled);
       return { exitCode: res.exitCode, cancelled: res.cancelled };
@@ -51,8 +51,9 @@ export async function runChatBash(
         tui.requestRender();
       }
     );
-    bashComp.setComplete(exitCode, false);
-    return { exitCode, cancelled: false };
+    const cancelled = opts.signal.aborted;
+    bashComp.setComplete(exitCode, cancelled);
+    return { exitCode, cancelled };
   } catch (err: unknown) {
     if (opts.signal.aborted) {
       bashComp.setComplete(undefined, true);

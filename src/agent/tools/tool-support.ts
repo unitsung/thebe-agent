@@ -98,16 +98,28 @@ export function limitModelOutput(
 ): string {
   if (text.length <= limit) return text;
   const json = parseJson(text);
+  if (typeof json === "string")
+    return JSON.stringify(limitPlainText(json, limit));
   if (json !== undefined && typeof json === "object" && json !== null) {
-    const bounded = boundJson(json, limit);
-    if (bounded !== undefined) return bounded;
+    return (
+      boundJson(json, limit) ??
+      JSON.stringify({
+        truncated: true,
+        note: "Result omitted. Narrow the request or page it",
+      })
+    );
   }
   return limitPlainText(text, limit);
 }
 
 function parseJson(text: string): unknown {
   const trimmed = text.trimStart();
-  if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) return undefined;
+  if (
+    !trimmed.startsWith("{") &&
+    !trimmed.startsWith("[") &&
+    !trimmed.startsWith('"')
+  )
+    return undefined;
   try {
     return JSON.parse(text);
   } catch {

@@ -4,6 +4,7 @@ import { writeFileAtomic } from "../../../atomic-write.ts";
 import type { TuiMode } from "../rendering/adapter.ts";
 
 export type ThebeUserConfig = {
+  runtime?: string;
   externalEditor?: string;
   tuiMode?: TuiMode;
   theme?: "dark" | "light";

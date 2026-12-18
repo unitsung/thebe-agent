@@ -1,8 +1,12 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { thebeUserConfigPath } from "../adapters/pi/config/provider-config.ts";
+import { thebeUserConfigPath } from "./config/user-config.ts";
 import { writeFileAtomicSync } from "../atomic-write.ts";
+import {
+  DOWNLOAD_ENGINES,
+  type DownloadEngine,
+} from "../agent/capabilities/pipeline.ts";
 
 const integrationsRevisionKey = randomBytes(32);
 
@@ -31,6 +35,301 @@ export const INTEGRATION_SERVICE_IDS = [
 
 export type IntegrationServiceId = (typeof INTEGRATION_SERVICE_IDS)[number];
 export type IntegrationConfigSource = "config" | "env" | "none";
+
+export type IntegrationFieldDescriptor = {
+  prop: string;
+  envKeys: readonly string[];
+  viewMask?: "hasPassword" | "hasSecret" | "hasApiKey" | "hasToken";
+};
+
+export type IntegrationServiceDescriptor = {
+  id: IntegrationServiceId;
+  kind: "object" | "serviceApis";
+  urlProp: "baseUrl" | "endpoint";
+  urlAliases?: readonly string[];
+  urlEnvKeys: readonly string[];
+  fields: readonly IntegrationFieldDescriptor[];
+  envKeys: readonly string[];
+  hotReload: boolean;
+};
+
+type ObjectServiceId = Exclude<IntegrationServiceId, "serviceApis">;
+
+type SingleServiceSpec = Omit<
+  IntegrationServiceDescriptor,
+  "id" | "kind" | "envKeys"
+>;
+
+const SINGLE_SERVICE_SPECS: Record<ObjectServiceId, SingleServiceSpec> = {
+  qbittorrent: {
+    urlProp: "baseUrl",
+    urlEnvKeys: ["THEBE_QBITTORRENT_URL"],
+    fields: [
+      { prop: "username", envKeys: ["THEBE_QBITTORRENT_USERNAME"] },
+      {
+        prop: "password",
+        envKeys: ["THEBE_QBITTORRENT_PASSWORD"],
+        viewMask: "hasPassword",
+      },
+    ],
+    hotReload: false,
+  },
+  aria2: {
+    urlProp: "baseUrl",
+    urlEnvKeys: ["THEBE_ARIA2_URL"],
+    fields: [
+      {
+        prop: "secret",
+        envKeys: ["THEBE_ARIA2_SECRET"],
+        viewMask: "hasSecret",
+      },
+    ],
+    hotReload: false,
+  },
+  prowlarr: {
+    urlProp: "baseUrl",
+    urlEnvKeys: ["THEBE_PROWLARR_URL", "PROWLARR_URL"],
+    fields: [
+      {
+        prop: "apiKey",
+        envKeys: ["THEBE_PROWLARR_API_KEY", "PROWLARR_API_KEY"],
+        viewMask: "hasApiKey",
+      },
+    ],
+    hotReload: false,
+  },
+  cloudsaver: {
+    urlProp: "baseUrl",
+    urlEnvKeys: ["THEBE_CLOUDSAVER_BASE_URL"],
+    fields: [
+      { prop: "username", envKeys: ["THEBE_CLOUDSAVER_USERNAME"] },
+      {
+        prop: "password",
+        envKeys: ["THEBE_CLOUDSAVER_PASSWORD"],
+        viewMask: "hasPassword",
+      },
+      {
+        prop: "token",
+        envKeys: ["THEBE_CLOUDSAVER_TOKEN"],
+        viewMask: "hasToken",
+      },
+    ],
+    hotReload: true,
+  },
+  webSearch: {
+    urlProp: "endpoint",
+    urlAliases: ["baseUrl"],
+    urlEnvKeys: ["THEBE_WEB_SEARCH_URL"],
+    fields: [],
+    hotReload: false,
+  },
+  sqmusic: {
+    urlProp: "baseUrl",
+    urlEnvKeys: ["THEBE_SQMUSIC_URL"],
+    fields: [
+      { prop: "username", envKeys: ["THEBE_SQMUSIC_USERNAME"] },
+      {
+        prop: "password",
+        envKeys: ["THEBE_SQMUSIC_PASSWORD"],
+        viewMask: "hasPassword",
+      },
+    ],
+    hotReload: false,
+  },
+  netease: {
+    urlProp: "baseUrl",
+    urlEnvKeys: ["THEBE_NETEASE_API_URL"],
+    fields: [],
+    hotReload: false,
+  },
+  autobangumi: {
+    urlProp: "baseUrl",
+    urlEnvKeys: ["THEBE_AUTOBANGUMI_URL"],
+    fields: [
+      { prop: "username", envKeys: ["THEBE_AUTOBANGUMI_USERNAME"] },
+      {
+        prop: "password",
+        envKeys: ["THEBE_AUTOBANGUMI_PASSWORD"],
+        viewMask: "hasPassword",
+      },
+      {
+        prop: "token",
+        envKeys: ["THEBE_AUTOBANGUMI_TOKEN"],
+        viewMask: "hasToken",
+      },
+    ],
+    hotReload: true,
+  },
+  qmediasync: {
+    urlProp: "baseUrl",
+    urlEnvKeys: ["THEBE_QMEDIASYNC_URL"],
+    fields: [
+      { prop: "username", envKeys: ["THEBE_QMEDIASYNC_USERNAME"] },
+      {
+        prop: "password",
+        envKeys: ["THEBE_QMEDIASYNC_PASSWORD"],
+        viewMask: "hasPassword",
+      },
+      {
+        prop: "token",
+        envKeys: ["THEBE_QMEDIASYNC_TOKEN"],
+        viewMask: "hasToken",
+      },
+    ],
+    hotReload: true,
+  },
+  quarkAutoSave: {
+    urlProp: "baseUrl",
+    urlEnvKeys: ["THEBE_QUARK_AUTOSAVE_URL"],
+    fields: [
+      {
+        prop: "token",
+        envKeys: ["THEBE_QUARK_AUTOSAVE_TOKEN"],
+        viewMask: "hasToken",
+      },
+    ],
+    hotReload: true,
+  },
+  radarr: {
+    urlProp: "baseUrl",
+    urlEnvKeys: ["THEBE_RADARR_URL"],
+    fields: [
+      {
+        prop: "apiKey",
+        envKeys: ["THEBE_RADARR_API_KEY"],
+        viewMask: "hasApiKey",
+      },
+    ],
+    hotReload: true,
+  },
+  sonarr: {
+    urlProp: "baseUrl",
+    urlEnvKeys: ["THEBE_SONARR_URL"],
+    fields: [
+      {
+        prop: "apiKey",
+        envKeys: ["THEBE_SONARR_API_KEY"],
+        viewMask: "hasApiKey",
+      },
+    ],
+    hotReload: true,
+  },
+  seerr: {
+    urlProp: "baseUrl",
+    urlEnvKeys: ["THEBE_SEERR_URL"],
+    fields: [
+      {
+        prop: "apiKey",
+        envKeys: ["THEBE_SEERR_API_KEY"],
+        viewMask: "hasApiKey",
+      },
+    ],
+    hotReload: true,
+  },
+  proxmox: {
+    urlProp: "baseUrl",
+    urlEnvKeys: ["PROXMOX_BASE_URL"],
+    fields: [
+      { prop: "tokenId", envKeys: ["PROXMOX_TOKEN_ID"] },
+      { prop: "apiKey", envKeys: ["PROXMOX_API_KEY"], viewMask: "hasApiKey" },
+    ],
+    hotReload: true,
+  },
+  portainer: {
+    urlProp: "baseUrl",
+    urlEnvKeys: ["PORTAINER_BASE_URL"],
+    fields: [
+      {
+        prop: "apiKey",
+        envKeys: ["PORTAINER_API_KEY"],
+        viewMask: "hasApiKey",
+      },
+    ],
+    hotReload: true,
+  },
+  beszel: {
+    urlProp: "baseUrl",
+    urlEnvKeys: ["BESZEL_BASE_URL"],
+    fields: [
+      { prop: "apiKey", envKeys: ["BESZEL_API_KEY"], viewMask: "hasApiKey" },
+    ],
+    hotReload: true,
+  },
+  unifi: {
+    urlProp: "baseUrl",
+    urlEnvKeys: ["UNIFI_BASE_URL"],
+    fields: [
+      { prop: "apiKey", envKeys: ["UNIFI_API_KEY"], viewMask: "hasApiKey" },
+    ],
+    hotReload: true,
+  },
+  pihole: {
+    urlProp: "baseUrl",
+    urlEnvKeys: ["PIHOLE_BASE_URL"],
+    fields: [
+      { prop: "apiKey", envKeys: ["PIHOLE_API_KEY"], viewMask: "hasApiKey" },
+    ],
+    hotReload: true,
+  },
+  adguard: {
+    urlProp: "baseUrl",
+    urlEnvKeys: ["ADGUARD_BASE_URL"],
+    fields: [
+      { prop: "username", envKeys: ["ADGUARD_USERNAME"] },
+      {
+        prop: "password",
+        envKeys: ["ADGUARD_PASSWORD"],
+        viewMask: "hasPassword",
+      },
+    ],
+    hotReload: true,
+  },
+};
+
+export const INTEGRATION_SERVICE_DESCRIPTORS = buildDescriptors();
+
+function buildDescriptors(): Record<
+  IntegrationServiceId,
+  IntegrationServiceDescriptor
+> {
+  const entries = {} as Record<
+    IntegrationServiceId,
+    IntegrationServiceDescriptor
+  >;
+  for (const id of INTEGRATION_SERVICE_IDS) {
+    if (id === "serviceApis") {
+      entries.serviceApis = {
+        id: "serviceApis",
+        kind: "serviceApis",
+        urlProp: "baseUrl",
+        urlEnvKeys: [],
+        fields: [],
+        envKeys: ["THEBE_SERVICE_APIS"],
+        hotReload: false,
+      };
+      continue;
+    }
+    const spec = SINGLE_SERVICE_SPECS[id];
+    entries[id] = {
+      id,
+      kind: "object",
+      ...spec,
+      envKeys: [
+        ...spec.urlEnvKeys,
+        ...spec.fields.flatMap((field) => field.envKeys),
+      ],
+    };
+  }
+  return entries;
+}
+
+function hotReloadMap(): Record<IntegrationServiceId, boolean> {
+  const map = {} as Record<IntegrationServiceId, boolean>;
+  for (const id of INTEGRATION_SERVICE_IDS) {
+    map[id] = INTEGRATION_SERVICE_DESCRIPTORS[id].hotReload;
+  }
+  return map;
+}
 
 export type QBittorrentIntegration = {
   baseUrl: string;
@@ -110,6 +409,7 @@ export type IntegrationsConfigData = {
 };
 
 export type LoadedIntegrationsConfig = {
+  downloadGenerations: Partial<Record<DownloadEngine, string>>;
   configured: boolean;
   source: IntegrationConfigSource;
   services: IntegrationsConfigData;
@@ -135,6 +435,9 @@ export type IntegrationsConfigView = {
   revision: string;
   issues: string[];
   serviceSources: Record<IntegrationServiceId, IntegrationConfigSource>;
+  hotReload: Record<IntegrationServiceId, boolean>;
+  restartRequired: boolean;
+  restartRequiredServices: IntegrationServiceId[];
   services: {
     qbittorrent?: {
       baseUrl: string;
@@ -324,8 +627,18 @@ export function loadIntegrationsConfig(
       ? "env"
       : "none";
 
+  const generations = document.downloadGenerations;
+  const downloadGenerations: LoadedIntegrationsConfig["downloadGenerations"] =
+    {};
+  if (generations && typeof generations === "object") {
+    for (const engine of DOWNLOAD_ENGINES) {
+      const value = (generations as Record<string, unknown>)[engine];
+      if (typeof value === "string") downloadGenerations[engine] = value;
+    }
+  }
   return {
     configured: Boolean(rawSection),
+    downloadGenerations,
     source,
     services,
     serviceSources,
@@ -346,6 +659,24 @@ export function integrationsConfigRevision(
     .digest("base64url");
 }
 
+function buildServiceViewEntry(
+  desc: IntegrationServiceDescriptor,
+  entry: Record<string, unknown>
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {
+    [desc.urlProp]: entry[desc.urlProp],
+  };
+  for (const field of desc.fields) {
+    const val = entry[field.prop];
+    if (field.viewMask) {
+      out[field.viewMask] = Boolean(val);
+    } else if (typeof val === "string" && val) {
+      out[field.prop] = val;
+    }
+  }
+  return out;
+}
+
 export function integrationsConfigView(
   options: {
     path?: string;
@@ -354,210 +685,77 @@ export function integrationsConfigView(
 ): IntegrationsConfigView {
   const path = options.path ?? thebeIntegrationsConfigPath();
   const loaded = loadIntegrationsConfig({ ...options, path });
+  return viewFromLoaded(path, loaded, []);
+}
+
+function viewFromLoaded(
+  path: string,
+  loaded: LoadedIntegrationsConfig,
+  restartRequiredServices: IntegrationServiceId[]
+): IntegrationsConfigView {
   const { services } = loaded;
+  const maskedServices: Record<string, unknown> = {};
+  for (const id of INTEGRATION_SERVICE_IDS) {
+    if (id === "serviceApis") continue;
+    const entry = services[id] as Record<string, unknown> | undefined;
+    if (entry) {
+      maskedServices[id] = buildServiceViewEntry(
+        INTEGRATION_SERVICE_DESCRIPTORS[id],
+        entry
+      );
+    }
+  }
+  maskedServices.serviceApis = (services.serviceApis ?? []).map((entry) => ({
+    id: entry.id,
+    baseURL: entry.baseURL,
+    ...(entry.openapiPath ? { openapiPath: entry.openapiPath } : {}),
+    ...(entry.openapiURL ? { openapiURL: entry.openapiURL } : {}),
+    headerNames: Object.keys(entry.headers ?? {}),
+    ...(entry.headersEnv ? { headersEnv: entry.headersEnv } : {}),
+    ...(entry.resourceKinds ? { resourceKinds: entry.resourceKinds } : {}),
+    ...(entry.readOperations ? { readOperations: entry.readOperations } : {}),
+    ...(entry.readMethods ? { readMethods: entry.readMethods } : {}),
+  }));
+
   return {
     path,
     source: loaded.source,
     revision: integrationsConfigRevision(loaded),
     issues: loaded.issues,
     serviceSources: loaded.serviceSources,
-    services: {
-      ...(services.qbittorrent
-        ? {
-            qbittorrent: {
-              baseUrl: services.qbittorrent.baseUrl,
-              ...(services.qbittorrent.username
-                ? { username: services.qbittorrent.username }
-                : {}),
-              hasPassword: Boolean(services.qbittorrent.password),
-            },
-          }
-        : {}),
-      ...(services.aria2
-        ? {
-            aria2: {
-              baseUrl: services.aria2.baseUrl,
-              hasSecret: Boolean(services.aria2.secret),
-            },
-          }
-        : {}),
-      ...(services.prowlarr
-        ? {
-            prowlarr: {
-              baseUrl: services.prowlarr.baseUrl,
-              hasApiKey: Boolean(services.prowlarr.apiKey),
-            },
-          }
-        : {}),
-      ...(services.cloudsaver
-        ? {
-            cloudsaver: {
-              baseUrl: services.cloudsaver.baseUrl,
-              ...(services.cloudsaver.username
-                ? { username: services.cloudsaver.username }
-                : {}),
-              hasPassword: Boolean(services.cloudsaver.password),
-              hasToken: Boolean(services.cloudsaver.token),
-            },
-          }
-        : {}),
-      ...(services.webSearch
-        ? {
-            webSearch: {
-              endpoint: services.webSearch.endpoint,
-            },
-          }
-        : {}),
-      ...(services.sqmusic
-        ? {
-            sqmusic: {
-              baseUrl: services.sqmusic.baseUrl,
-              ...(services.sqmusic.username
-                ? { username: services.sqmusic.username }
-                : {}),
-              hasPassword: Boolean(services.sqmusic.password),
-            },
-          }
-        : {}),
-      ...(services.netease
-        ? {
-            netease: {
-              baseUrl: services.netease.baseUrl,
-            },
-          }
-        : {}),
-      ...(services.autobangumi
-        ? {
-            autobangumi: {
-              baseUrl: services.autobangumi.baseUrl,
-              ...(services.autobangumi.username
-                ? { username: services.autobangumi.username }
-                : {}),
-              hasPassword: Boolean(services.autobangumi.password),
-              hasToken: Boolean(services.autobangumi.token),
-            },
-          }
-        : {}),
-      ...(services.qmediasync
-        ? {
-            qmediasync: {
-              baseUrl: services.qmediasync.baseUrl,
-              ...(services.qmediasync.username
-                ? { username: services.qmediasync.username }
-                : {}),
-              hasPassword: Boolean(services.qmediasync.password),
-              hasToken: Boolean(services.qmediasync.token),
-            },
-          }
-        : {}),
-      ...(services.quarkAutoSave
-        ? {
-            quarkAutoSave: {
-              baseUrl: services.quarkAutoSave.baseUrl,
-              hasToken: Boolean(services.quarkAutoSave.token),
-            },
-          }
-        : {}),
-      ...(services.radarr
-        ? {
-            radarr: {
-              baseUrl: services.radarr.baseUrl,
-              hasApiKey: Boolean(services.radarr.apiKey),
-            },
-          }
-        : {}),
-      ...(services.sonarr
-        ? {
-            sonarr: {
-              baseUrl: services.sonarr.baseUrl,
-              hasApiKey: Boolean(services.sonarr.apiKey),
-            },
-          }
-        : {}),
-      ...(services.seerr
-        ? {
-            seerr: {
-              baseUrl: services.seerr.baseUrl,
-              hasApiKey: Boolean(services.seerr.apiKey),
-            },
-          }
-        : {}),
-      ...(services.proxmox
-        ? {
-            proxmox: {
-              baseUrl: services.proxmox.baseUrl,
-              ...(services.proxmox.tokenId
-                ? { tokenId: services.proxmox.tokenId }
-                : {}),
-              hasApiKey: Boolean(services.proxmox.apiKey),
-            },
-          }
-        : {}),
-      ...(services.portainer
-        ? {
-            portainer: {
-              baseUrl: services.portainer.baseUrl,
-              hasApiKey: Boolean(services.portainer.apiKey),
-            },
-          }
-        : {}),
-      ...(services.beszel
-        ? {
-            beszel: {
-              baseUrl: services.beszel.baseUrl,
-              hasApiKey: Boolean(services.beszel.apiKey),
-            },
-          }
-        : {}),
-      ...(services.unifi
-        ? {
-            unifi: {
-              baseUrl: services.unifi.baseUrl,
-              hasApiKey: Boolean(services.unifi.apiKey),
-            },
-          }
-        : {}),
-      ...(services.pihole
-        ? {
-            pihole: {
-              baseUrl: services.pihole.baseUrl,
-              hasApiKey: Boolean(services.pihole.apiKey),
-            },
-          }
-        : {}),
-      ...(services.adguard
-        ? {
-            adguard: {
-              baseUrl: services.adguard.baseUrl,
-              ...(services.adguard.username
-                ? { username: services.adguard.username }
-                : {}),
-              hasPassword: Boolean(services.adguard.password),
-            },
-          }
-        : {}),
-      serviceApis: (services.serviceApis ?? []).map((entry) => ({
-        id: entry.id,
-        baseURL: entry.baseURL,
-        ...(entry.openapiPath ? { openapiPath: entry.openapiPath } : {}),
-        ...(entry.openapiURL ? { openapiURL: entry.openapiURL } : {}),
-        headerNames: Object.keys(entry.headers ?? {}),
-        ...(entry.headersEnv ? { headersEnv: entry.headersEnv } : {}),
-        ...(entry.resourceKinds ? { resourceKinds: entry.resourceKinds } : {}),
-        ...(entry.readOperations
-          ? { readOperations: entry.readOperations }
-          : {}),
-        ...(entry.readMethods ? { readMethods: entry.readMethods } : {}),
-      })),
-    },
+    hotReload: hotReloadMap(),
+    restartRequired: restartRequiredServices.length > 0,
+    restartRequiredServices,
+    services: maskedServices as IntegrationsConfigView["services"],
   };
+}
+
+function inputUrlForObject(
+  desc: IntegrationServiceDescriptor,
+  raw: unknown
+): string | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const rec = raw as Record<string, unknown>;
+  let candidate = rec[desc.urlProp];
+  if (candidate === undefined && desc.urlAliases) {
+    for (const alias of desc.urlAliases) {
+      if (rec[alias] !== undefined) {
+        candidate = rec[alias];
+        break;
+      }
+    }
+  }
+  return httpUrl(candidate);
 }
 
 /**
  * Save integrations patch into config.json.
  * - Omitted service keys stay untouched in config.json.
  * - `null` removes that service from config.json (reverting to env fallback if any).
- * - Empty or omitted secret fields preserve existing secrets on that service.
+ * - Empty or omitted secret fields preserve existing config-stored secrets (and env secrets
+ *   only when keeping the same URL; changing URL away from an env-seeded entry never copies
+ *   the old env credentials onto the new host).
+ * - Passing `null` for an individual optional/secret field clears it explicitly.
  */
 export function saveIntegrationsConfig(
   patch: Record<string, unknown>,
@@ -591,12 +789,6 @@ export function saveIntegrationsConfig(
     label: "integrations",
   });
 
-  // Merge existing config with fallback env secrets so editing an env-seeded entry preserves secrets.
-  const previousForMerge: IntegrationsConfigData = {
-    ...currentLoaded.services,
-    ...existingParsed,
-  };
-
   const nextSection: Record<string, unknown> = { ...existingRaw };
   const inputServices =
     patch.services &&
@@ -622,9 +814,35 @@ export function saveIntegrationsConfig(
     if (rawValue === undefined) {
       continue;
     }
+
+    const previousForMerge: IntegrationsConfigData = {};
+    if (existingParsed[id] !== undefined) {
+      (previousForMerge as Record<string, unknown>)[id] = existingParsed[id];
+    } else if (currentLoaded.serviceSources[id] === "env") {
+      if (id === "serviceApis") {
+        // Carry prior env headers only for entries keeping the same baseURL (handled below too).
+        previousForMerge.serviceApis = currentLoaded.services.serviceApis;
+      } else {
+        const desc = INTEGRATION_SERVICE_DESCRIPTORS[id];
+        const envEntry = currentLoaded.services[id] as
+          | Record<string, unknown>
+          | undefined;
+        const incomingUrl = inputUrlForObject(desc, rawValue);
+        if (envEntry && incomingUrl && envEntry[desc.urlProp] === incomingUrl) {
+          (previousForMerge as Record<string, unknown>)[id] = envEntry;
+        }
+      }
+    }
+
     const parsedSingle = parseIntegrationsObject(
       { [id]: rawValue },
-      { issues, previous: previousForMerge, label: "integrations" }
+      {
+        issues,
+        previous: previousForMerge,
+        preserveServiceApiHeadersAcrossUrlChange:
+          existingParsed.serviceApis !== undefined,
+        label: "integrations",
+      }
     );
     if (issues.length > 0) {
       throw new IntegrationsValidationError(issues.join("; "));
@@ -636,6 +854,18 @@ export function saveIntegrationsConfig(
     }
   }
 
+  // Rotating and then restoring a credential must not resurrect an old download reference.
+  for (const engine of DOWNLOAD_ENGINES) {
+    if (!Object.hasOwn(inputServices, engine)) continue;
+    if (
+      JSON.stringify(existingParsed[engine]) !==
+      JSON.stringify(nextSection[engine])
+    ) {
+      currentLoaded.downloadGenerations[engine] =
+        randomBytes(16).toString("base64url");
+      document.downloadGenerations = currentLoaded.downloadGenerations;
+    }
+  }
   if (Object.keys(nextSection).length === 0) {
     delete document.integrations;
   } else {
@@ -647,102 +877,67 @@ export function saveIntegrationsConfig(
     mode: 0o600,
   });
 
-  return integrationsConfigView({ path, env });
+  const nextLoaded = loadIntegrationsConfig({ path, env });
+  const restartRequiredServices: IntegrationServiceId[] = [];
+  for (const id of INTEGRATION_SERVICE_IDS) {
+    if (INTEGRATION_SERVICE_DESCRIPTORS[id].hotReload) continue;
+    const beforeSerialized = JSON.stringify(currentLoaded.services[id] ?? null);
+    const afterSerialized = JSON.stringify(nextLoaded.services[id] ?? null);
+    if (beforeSerialized !== afterSerialized) {
+      restartRequiredServices.push(id);
+    }
+  }
+
+  return viewFromLoaded(path, nextLoaded, restartRequiredServices);
 }
 
 /**
  * Produces an env-compatible map combining process.env with stored integrations
  * so existing adapters (`createQBittorrentDownloadProviderFromEnv`, etc.) can
  * read config-managed integrations without changing their constructors.
- * Stored `config` integrations populate values when the config section sets them.
+ * For every service sourced from `config.json`, ALL declared env fallback variables
+ * are cleared first so stale `baseEnv` credentials can never leak to updated URLs.
  */
 export function buildEffectiveIntegrationsEnv(
   baseEnv: Record<string, string | undefined> = process.env,
-  options: { path?: string } = {}
+  options: { path?: string; loaded?: LoadedIntegrationsConfig } = {}
 ): Record<string, string | undefined> {
-  const loaded = loadIntegrationsConfig({
-    path: options.path,
-    env: baseEnv,
-  });
+  const loaded =
+    options.loaded ??
+    loadIntegrationsConfig({
+      path: options.path,
+      env: baseEnv,
+    });
   const merged: Record<string, string | undefined> = { ...baseEnv };
   const { services, serviceSources } = loaded;
 
-  if (serviceSources.qbittorrent === "config" && services.qbittorrent) {
-    merged.THEBE_QBITTORRENT_URL = services.qbittorrent.baseUrl;
-    if (services.qbittorrent.username) {
-      merged.THEBE_QBITTORRENT_USERNAME = services.qbittorrent.username;
+  for (const id of INTEGRATION_SERVICE_IDS) {
+    if (id === "serviceApis" || serviceSources[id] !== "config") continue;
+    const desc = INTEGRATION_SERVICE_DESCRIPTORS[id];
+    const entry = services[id] as Record<string, unknown> | undefined;
+    for (const envKey of desc.envKeys) {
+      delete merged[envKey];
     }
-    if (services.qbittorrent.password) {
-      merged.THEBE_QBITTORRENT_PASSWORD = services.qbittorrent.password;
+    if (!entry) continue;
+    const urlValue = entry[desc.urlProp];
+    if (typeof urlValue === "string" && desc.urlEnvKeys[0]) {
+      merged[desc.urlEnvKeys[0]] = urlValue;
     }
-  }
-  if (serviceSources.aria2 === "config" && services.aria2) {
-    merged.THEBE_ARIA2_URL = services.aria2.baseUrl;
-    if (services.aria2.secret) {
-      merged.THEBE_ARIA2_SECRET = services.aria2.secret;
-    } else {
-      delete merged.THEBE_ARIA2_SECRET;
-    }
-  }
-  if (serviceSources.prowlarr === "config" && services.prowlarr) {
-    merged.THEBE_PROWLARR_URL = services.prowlarr.baseUrl;
-    if (services.prowlarr.apiKey) {
-      merged.THEBE_PROWLARR_API_KEY = services.prowlarr.apiKey;
+    for (const field of desc.fields) {
+      const val = entry[field.prop];
+      if (typeof val === "string" && val && field.envKeys[0]) {
+        merged[field.envKeys[0]] = val;
+      }
     }
   }
-  if (serviceSources.cloudsaver === "config" && services.cloudsaver) {
-    merged.THEBE_CLOUDSAVER_BASE_URL = services.cloudsaver.baseUrl;
-    if (services.cloudsaver.token) {
-      merged.THEBE_CLOUDSAVER_TOKEN = services.cloudsaver.token;
-    }
-  }
-  if (serviceSources.webSearch === "config" && services.webSearch) {
-    merged.THEBE_WEB_SEARCH_URL = services.webSearch.endpoint;
-  }
-  if (serviceSources.sqmusic === "config" && services.sqmusic) {
-    merged.THEBE_SQMUSIC_URL = services.sqmusic.baseUrl;
-    if (services.sqmusic.username) {
-      merged.THEBE_SQMUSIC_USERNAME = services.sqmusic.username;
-    }
-    if (services.sqmusic.password) {
-      merged.THEBE_SQMUSIC_PASSWORD = services.sqmusic.password;
-    }
-  }
-  if (serviceSources.netease === "config" && services.netease) {
-    merged.THEBE_NETEASE_API_URL = services.netease.baseUrl;
-  }
-  if (serviceSources.proxmox === "config" && services.proxmox) {
-    merged.PROXMOX_BASE_URL = services.proxmox.baseUrl;
-    if (services.proxmox.tokenId)
-      merged.PROXMOX_TOKEN_ID = services.proxmox.tokenId;
-    if (services.proxmox.apiKey)
-      merged.PROXMOX_API_KEY = services.proxmox.apiKey;
-  }
-  if (serviceSources.portainer === "config" && services.portainer) {
-    merged.PORTAINER_BASE_URL = services.portainer.baseUrl;
-    if (services.portainer.apiKey)
-      merged.PORTAINER_API_KEY = services.portainer.apiKey;
-  }
-  if (serviceSources.beszel === "config" && services.beszel) {
-    merged.BESZEL_BASE_URL = services.beszel.baseUrl;
-    if (services.beszel.apiKey) merged.BESZEL_API_KEY = services.beszel.apiKey;
-  }
-  if (serviceSources.unifi === "config" && services.unifi) {
-    merged.UNIFI_BASE_URL = services.unifi.baseUrl;
-    if (services.unifi.apiKey) merged.UNIFI_API_KEY = services.unifi.apiKey;
-  }
-  if (serviceSources.pihole === "config" && services.pihole) {
-    merged.PIHOLE_BASE_URL = services.pihole.baseUrl;
-    if (services.pihole.apiKey) merged.PIHOLE_API_KEY = services.pihole.apiKey;
-  }
-  if (serviceSources.adguard === "config" && services.adguard) {
-    merged.ADGUARD_BASE_URL = services.adguard.baseUrl;
-    if (services.adguard.username)
-      merged.ADGUARD_USERNAME = services.adguard.username;
-    if (services.adguard.password)
-      merged.ADGUARD_PASSWORD = services.adguard.password;
-  }
+
   if (serviceSources.serviceApis === "config") {
+    delete merged.THEBE_SERVICE_APIS;
+    for (const key of Object.keys(merged)) {
+      if (key.startsWith("THEBE_CFG_SVC_")) {
+        delete merged[key];
+      }
+    }
     const apis = (services.serviceApis ?? []).map((entry) => {
       if (!entry.headers || Object.keys(entry.headers).length === 0) {
         return entry;
@@ -776,207 +971,67 @@ function sanitizeEnvKey(raw: string): string {
   return raw.replace(/[^A-Za-z0-9]+/g, "_").toUpperCase();
 }
 
+function mergeOptionalField(
+  incoming: unknown,
+  previousValue: unknown
+): string | undefined {
+  if (incoming === null) return undefined;
+  return (
+    optionalString(incoming) ??
+    (typeof previousValue === "string" && previousValue
+      ? previousValue
+      : undefined)
+  );
+}
+
 function parseIntegrationsObject(
   raw: Record<string, unknown>,
   options: {
     issues: string[];
     previous?: IntegrationsConfigData;
+    preserveServiceApiHeadersAcrossUrlChange?: boolean;
     label: string;
   }
 ): IntegrationsConfigData {
   const out: IntegrationsConfigData = {};
   const { issues, previous, label } = options;
 
-  if (Object.hasOwn(raw, "qbittorrent") && raw.qbittorrent !== undefined) {
-    const rec = asRecord(raw.qbittorrent, `${label}.qbittorrent`, issues);
-    if (rec) {
-      const baseUrl = httpUrl(rec.baseUrl);
-      if (!baseUrl) {
-        issues.push(`${label}.qbittorrent.baseUrl must be an http(s) URL`);
-      } else {
-        const username =
-          optionalString(rec.username) ?? previous?.qbittorrent?.username;
-        const password =
-          optionalString(rec.password) ?? previous?.qbittorrent?.password;
-        out.qbittorrent = {
-          baseUrl,
-          ...(username ? { username } : {}),
-          ...(password ? { password } : {}),
-        };
-      }
-    }
-  }
+  for (const id of INTEGRATION_SERVICE_IDS) {
+    if (id === "serviceApis") continue;
+    if (!Object.hasOwn(raw, id) || raw[id] === undefined) continue;
+    const desc = INTEGRATION_SERVICE_DESCRIPTORS[id];
+    const rec = asRecord(raw[id], `${label}.${id}`, issues);
+    if (!rec) continue;
 
-  if (Object.hasOwn(raw, "aria2") && raw.aria2 !== undefined) {
-    const rec = asRecord(raw.aria2, `${label}.aria2`, issues);
-    if (rec) {
-      const baseUrl = httpUrl(rec.baseUrl);
-      if (!baseUrl) {
-        issues.push(`${label}.aria2.baseUrl must be an http(s) URL`);
-      } else {
-        const secret =
-          rec.secret === ""
-            ? previous?.aria2?.secret
-            : rec.secret === null
-              ? undefined
-              : (optionalString(rec.secret) ?? previous?.aria2?.secret);
-        out.aria2 = {
-          baseUrl,
-          ...(secret ? { secret } : {}),
-        };
-      }
-    }
-  }
-
-  for (const key of [
-    "prowlarr",
-    "radarr",
-    "sonarr",
-    "seerr",
-    "portainer",
-    "beszel",
-    "unifi",
-    "pihole",
-  ] as const) {
-    if (Object.hasOwn(raw, key) && raw[key] !== undefined) {
-      const rec = asRecord(raw[key], `${label}.${key}`, issues);
-      if (rec) {
-        const baseUrl = httpUrl(rec.baseUrl);
-        if (!baseUrl) {
-          issues.push(`${label}.${key}.baseUrl must be an http(s) URL`);
-        } else {
-          const apiKey = optionalString(rec.apiKey) ?? previous?.[key]?.apiKey;
-          out[key] = {
-            baseUrl,
-            ...(apiKey ? { apiKey } : {}),
-          };
+    let rawUrl = rec[desc.urlProp];
+    if (rawUrl === undefined && desc.urlAliases) {
+      for (const alias of desc.urlAliases) {
+        if (rec[alias] !== undefined) {
+          rawUrl = rec[alias];
+          break;
         }
       }
     }
-  }
+    const parsedUrl = httpUrl(rawUrl);
+    if (!parsedUrl) {
+      issues.push(`${label}.${id}.${desc.urlProp} must be an http(s) URL`);
+      continue;
+    }
 
-  if (Object.hasOwn(raw, "proxmox") && raw.proxmox !== undefined) {
-    const rec = asRecord(raw.proxmox, `${label}.proxmox`, issues);
-    if (rec) {
-      const baseUrl = httpUrl(rec.baseUrl);
-      if (!baseUrl) {
-        issues.push(`${label}.proxmox.baseUrl must be an http(s) URL`);
-      } else {
-        const tokenId =
-          optionalString(rec.tokenId) ?? previous?.proxmox?.tokenId;
-        const apiKey = optionalString(rec.apiKey) ?? previous?.proxmox?.apiKey;
-        out.proxmox = {
-          baseUrl,
-          ...(tokenId ? { tokenId } : {}),
-          ...(apiKey ? { apiKey } : {}),
-        };
+    const prevEntry = previous?.[id] as Record<string, unknown> | undefined;
+    const built: Record<string, string> = {
+      [desc.urlProp]: parsedUrl,
+    };
+    for (const field of desc.fields) {
+      const value = mergeOptionalField(
+        rec[field.prop],
+        prevEntry?.[field.prop]
+      );
+      if (value) {
+        built[field.prop] = value;
       }
     }
-  }
-
-  if (Object.hasOwn(raw, "adguard") && raw.adguard !== undefined) {
-    const rec = asRecord(raw.adguard, `${label}.adguard`, issues);
-    if (rec) {
-      const baseUrl = httpUrl(rec.baseUrl);
-      if (!baseUrl) {
-        issues.push(`${label}.adguard.baseUrl must be an http(s) URL`);
-      } else {
-        const username =
-          optionalString(rec.username) ?? previous?.adguard?.username;
-        const password =
-          optionalString(rec.password) ?? previous?.adguard?.password;
-        out.adguard = {
-          baseUrl,
-          ...(username ? { username } : {}),
-          ...(password ? { password } : {}),
-        };
-      }
-    }
-  }
-
-  for (const key of ["cloudsaver", "autobangumi", "qmediasync"] as const) {
-    if (Object.hasOwn(raw, key) && raw[key] !== undefined) {
-      const rec = asRecord(raw[key], `${label}.${key}`, issues);
-      if (rec) {
-        const baseUrl = httpUrl(rec.baseUrl);
-        if (!baseUrl) {
-          issues.push(`${label}.${key}.baseUrl must be an http(s) URL`);
-        } else {
-          const username =
-            optionalString(rec.username) ?? previous?.[key]?.username;
-          const password =
-            optionalString(rec.password) ?? previous?.[key]?.password;
-          const token = optionalString(rec.token) ?? previous?.[key]?.token;
-          out[key] = {
-            baseUrl,
-            ...(username ? { username } : {}),
-            ...(password ? { password } : {}),
-            ...(token ? { token } : {}),
-          };
-        }
-      }
-    }
-  }
-
-  if (Object.hasOwn(raw, "webSearch") && raw.webSearch !== undefined) {
-    const rec = asRecord(raw.webSearch, `${label}.webSearch`, issues);
-    if (rec) {
-      const endpoint = httpUrl(rec.endpoint ?? rec.baseUrl);
-      if (!endpoint) {
-        issues.push(`${label}.webSearch.endpoint must be an http(s) URL`);
-      } else {
-        out.webSearch = { endpoint };
-      }
-    }
-  }
-
-  if (Object.hasOwn(raw, "sqmusic") && raw.sqmusic !== undefined) {
-    const rec = asRecord(raw.sqmusic, `${label}.sqmusic`, issues);
-    if (rec) {
-      const baseUrl = httpUrl(rec.baseUrl);
-      if (!baseUrl) {
-        issues.push(`${label}.sqmusic.baseUrl must be an http(s) URL`);
-      } else {
-        const username =
-          optionalString(rec.username) ?? previous?.sqmusic?.username;
-        const password =
-          optionalString(rec.password) ?? previous?.sqmusic?.password;
-        out.sqmusic = {
-          baseUrl,
-          ...(username ? { username } : {}),
-          ...(password ? { password } : {}),
-        };
-      }
-    }
-  }
-
-  if (Object.hasOwn(raw, "netease") && raw.netease !== undefined) {
-    const rec = asRecord(raw.netease, `${label}.netease`, issues);
-    if (rec) {
-      const baseUrl = httpUrl(rec.baseUrl);
-      if (!baseUrl) {
-        issues.push(`${label}.netease.baseUrl must be an http(s) URL`);
-      } else {
-        out.netease = { baseUrl };
-      }
-    }
-  }
-
-  if (Object.hasOwn(raw, "quarkAutoSave") && raw.quarkAutoSave !== undefined) {
-    const rec = asRecord(raw.quarkAutoSave, `${label}.quarkAutoSave`, issues);
-    if (rec) {
-      const baseUrl = httpUrl(rec.baseUrl);
-      if (!baseUrl) {
-        issues.push(`${label}.quarkAutoSave.baseUrl must be an http(s) URL`);
-      } else {
-        const token =
-          optionalString(rec.token) ?? previous?.quarkAutoSave?.token;
-        out.quarkAutoSave = {
-          baseUrl,
-          ...(token ? { token } : {}),
-        };
-      }
-    }
+    (out as Record<string, unknown>)[id] = built;
   }
 
   if (Object.hasOwn(raw, "serviceApis") && raw.serviceApis !== undefined) {
@@ -1006,7 +1061,15 @@ function parseIntegrationsObject(
           return;
         }
         const prior = previous?.serviceApis?.find((p) => p.id === id);
-        const headers = parseStringRecord(entry.headers) ?? prior?.headers;
+        const canPreserveHeaders =
+          prior &&
+          (options.preserveServiceApiHeadersAcrossUrlChange === true ||
+            prior.baseURL === baseURL);
+        const headers =
+          entry.headers === null
+            ? undefined
+            : (parseStringRecord(entry.headers) ??
+              (canPreserveHeaders ? prior.headers : undefined));
         const headersEnv = parseStringRecord(entry.headersEnv);
         const resourceKinds = parseStringArray(entry.resourceKinds);
         const readOperations = parseStringArray(entry.readOperations);
@@ -1040,203 +1103,50 @@ function parseIntegrationsObject(
   return out;
 }
 
+function firstOptionalString(
+  env: Record<string, string | undefined>,
+  keys: readonly string[]
+): string | undefined {
+  for (const key of keys) {
+    const value = optionalString(env[key]);
+    if (value) return value;
+  }
+  return undefined;
+}
+
+function firstHttpUrl(
+  env: Record<string, string | undefined>,
+  keys: readonly string[]
+): string | undefined {
+  for (const key of keys) {
+    const value = httpUrl(env[key]);
+    if (value) return value;
+  }
+  return undefined;
+}
+
 function envIntegrations(
   env: Record<string, string | undefined>,
   issues: string[]
 ): IntegrationsConfigData {
   const out: IntegrationsConfigData = {};
-  const qbtUrl = httpUrl(env.THEBE_QBITTORRENT_URL);
-  if (qbtUrl) {
-    out.qbittorrent = {
-      baseUrl: qbtUrl,
-      ...(optionalString(env.THEBE_QBITTORRENT_USERNAME)
-        ? { username: optionalString(env.THEBE_QBITTORRENT_USERNAME) }
-        : {}),
-      ...(optionalString(env.THEBE_QBITTORRENT_PASSWORD)
-        ? { password: optionalString(env.THEBE_QBITTORRENT_PASSWORD) }
-        : {}),
+  for (const id of INTEGRATION_SERVICE_IDS) {
+    if (id === "serviceApis") continue;
+    const desc = INTEGRATION_SERVICE_DESCRIPTORS[id];
+    const parsedUrl = firstHttpUrl(env, desc.urlEnvKeys);
+    if (!parsedUrl) continue;
+    const entry: Record<string, string> = {
+      [desc.urlProp]: parsedUrl,
     };
+    for (const field of desc.fields) {
+      const value = firstOptionalString(env, field.envKeys);
+      if (value) {
+        entry[field.prop] = value;
+      }
+    }
+    (out as Record<string, unknown>)[id] = entry;
   }
-  const aria2Url = httpUrl(env.THEBE_ARIA2_URL);
-  if (aria2Url) {
-    out.aria2 = {
-      baseUrl: aria2Url,
-      ...(optionalString(env.THEBE_ARIA2_SECRET)
-        ? { secret: optionalString(env.THEBE_ARIA2_SECRET) }
-        : {}),
-    };
-  }
-  const prowlarrUrl = httpUrl(env.THEBE_PROWLARR_URL ?? env.PROWLARR_URL);
-  if (prowlarrUrl) {
-    const apiKey = optionalString(
-      env.THEBE_PROWLARR_API_KEY ?? env.PROWLARR_API_KEY
-    );
-    out.prowlarr = {
-      baseUrl: prowlarrUrl,
-      ...(apiKey ? { apiKey } : {}),
-    };
-  }
-  const cloudsaverUrl = httpUrl(env.THEBE_CLOUDSAVER_BASE_URL);
-  if (cloudsaverUrl) {
-    out.cloudsaver = {
-      baseUrl: cloudsaverUrl,
-      ...(optionalString(env.THEBE_CLOUDSAVER_TOKEN)
-        ? { token: optionalString(env.THEBE_CLOUDSAVER_TOKEN) }
-        : {}),
-      ...(optionalString(env.THEBE_CLOUDSAVER_USERNAME)
-        ? { username: optionalString(env.THEBE_CLOUDSAVER_USERNAME) }
-        : {}),
-      ...(optionalString(env.THEBE_CLOUDSAVER_PASSWORD)
-        ? { password: optionalString(env.THEBE_CLOUDSAVER_PASSWORD) }
-        : {}),
-    };
-  }
-  const webSearchEndpoint = httpUrl(env.THEBE_WEB_SEARCH_URL);
-  if (webSearchEndpoint) {
-    out.webSearch = { endpoint: webSearchEndpoint };
-  }
-  const sqUrl = httpUrl(env.THEBE_SQMUSIC_URL);
-  if (sqUrl) {
-    out.sqmusic = {
-      baseUrl: sqUrl,
-      ...(optionalString(env.THEBE_SQMUSIC_USERNAME)
-        ? { username: optionalString(env.THEBE_SQMUSIC_USERNAME) }
-        : {}),
-      ...(optionalString(env.THEBE_SQMUSIC_PASSWORD)
-        ? { password: optionalString(env.THEBE_SQMUSIC_PASSWORD) }
-        : {}),
-    };
-  }
-  const neteaseUrl = httpUrl(env.THEBE_NETEASE_API_URL);
-  if (neteaseUrl) {
-    out.netease = { baseUrl: neteaseUrl };
-  }
-  const abUrl = httpUrl(env.THEBE_AUTOBANGUMI_URL);
-  if (abUrl) {
-    out.autobangumi = {
-      baseUrl: abUrl,
-      ...(optionalString(env.THEBE_AUTOBANGUMI_USERNAME)
-        ? { username: optionalString(env.THEBE_AUTOBANGUMI_USERNAME) }
-        : {}),
-      ...(optionalString(env.THEBE_AUTOBANGUMI_PASSWORD)
-        ? { password: optionalString(env.THEBE_AUTOBANGUMI_PASSWORD) }
-        : {}),
-      ...(optionalString(env.THEBE_AUTOBANGUMI_TOKEN)
-        ? { token: optionalString(env.THEBE_AUTOBANGUMI_TOKEN) }
-        : {}),
-    };
-  }
-  const qmsUrl = httpUrl(env.THEBE_QMEDIASYNC_URL);
-  if (qmsUrl) {
-    out.qmediasync = {
-      baseUrl: qmsUrl,
-      ...(optionalString(env.THEBE_QMEDIASYNC_USERNAME)
-        ? { username: optionalString(env.THEBE_QMEDIASYNC_USERNAME) }
-        : {}),
-      ...(optionalString(env.THEBE_QMEDIASYNC_PASSWORD)
-        ? { password: optionalString(env.THEBE_QMEDIASYNC_PASSWORD) }
-        : {}),
-      ...(optionalString(env.THEBE_QMEDIASYNC_TOKEN)
-        ? { token: optionalString(env.THEBE_QMEDIASYNC_TOKEN) }
-        : {}),
-    };
-  }
-  const qasUrl = httpUrl(env.THEBE_QUARK_AUTOSAVE_URL);
-  if (qasUrl) {
-    out.quarkAutoSave = {
-      baseUrl: qasUrl,
-      ...(optionalString(env.THEBE_QUARK_AUTOSAVE_TOKEN)
-        ? { token: optionalString(env.THEBE_QUARK_AUTOSAVE_TOKEN) }
-        : {}),
-    };
-  }
-  const radarrUrl = httpUrl(env.THEBE_RADARR_URL);
-  if (radarrUrl) {
-    out.radarr = {
-      baseUrl: radarrUrl,
-      ...(optionalString(env.THEBE_RADARR_API_KEY)
-        ? { apiKey: optionalString(env.THEBE_RADARR_API_KEY) }
-        : {}),
-    };
-  }
-  const sonarrUrl = httpUrl(env.THEBE_SONARR_URL);
-  if (sonarrUrl) {
-    out.sonarr = {
-      baseUrl: sonarrUrl,
-      ...(optionalString(env.THEBE_SONARR_API_KEY)
-        ? { apiKey: optionalString(env.THEBE_SONARR_API_KEY) }
-        : {}),
-    };
-  }
-  const seerrUrl = httpUrl(env.THEBE_SEERR_URL);
-  if (seerrUrl) {
-    out.seerr = {
-      baseUrl: seerrUrl,
-      ...(optionalString(env.THEBE_SEERR_API_KEY)
-        ? { apiKey: optionalString(env.THEBE_SEERR_API_KEY) }
-        : {}),
-    };
-  }
-  const proxmoxUrl = httpUrl(env.PROXMOX_BASE_URL);
-  if (proxmoxUrl) {
-    out.proxmox = {
-      baseUrl: proxmoxUrl,
-      ...(optionalString(env.PROXMOX_TOKEN_ID)
-        ? { tokenId: optionalString(env.PROXMOX_TOKEN_ID) }
-        : {}),
-      ...(optionalString(env.PROXMOX_API_KEY)
-        ? { apiKey: optionalString(env.PROXMOX_API_KEY) }
-        : {}),
-    };
-  }
-  const portainerUrl = httpUrl(env.PORTAINER_BASE_URL);
-  if (portainerUrl) {
-    out.portainer = {
-      baseUrl: portainerUrl,
-      ...(optionalString(env.PORTAINER_API_KEY)
-        ? { apiKey: optionalString(env.PORTAINER_API_KEY) }
-        : {}),
-    };
-  }
-  const beszelUrl = httpUrl(env.BESZEL_BASE_URL);
-  if (beszelUrl) {
-    out.beszel = {
-      baseUrl: beszelUrl,
-      ...(optionalString(env.BESZEL_API_KEY)
-        ? { apiKey: optionalString(env.BESZEL_API_KEY) }
-        : {}),
-    };
-  }
-  const unifiUrl = httpUrl(env.UNIFI_BASE_URL);
-  if (unifiUrl) {
-    out.unifi = {
-      baseUrl: unifiUrl,
-      ...(optionalString(env.UNIFI_API_KEY)
-        ? { apiKey: optionalString(env.UNIFI_API_KEY) }
-        : {}),
-    };
-  }
-  const piholeUrl = httpUrl(env.PIHOLE_BASE_URL);
-  if (piholeUrl) {
-    out.pihole = {
-      baseUrl: piholeUrl,
-      ...(optionalString(env.PIHOLE_API_KEY)
-        ? { apiKey: optionalString(env.PIHOLE_API_KEY) }
-        : {}),
-    };
-  }
-  const adguardUrl = httpUrl(env.ADGUARD_BASE_URL);
-  if (adguardUrl) {
-    out.adguard = {
-      baseUrl: adguardUrl,
-      ...(optionalString(env.ADGUARD_USERNAME)
-        ? { username: optionalString(env.ADGUARD_USERNAME) }
-        : {}),
-      ...(optionalString(env.ADGUARD_PASSWORD)
-        ? { password: optionalString(env.ADGUARD_PASSWORD) }
-        : {}),
-    };
-  }
+
   const rawServiceApis = env.THEBE_SERVICE_APIS?.trim();
   if (rawServiceApis) {
     try {

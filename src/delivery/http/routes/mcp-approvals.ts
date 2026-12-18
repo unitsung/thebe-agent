@@ -1,5 +1,9 @@
 import { PERMISSION_RESPONSES } from "../../../agent/runtime/interface.ts";
-import { agentUnavailable, type ThebeHttpContext } from "../context.ts";
+import {
+  agentUnavailable,
+  quiescedWrite,
+  type ThebeHttpContext,
+} from "../context.ts";
 import { json, readJson } from "../http-helpers.ts";
 import { agentError, asMember, notFound } from "../parsing/parsing.ts";
 
@@ -33,6 +37,8 @@ export async function handleMcpApprovalRoutes(
       parts.length === 4 &&
       parts[3] === "resolve"
     ) {
+      const blocked = quiescedWrite(context);
+      if (blocked) return blocked;
       const body = await readJson(request);
       const response = asMember(body.response, PERMISSION_RESPONSES);
       if (!response) {

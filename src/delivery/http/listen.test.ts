@@ -1,10 +1,15 @@
 import { get as httpGet } from "node:http";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { describe, expect, it, vi } from "vitest";
 import type { ActivityRecord } from "../../agent/activity/types.ts";
 import { createThebeApp } from "../../app/create.ts";
+import { createDeviceRegistry } from "./devices.ts";
 import { createFakeRuntime } from "../../testing/runtime/index.ts";
 import { createThebeHttpHandler } from "./handler.ts";
+import { drainThebeHttpServer } from "./http-helpers.ts";
 import { listenThebeHttp } from "./listen.ts";
 import { resetApprovalEventStreamsForTests } from "./protocol/sse.ts";
 
@@ -165,5 +170,213 @@ describe("listenThebeHttp", () => {
         server.close((err) => (err ? reject(err) : resolve()));
       });
     }
+  });
+
+  it("clears idle session reaper and push notifier retry timers on quiesce", async () => {
+    vi.useFakeTimers();
+    const storeDir = await mkdtemp(join(tmpdir(), "thebe-quiesce-timers-"));
+    try {
+      const devices = createDeviceRegistry({
+        dir: join(storeDir, "devices"),
+      });
+      await devices.register({
+        token: "tok-1",
+        platform: "ios",
+        relayDeviceId: "relay-1",
+        categories: ["thebe.activity"],
+      });
+
+      const fake = createFakeRuntime();
+      const reapSpy = vi.fn();
+      const pushFetch = vi.fn(async () => {
+        throw new TypeError("relay offline");
+      }) as unknown as typeof fetch;
+
+      const app = createThebeApp({
+        runtime: {
+          ...fake.runtime,
+          reapInactiveSessions: reapSpy,
+        },
+        provider: {
+          listContainers: async () => [],
+          inspectContainer: async () => {
+            throw new Error("unused");
+          },
+          getContainerLogs: async () => "",
+          getStatusSummary: async () => ({
+            totalContainers: 0,
+            runningContainers: 0,
+            pausedContainers: 0,
+            exitedContainers: 0,
+            lastUpdated: 0,
+          }),
+        },
+        agentStoreDir: storeDir,
+        sessionIdleTimeoutMs: 1_000,
+        pushRelayUrl: "https://relay.example",
+        pushFetch,
+      });
+
+      const session = await app.agent.createSession({ title: "idle-test" });
+      await app.agent.deleteSession(session.thebeSessionId);
+
+      // Enqueue a failed push notification so pushNotifier arms its retry backoff timer.
+      await app.agent.setDailyBackgroundTokenBudget?.(100);
+      await app.agent.recordBackgroundUsage?.({
+        id: "budget-hit",
+        input: 60,
+        output: 40,
+        cacheWrite: 0,
+      });
+      await vi.waitFor(() => expect(pushFetch).toHaveBeenCalled());
+
+      await app.agent.quiesce();
+      const reapsAtQuiesce = reapSpy.mock.calls.length;
+      const fetchesAtQuiesce = (
+        pushFetch as unknown as ReturnType<typeof vi.fn>
+      ).mock.calls.length;
+
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(reapSpy).toHaveBeenCalledTimes(reapsAtQuiesce);
+      expect(pushFetch).toHaveBeenCalledTimes(fetchesAtQuiesce);
+
+      await app.agent.unquiesce();
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(reapSpy.mock.calls.length).toBeGreaterThan(reapsAtQuiesce);
+      await app.agent.quiesce();
+    } finally {
+      vi.useRealTimers();
+      await rm(storeDir, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps request.signal unaborted across a POST request body and multi-turn SSE /v1/messages", async () => {
+    const fake = createFakeRuntime();
+    fake.queueTurns([
+      { kind: "text", text: "first turn reply" },
+      { kind: "text", text: "second turn reply" },
+    ]);
+    let observedSignalAbortedAfterRead: boolean | undefined;
+    const innerApp = createThebeApp({
+      runtime: fake.runtime,
+      provider: {
+        listContainers: async () => [],
+        inspectContainer: async () => {
+          throw new Error("unused");
+        },
+        getContainerLogs: async () => "",
+        getStatusSummary: async () => ({
+          totalContainers: 0,
+          runningContainers: 0,
+          pausedContainers: 0,
+          exitedContainers: 0,
+          lastUpdated: 0,
+        }),
+      },
+    });
+    const probeHandler = {
+      handle: async (request: Request) => {
+        if (request.url.endsWith("/signal-probe")) {
+          await request.text();
+          observedSignalAbortedAfterRead = request.signal.aborted;
+          return new Response(
+            JSON.stringify({ aborted: request.signal.aborted }),
+            { status: 200, headers: { "content-type": "application/json" } }
+          );
+        }
+        return innerApp.handler.handle(request);
+      },
+    } as unknown as ReturnType<typeof createThebeHttpHandler>;
+
+    const { server, url } = await listenThebeHttp(probeHandler, {
+      host: "127.0.0.1",
+      port: 0,
+    });
+    try {
+      const probe = await fetch(`${url}/signal-probe`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ check: true }),
+      });
+      expect(probe.status).toBe(200);
+      expect(observedSignalAbortedAfterRead).toBe(false);
+
+      const session = await innerApp.agent.createSession();
+      const firstSse = await fetch(`${url}/v1/messages`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "text/event-stream",
+        },
+        body: JSON.stringify({
+          sessionId: session.thebeSessionId,
+          text: "turn 1",
+        }),
+      });
+      expect(firstSse.status).toBe(200);
+      expect(firstSse.headers.get("x-accel-buffering")).toBe("no");
+      const firstBody = await firstSse.text();
+      expect(firstBody).toContain("first turn reply");
+      expect(firstBody).toContain("event: session_end");
+
+      const secondSse = await fetch(`${url}/v1/messages`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "text/event-stream",
+        },
+        body: JSON.stringify({
+          sessionId: session.thebeSessionId,
+          text: "turn 2",
+        }),
+      });
+      expect(secondSse.status).toBe(200);
+      const secondBody = await secondSse.text();
+      expect(secondBody).toContain("second turn reply");
+      expect(secondBody).toContain("event: session_end");
+    } finally {
+      await innerApp.agent.quiesce();
+      server.closeAllConnections();
+      await new Promise<void>((resolve, reject) => {
+        server.close((err) => (err ? reject(err) : resolve()));
+      });
+    }
+  });
+
+  it("awaits closing auxiliary web and gateway listeners during drainThebeHttpServer", async () => {
+    const handler = createThebeHttpHandler({ version: "0.1.0" });
+    const main = await listenThebeHttp(handler, { host: "127.0.0.1", port: 0 });
+    const web = await listenThebeHttp(handler, { host: "127.0.0.1", port: 0 });
+    const gateway = await listenThebeHttp(handler, {
+      host: "127.0.0.1",
+      port: 0,
+    });
+    let webClosed = false;
+    let gatewayClosed = false;
+    const origWebClose = web.server.close.bind(web.server);
+    const origGatewayClose = gateway.server.close.bind(gateway.server);
+    web.server.close = ((cb?: (err?: Error) => void) => {
+      return origWebClose((err) => {
+        setTimeout(() => {
+          webClosed = true;
+          cb?.(err);
+        }, 25);
+      });
+    }) as typeof web.server.close;
+    gateway.server.close = ((cb?: (err?: Error) => void) => {
+      return origGatewayClose((err) => {
+        setTimeout(() => {
+          gatewayClosed = true;
+          cb?.(err);
+        }, 25);
+      });
+    }) as typeof gateway.server.close;
+
+    await drainThebeHttpServer(main.server, async () => {}, [
+      web.server,
+      gateway.server,
+    ]);
+    expect(webClosed).toBe(true);
+    expect(gatewayClosed).toBe(true);
   });
 });

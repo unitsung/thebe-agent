@@ -9,8 +9,13 @@ import type {
   CustomToolDefinition,
   NormalizedEvent,
   PermissionHandler,
+  PermissionRequest,
 } from "../agent/runtime/interface.ts";
-import { summarizeArgs } from "../agent/security/redaction.ts";
+import {
+  redactErrorMessage,
+  redactStructured,
+  summarizeArgs,
+} from "../agent/security/redaction.ts";
 
 const MAX_BRIDGE_BODY_BYTES = 10 * 1024 * 1024;
 const SESSION_PATH = /^\/sessions\/([^/]+)\/mcp$/;
@@ -187,6 +192,10 @@ async function handleSessionMcp(
     };
   }
   const args = params.arguments;
+  const callId =
+    typeof params.callId === "string"
+      ? params.callId
+      : `session-tool-${String(id)}`;
   const requiresApproval =
     tool.requiresApproval === true ||
     binding.toolsRequiringApproval?.includes(name) === true;
@@ -203,11 +212,7 @@ async function handleSessionMcp(
           }),
         };
       }
-      const callId =
-        typeof params.callId === "string"
-          ? params.callId
-          : `session-tool-${String(id)}`;
-      const permission = {
+      const permission: PermissionRequest = {
         permissionId: `dsh:${name}:${randomUUID()}`,
         toolName: name,
         toolCallId: callId,
@@ -222,9 +227,9 @@ async function handleSessionMcp(
           ...(args === undefined
             ? {}
             : {
-                argsSummary: summarizeArgs(args),
+                argsSummary: permission.argsSummary ?? summarizeArgs(args),
               }),
-          risk: "standard",
+          risk: permission.risk ?? "standard",
         });
         return await abortable(handler.request(permission), controller.signal);
       };
@@ -238,7 +243,12 @@ async function handleSessionMcp(
           return {
             status: 200,
             body: mcpResult(id, {
-              content: [{ type: "text", text: "denied by policy" }],
+              content: [
+                {
+                  type: "text",
+                  text: permission.denialReason ?? "denied by policy",
+                },
+              ],
               isError: true,
             }),
           };
@@ -265,17 +275,15 @@ async function handleSessionMcp(
       }
       if (controller.signal.aborted) return cancelledResponse(id);
     }
-    const result = await tool.execute(
-      typeof params.callId === "string" ? params.callId : String(id),
-      args,
-      controller.signal
-    );
+    const result = await tool.execute(callId, args, controller.signal);
     if (controller.signal.aborted) return cancelledResponse(id);
     return {
       status: 200,
       body: mcpResult(id, {
         content: result.content,
-        ...(result.details ? { structuredContent: result.details } : {}),
+        ...(result.details
+          ? { structuredContent: redactStructured(result.details) }
+          : {}),
         ...(result.isError ? { isError: true } : {}),
       }),
     };
@@ -368,7 +376,7 @@ export async function startInternalMcpBridge(options: {
     } catch (error) {
       const status = (error as { status?: unknown }).status === 413 ? 413 : 500;
       writeJson(outgoing, status, {
-        error: error instanceof Error ? error.message : String(error),
+        error: redactErrorMessage(error),
       });
     }
   });

@@ -279,20 +279,29 @@ export function createQqImAdapter(input: {
     path: string,
     body?: Record<string, unknown>
   ): Promise<Record<string, unknown>> {
-    const token = await getAccessToken();
-    const { response, body: payload } = await requestJson(endpoint(path), {
-      method,
-      headers: {
-        authorization: `QQBot ${token}`,
-        "content-type": "application/json; charset=utf-8",
-      },
-      ...(body ? { body: JSON.stringify(body) } : {}),
-    });
-    const code = errorCode(payload);
-    if (!response.ok || (code !== undefined && code !== 0)) {
-      throw classifyApiError(response, payload, code);
+    let refreshed = false;
+    while (true) {
+      const token = await getAccessToken(refreshed);
+      const { response, body: payload } = await requestJson(endpoint(path), {
+        method,
+        headers: {
+          authorization: `QQBot ${token}`,
+          "content-type": "application/json; charset=utf-8",
+        },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      });
+      const code = errorCode(payload);
+      if (!response.ok || (code !== undefined && code !== 0)) {
+        if (response.status === 401 && !refreshed) {
+          accessToken = undefined;
+          tokenExpiresAt = 0;
+          refreshed = true;
+          continue;
+        }
+        throw classifyApiError(response, payload, code);
+      }
+      return payload;
     }
-    return payload;
   }
 
   async function getGatewayUrl(): Promise<string> {
@@ -514,7 +523,10 @@ export function createQqImAdapter(input: {
     });
   }
 
-  async function runLoop(active: AbortController): Promise<void> {
+  async function runLoop(
+    active: AbortController,
+    clearActiveLoop: () => void
+  ): Promise<void> {
     let backoff = 0;
     while (!active.signal.aborted) {
       try {
@@ -534,6 +546,7 @@ export function createQqImAdapter(input: {
             ? error
             : new QqRequestError("network", "QQ gateway failed");
         if (failure.kind === "unauthorized") {
+          clearActiveLoop();
           setHealth({
             state: "needs_login",
             detail: failure.message,
@@ -568,15 +581,20 @@ export function createQqImAdapter(input: {
     if (oldest !== undefined) replyWindows.delete(oldest);
   }
 
-  function claimReply(
+  function getReplyWindow(
     replyTo: string,
     kind: ImChat["kind"]
-  ): { seq: number; remaining: number } | undefined {
+  ):
+    | {
+        entry: { receivedAt: number; kind: ImChat["kind"]; nextSeq: number };
+        remaining: number;
+      }
+    | undefined {
     let entry = replyWindows.get(replyTo);
     if (!entry) {
       // A reply to a message seen before a restart still gets one attempt; the platform
       // rejects it as expired if the window is gone. Tracking it keeps a second chunked
-      // reply from reusing `msg_seq = 1`.
+      // reply from overlapping an earlier `msg_seq`.
       entry = { receivedAt: now().getTime(), kind, nextSeq: 1 };
       replyWindows.set(replyTo, entry);
     }
@@ -586,9 +604,7 @@ export function createQqImAdapter(input: {
     }
     const max = qqMaxReplies(kind);
     if (entry.nextSeq > max) return undefined;
-    const claimed = { seq: entry.nextSeq, remaining: max - entry.nextSeq + 1 };
-    entry.nextSeq += 1;
-    return claimed;
+    return { entry, remaining: max - entry.nextSeq + 1 };
   }
 
   async function sendChunks(message: ImSendInput): Promise<ImSendResult> {
@@ -604,13 +620,17 @@ export function createQqImAdapter(input: {
     if (controller?.signal.aborted) {
       return { status: "discard", reason: "channel_stopped" };
     }
-    const claimed = claimReply(message.replyTo, message.chat.kind);
-    if (!claimed) return { status: "discard", reason: "window_closed" };
+    const window = getReplyWindow(message.replyTo, message.chat.kind);
+    if (!window) return { status: "discard", reason: "window_closed" };
     if (message.media?.length) {
-      return sendMedia(message, claimed);
+      const seq = window.entry.nextSeq;
+      window.entry.nextSeq += 1;
+      return sendMedia(message, { seq, remaining: window.remaining });
     }
-    const chunks = chunkQqText(message.text, QQ_MAX_TEXT, claimed.remaining);
+    const chunks = chunkQqText(message.text, QQ_MAX_TEXT, window.remaining);
     if (chunks.length === 0) return { status: "discard", reason: "empty_text" };
+    const baseSeq = window.entry.nextSeq;
+    window.entry.nextSeq += chunks.length;
     const path =
       message.chat.kind === "group"
         ? `/v2/groups/${encodeURIComponent(message.chat.id)}/messages`
@@ -622,7 +642,7 @@ export function createQqImAdapter(input: {
           content: chunks[index]!,
           msg_type: 0,
           msg_id: message.replyTo,
-          msg_seq: claimed.seq + index,
+          msg_seq: baseSeq + index,
         });
         const id = typeof reply.id === "string" ? reply.id : undefined;
         if (id) lastId = id;
@@ -780,9 +800,18 @@ export function createQqImAdapter(input: {
         });
         return;
       }
-      controller = new AbortController();
+      const activeController = new AbortController();
+      controller = activeController;
       setHealth({ state: "starting", since: now().toISOString() });
-      loop = runLoop(controller);
+      let activeLoop: Promise<void> | undefined;
+      const clearActiveLoop = () => {
+        if (activeLoop && loop === activeLoop) loop = undefined;
+        if (controller === activeController) controller = undefined;
+      };
+      activeLoop = runLoop(activeController, clearActiveLoop).finally(
+        clearActiveLoop
+      );
+      loop = activeLoop;
     },
     async stop() {
       controller?.abort();

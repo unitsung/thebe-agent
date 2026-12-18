@@ -17,6 +17,7 @@ import { handleScheduleRoutes } from "./routes/schedules.ts";
 import { handleMcpProductRoutes } from "./routes/mcp-product.ts";
 import { handlePermissionRoutes } from "./routes/permission.ts";
 import { handleMcpApprovalRoutes } from "./routes/mcp-approvals.ts";
+import { handleWritePlans } from "./routes/write-plans.ts";
 import { handleResourceRoutes } from "./routes/resources.ts";
 import { handleMemoryRoutes } from "./routes/memory.ts";
 import { handleNotificationRoutes } from "./routes/notifications.ts";
@@ -40,7 +41,6 @@ import {
   swaggerUiAsset,
   swaggerUiHtml,
 } from "./openapi.ts";
-import { PRODUCT_HTTP_PATH } from "./http-helpers.ts";
 import { createRateLimiter, mcpRateLimitFromEnv } from "./http-helpers.ts";
 import type { TokenCaller } from "./token-store.ts";
 import type { OAuthHttpIntegration } from "./oauth/service.ts";
@@ -167,6 +167,8 @@ export function createThebeHttpRouter(options: ThebeHttpRouterOptions) {
       if (permissionResponse) {
         return permissionResponse;
       }
+      const writePlanResponse = await handleWritePlans(context);
+      if (writePlanResponse) return writePlanResponse;
       const mcpApprovalResponse = await handleMcpApprovalRoutes(context);
       if (mcpApprovalResponse) {
         return mcpApprovalResponse;
@@ -278,7 +280,6 @@ function isAgentRoute(path: string): boolean {
     path.startsWith("/v1/session") ||
     path.startsWith("/v1/provider") ||
     path.startsWith("/v1/model") ||
-    path.startsWith("/v1/auth") ||
-    path === PRODUCT_HTTP_PATH.capabilities
+    path.startsWith("/v1/auth")
   );
 }

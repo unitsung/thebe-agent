@@ -144,4 +144,30 @@ describe("pipeline advancer", () => {
     expect(advancer.size()).toBe(1);
     spy.mockRestore();
   });
+
+  it("retains tracking on transient error even when onError is omitted and advances on next tick", async () => {
+    const { state, deps } = world();
+    const book = createJobBook(deps);
+    const job = await book.acquire(torrentSpec);
+    const advancer = createPipelineAdvancer({ book, intervalMs: 0 });
+    advancer.track(job.id);
+
+    state.download = downloadItem({
+      hash,
+      name: "Dune.2021",
+      state: "completed",
+      progress: 1,
+    });
+
+    const spy = vi
+      .spyOn(book, "advance")
+      .mockRejectedValueOnce(new Error("transient outage"));
+    await advancer.runOnce();
+    expect(advancer.size()).toBe(1);
+
+    spy.mockRestore();
+    await advancer.runOnce();
+    expect(book.status(job.id)[0]!.stage).toBe("place");
+    expect(advancer.size()).toBe(1);
+  });
 });

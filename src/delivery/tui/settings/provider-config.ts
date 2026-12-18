@@ -150,11 +150,10 @@ export async function saveCustomProvider(
     },
   };
   modelsData.providers = existingProviders;
-  await writeFileAtomic(
-    modelsJsonPath,
-    JSON.stringify(modelsData, null, 2),
-    "utf8"
-  );
+  await writeFileAtomic(modelsJsonPath, JSON.stringify(modelsData, null, 2), {
+    encoding: "utf8",
+    mode: 0o600,
+  });
 
   authData[options.providerId] = {
     type: "api_key",
@@ -187,11 +186,10 @@ export async function saveProviderEndpoint(
     baseUrl,
   };
   existingJson.providers = existingProviders;
-  await writeFileAtomic(
-    modelsJsonPath,
-    JSON.stringify(existingJson, null, 2),
-    "utf8"
-  );
+  await writeFileAtomic(modelsJsonPath, JSON.stringify(existingJson, null, 2), {
+    encoding: "utf8",
+    mode: 0o600,
+  });
 }
 
 export async function fetchRemoteModels(
@@ -205,7 +203,7 @@ export async function fetchRemoteModels(
     api === "google-generative-ai"
       ? [
           apiKey && apiKey !== "none"
-            ? `${cleanUrl}/models?key=${apiKey}`
+            ? `${cleanUrl}/models?key=${encodeURIComponent(apiKey)}`
             : `${cleanUrl}/models`,
         ]
       : cleanUrl.endsWith("/v1")

@@ -5,7 +5,7 @@ import {
 } from "../../../agent/runtime/interface.ts";
 import { agentUnavailable, type ThebeHttpContext } from "../context.ts";
 import { json, readJson } from "../http-helpers.ts";
-import { agentError, notFound } from "../parsing/parsing.ts";
+import { agentError, invalidBody, notFound } from "../parsing/parsing.ts";
 import { asMember } from "../parsing/parsing.ts";
 import { PRODUCT_HTTP_PATH, PRODUCT_HTTP_SEGMENT } from "../http-helpers.ts";
 
@@ -41,12 +41,19 @@ export async function handlePermissionRoutes(
           400
         );
       }
+      const rememberScope =
+        body.rememberScope === undefined
+          ? defaultRememberScope()
+          : asMember(body.rememberScope, PERMISSION_REMEMBER_SCOPES);
+      if (!rememberScope) {
+        return invalidBody(
+          "rememberScope must be request, tool, or conversation"
+        );
+      }
       await agent.resolvePendingPermission(id, {
         response,
         remember: Boolean(body.remember),
-        rememberScope:
-          asMember(body.rememberScope, PERMISSION_REMEMBER_SCOPES) ??
-          defaultRememberScope(),
+        rememberScope,
       });
       return json({ ok: true });
     }

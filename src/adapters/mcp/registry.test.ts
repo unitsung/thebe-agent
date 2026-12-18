@@ -2,10 +2,42 @@ import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { McpConnection } from "./support.ts";
+import { describe, expect, it, vi } from "vitest";
 import { createMcpClientRegistry } from "./index.ts";
 
 describe("external MCP client registry", () => {
+  it("starts discovery on other servers before a stalled one settles", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "thebe-parallel-"));
+    await writeFile(
+      join(cwd, ".mcp.json"),
+      JSON.stringify({
+        mcpServers: {
+          first: { command: "first" },
+          second: { command: "second" },
+        },
+      })
+    );
+    const registry = createMcpClientRegistry({ cwd, homeDir: cwd, env: {} });
+    let release!: () => void;
+    const gate = new Promise<never[]>((resolve) => {
+      release = () => resolve([]);
+    });
+    const list = vi
+      .spyOn(McpConnection.prototype, "listTools")
+      .mockReturnValueOnce(gate)
+      .mockResolvedValue([]);
+    try {
+      const pending = registry.listTools();
+      expect(list).toHaveBeenCalledTimes(2);
+      release();
+      await expect(pending).resolves.toEqual([]);
+    } finally {
+      release();
+      list.mockRestore();
+      registry.close();
+    }
+  });
   it("discovers and invokes a stdio MCP server", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "thebe-mcp-cwd-"));
     const homeDir = await mkdtemp(join(tmpdir(), "thebe-mcp-home-"));

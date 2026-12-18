@@ -616,4 +616,195 @@ describe("audit remediation", () => {
     );
     expect(mcpWrite.status).toBe(503);
   });
+
+  it("closes sessionLogStream without leaking subscriptions on terminal replay and starts /v1/messages after existing events", async () => {
+    const fake = createFakeRuntime();
+    fake.queueTurns([
+      { kind: "text", text: "turn-one" },
+      { kind: "text", text: "turn-two" },
+    ]);
+    const app = createThebeApp({
+      runtime: fake.runtime,
+      provider: mockProvider(),
+      version: "0.1.0",
+    });
+    const session = await app.agent.createSession();
+
+    const firstRes = await app.handler.handle(
+      new Request("http://127.0.0.1:8787/v1/messages", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "text/event-stream",
+        },
+        body: JSON.stringify({
+          text: "one",
+          sessionId: session.thebeSessionId,
+        }),
+      })
+    );
+    expect(firstRes.headers.get("x-accel-buffering")).toBe("no");
+    const firstText = await firstRes.text();
+    expect(firstText).toContain("turn-one");
+
+    const { sessionLogStream, ticketEventStream } =
+      await import("./protocol/sse.ts");
+    const subscribeSpy = vi.spyOn(app.agent, "subscribeLog");
+    const terminalReplay = sessionLogStream(
+      app.agent,
+      session.thebeSessionId,
+      new Request("http://127.0.0.1:8787/v1/session/log"),
+      0,
+      { closeOnTerminal: true }
+    );
+    expect(terminalReplay.headers.get("x-accel-buffering")).toBe("no");
+    const replayText = await terminalReplay.text();
+    expect(replayText).toContain("event: session_end");
+    expect(subscribeSpy).not.toHaveBeenCalled();
+    subscribeSpy.mockRestore();
+
+    const secondRes = await app.handler.handle(
+      new Request("http://127.0.0.1:8787/v1/messages", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "text/event-stream",
+        },
+        body: JSON.stringify({
+          text: "two",
+          sessionId: session.thebeSessionId,
+        }),
+      })
+    );
+    const secondText = await secondRes.text();
+    expect(secondText).toContain("turn-two");
+    expect(secondText).not.toContain("turn-one");
+
+    // ticketEventStream must handle client cancel cleanly even if subscriber fires afterward.
+    let ticketListener: (() => void) | undefined;
+    let ticketEvents: Array<{
+      id: number;
+      type: string;
+      at: number;
+      ticketId: string;
+      data?: Record<string, unknown>;
+    }> = [];
+    const ticketRes = ticketEventStream(
+      {
+        read: (after: number) => ({
+          events: ticketEvents.slice(after),
+          next: ticketEvents.length,
+        }),
+        finished: () => false,
+        subscribe: (cb: () => void) => {
+          ticketListener = cb;
+          return () => {
+            ticketListener = undefined;
+          };
+        },
+      } as unknown as Parameters<typeof ticketEventStream>[0],
+      new Request("http://127.0.0.1:8787/v1/tickets/t1/log"),
+      0
+    );
+    expect(ticketRes.headers.get("x-accel-buffering")).toBe("no");
+    await ticketRes.body!.cancel();
+    ticketEvents.push({
+      id: 0,
+      type: "ticket_started",
+      at: Date.now(),
+      ticketId: "t1",
+    });
+    expect(() => ticketListener?.()).not.toThrow();
+
+    await app.agent.quiesce();
+  });
+
+  it("cancelling oauth/login SSE mid-flight does not cause unhandled rejections and sets x-accel-buffering", async () => {
+    const fake = createFakeRuntime();
+    const app = createThebeApp({
+      runtime: fake.runtime,
+      provider: mockProvider(),
+      version: "0.1.0",
+    });
+    let rejectOAuth: ((err: Error) => void) | undefined;
+    const authObj = app.agent.auth();
+    vi.spyOn(authObj, "authorizeOAuth").mockImplementation(
+      () =>
+        new Promise((_, reject) => {
+          rejectOAuth = reject;
+        })
+    );
+    vi.spyOn(app.agent, "auth").mockReturnValue(authObj);
+
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const res = await app.handler.handle(
+        new Request("http://127.0.0.1:8787/v1/provider/google/oauth/login")
+      );
+      expect(res.headers.get("x-accel-buffering")).toBe("no");
+      const reader = res.body!.getReader();
+      await reader.cancel();
+      rejectOAuth?.(new Error("aborted downstream"));
+      await new Promise((r) => setTimeout(r, 20));
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+      await app.agent.quiesce();
+    }
+  });
+
+  it("sanitizes Content-Disposition on session export, returns -32700 on invalid /mcp JSON, and rejects reserved rememberedPermissions keys", async () => {
+    const fake = createFakeRuntime();
+    const app = createThebeApp({
+      runtime: fake.runtime,
+      provider: mockProvider(),
+      version: "0.1.0",
+    });
+
+    const spyExport = vi.spyOn(app.agent, "exportSession").mockResolvedValue({
+      session: { thebeSessionId: 'bad";\r\nname', createdAt: "2026-01-01" },
+      jsonl: "{}\n",
+      html: "<html></html>",
+    } as never);
+    const exported = await app.handler.handle(
+      new Request(
+        `http://127.0.0.1:8787/v1/session/${encodeURIComponent('bad";\r\nname')}/export?format=jsonl`
+      )
+    );
+    expect(exported.status).toBe(200);
+    const cd = exported.headers.get("content-disposition") ?? "";
+    expect(cd).not.toContain("\r");
+    expect(cd).not.toContain("\n");
+    expect(cd).toMatch(
+      /^attachment; filename="session-[a-zA-Z0-9._-]+\.jsonl"$/
+    );
+    spyExport.mockRestore();
+
+    const mcpBad = await app.handler.handle(
+      new Request("http://127.0.0.1:8787/mcp", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "{broken",
+      })
+    );
+    expect(mcpBad.status).toBe(400);
+    await expect(mcpBad.json()).resolves.toMatchObject({
+      jsonrpc: "2.0",
+      id: null,
+      error: { code: -32700 },
+    });
+
+    const s = await app.agent.createSession();
+    const protoPatch = await app.handler.handle(
+      new Request(`http://127.0.0.1:8787/v1/session/${s.thebeSessionId}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: '{"rememberedPermissions":{"__proto__":"allow"}}',
+      })
+    );
+    expect(protoPatch.status).toBe(400);
+    await expect(protoPatch.json()).resolves.toMatchObject({ ok: false });
+  });
 });

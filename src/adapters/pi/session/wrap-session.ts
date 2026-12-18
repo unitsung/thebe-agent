@@ -46,6 +46,12 @@ function isThinkingLevel(value: string): value is RuntimeThinkingInfo["level"] {
   return (THINKING_LEVELS as readonly string[]).includes(value);
 }
 
+export type WrapSessionHooks = {
+  onActivate?: () => void;
+  onDetach?: () => void;
+  attachLive?: (cleanup: () => void) => () => void;
+};
+
 export function wrapSession(
   session: PiSession,
   create: CreateRuntimeSessionOptions,
@@ -57,7 +63,8 @@ export function wrapSession(
   refreshModels?: () => Promise<void>,
   toolControllers?: Map<string, AbortController>,
   backgroundTasks?: BackgroundTaskRegistry,
-  bashOperations?: BashOperations
+  bashOperations?: BashOperations,
+  hooks?: WrapSessionHooks
 ): RuntimeSession {
   const listeners =
     existingListeners ?? new Set<(event: NormalizedEvent) => void>();
@@ -83,7 +90,8 @@ export function wrapSession(
     }
     return undefined;
   }
-  session.subscribe((event) => {
+  let disposed = false;
+  const unsubscribeSession = session.subscribe((event) => {
     // Pi's agent_end is a turn boundary; automatic retries can follow it.
     // Only agent_settled marks the completed request in the current SDK.
     if ((event as { type?: string }).type === "agent_end") return;
@@ -112,6 +120,7 @@ export function wrapSession(
   }
 
   async function promptInput(input: string | PromptInput): Promise<void> {
+    hooks?.onActivate?.();
     const prompt = asPromptInput(input);
     const images = (prompt.files ?? [])
       .filter(
@@ -164,11 +173,27 @@ export function wrapSession(
     if (failure) throw new Error(failure);
   }
 
+  let releaseLive: (() => void) | undefined;
+  function cleanupWrapper(): void {
+    if (disposed) return;
+    disposed = true;
+    unsubscribeSession();
+    listeners.clear();
+    hooks?.onDetach?.();
+  }
+  releaseLive = hooks?.attachLive?.(cleanupWrapper);
+
   return {
     runtimeSessionId: session.sessionId,
     prompt: promptInput,
-    steer: (text) => session.steer(text),
-    followUp: (text) => session.followUp(text),
+    steer: (text) => {
+      hooks?.onActivate?.();
+      return session.steer(text);
+    },
+    followUp: (text) => {
+      hooks?.onActivate?.();
+      return session.followUp(text);
+    },
     abort: async () => {
       emit({ type: "interrupted" });
       await session.abort();
@@ -206,6 +231,7 @@ export function wrapSession(
         ...create.customTools.map((tool) => tool.name),
       ],
     compact: async (customInstructions?: string) => {
+      hooks?.onActivate?.();
       await session.compact(customInstructions);
     },
     exportSession: () => exportPiSession(session as never),
@@ -386,8 +412,9 @@ export function wrapSession(
     async executeBash(
       command: string,
       onChunk?: (chunk: string) => void,
-      options?: { excludeFromContext?: boolean }
+      options?: { excludeFromContext?: boolean; signal?: AbortSignal }
     ): Promise<{ exitCode?: number; cancelled: boolean; output: string }> {
+      hooks?.onActivate?.();
       const raw = session as unknown as {
         executeBash?: (
           command: string,
@@ -397,19 +424,41 @@ export function wrapSession(
             operations?: BashOperations;
           }
         ) => Promise<{ exitCode?: number; cancelled: boolean; output: string }>;
+        abortBash?: () => void | Promise<void>;
       };
       if (typeof raw.executeBash !== "function") {
         // Returning an empty success here would tell the caller a command ran.
         throw new Error("This runtime session cannot execute shell commands");
       }
-      const executeOptions = bashOperations
-        ? { ...options, operations: bashOperations }
-        : options;
-      return raw.executeBash(command, onChunk, executeOptions);
+      const signal = options?.signal;
+      if (signal?.aborted) {
+        return { cancelled: true, output: "" };
+      }
+      const onAbort = () => {
+        void raw.abortBash?.();
+      };
+      signal?.addEventListener("abort", onAbort, { once: true });
+      try {
+        const executeOptions = {
+          ...(options?.excludeFromContext !== undefined
+            ? { excludeFromContext: options.excludeFromContext }
+            : {}),
+          ...(bashOperations ? { operations: bashOperations } : {}),
+        };
+        return await raw.executeBash(
+          command,
+          onChunk,
+          Object.keys(executeOptions).length > 0 ? executeOptions : undefined
+        );
+      } finally {
+        signal?.removeEventListener("abort", onAbort);
+      }
     },
     dispose: () => {
-      session.dispose();
-      listeners.clear();
+      if (disposed) return;
+      cleanupWrapper();
+      if (releaseLive) releaseLive();
+      else session.dispose();
     },
   };
 }

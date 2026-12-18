@@ -11,7 +11,7 @@ possible for development, but the container is the supported release shape.
 > 对外只发布 loopback 端口，用 Tailscale Serve 或反向代理终止 TLS；需要接
 > claude.ai / ChatGPT connector 时，在网关端口启用 OAuth；升级 = 换镜像
 >
-> - 保留 `data/`；发布前跑 `bash scripts/check-release.sh`（typecheck/build/test/smoke 一步到位）。
+> - 保留 `data/`；发布前跑 `bash scripts/check-release.sh`（typecheck/lint/format/build/test/smoke 一步到位）。
 
 ## 1. Quick start (container)
 
@@ -61,12 +61,40 @@ branch with `docker compose up -d --build`. Leave `THEBE_IMAGE` unset in
 
 ## 2. Reproducible install, build, and start
 
-| What    | Pin                                                                                                                                           |
-| ------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| What    | Pin                                                                                                                           |
+| ------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | Node    | `^24.22.3` or `>=26.13.1` (package `engines`); the Dockerfile pins `node:24.22.3-bookworm-slim` plus its manifest-list digest |
-| Install | `npm ci`; runtime images add `--omit=dev`                                                                                                     |
+| Install | `npm ci`; runtime images add `--omit=dev`                                                                                     |
 
-The release check calls the local binaries directly:
+Keep `install-links=true` for both `npm ci` and `npm prune`. It installs
+`compat/dsh-tar` inside `node_modules` so the runtime image contains the reader.
+DSH's upstream skill installer expects the tar 7 streaming API. The reader
+adapts that call to tar 8. Verify the installed version with
+`npm ls tar tar-v8`.
+
+To move a build between development hosts, run `npm run pack:core` from an
+installed checkout. It writes `build/thebe-core-<version>.tar.gz` with the
+server, Lite Admin, lockfile and archive reader. Run `npm run check:pack` to
+build and test a fresh production install, including DSH startup, the smoke
+checks and `npm audit --omit=dev`. The audit uses `registry.npmjs.org` because
+some registry mirrors lack an audit endpoint.
+
+Extract the archive into a clean directory on the target host. Install there
+so npm applies Core's overrides and selects the native packages for that host.
+For example, with version 0.1.0, run
+
+```bash
+tar -xzf thebe-core-0.1.0.tar.gz
+cd thebe-core/app
+npm ci --omit=dev
+npm start
+```
+
+The archive starts the prebuilt server. Installing Core as a dependency
+would ignore its overrides and allow tar 7. The checkout blocks `npm pack`
+for this reason.
+
+Run the release check from the checkout.
 
 ```bash
 bash scripts/check-release.sh              # typecheck + lint + build + tests + smoke
@@ -75,8 +103,9 @@ bash scripts/check-release.sh --no-smoke   # typecheck + lint + build + tests on
 # equivalently, by hand:
 node_modules/.bin/tsc --noEmit
 node_modules/.bin/oxlint
-node_modules/.bin/tsdown
+npm run build
 node_modules/.bin/vitest run
+node scripts/smoke.mjs
 ```
 
 Start without a container (development, or a host service on a machine you
@@ -117,7 +146,7 @@ enable it by default. This never pushes.
 | ---------------------------------------------------------------------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `NODE_ENV=production`                                                              | yes                      | Enables the production token check and hardens defaults                                                                                                                                                             |
 | `THEBE_TOKEN`                                                                      | no                       | Shared secret; clients send it as `X-Thebe-Token` or `Authorization: Bearer`. Generated and persisted on first start when unset, then printed once                                                                  |
-| `THEBE_RUNTIME`                                                                    | no (`dsh`)               | `dsh` runs DeepSeek Harness through the official SDK profile. `pi` selects the Pi compatibility runtime. Any other value fails startup.                                                                             |
+| `THEBE_RUNTIME`                                                                    | no (`pi`)                | Pi is the default. Set `dsh` to opt into experimental DeepSeek Harness. Any other value fails startup.                                                                                                              |
 | `DEEPSEEK_API_KEY` / `THEBE_DSH_PROVIDER` / `THEBE_DSH_MODEL`                      | DSH model use            | DSH credential, provider route, and initial model. Defaults are `deepseek-official` and `deepseek-flash`.                                                                                                           |
 | `THEBE_HOST`                                                                       | container: `0.0.0.0`     | Bind address; default `127.0.0.1`                                                                                                                                                                                   |
 | `THEBE_MCP_PORT` / `THEBE_MCP_HOST`                                                | no (off)                 | A second listener for `/mcp` and, when OAuth is enabled, its public protocol endpoints (`/v1`, `/openapi.json`, `/docs` answer `404`). Expose this one, not `THEBE_PORT`; `THEBE_MCP_HOST` defaults to `THEBE_HOST` |
@@ -230,28 +259,16 @@ visible message. Keep the relay's `RELAY_DATA_DIR` across upgrades so its
 
 ### 3.2 Background Sources, Eval, and the Goal Watchdog
 
-Sources are off unless `THEBE_SOURCES` names them. Use a comma-separated list;
-`THEBE_SOURCE_INTERVAL_MS` sets the poll interval (default 30000, minimum 1000):
+To enable the built-in Sources through the environment:
 
 ```bash
 export THEBE_SOURCES=container-health,download-completed
 ```
 
-`container-health` emits container state Triggers and emits
-`container.unhealthy` when a running container's Docker healthcheck starts
-failing; it emits `container.recovered` when that healthcheck returns to healthy.
-`download-completed` requires the same download provider configuration as the
-media pipeline, establishes a baseline on its first read, and emits
-`download.completed` when a download moves into `completed`. If any engine in a
-multi-engine listing is unreachable, Core does not advance that Source's cursor.
-A requested download Source with no provider configured stays visible as failing
-rather than being omitted.
-
-`GET /v1/health` reports `capabilities: [..., "sources"]` and a `sources` array
-while Sources are enabled. Each entry has `state` (`starting`, `healthy`, or
-`failing`), `consecutiveFailures`, and the latest timestamps/error. Alert on a
-Source that remains `failing`; one failed read is retried on the next interval.
-The core process remains live and other Sources continue to run.
+See [Event sources and Eval](configuration.en.md#event-sources-and-eval) for
+file settings, environment overrides and provider requirements. After startup,
+check `GET /v1/health` and alert on Sources that remain `failing`. Core retries
+a failed read on the next interval while the other Sources continue to run.
 
 Eval uses `THEBE_EVAL_MAX_PER_HOUR` (default 60, `0` for no limit) for its model
 questions. Provider failures, unusable replies, and the hourly limit are kept as
@@ -534,7 +551,7 @@ container is the supported release boundary:
   runtime can still see both mounts, so `/data` confidentiality depends on the
   container, OS account, approvals and the runtime sandbox.
 - Leave `THEBE_SANDBOX` unset in the container. Core sees `/.dockerenv` or
-  `/run/.containerenv` and does not start a second sandbox. The Pi compatibility
+  `/run/.containerenv` and does not start a second sandbox. The Pi
   runtime uses `@anthropic-ai/sandbox-runtime` by default on a host. DSH owns a
   file-only host sandbox and remains approval-gated, but the current DSH SDK
   adapter has no Core-equivalent network allowlist. See
@@ -659,12 +676,12 @@ node scripts/smoke.mjs --keep                             # keep the temp data d
 docker compose run --rm thebe-core node scripts/smoke.mjs # inside the image
 ```
 
-Expected output ends with `SMOKE OK (8 checks)`.
+The local check prints `SMOKE OK (9 checks)`.
 
 Release check:
 
 ```bash
-bash scripts/check-release.sh     # tsc --noEmit + oxlint + tsdown + vitest run + smoke
+bash scripts/check-release.sh     # typecheck, lint, Core and Lite Admin build, tests, smoke
 ```
 
 Image publishing runs only on version tags and does not rerun the local release
@@ -688,9 +705,9 @@ check.
 ## 12. What has been verified on this checkout
 
 - Local gates pass on macOS with Node 24 and the `npm` install: `tsc --noEmit`,
-  `oxlint`, `tsdown` (bundling six Node ESM entries into `dist/`), the full
-  Vitest suite, and `scripts/smoke.mjs` (8/8 checks,
-  including SIGTERM exit `0` and a settings write surviving a Core restart).
+  `oxlint`, `npm run build` for Core and Lite Admin, the full Vitest suite,
+  and `scripts/smoke.mjs`, including SIGTERM exit `0` and a settings write
+  surviving a Core restart.
 - OAuth directional tests pass locally, including PKCE, scope narrowing, JWT
   issuer/audience checks, restart persistence, and immediate invalidation after
   refresh-token revocation. The owner confirmed real claude.ai and ChatGPT
@@ -698,7 +715,7 @@ check.
   evidence.
 - The container builds and runs. The optimized image (490 MB on disk, 104 MB
   compressed; ~30% smaller than a plain `npm ci --omit=dev` image) passes
-  `scripts/smoke.mjs` (8/8) inside the running container.
+  `scripts/smoke.mjs` (9/9) inside the running container.
 - On 2026-11-23 the operator confirmed that Core has run on a real server.
 - The handwritten Seatbelt, bubblewrap, disposable-Docker and Gondolin checks
   are gone. Host bash isolation is `@anthropic-ai/sandbox-runtime`.

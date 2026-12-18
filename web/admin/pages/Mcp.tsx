@@ -1,13 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
 import {
-  Banner,
-  Button,
-  Card,
-  Input,
-  Modal,
-  Table,
-  Tag,
-} from "@douyinfe/semi-ui-19";
+  connectionStatus,
+  loadMcpTools,
+  mcpConnectionStatus,
+} from "../shared/status.ts";
+import { useEffect, useMemo, useState } from "react";
+import { Button, Card, Input, Modal, Table, Tag } from "@douyinfe/semi-ui-19";
 import { IconSearch } from "@douyinfe/semi-icons";
 import type {
   AdminAction,
@@ -15,26 +12,46 @@ import type {
   Json,
   MachineService,
   McpServer,
+  McpTool,
 } from "../shared/types.ts";
 import { pathName } from "../shared/types.ts";
 import { useAdminLocale } from "../shared/locale.tsx";
 
 export function Mcp({
   servers,
-  tools,
+  machineServices,
   apiCall,
   action,
   busy,
 }: {
   servers: McpServer[];
-  tools: Json[];
+  machineServices: MachineService[] | null;
   apiCall: AdminApi;
   action: AdminAction;
   busy: boolean;
 }) {
   const { t, language } = useAdminLocale();
-  const [machineServices, setMachineServices] = useState<MachineService[]>([]);
-  const [checkLoadError, setCheckLoadError] = useState("");
+  const [tools, setTools] = useState<McpTool[] | null>();
+  const [probe, setProbe] = useState<MachineService | null>(null);
+  useEffect(() => {
+    let active = true;
+    setProbe(null);
+    setTools(undefined);
+    void loadMcpTools(apiCall).then(
+      (rows) => {
+        if (active) setTools(rows);
+      },
+      () => {
+        if (active) setTools(null);
+      }
+    );
+    return () => {
+      active = false;
+    };
+  }, [apiCall, servers]);
+  const services = probe
+    ? [probe, ...(machineServices ?? [])]
+    : machineServices;
   const [search, setSearch] = useState("");
   const [draft, setDraft] = useState({
     name: "",
@@ -42,23 +59,6 @@ export function Mcp({
     description: "",
     readTools: "",
   });
-
-  useEffect(() => {
-    let active = true;
-    void apiCall("/v1/machines/services")
-      .then((data) => {
-        if (!active) return;
-        setMachineServices(machineServiceList(data));
-        setCheckLoadError("");
-      })
-      .catch(() => {
-        if (active)
-          setCheckLoadError(t("Connection test status is unavailable."));
-      });
-    return () => {
-      active = false;
-    };
-  }, [apiCall, t]);
 
   const filteredServers = useMemo(() => {
     const normalized = search.trim().toLocaleLowerCase();
@@ -71,7 +71,7 @@ export function Mcp({
 
   const visibleTools = useMemo(() => {
     const normalized = search.trim().toLocaleLowerCase();
-    return tools.filter((tool) =>
+    return tools?.filter((tool) =>
       [tool.name, tool.description, tool.serverName]
         .filter((part): part is string => typeof part === "string")
         .some((part) => part.toLocaleLowerCase().includes(normalized))
@@ -83,16 +83,17 @@ export function Mcp({
     const input: Json = {
       name: draft.name.trim(),
       url: draft.url.trim(),
-      description: draft.description.trim(),
-      readTools: draft.readTools
-        .split("\n")
-        .map((item) => item.trim())
-        .filter(Boolean),
     };
+    if (draft.description.trim()) input.description = draft.description.trim();
+    const readTools = draft.readTools
+      .split("\n")
+      .map((value) => value.trim())
+      .filter(Boolean);
+    if (readTools.length) input.readTools = readTools;
     if (
       await action(
         () => apiCall("/v1/extensions/mcp/servers", "POST", input),
-        t("MCP server added")
+        t("MCP server added. Enable it to connect.")
       )
     ) {
       setDraft({ name: "", url: "", description: "", readTools: "" });
@@ -115,25 +116,31 @@ export function Mcp({
     {
       title: t("Connection"),
       dataIndex: "status",
-      render: (_value: unknown, server: McpServer) => (
-        <Tag
-          color={
-            server.disabled
-              ? "grey"
-              : server.status === "online"
+      render: (_value: unknown, server: McpServer) => {
+        const state = mcpConnectionStatus(server, services);
+        return (
+          <Tag
+            color={
+              state === "Online"
                 ? "green"
-                : "blue"
-          }
-        >
-          {server.disabled ? t("Disabled") : t(server.status ?? "Configured")}
-        </Tag>
-      ),
+                : state === "Configured"
+                  ? "blue"
+                  : state === "Disabled"
+                    ? "grey"
+                    : "orange"
+            }
+          >
+            {t(state)}
+          </Tag>
+        );
+      },
     },
     {
       title: t("Discovered tools"),
       dataIndex: "toolCount",
       render: (_value: unknown, server: McpServer) =>
-        tools.filter((tool) => tool.serverName === server.name).length,
+        tools?.filter((tool) => tool.serverName === server.name).length ??
+        t("Unavailable"),
     },
     {
       title: t("Actions"),
@@ -145,6 +152,7 @@ export function Mcp({
             size="small"
             theme="light"
             type="primary"
+            disabled={busy}
             onClick={() =>
               void action(
                 () =>
@@ -159,29 +167,38 @@ export function Mcp({
               )
             }
           >
-            {server.disabled ? t("Connect") : t("Disconnect")}
+            {server.disabled ? t("Enable") : t("Disable")}
           </Button>
           {!server.disabled && (
             <Button
               size="small"
               theme="borderless"
-              disabled={busy || !checkable(server, machineServices)}
+              disabled={
+                busy ||
+                machineServices?.find(
+                  (service) => service.id === `mcp:${server.name}`
+                )?.canCheck !== true
+              }
               onClick={() =>
-                void action(async () => {
-                  const data = await apiCall(
-                    `/v1/machines/services/${pathName(`mcp:${server.name}`)}/check`,
-                    "POST"
-                  );
-                  const checked = machineService(data.service);
-                  if (!checked)
-                    throw new Error(
-                      t("Core returned an invalid connection test result.")
+                void action(
+                  async () => {
+                    const response = await apiCall(
+                      "/v1/machines/services/" +
+                        pathName("mcp:" + server.name) +
+                        "/check",
+                      "POST"
                     );
-                  setMachineServices((current) => [
-                    ...current.filter((item) => item.id !== checked.id),
-                    checked,
-                  ]);
-                }, t("Connection test completed"))
+                    const service = response.service as
+                      | MachineService
+                      | undefined;
+                    if (service) setProbe(service);
+                    const state = connectionStatus(service?.check?.status);
+                    if (state !== "Online")
+                      throw new Error(server.name + " · " + t(state));
+                  },
+                  t("Connection test completed"),
+                  false
+                )
               }
             >
               {t("Test connection")}
@@ -191,7 +208,7 @@ export function Mcp({
             size="small"
             theme="borderless"
             type="danger"
-            disabled={server.configSource === "env"}
+            disabled={busy || server.removable !== true}
             onClick={() =>
               Modal.confirm({
                 title: t("Remove MCP server?"),
@@ -261,7 +278,7 @@ export function Mcp({
               type="primary"
               theme="solid"
               htmlType="submit"
-              loading={busy}
+              disabled={busy}
             >
               + {t("Add server")}
             </Button>
@@ -281,11 +298,13 @@ export function Mcp({
           </p>
           <span className="toolbar-count">
             {t("Total")}: {filteredServers.length} {t("servers")} ·{" "}
-            {visibleTools.length} {t("tools")}
+            {visibleTools
+              ? `${visibleTools.length} ${t("tools")}`
+              : t("Tools unavailable")}
           </span>
         </div>
         <Input
-          prefix={<IconSearch />}
+          prefix={<IconSearch aria-hidden="true" />}
           showClear
           value={search}
           placeholder={t("Search server or tool")}
@@ -309,29 +328,17 @@ export function Mcp({
           }
         />
       </div>
-      {checkLoadError && (
-        <Banner
-          className="page-banner"
-          fullMode={false}
-          type="warning"
-          title={t("Connection checks unavailable")}
-          description={checkLoadError}
-        />
-      )}
       <Card className="admin-card" title={t("Connection checks")}>
-        {servers.length ? (
+        {!machineServices ? (
+          <p className="empty">{t("Connection test status is unavailable.")}</p>
+        ) : filteredServers.length ? (
           <ul className="tool-list">
-            {servers.map((server) => {
-              const result = machineServices.find(
+            {filteredServers.map((server) => {
+              const result = services?.find(
                 (item) => item.id === `mcp:${server.name}`
               );
               const check = result?.check;
-              const status =
-                check && typeof check.status === "string"
-                  ? check.status
-                  : server.disabled
-                    ? "disabled"
-                    : "not tested";
+              const status = server.disabled ? "disabled" : check?.status;
               return (
                 <li key={server.name}>
                   <strong>{server.name}</strong> · {t(connectionStatus(status))}
@@ -352,7 +359,11 @@ export function Mcp({
           </ul>
         ) : (
           <p className="empty">
-            {t("Add an MCP server to run a connection check.")}
+            {t(
+              servers.length
+                ? "No matching items"
+                : "Add an MCP server to run a connection check."
+            )}
           </p>
         )}
       </Card>
@@ -362,79 +373,27 @@ export function Mcp({
             "Tool names and permission metadata only. The public Web page does not execute tools."
           )}
         </p>
-        {visibleTools.length ? (
+        {tools === undefined ? (
+          <p>{t("Loading…")}</p>
+        ) : !visibleTools ? (
+          <p className="empty">{t("Unavailable")}</p>
+        ) : visibleTools.length ? (
           <ul className="tool-list tool-catalog">
-            {visibleTools.map((tool, index) => (
-              <li key={`${String(tool.name)}-${index}`}>
-                <strong>{String(tool.name ?? "Tool")}</strong> ·{" "}
-                {t(String(tool.permission ?? "permission unknown"))}
-                {tool.description ? (
-                  <small>{String(tool.description)}</small>
-                ) : null}
+            {visibleTools.map((tool) => (
+              <li key={tool.id}>
+                <strong>{tool.name}</strong> · {t(tool.permission)}
+                {tool.description && <small>{tool.description}</small>}
               </li>
             ))}
           </ul>
         ) : (
-          <p className="empty">{t("No tools discovered yet.")}</p>
+          <p className="empty">
+            {t(
+              tools?.length ? "No matching tools" : "No tools discovered yet."
+            )}
+          </p>
         )}
       </Card>
     </>
   );
-}
-
-function checkable(server: McpServer, services: MachineService[]) {
-  return (
-    services.find((service) => service.id === `mcp:${server.name}`)
-      ?.canCheck === true
-  );
-}
-
-function connectionStatus(status: string) {
-  switch (status) {
-    case "online":
-      return "Online";
-    case "unauthorized":
-      return "Unauthorized";
-    case "offline":
-      return "Offline";
-    case "no_schema":
-      return "No schema";
-    case "error":
-      return "Failed";
-    case "disabled":
-      return "Disabled";
-    default:
-      return "Not tested";
-  }
-}
-
-function machineService(value: unknown): MachineService | undefined {
-  if (
-    !value ||
-    typeof value !== "object" ||
-    Array.isArray(value) ||
-    !("id" in value) ||
-    typeof value.id !== "string" ||
-    !("canCheck" in value) ||
-    typeof value.canCheck !== "boolean"
-  )
-    return undefined;
-  const check = "check" in value ? value.check : null;
-  return {
-    id: value.id,
-    canCheck: value.canCheck,
-    check: isRecord(check) ? check : null,
-  };
-}
-
-function isRecord(value: unknown): value is Json {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
-}
-
-function machineServiceList(value: Json): MachineService[] {
-  if (!Array.isArray(value.services)) return [];
-  return value.services.flatMap((row) => {
-    const service = machineService(row);
-    return service ? [service] : [];
-  });
 }

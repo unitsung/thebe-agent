@@ -1,4 +1,5 @@
 import type { Server } from "node:http";
+import type { ThebeAgent, ThebePromptResult } from "../../agent/index.ts";
 import { normalizedPath } from "./context.ts";
 import type { createThebeHttpHandler } from "./handler.ts";
 import { isProtectedResourceMetadataPath } from "./oauth/metadata.ts";
@@ -6,16 +7,8 @@ import { httpError } from "../../agent/types.ts";
 
 // --- drain.ts ---
 
-/**
- * Quiesce then wait for `server.close` so in-flight HTTP requests can
- * finish. Callers own process.exit / force timers.
- */
-export async function drainThebeHttpServer(
-  server: Pick<Server, "close">,
-  quiesce: () => Promise<void>
-): Promise<void> {
-  await quiesce().catch(() => {});
-  await new Promise<void>((resolve, reject) => {
+function closeHttpServer(server: Pick<Server, "close">): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
     server.close((error) => {
       if (error) {
         reject(error);
@@ -24,6 +17,32 @@ export async function drainThebeHttpServer(
       resolve();
     });
   });
+}
+
+/**
+ * Quiesce then wait for `server.close` (and any auxiliary listeners such as
+ * the dedicated web or MCP gateway server) so in-flight HTTP requests can
+ * finish and bound ports release before respawn. Callers own process.exit / force timers.
+ */
+export async function drainThebeHttpServer(
+  server: Pick<Server, "close">,
+  quiesce: () => Promise<void>,
+  extraServers: ReadonlyArray<Pick<Server, "close"> | undefined> = []
+): Promise<void> {
+  await quiesce().catch(() => {});
+  const servers = [
+    server,
+    ...extraServers.filter((item): item is Pick<Server, "close"> =>
+      Boolean(item)
+    ),
+  ];
+  const results = await Promise.allSettled(servers.map(closeHttpServer));
+  const failed = results.find(
+    (result): result is PromiseRejectedResult => result.status === "rejected"
+  );
+  if (failed) {
+    throw failed.reason;
+  }
 }
 
 // --- mcp-only.ts ---
@@ -239,4 +258,17 @@ export function mcpRateLimitFromEnv(
   if (!raw) return DEFAULT_MCP_RATE_LIMIT;
   const value = Number(raw);
   return Number.isInteger(value) && value >= 0 ? value : DEFAULT_MCP_RATE_LIMIT;
+}
+
+export function acceptsListingCards(request: Request) {
+  return request.headers.get("X-Thebe-Listing-Cards") === "1";
+}
+
+export function promptListings(agent: ThebeAgent, result: ThebePromptResult) {
+  const listings = result.events.flatMap((event) =>
+    event.type === "tool_end" && !event.isError
+      ? agent.listingRefs(result.thebeSessionId, event.toolCallId)
+      : []
+  );
+  return listings.length ? { listings } : {};
 }

@@ -7,6 +7,8 @@
  * bash commands.
  */
 
+import { posix } from "node:path";
+
 export type DockerRiskLevel = "safe" | "caution" | "dangerous" | "critical";
 
 export interface DockerSecurityAssessment {
@@ -15,6 +17,37 @@ export interface DockerSecurityAssessment {
   reason: string;
   warnings: string[];
   requiresConfirmation: boolean;
+}
+
+export function normalizeDockerMountSource(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  if (!trimmed.startsWith("/")) return trimmed.replace(/\/+$/, "");
+  const normalized = posix.normalize(trimmed).replace(/\/+$/, "");
+  return normalized || "/";
+}
+
+function extractDockerMountSources(command: string): string[] {
+  const sources: string[] = [];
+  const volumeFlag = /(?:-v|--volume)(?:\s+|=)(?:"([^"]+)"|'([^']+)'|(\S+))/g;
+  for (const match of command.matchAll(volumeFlag)) {
+    const spec = match[1] ?? match[2] ?? match[3] ?? "";
+    const colon = spec.indexOf(":");
+    if (colon > 0) {
+      sources.push(normalizeDockerMountSource(spec.slice(0, colon)));
+    }
+  }
+  const mountFlag = /--mount(?:\s+|=)(?:"([^"]+)"|'([^']+)'|(\S+))/g;
+  for (const match of command.matchAll(mountFlag)) {
+    const spec = match[1] ?? match[2] ?? match[3] ?? "";
+    for (const part of spec.split(",")) {
+      const kv = /^(?:source|src)=(.+)$/.exec(part.trim());
+      if (kv?.[1]) {
+        sources.push(normalizeDockerMountSource(kv[1]));
+      }
+    }
+  }
+  return sources;
 }
 
 /**
@@ -38,13 +71,22 @@ export function inspectDockerCommandSafety(
     };
   }
 
+  const mountSources = extractDockerMountSources(trimmed);
+  const mountsSensitiveSystemPath = mountSources.some((source) =>
+    /^(\/root|\/etc)(?:\/|$)/.test(source)
+  );
+  const mountsSensitiveHostPath = mountSources.some(
+    (source) =>
+      source === "/" ||
+      /^(\/root|\/etc|\/volume\d+|\/mnt\/[a-zA-Z0-9_-]+)(?:\/|$)/.test(source)
+  );
+  const mountsHostRoot = mountSources.some((source) => source === "/");
+  const mountsDockerSocket = mountSources.some((source) =>
+    source.includes("docker.sock")
+  );
+
   // 1. Critical: Container breakout via privileged mode and host root mount
-  if (
-    /--privileged\b/.test(trimmed) &&
-    /(-v|--volume)\s+(\/|(\/root|\/etc|\/volume\d+|\/mnt\/[a-zA-Z0-9_-]+)):/.test(
-      trimmed
-    )
-  ) {
+  if (/--privileged\b/.test(trimmed) && mountsSensitiveHostPath) {
     return {
       allowed: false,
       risk: "critical",
@@ -58,7 +100,7 @@ export function inspectDockerCommandSafety(
   }
 
   // 2. Critical: Raw host root mount into container
-  if (/(-v|--volume)\s+\/:/.test(trimmed)) {
+  if (mountsHostRoot) {
     return {
       allowed: false,
       risk: "critical",
@@ -84,7 +126,7 @@ export function inspectDockerCommandSafety(
   }
 
   // 4. Dangerous: Docker socket mount inside a container
-  if (/(-v|--volume)\s+\/var\/run\/docker\.sock:/.test(trimmed)) {
+  if (mountsDockerSocket) {
     return {
       allowed: false,
       risk: "dangerous",
@@ -97,8 +139,26 @@ export function inspectDockerCommandSafety(
     };
   }
 
+  // 4b. Dangerous: Sensitive host system paths (/root, /etc) without --privileged
+  if (mountsSensitiveSystemPath) {
+    return {
+      allowed: false,
+      risk: "dangerous",
+      reason:
+        "Mounting host /root or /etc into a container exposes host credentials or configuration",
+      warnings: [
+        "High risk: sensitive host directory mount should be explicitly approved",
+      ],
+      requiresConfirmation: true,
+    };
+  }
+
   // 5. Dangerous: Mass volume pruning
-  if (/\b(docker|podman)\s+volume\s+prune\s+(-f|--force)\b/.test(trimmed)) {
+  if (
+    /\b(?:docker|podman)\s+(?:[^\n;|&]*?\s+)?(?:volume\s+prune\b(?=.*(?:-f|--force)\b)|system\s+prune\b(?=.*--volumes\b))/.test(
+      trimmed
+    )
+  ) {
     return {
       allowed: false,
       risk: "dangerous",

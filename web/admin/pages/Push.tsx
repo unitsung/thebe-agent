@@ -2,17 +2,24 @@ import { useEffect, useMemo, useState } from "react";
 import { Button, Card, Input, Modal, Table, Tag } from "@douyinfe/semi-ui-19";
 import { IconSearch } from "@douyinfe/semi-icons";
 import qrcode from "../../vendor/qrcode-generator/qrcode.mjs";
-import type { AdminAction, AdminApi, Device } from "../shared/types.ts";
-import { pathName, when } from "../shared/types.ts";
+import type {
+  AdminAction,
+  AdminApi,
+  Device,
+  PushIdentity,
+} from "../shared/types.ts";
+import { expiryDelay, pathName, when } from "../shared/types.ts";
 import { useAdminLocale } from "../shared/locale.tsx";
 
 export function Push({
   devices,
+  pushIdentity,
   apiCall,
   action,
   busy,
 }: {
-  devices: Device[];
+  devices: Device[] | null;
+  pushIdentity: PushIdentity | null;
   apiCall: AdminApi;
   action: AdminAction;
   busy: boolean;
@@ -26,16 +33,15 @@ export function Push({
 
   useEffect(() => {
     if (!invitation) return;
-    const timer = window.setTimeout(
-      () => setInvitation(null),
-      Math.max(0, Date.parse(invitation.expiresAt) - Date.now())
-    );
+    const delay = expiryDelay(invitation.expiresAt);
+    if (delay === undefined) return;
+    const timer = window.setTimeout(() => setInvitation(null), delay);
     return () => clearTimeout(timer);
   }, [invitation]);
 
   const visibleDevices = useMemo(() => {
     const normalized = search.trim().toLocaleLowerCase();
-    return devices.filter((device) =>
+    return devices?.filter((device) =>
       [
         device.alias,
         device.platform,
@@ -46,24 +52,31 @@ export function Push({
         .some((part) => part.toLocaleLowerCase().includes(normalized))
     );
   }, [devices, search]);
+  const secureOrigin = location.protocol === "https:";
+  const canPair = pushIdentity?.invitationsAvailable === true;
+  const canTest = pushIdentity?.testAvailable === true;
 
   async function pair() {
-    await action(async () => {
-      const invite = await apiCall("/v1/push/invitations", "POST", {});
-      if (
-        typeof invite.url !== "string" ||
-        typeof invite.expiresAt !== "string"
-      ) {
-        throw new Error(t("Core did not return a pairing invitation"));
-      }
-      const qr = qrcode(0, "M");
-      qr.addData(invite.url);
-      qr.make();
-      setInvitation({
-        image: qr.createDataURL(5),
-        expiresAt: invite.expiresAt,
-      });
-    }, t("Pairing QR ready"));
+    await action(
+      async () => {
+        const invite = await apiCall("/v1/push/invitations", "POST", {});
+        if (
+          typeof invite.url !== "string" ||
+          typeof invite.expiresAt !== "string"
+        ) {
+          throw new Error(t("Core did not return a pairing invitation"));
+        }
+        const qr = qrcode(0, "M");
+        qr.addData(invite.url);
+        qr.make();
+        setInvitation({
+          image: qr.createDataURL(5),
+          expiresAt: invite.expiresAt,
+        });
+      },
+      t("Pairing QR ready"),
+      false
+    );
   }
 
   const columns = [
@@ -85,7 +98,7 @@ export function Push({
       dataIndex: "relayDeviceId",
       render: (_value: unknown, device: Device) => {
         const status = device.revocation
-          ? `${t("Revocation")}: ${device.revocation}`
+          ? `${t("Revocation")}: ${t(device.revocation)}`
           : device.relayDeviceId
             ? t("Registered with Relay")
             : t("Registration pending");
@@ -115,7 +128,10 @@ export function Push({
             theme="light"
             type="primary"
             disabled={
-              !device.relayDeviceId || Boolean(device.revocation) || busy
+              !canTest ||
+              !device.relayDeviceId ||
+              Boolean(device.revocation) ||
+              busy
             }
             onClick={() =>
               void action(
@@ -174,16 +190,28 @@ export function Push({
           <Button
             type="primary"
             theme="solid"
-            loading={busy}
-            disabled={location.protocol !== "https:"}
+
+            disabled={busy || !canPair || !secureOrigin}
             onClick={() => void pair()}
           >
             {t("Create five minute pairing QR")}
           </Button>
-          {location.protocol !== "https:" && (
+          {!pushIdentity ? (
             <span className="help">
-              {t("Use the HTTPS Core address to create a pairing invitation.")}
+              {t("Push capabilities could not be loaded.")}
             </span>
+          ) : !canPair ? (
+            <span className="help">
+              {t("Pairing invitations are unavailable on this Core.")}
+            </span>
+          ) : (
+            !secureOrigin && (
+              <span className="help">
+                {t(
+                  "Use the HTTPS Core address to create a pairing invitation."
+                )}
+              </span>
+            )
           )}
         </div>
         {invitation && (
@@ -195,40 +223,50 @@ export function Push({
           </div>
         )}
       </Card>
-      <div className="toolbar">
-        <div>
-          <p>{t("Review paired devices and test Core push delivery.")}</p>
-          <span className="toolbar-count">
-            {t("Total")}: {visibleDevices.length} ·{" "}
-            {devices.filter((device) => !device.revocation).length}{" "}
-            {t("active")}
-          </span>
-        </div>
-        <Input
-          prefix={<IconSearch />}
-          showClear
-          value={search}
-          placeholder={t("Search devices")}
-          onChange={setSearch}
-          aria-label={t("Search devices")}
-        />
-      </div>
-      <div className="table-wrap">
-        <Table
-          rowKey="registrationId"
-          columns={columns}
-          dataSource={visibleDevices}
-          loading={busy}
-          pagination={{ pageSize: 10 }}
-          empty={
-            <p className="empty">
-              {devices.length
-                ? t("No matching items")
-                : t("No paired devices.")}
-            </p>
-          }
-        />
-      </div>
+      {devices === null && <p className="empty">{t("Unavailable")}</p>}
+      {devices && visibleDevices && (
+        <>
+          <div className="toolbar">
+            <div>
+              <p>{t("Review paired devices and test Core push delivery.")}</p>
+              {pushIdentity && !canTest && (
+                <p className="help">
+                  {t("Test push is unavailable on this Core.")}
+                </p>
+              )}
+              <span className="toolbar-count">
+                {t("Total")}: {visibleDevices.length} ·{" "}
+                {devices.filter((device) => !device.revocation).length}{" "}
+                {t("active")}
+              </span>
+            </div>
+            <Input
+              prefix={<IconSearch aria-hidden="true" />}
+              showClear
+              value={search}
+              placeholder={t("Search devices")}
+              onChange={setSearch}
+              aria-label={t("Search devices")}
+            />
+          </div>
+          <div className="table-wrap">
+            <Table
+              rowKey="registrationId"
+              columns={columns}
+              dataSource={visibleDevices}
+
+              pagination={{ pageSize: 10 }}
+              empty={
+                <p className="empty">
+                  {devices.length
+                    ? t("No matching items")
+                    : t("No paired devices.")}
+                </p>
+              }
+            />
+          </div>
+        </>
+      )}
     </>
   );
 }
