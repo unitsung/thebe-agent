@@ -564,8 +564,9 @@ route. Neither outcome establishes NAS health or justifies a restart.
 Core conversations use `container_list` and `download_list` with `{"view":"summary"}` for inspections.
 Core counts normal rows and shows the exceptions first, before applying the model output budget.
 Use `{"view":"full"}` to page through normal rows too. Internal Agent sessions
-default to summary for unqualified lists. Older HTTP clients without listing
-card support keep the legacy list format. An explicit download limit without
+default to summary for unqualified lists. The main Session's direct inspection
+tools also default to summary. Older HTTP clients using ordinary sessions without
+listing card support keep the legacy list format. An explicit download limit without
 a view or filter still requests the bounded list in internal sessions.
 Repeated container IDs or repeated download IDs within an engine fail inspection,
 so they cannot satisfy a recipe's minimum coverage.
@@ -583,6 +584,13 @@ the requested view. `page.offset` starts at zero and `page.count` gives the actu
 The default `limit` is 30, with a maximum of 100. If `page.hasMore` is true, pass
 `page.nextOffset` as `offset` with the same view and filters. Each page reads current data,
 ordered by exception priority and stable identity. Restart at zero if the inventory changes.
+
+Container `counts` cover all matching rows before pagination. `healthy` requires a
+running container with positive health evidence. `missing` includes stopped containers
+without a health result. `missingWhileRunning` counts only the running subset.
+Missing health has an unknown cause. An unreachable source returns an error without
+counts. An empty exceptions page can describe a nonempty, healthy inventory.
+An aria2 task without a filename has an empty model-facing name. Use its `ref` for details.
 
 `coverage.flags` can combine several facts.
 
@@ -666,12 +674,12 @@ inputs and delete those recipes or restore the matching pre-upgrade store.
 ### Native listing cards
 
 Send `X-Thebe-Listing-Cards: 1` on a Main Session message, session prompt or
-`/v1/messages` request to enable cards for that turn. The Main Session continues
-to use `subagent_ask` for read-only inspections. Its cards use the parent call ID.
+`/v1/messages` request to enable cards for that turn. Direct inspections use
+their own call ID. Expert inspections use the parent `subagent_ask` call ID.
 The default model result counts normal containers and downloads and includes
 exceptions and their references. Files report counts for the observed directory
 page. Use `view: full` only when the model needs individual rows or paths.
-Older clients retain their plain list results.
+Older clients retain plain lists in ordinary sessions.
 
 The session log SSE stream sends a `listing` event before the matching
 `tool_end`. Both replay together at the same cursor. The payload includes
@@ -807,6 +815,10 @@ Session; invalid selections return `400`. Its id cannot be overridden. The
 first message labels it `kind: main` and `thebe.main: true`; later messages and
 Core recreation keep the same identity and runtime transcript.
 
+The main Session can call `container_list` directly. A configured downloader adds
+`download_list` and `download_status`. These tools share the main Session's
+short-lived download references. The read-only `diagnostics` expert can inspect
+containers and downloads for deeper investigations using its own references.
 The main Session has no shell, file, or edit tools and does not run a Goal
 directly. Its read-only `session_search` tool browses earlier person-facing Core
 Sessions, finds messages by exact keywords, and reads a bounded message window

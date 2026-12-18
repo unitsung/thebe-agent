@@ -43,15 +43,22 @@ export const BUILTIN_SUBAGENT_PROFILES: Record<string, BuiltinSubagentProfile> =
   {
     diagnostics: {
       name: "diagnostics",
-      description: "Inspect homelab health and identify failing services.",
+      description: "Inspect container health and configured download queues.",
       systemPrompt: [
         "You are a specialized Homelab Diagnostics Subagent.",
         "Inspect container states, resource metrics, and service health.",
+        "For download errors, use download_list and verify details with download_status using a ref from your own list. Report coverage limits. Never include internal references in your report.",
         "Identify failing containers, restart loops, high resource consumers, and unhealthy services.",
         "Provide a concise diagnostic report with evidence and likely root causes.",
         RESPONSE_AND_FILE_OUTPUT_POLICY,
       ].join("\n"),
-      tools: ["container_list", "container_inspect"],
+      tools: [
+        "container_list",
+        "container_inspect",
+        "download_list",
+        "download_status",
+      ],
+      directTools: true,
       readOnly: true,
       maxTurns: 6,
     },

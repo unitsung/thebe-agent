@@ -61,6 +61,94 @@ function open(
 }
 
 describe("main Session", () => {
+  it("reads downloads directly and resolves the same conversation's ref without delegating", async () => {
+    const item = downloadItem({
+      engine: "aria2",
+      hash: "b".repeat(16),
+      name: "b".repeat(16),
+      state: "error",
+      progress: 0,
+    });
+    const downloads = {
+      service: "aria2",
+      add: vi.fn(),
+      pause: vi.fn(),
+      list: vi.fn(async () => [item]),
+      get: vi.fn(async () => item),
+    };
+    const { fake, call } = open(undefined, undefined, {
+      pipeline: { downloads },
+    });
+    const read = async (name: string, args: Record<string, string>) => {
+      fake.queueTurns([
+        { kind: "tools", calls: [{ name, args }] },
+        { kind: "text", text: "Checked" },
+      ]);
+      const reply = await call("/v1/main-session/messages", {
+        method: "POST",
+        body: JSON.stringify({ text: "Check the download" }),
+      });
+      expect(reply.status).toBe(200);
+      return fake.inboundToolResults().at(-1)!.text;
+    };
+    const list = await read("download_list", {});
+    expect(list).not.toContain(item.hash);
+    expect(list).toContain('"name":""');
+    const ref = list.match(/dl_[a-f0-9]{32}/)?.[0];
+    expect(ref).toBeDefined();
+    const detail = await read("download_status", { ref: ref! });
+    expect(detail).toContain('"phase":"error"');
+    expect(detail).toContain('"name":""');
+    expect(downloads.list).toHaveBeenCalledTimes(1);
+    expect(downloads.get.mock.calls).toEqual([[item.id]]);
+    const info = await call("/v1/main-session");
+    const state = fake.snapshot(info.body.session.runtimeSessionId);
+    expect(
+      state.tools
+        .filter((t) => t.name.startsWith("download_"))
+        .map((t) => t.name)
+    ).toEqual(["download_list", "download_status"]);
+  });
+
+  it("lets diagnostics read the configured download queue without a Ticket", async () => {
+    const downloads = {
+      service: "aria2",
+      add: vi.fn(),
+      list: vi.fn(async () => []),
+      get: vi.fn(),
+    };
+    const { fake, call } = open(undefined, undefined, {
+      pipeline: { downloads },
+    });
+    fake.queueTurns([
+      {
+        kind: "tools",
+        calls: [
+          {
+            name: "subagent_ask",
+            args: {
+              profile: "diagnostics",
+              question: "Check downloads and containers",
+            },
+          },
+        ],
+      },
+      {
+        kind: "tools",
+        calls: [{ name: "download_list", args: { view: "summary" } }],
+      },
+      { kind: "text", text: "No downloads in this window." },
+      { kind: "text", text: "Checked." },
+    ]);
+    const result = await call("/v1/main-session/messages", {
+      method: "POST",
+      body: JSON.stringify({ text: "Check downloads and containers" }),
+    });
+    expect(result.status).toBe(200);
+    expect(downloads.list).toHaveBeenCalledTimes(1);
+    expect(downloads.add).not.toHaveBeenCalled();
+  });
+
   it("separates client connection failures, HTTP errors and unknowns without assuming NAS health", async () => {
     const { app, fake, call } = open();
     const selection = { service: "jellyfin", networkMode: "remote" };
@@ -270,7 +358,7 @@ describe("main Session", () => {
       expect(exposed).not.toContain(secret);
   });
 
-  it("starts lazily and exposes only Decision and Ticket tools", async () => {
+  it("starts lazily with bounded main tools and no unconfigured download reads", async () => {
     const mcp: McpRegistry = {
       listTools: async () => [],
       listServers: async () => [],
@@ -347,6 +435,7 @@ describe("main Session", () => {
       "ticket_note",
       "ticket_control",
       "subagent_ask",
+      "container_list",
     ]);
     expect(state.toolsRequiringApproval).toEqual(
       expect.arrayContaining([
@@ -711,6 +800,7 @@ describe("main Session", () => {
       "ticket_note",
       "ticket_control",
       "subagent_ask",
+      "container_list",
     ]);
     await expect(second.app.agent.loadMessages("thebe-main")).resolves.toEqual(
       expect.arrayContaining([

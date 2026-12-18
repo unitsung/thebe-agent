@@ -10,6 +10,7 @@ import type {
   ContainerSummary,
 } from "../capabilities/containers.ts";
 import type { DownloadProvider } from "../capabilities/pipeline.ts";
+import { ProviderError } from "../capabilities/containers.ts";
 import { createThebeAgent } from "../index.ts";
 
 function container(
@@ -61,6 +62,57 @@ function conversation(options: {
 }
 
 describe("Read-only inspections in a conversation", () => {
+  it("counts status across pages without treating missing health as failure or success", async () => {
+    const call = conversation({
+      containers: [
+        container("ok", "healthy"),
+        container("bad", "unhealthy"),
+        container("boot", "starting"),
+        container("unknown"),
+        { ...container("off"), state: "exited" },
+        { ...container("stale", "healthy"), state: "exited" },
+      ],
+    });
+    const { value } = await call("container_list", { limit: 1 });
+    expect(value).toMatchObject({
+      total: 6,
+      page: { count: 1, hasMore: true },
+      counts: {
+        running: 4,
+        nonRunning: 2,
+        healthy: 1,
+        unhealthy: 1,
+        starting: 1,
+        missing: 2,
+        missingWhileRunning: 1,
+      },
+      missingHealthReason: "unknown",
+    });
+    const filtered = await call("container_list", { filter: "healthy" });
+    expect(filtered.value).toMatchObject({
+      total: 1,
+      counts: { healthy: 1, missing: 0 },
+      coverage: { checked: 6 },
+    });
+  });
+
+  it("does not report an unreachable source as empty or healthy", async () => {
+    const call = conversation({
+      containerProvider: {
+        listContainers: async () => {
+          throw new ProviderError("UNREACHABLE", "connection failed");
+        },
+        inspectContainer: vi.fn(),
+        getContainerLogs: vi.fn(),
+        getStatusSummary: vi.fn(),
+      },
+    });
+    const result = await call("container_list", {});
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("UNREACHABLE");
+    expect(result.text).not.toMatch(/checked_empty|"normal"|"counts"/);
+  });
+
   it("counts healthy containers and preserves late unhealthy and missing checks for follow-up", async () => {
     const call = conversation({
       containers: [
