@@ -2,6 +2,7 @@ import { json, readJson } from "../http-helpers.ts";
 import { quiescedWrite, type ThebeHttpContext } from "../context.ts";
 import { DeviceRevokedError, parseDeviceCategories } from "../devices.ts";
 import { QuietHoursError } from "../../../agent/notifications/quiet-hours.ts";
+import { decodeSegment } from "../parsing/parsing.ts";
 import { handleCompatibility } from "./compat.ts";
 
 /** Health, event collection, device-registration, and legacy message routes. */
@@ -38,13 +39,18 @@ export async function handleHealthEventsCompatibility(
   }
   if (request.method === "GET" && path === "/v1/push/identity") {
     const { pushIdentity } = context;
+    const invitationsAvailable =
+      pushIdentity?.signPairingChallenge &&
+      pushIdentity.invitations &&
+      URL.parse(pushIdentity.relayUrl)?.protocol === "https:";
     return json({
       ok: true,
       available: pushIdentity !== undefined,
       publicKey: pushIdentity?.publicKey ?? null,
       relayUrl: pushIdentity?.relayUrl ?? null,
       ...(pushIdentity?.signPairingChallenge ? { pairingRequired: true } : {}),
-      ...(pushIdentity?.invitations ? { invitationsAvailable: true } : {}),
+      ...(invitationsAvailable ? { invitationsAvailable: true } : {}),
+      ...(context.pushOutbox?.sendTest ? { testPushAvailable: true } : {}),
     });
   }
   if (
@@ -188,8 +194,10 @@ export async function handleHealthEventsCompatibility(
     if (blocked) return blocked;
     if (!context.pushOutbox?.sendTest)
       return json({ ok: false, error: "Device test unavailable" }, 503);
+    const decodedId = decodeSegment(parts[3], "device id");
+    if (!decodedId.ok) return decodedId.response;
     const device = (await deviceRegistry?.list())?.find(
-      (entry) => entry.registrationId === parts[3]
+      (entry) => entry.registrationId === decodedId.value
     );
     if (!device?.relayDeviceId)
       return json({ ok: false, error: "Paired device not found" }, 404);
@@ -213,9 +221,12 @@ export async function handleHealthEventsCompatibility(
     if (blocked) return blocked;
     if (!deviceRegistry)
       return json({ ok: false, error: "Device registry unavailable" }, 503);
+    const decodedId = decodeSegment(parts[3], "device id");
+    if (!decodedId.ok) return decodedId.response;
+    const deviceId = decodedId.value;
     if (request.method === "DELETE") {
       const device = await deviceRegistry.revoke(
-        parts[3] ?? "",
+        deviceId,
         !context.pushOutbox?.syncRevocations
       );
       if (!device) return json({ ok: false, error: "Device not found" }, 404);
@@ -234,7 +245,7 @@ export async function handleHealthEventsCompatibility(
     if (ticketAlerts === true && !context.pushOutbox?.sendTest) {
       return json({ ok: false, error: "Ticket push unavailable" }, 503);
     }
-    const device = await deviceRegistry.update(parts[3] ?? "", {
+    const device = await deviceRegistry.update(deviceId, {
       alias: alias?.trim(),
       ticketAlerts,
     });

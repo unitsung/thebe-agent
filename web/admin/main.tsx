@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import "@douyinfe/semi-ui-19/react19-adapter";
+import React, { useCallback, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   Banner,
@@ -6,34 +7,34 @@ import {
   Card,
   Input,
   Layout,
+  Modal,
   Nav,
   Tag,
 } from "@douyinfe/semi-ui-19";
 import {
   IconBell,
+  IconLink,
   IconHistogram,
   IconHome,
+  IconHistory,
+  IconShield,
   IconLive,
   IconSetting,
 } from "@douyinfe/semi-icons";
 import "@douyinfe/semi-ui-19/dist/css/semi.css";
 import "./admin.css";
-import { errorMessage, list, request } from "./shared/api.ts";
+import { AdminApiError, errorMessage, request } from "./shared/api.ts";
 import { Connectors } from "./pages/Connectors.tsx";
 import { Mcp } from "./pages/Mcp.tsx";
+import { Operations } from "./pages/Operations.tsx";
+import { Audit } from "./pages/Audit.tsx";
 import { Overview } from "./pages/Overview.tsx";
 import { Push } from "./pages/Push.tsx";
 import { Schedules } from "./pages/Schedules.tsx";
 import { Skills } from "./pages/Skills.tsx";
 import { AdminLocaleProvider, useAdminLocale } from "./shared/locale.tsx";
-import type {
-  AdminApi,
-  Device,
-  Json,
-  McpServer,
-  Schedule,
-  Skill,
-} from "./shared/types.ts";
+import { loadAdminStatus, type AdminStatus } from "./shared/status.ts";
+import type { AdminApi } from "./shared/types.ts";
 
 type AdminSection =
   | "Overview"
@@ -41,6 +42,8 @@ type AdminSection =
   | "Skills"
   | "MCP"
   | "App push"
+  | "Operations"
+  | "Audit"
   | "Connectors";
 const sectionKeys: AdminSection[] = [
   "Overview",
@@ -49,6 +52,8 @@ const sectionKeys: AdminSection[] = [
   "MCP",
   "App push",
   "Connectors",
+  "Operations",
+  "Audit",
 ];
 
 function App() {
@@ -58,158 +63,193 @@ function App() {
   const [connected, setConnected] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [version, setVersion] = useState<Json | null>(null);
-  const [security, setSecurity] = useState<Json | null>(null);
-  const [skills, setSkills] = useState<Skill[]>([]);
-  const [schedules, setSchedules] = useState<Schedule[]>([]);
-  const [servers, setServers] = useState<McpServer[]>([]);
-  const [tools, setTools] = useState<Json[]>([]);
-  const [devices, setDevices] = useState<Device[]>([]);
-  const [connections, setConnections] = useState<Json[]>([]);
+  const [status, setStatus] = useState<AdminStatus | null>(null);
   const [section, setSection] = useState<AdminSection>("Overview");
+  const [restartMode, setRestartMode] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const actionLock = useRef(false);
   const generation = useRef(0);
+  const refreshSequence = useRef(0);
+  const [signingIn, setSigningIn] = useState(false);
+  const loginLock = useRef(false);
+  const [warning, setWarning] = useState("");
+  const session = generation.current;
+  const maintenance = t("Maintenance mode. Writes are paused.");
+  const expired = t("Session expired. Sign in again.");
+  const resetSession = useCallback((message = "") => {
+    generation.current++;
+    actionLock.current = false;
+    Modal.destroyAll();
+    setRestartMode(null);
+    setToken("");
+    setDraft("");
+    setConnected(false);
+    setStatus(null);
+    setBusy(false);
+    setRefreshing(false);
+    setLastUpdated(null);
+    setSection("Overview");
+    setError(message);
+    setNotice("");
+    setWarning("");
+  }, []);
   const apiCall: AdminApi = useCallback(
-    (path, method, body) => request(token, path, method, body),
-    [token]
+    async (path, method, body) => {
+      try {
+        const result = await request(token, path, method, body);
+        if (
+          session === generation.current &&
+          (path === "/v1/system/quiesce" || path === "/v1/system/unquiesce")
+        ) {
+          const quiesced = path === "/v1/system/quiesce";
+          setStatus(
+            (previous) =>
+              previous && {
+                ...previous,
+                version: { ...previous.version, quiesced },
+              }
+          );
+        }
+        if (session === generation.current && path === "/v1/system/restart")
+          setRestartMode(result.mode === "exit" ? "exit" : "respawn");
+        return result;
+      } catch (reason) {
+        if (session === generation.current && reason instanceof AdminApiError) {
+          if (reason.status === 401) resetSession(expired);
+          if (reason.maintenance) {
+            setStatus(
+              (previous) =>
+                previous && {
+                  ...previous,
+                  version: { ...previous.version, quiesced: true },
+                }
+            );
+            throw new AdminApiError(reason.status, maintenance, reason.code);
+          }
+        }
+        throw reason;
+      }
+    },
+    [token, session, resetSession, maintenance, expired]
   );
 
-  async function refresh() {
-    const requestedGeneration = generation.current;
-    setRefreshing(true);
-    try {
-      const [
-        health,
-        status,
-        securityData,
-        skillData,
-        scheduleData,
-        serverData,
-        toolData,
-        deviceData,
-        oauthData,
-      ] = await Promise.all([
-        apiCall("/v1/health"),
-        apiCall("/v1/system/status"),
-        apiCall("/v1/settings/security").catch(() => null),
-        apiCall("/v1/skills").catch(() => null),
-        apiCall("/v1/schedules").catch(() => null),
-        apiCall("/v1/extensions/mcp/servers").catch(() => null),
-        apiCall("/v1/extensions/mcp/tools").catch(() => null),
-        apiCall("/v1/push/devices").catch(() => null),
-        apiCall("/v1/oauth/connections").catch(() => null),
-      ]);
-      if (requestedGeneration !== generation.current) return;
-      setVersion({ ...health, ...status });
-      if (securityData) setSecurity(securityData);
-      if (skillData) setSkills(list<Skill>(skillData, "skills"));
-      if (scheduleData) setSchedules(list<Schedule>(scheduleData, "schedules"));
-      if (serverData) setServers(list<McpServer>(serverData, "servers"));
-      if (toolData) setTools(list<Json>(toolData, "tools"));
-      if (deviceData) setDevices(list<Device>(deviceData, "devices"));
-      if (oauthData) setConnections(list<Json>(oauthData, "connections"));
-      setLastUpdated(new Date());
-      setError("");
-    } finally {
-      if (requestedGeneration === generation.current) setRefreshing(false);
-    }
+  function clearMessages() {
+    setError("");
+    setNotice("");
+    setWarning("");
   }
-
-  useEffect(() => {
-    if (!connected) return;
-    const effectGeneration = generation.current;
-    void refresh().catch((reason: unknown) => {
-      if (generation.current !== effectGeneration) return;
-      setConnected(false);
-      setError(errorMessage(reason));
-    });
-  }, [connected]);
-
+  function navigate(next: AdminSection) {
+    clearMessages();
+    setSection(next);
+  }
   async function login(event: React.FormEvent) {
     event.preventDefault();
-    setError("");
+    const value = draft.trim();
+    if (!value || loginLock.current) return;
+    loginLock.current = true;
+    setSigningIn(true);
+    clearMessages();
     try {
-      await request(draft.trim(), "/v1/health");
-      setToken(draft.trim());
-      setConnected(true);
+      const snapshot = await loadAdminStatus((path, method, body) =>
+        request(value, path, method, body)
+      );
+      setToken(value);
       setDraft("");
+      setStatus(snapshot);
+      setLastUpdated(new Date());
+      setConnected(true);
     } catch (reason) {
-      setError(errorMessage(reason));
+      resetSession(errorMessage(reason));
+    } finally {
+      loginLock.current = false;
+      setSigningIn(false);
     }
   }
-
+  async function refresh(afterWrite = false) {
+    const sequence = ++refreshSequence.current;
+    const current = () =>
+      session === generation.current && sequence === refreshSequence.current;
+    const saved = t("Saved, but some data could not be refreshed.");
+    setRefreshing(true);
+    try {
+      const snapshot = await loadAdminStatus(apiCall);
+      if (!current()) return false;
+      setRestartMode(null);
+      setStatus(snapshot);
+      setLastUpdated(new Date());
+      if (afterWrite && snapshot.errors.length) {
+        setWarning(saved);
+        return false;
+      }
+      return true;
+    } catch (reason) {
+      if (current()) {
+        if (afterWrite) setWarning(saved + " " + errorMessage(reason));
+        else setError(errorMessage(reason));
+      }
+      return false;
+    } finally {
+      if (current()) setRefreshing(false);
+    }
+  }
   async function action(
     run: () => Promise<unknown>,
     success: string,
     refreshAfter = true
   ): Promise<boolean> {
-    if (actionLock.current) return false;
+    if (actionLock.current || session !== generation.current) return false;
     actionLock.current = true;
     const actionGeneration = generation.current;
+    const current = () => actionGeneration === generation.current;
     setBusy(true);
-    setError("");
-    setNotice("");
+    clearMessages();
     try {
       await run();
-      if (generation.current !== actionGeneration) return false;
-      setNotice(success);
-      if (refreshAfter) await refresh();
-      return true;
+      if (!current()) return false;
+      const refreshed = !refreshAfter || (await refresh(true));
+      if (current() && refreshed) setNotice(success);
+      return current();
     } catch (reason) {
-      if (generation.current === actionGeneration)
-        setError(errorMessage(reason));
+      if (current()) setError(errorMessage(reason));
       return false;
     } finally {
-      actionLock.current = false;
-      setBusy(false);
+      if (current()) {
+        actionLock.current = false;
+        setBusy(false);
+      }
     }
   }
-
-  function logout() {
-    generation.current += 1;
-    setToken("");
-    setConnected(false);
-    setVersion(null);
-    setSecurity(null);
-    setSkills([]);
-    setSchedules([]);
-    setServers([]);
-    setTools([]);
-    setDevices([]);
-    setConnections([]);
-    setLastUpdated(null);
-    setError("");
-    setNotice("");
-  }
-
-  async function manualRefresh() {
-    const refreshGeneration = generation.current;
-    setError("");
-    try {
-      await refresh();
-    } catch (reason) {
-      if (generation.current === refreshGeneration)
-        setError(errorMessage(reason));
-    }
-  }
-
+  const languageSwitch = (
+    <Button
+      theme="borderless"
+      className="language-switch"
+      aria-label={t("Switch language")}
+      htmlType="button"
+      onClick={() => setLanguage(language === "zh-CN" ? "en-US" : "zh-CN")}
+    >
+      {language === "zh-CN" ? "EN" : "中文"}
+    </Button>
+  );
   const navItems = [
     { itemKey: "Overview", text: t("Overview"), icon: <IconHome /> },
+    { itemKey: "Operations", text: t("Operations"), icon: <IconShield /> },
+    { itemKey: "Audit", text: t("Audit"), icon: <IconHistory /> },
     { itemKey: "Schedules", text: t("Schedules"), icon: <IconHistogram /> },
     { itemKey: "Skills", text: t("Skills"), icon: <IconLive /> },
     { itemKey: "MCP", text: t("MCP"), icon: <IconSetting /> },
     { itemKey: "App push", text: t("App push"), icon: <IconBell /> },
-    { itemKey: "Connectors", text: t("Connectors"), icon: <IconSetting /> },
+    { itemKey: "Connectors", text: t("Connectors"), icon: <IconLink /> },
   ];
 
   if (!connected) {
     return (
       <main className="login-shell">
         <section className="login-brand">
-          <div className="brand-mark">T</div>
+          <div aria-hidden="true" className="brand-mark">
+            T
+          </div>
           <p className="login-kicker">THEBE AGENT</p>
           <h1>{t("Core administration")}</h1>
           <p>{t("Core status and essential operations")}</p>
@@ -218,6 +258,18 @@ function App() {
         </section>
         <Card className="login-card">
           <form onSubmit={(event) => void login(event)}>
+            {languageSwitch}
+            {location.protocol === "http:" &&
+              !["localhost", "127.0.0.1", "[::1]"].includes(
+                location.hostname
+              ) && (
+                <Banner
+                  type="warning"
+                  description={t(
+                    "HTTP sends your token without encryption. Use HTTPS on shared networks."
+                  )}
+                />
+              )}
             <div className="login-heading">
               <h2>{t("Administration")}</h2>
               <p>
@@ -242,6 +294,8 @@ function App() {
               type="primary"
               theme="solid"
               htmlType="submit"
+              loading={signingIn}
+              disabled={signingIn || !draft.trim()}
               block
             >
               {t("Sign in")}
@@ -268,11 +322,15 @@ function App() {
           selectedKeys={[section]}
           onSelect={({ itemKey }) => {
             const next = sectionKeys.find((key) => key === itemKey);
-            if (next) setSection(next);
+            if (next) navigate(next);
           }}
           items={navItems}
           header={{
-            logo: <span className="brand-mark brand-mark-small">T</span>,
+            logo: (
+              <span aria-hidden="true" className="brand-mark brand-mark-small">
+                T
+              </span>
+            ),
             text: (
               <span className="nav-brand">
                 Thebe <b>Agent</b>
@@ -284,7 +342,7 @@ function App() {
           }}
         />
         <div className="sider-caption">
-          <span className="sider-caption-dot" />
+          <span aria-hidden="true" className="sider-caption-dot" />
           {t("Core administration only")}
         </div>
       </Layout.Sider>
@@ -292,7 +350,9 @@ function App() {
         <Layout.Header className="topbar">
           <div className="topbar-context">
             <span className="topbar-overline">THEBE AGENT</span>
-            <span className="topbar-divider">/</span>
+            <span aria-hidden="true" className="topbar-divider">
+              /
+            </span>
             <span>{t(section)}</span>
           </div>
           <div className="topbar-actions">
@@ -302,27 +362,34 @@ function App() {
                 ? lastUpdated.toLocaleTimeString(language)
                 : t("Not refreshed yet")}
             </span>
-            <Tag color="green" size="small" className="connection-tag">
-              <span className="status-dot" /> {t("Connected")}
-            </Tag>
-            <Button
-              theme="borderless"
-              className="language-switch"
-              onClick={() =>
-                setLanguage(language === "zh-CN" ? "en-US" : "zh-CN")
-              }
+            <Tag
+              color={restartMode ? "orange" : "green"}
+              size="small"
+              className="connection-tag"
             >
-              {language === "zh-CN" ? "EN" : "中文"}
-            </Button>
+              <span
+                className={restartMode ? "status-dot paused" : "status-dot"}
+              />{" "}
+              {t(restartMode ? "Restarting" : "Connected")}
+            </Tag>
+            {languageSwitch}
             <Button
               theme="light"
               type="tertiary"
               loading={refreshing}
-              onClick={() => void manualRefresh()}
+              disabled={busy}
+              onClick={() => {
+                clearMessages();
+                void refresh();
+              }}
             >
               {t("Refresh")}
             </Button>
-            <Button theme="borderless" type="tertiary" onClick={logout}>
+            <Button
+              theme="borderless"
+              type="tertiary"
+              onClick={() => resetSession()}
+            >
               {t("Sign out")}
             </Button>
           </div>
@@ -343,6 +410,31 @@ function App() {
               </p>
             </div>
           </div>
+          {restartMode && (
+            <Banner
+              type="warning"
+              description={t(
+                restartMode === "exit"
+                  ? "Waiting for the host to restart Core. Refresh to reconnect."
+                  : "Core is restarting. Refresh to reconnect."
+              )}
+            />
+          )}
+          {status?.version.quiesced === true && (
+            <Banner
+              type="warning"
+              className="page-banner"
+              description={maintenance}
+            />
+          )}
+          {warning && (
+            <Banner
+              type="warning"
+              className="page-banner"
+              description={[warning, ...(status?.errors ?? [])].join(" ")}
+              onClose={() => setWarning("")}
+            />
+          )}
           {error && (
             <Banner
               className="page-banner"
@@ -363,64 +455,102 @@ function App() {
               onClose={() => setNotice("")}
             />
           )}
-          {section === "Overview" && (
+          {!warning && status && status.errors.length > 0 && (
+            <Banner
+              className="page-banner"
+              fullMode={false}
+              type="warning"
+              title={t("Some Core data could not be loaded")}
+              description={
+                <ul>
+                  {status.errors.map((message) => (
+                    <li key={message}>{message}</li>
+                  ))}
+                </ul>
+              }
+            />
+          )}
+          {!status && refreshing && <p>{t("Loading…")}</p>}
+          {section === "Operations" && (
+            <Operations
+              key={lastUpdated?.getTime()}
+              apiCall={apiCall}
+              busy={busy || refreshing}
+              action={action}
+              quiesced={status?.version.quiesced === true}
+            />
+          )}
+          {section === "Audit" && (
+            <Audit key={lastUpdated?.getTime()} apiCall={apiCall} />
+          )}
+          {section === "Overview" && status && (
             <Overview
-              version={version}
-              security={security}
+              restarting={!!restartMode}
+              version={status.version}
+              security={status.security}
               busy={busy}
               apiCall={apiCall}
               action={action}
               counts={{
-                schedules: schedules.filter((schedule) => schedule.enabled)
+                schedules: status.schedules?.filter(
+                  (schedule) => schedule.enabled
+                ).length,
+                skills: status.skills?.filter((skill) => skill.enabled).length,
+                servers: status.servers?.filter((server) => !server.disabled)
                   .length,
-                skills: skills.filter((skill) => skill.enabled).length,
-                servers: servers.filter((server) => !server.disabled).length,
-                devices: devices.filter((device) => !device.revocation).length,
+                devices: status.devices?.filter((device) => !device.revocation)
+                  .length,
               }}
-              onNavigate={setSection}
+              onNavigate={navigate}
             />
           )}
-          {section === "Schedules" && (
+          {section === "Schedules" && status?.schedules && (
             <Schedules
-              schedules={schedules}
+              schedules={status.schedules}
               apiCall={apiCall}
               action={action}
               busy={busy}
             />
           )}
-          {section === "Skills" && (
+          {section === "Skills" && status?.skills && (
             <Skills
-              skills={skills}
+              skills={status.skills}
               apiCall={apiCall}
               action={action}
               busy={busy}
             />
           )}
-          {section === "MCP" && (
+          {section === "MCP" && status?.servers && (
             <Mcp
-              servers={servers}
-              tools={tools}
+              servers={status.servers}
+              machineServices={status.machineServices}
               apiCall={apiCall}
               action={action}
               busy={busy}
             />
           )}
-          {section === "App push" && (
+          {status &&
+            ((section === "Schedules" && status.schedules === null) ||
+              (section === "Skills" && status.skills === null) ||
+              (section === "MCP" && status.servers === null)) && (
+              <p>{t("Unavailable")}</p>
+            )}
+          {section === "App push" && status && (
             <Push
-              devices={devices}
+              devices={status.devices}
+              pushIdentity={status.pushIdentity}
               apiCall={apiCall}
               action={action}
               busy={busy}
             />
           )}
-          {section === "Connectors" && (
+          {section === "Connectors" && status && (
             <Connectors
-              enabled={security?.oauthEnabled === true}
-              connections={connections}
+              enabled={status.oauthEnabled}
+              connections={status.connections}
               apiCall={apiCall}
               action={action}
               busy={busy}
-              setError={setError}
             />
           )}
           <Layout.Footer className="admin-footer">
@@ -431,7 +561,9 @@ function App() {
             </span>
             <span>
               THEBE AGENT ·{" "}
-              {version?.version ? String(version.version) : "Core"}
+              {status?.version.version
+                ? String(status.version.version)
+                : "Core"}
             </span>
           </Layout.Footer>
         </Layout.Content>
@@ -448,4 +580,24 @@ function Root() {
   );
 }
 
-createRoot(document.getElementById("root")!).render(<Root />);
+class ErrorBoundary extends React.Component<React.PropsWithChildren> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    return this.state.failed ? (
+      <main role="alert">
+        <p>无法加载管理台 / Administration unavailable</p>
+        <button onClick={() => location.reload()}>重新加载 / Reload</button>
+      </main>
+    ) : (
+      this.props.children
+    );
+  }
+}
+createRoot(document.getElementById("root")!).render(
+  <ErrorBoundary>
+    <Root />
+  </ErrorBoundary>
+);

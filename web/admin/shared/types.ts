@@ -1,4 +1,8 @@
 import type { GoalSchedule } from "../../../src/agent/schedules/types.ts";
+import type {
+  HomelabCapability,
+  McpServerInfo,
+} from "../../../src/agent/extensions/mcp.ts";
 
 export type Json = Record<string, unknown>;
 export type Skill = {
@@ -9,14 +13,11 @@ export type Skill = {
   enabled: boolean;
 };
 export type Schedule = GoalSchedule;
-export type McpServer = {
-  name: string;
-  command?: string;
-  url?: string;
-  status?: string;
-  disabled?: boolean;
-  configSource?: string;
-};
+export type McpTool = Pick<
+  HomelabCapability,
+  "id" | "name" | "description" | "serverName" | "permission"
+>;
+export type McpServer = McpServerInfo;
 export type MachineService = {
   id: string;
   canCheck: boolean;
@@ -29,6 +30,19 @@ export type Device = {
   categories: string[];
   relayDeviceId?: string;
   revocation?: string;
+};
+export interface OAuthConnection {
+  id: string;
+  clientId: string;
+  clientName: string;
+  scopes: string[];
+  createdAt: string;
+  expiresAt?: string;
+  refreshToken: boolean;
+}
+export type PushIdentity = {
+  invitationsAvailable: boolean;
+  testAvailable: boolean;
 };
 export type AdminApi = (
   path: string,
@@ -43,4 +57,37 @@ export type AdminAction = (
 
 export const pathName = (name: string) => encodeURIComponent(name);
 export const when = (value?: string, language = "zh-CN") =>
-  value ? new Date(value).toLocaleString(language) : "—";
+  value && Number.isFinite(Date.parse(value))
+    ? new Date(value).toLocaleString(language)
+    : "—";
+
+export function expiryDelay(expiresAt: string, now = Date.now()) {
+  const expiresMs = Date.parse(expiresAt);
+  return Number.isFinite(expiresMs) ? Math.max(0, expiresMs - now) : undefined;
+}
+export function healthWarnings(
+  health: Json | null,
+  security: Json | null,
+  t: (value: string) => string
+) {
+  const warnings: string[] = [];
+  const isolation = security?.isolation as Json | undefined;
+  if (Array.isArray(isolation?.warnings))
+    warnings.push(
+      ...isolation.warnings.filter((v): v is string => typeof v === "string")
+    );
+  if (Array.isArray(health?.sources))
+    for (const source of health.sources) {
+      if (source?.state === "failing" || source?.consecutiveFailures > 0)
+        warnings.push(
+          String(source.id) + " · " + String(source.lastError || t("Failed"))
+        );
+    }
+  const push = health?.push as Json | undefined;
+  if (
+    typeof push?.consecutiveFailures === "number" &&
+    push.consecutiveFailures > 0
+  )
+    warnings.push(t("Push failures") + " · " + push.consecutiveFailures);
+  return warnings;
+}

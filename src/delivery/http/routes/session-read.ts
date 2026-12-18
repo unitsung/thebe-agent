@@ -35,6 +35,22 @@ export async function handleSessionRead(
   if (method === "GET" && parts.length === 3) {
     return json(await agent.getSession(id));
   }
+  if (
+    method === "GET" &&
+    action === "listings" &&
+    extra &&
+    parts.length === 5
+  ) {
+    const offset = url.searchParams.get("offset") ?? "0";
+    if (!/^\d+$/.test(offset))
+      return json(
+        { ok: false, error: "Invalid listing offset", code: "invalid_offset" },
+        400
+      );
+    return json(agent.readListing(id, extra, Number(offset)), 200, {
+      "cache-control": "no-store",
+    });
+  }
   if (method === "GET" && action === "message" && !extra) {
     return readMessages(agent, id, url);
   }
@@ -123,7 +139,12 @@ async function readMessages(
   id: string,
   url: URL
 ): Promise<Response> {
-  const messages = await agent.loadMessages(id);
+  const messages = (await agent.loadMessages(id)).map((message) => {
+    if (message.role !== "tool" || !message.toolCallId || message.isError)
+      return message;
+    const listings = agent.listingRefs(id, message.toolCallId);
+    return listings.length ? { ...message, listings } : message;
+  });
   const limitResult = parseLimit(url.searchParams.get("limit"));
   if (!limitResult.ok) {
     return json({ error: limitResult.error }, 400);
@@ -164,11 +185,12 @@ async function exportSession(
   format: string | null
 ): Promise<Response> {
   const exported = await agent.exportSession(id);
+  const safeId = id.replace(/[^a-zA-Z0-9._-]+/g, "_") || "export";
   if (format === "jsonl") {
     return new Response(exported.jsonl, {
       headers: {
         "content-type": "application/x-ndjson",
-        "content-disposition": `attachment; filename="session-${id}.jsonl"`,
+        "content-disposition": `attachment; filename="session-${safeId}.jsonl"`,
         "x-content-type-options": "nosniff",
       },
     });
@@ -177,7 +199,7 @@ async function exportSession(
     return new Response(exported.html, {
       headers: {
         "content-type": "text/html",
-        "content-disposition": `attachment; filename="session-${id}.html"`,
+        "content-disposition": `attachment; filename="session-${safeId}.html"`,
         "x-content-type-options": "nosniff",
         "content-security-policy":
           "default-src 'none'; style-src 'unsafe-inline'",

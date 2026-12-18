@@ -45,6 +45,10 @@ staged JS/TS), then `tsc`, `oxlint` and the tests affected by the change. A `com
 
 ## Pull requests
 
+Maintainers can push tested, signed-off commits directly to `dev`. CI runs on
+each push. Follow the pull request workflow below for contributions and for
+changes entering `main`.
+
 1. Fork the repository and branch from `dev`.
 2. Make the smallest coherent change, keeping the Agent interface thin and
    variable behavior behind a clear seam.

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { wrapCustomTools } from "./wrapped-tool.ts";
+import { parseCapabilityResult } from "../capabilities/misc.ts";
 import { createPolicyEngine } from "../security/policy/policy-engine.ts";
 import type { CustomToolDefinition } from "../runtime/index.ts";
 
@@ -20,6 +21,97 @@ function tool(
 }
 
 describe("wrapped custom tools", () => {
+  it("reports and audits a redacted failure even if the provider throws before returning a promise", async () => {
+    const events: { result: string; redactionFired: boolean }[] = [];
+    const [read] = wrapCustomTools(
+      [
+        tool("read_rows", () => {
+          throw new Error("failed: token=first,secretTail");
+        }),
+      ],
+      {
+        policy: policyFor("read_rows"),
+        audit: { append: async (row: never) => void events.push(row) } as never,
+      }
+    );
+    const result = await read!.execute("1", {});
+    expect(result).toMatchObject({
+      isError: true,
+      content: [{ text: expect.stringContaining("token=***REDACTED***") }],
+    });
+    expect(JSON.stringify(result)).not.toContain("secretTail");
+    expect(events).toMatchObject([{ result: "error", redactionFired: true }]);
+  });
+
+  it("returns a JSON omission marker when even a single redacted record cannot fit", async () => {
+    const [read] = wrapCustomTools(
+      [
+        tool("read_rows", async () => ({
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({ notes: "long".repeat(1000), apiKey: 123 }),
+            },
+          ],
+        })),
+      ],
+      { policy: policyFor("read_rows"), modelResultLimit: 100 }
+    );
+    const result = await read!.execute("1", {});
+    expect(parseCapabilityResult(result.content[0]!.text)).toMatchObject({
+      truncated: true,
+    });
+  });
+
+  it("redacts structured details before returning to either runtime and records the redaction", async () => {
+    const auditRows: { redactionFired: boolean; summary?: string }[] = [];
+    const details = {
+      rows: [
+        {
+          bypass: false,
+          idempotencyKey: "write-7",
+          accessToken: { nested: ["detailsTail"] },
+          note: "Authorization: Bearer detailsTail==\r\nCookie: session=test; token2=detailsTail\nOK",
+        },
+      ],
+    };
+    const [write] = wrapCustomTools(
+      [
+        tool("service_write", async () => ({
+          content: [{ type: "text", text: "done" }],
+          details,
+        })),
+      ],
+      {
+        policy: policyFor("service_write"),
+        audit: {
+          append: async (row: never) => void auditRows.push(row),
+        } as never,
+        summarizeCall: () => true,
+      }
+    );
+    const result = await write!.execute("1", {
+      password: "one argTail",
+      client_secret: ["argTail"],
+    });
+    expect(result.details).toMatchObject({
+      rows: [
+        {
+          bypass: false,
+          idempotencyKey: "write-7",
+          accessToken: "***REDACTED***",
+          note: "Authorization: ***REDACTED***\r\nCookie: ***REDACTED***\nOK",
+        },
+      ],
+    });
+    expect(JSON.stringify(result)).not.toContain("detailsTail");
+    expect(auditRows[0]?.redactionFired).toBe(true);
+    expect(JSON.parse(auditRows[0]!.summary!)).toEqual({
+      password: "***REDACTED***",
+      client_secret: "***REDACTED***",
+    });
+  });
+
   it("aborts a tool that outlives the watchdog and reports the timeout once", async () => {
     let sawAbort = false;
     let finished = false;
@@ -108,7 +200,11 @@ describe("wrapped custom tools", () => {
   });
 
   it("says in the audit record what a call that changes something was, redacted, and not for a read", async () => {
-    const appended: Array<{ method: string; summary?: string }> = [];
+    const appended: Array<{
+      method: string;
+      summary?: string;
+      redactionFired: boolean;
+    }> = [];
     const audit = {
       append: async (row: never) => void appended.push(row),
     } as never;
@@ -134,6 +230,7 @@ describe("wrapped custom tools", () => {
     await read!.execute("2", args, new AbortController().signal);
     expect(appended[0]!.summary).toContain("/containers/emby/restart");
     expect(appended[0]!.summary).not.toContain("abcdefghijklmnop");
+    expect(appended[0]!.redactionFired).toBe(true);
     expect(appended[1]!.summary).toBeUndefined();
   });
 });

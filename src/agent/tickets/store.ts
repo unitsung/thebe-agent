@@ -168,6 +168,7 @@ export function createTicketStore(options: {
   dir?: string;
   maxItems?: number;
   fanoutDispositions?: TriggerFanoutDispositionStore;
+  isActive?: (ticket: Ticket) => Promise<boolean> | boolean;
 }): TicketStore {
   const maxItems = options.maxItems ?? DEFAULT_TICKET_RETENTION;
   const fanoutDispositions =
@@ -247,14 +248,25 @@ export function createTicketStore(options: {
     await rename(temp, target);
   }
 
+  async function isProtected(ticket: Ticket): Promise<boolean> {
+    const latest = ticket.assignments.at(-1);
+    if (latest && latest.state !== "ended") return true;
+    if (await options.isActive?.(ticket)) return true;
+    return false;
+  }
+
   async function prune(): Promise<void> {
     if (memory.size <= maxItems) return;
     const ordered = newestFirst([...memory.values()]).reverse();
-    for (const old of ordered.slice(0, memory.size - maxItems)) {
+    let excess = memory.size - maxItems;
+    for (const old of ordered) {
+      if (excess <= 0) break;
+      if (await isProtected(old)) continue;
       memory.delete(old.id);
       if (options.dir) {
         await unlink(join(options.dir, `${old.id}.json`)).catch(() => {});
       }
+      excess -= 1;
     }
   }
 
@@ -448,8 +460,8 @@ export function createTicketStore(options: {
           },
           createdAt: input.at,
         };
-        memory.set(id, ticket);
         await persist(ticket);
+        memory.set(id, ticket);
         await prune();
         return ticket;
       });
@@ -485,8 +497,8 @@ export function createTicketStore(options: {
           },
           createdAt: input.at,
         };
-        memory.set(id, ticket);
         await persist(ticket);
+        memory.set(id, ticket);
         await prune();
         return ticket;
       });
@@ -518,8 +530,8 @@ export function createTicketStore(options: {
           },
           createdAt: input.at,
         };
-        memory.set(id, ticket);
         await persist(ticket);
+        memory.set(id, ticket);
         await prune();
         return ticket;
       });
@@ -649,31 +661,32 @@ export function createTicketStore(options: {
             options.triggers.map((trigger) => [trigger.id, trigger])
           ).values(),
         ];
-        const existing = new Set(target.inputs.map((input) => input.triggerId));
+        const next = structuredClone(target);
+        const existing = new Set(next.inputs.map((input) => input.triggerId));
         const addedTriggerIds: string[] = [];
         let ticketChanged = false;
         for (const trigger of triggers) {
-          const nextChannels = mergeChannels(target.channels ?? [], [
+          const nextChannels = mergeChannels(next.channels ?? [], [
             trigger.channel,
           ]);
-          if (nextChannels.length !== (target.channels ?? []).length) {
-            target.channels = nextChannels;
+          if (nextChannels.length !== (next.channels ?? []).length) {
+            next.channels = nextChannels;
             ticketChanged = true;
           }
           for (const thread of trigger.threads) {
             if (
-              target.subscriptions.some(
+              next.subscriptions.some(
                 (subscription) =>
                   normalizeThread(subscription) === normalizeThread(thread)
               )
             ) {
               continue;
             }
-            target.subscriptions.push(thread);
+            next.subscriptions.push(thread);
             ticketChanged = true;
           }
         }
-        let seq = target.inputs.reduce(
+        let seq = next.inputs.reduce(
           (highest, item) => Math.max(highest, item.seq),
           0
         );
@@ -700,20 +713,26 @@ export function createTicketStore(options: {
             ...(options.note ? { note: options.note } : {}),
             ...(trigger.payload ? { payload: trigger.payload } : {}),
           };
-          target.inputs.push(input);
+          next.inputs.push(input);
           existing.add(trigger.id);
           addedTriggerIds.push(trigger.id);
         }
-        if (target.inputs.length > MAX_INPUTS_PER_TICKET) {
-          target.inputs.splice(0, target.inputs.length - MAX_INPUTS_PER_TICKET);
+        if (next.inputs.length > MAX_INPUTS_PER_TICKET) {
+          next.inputs.splice(0, next.inputs.length - MAX_INPUTS_PER_TICKET);
         }
         if (addedTriggerIds.length > 0 || ticketChanged) {
-          await persist(target);
+          await persist(next);
+          memory.set(next.id, next);
+          return {
+            ticket: next,
+            addedTriggerIds,
+            reused: addedTriggerIds.length === 0,
+          };
         }
         return {
           ticket: target,
           addedTriggerIds,
-          reused: addedTriggerIds.length === 0,
+          reused: true,
         };
       });
     },
@@ -723,13 +742,14 @@ export function createTicketStore(options: {
         const normalized = normalizeThread(thread);
         const removedFrom: string[] = [];
         for (const ticket of memory.values()) {
-          const before = ticket.subscriptions.length;
-          ticket.subscriptions = ticket.subscriptions.filter(
+          const filtered = ticket.subscriptions.filter(
             (subscription) => normalizeThread(subscription) !== normalized
           );
-          if (ticket.subscriptions.length === before) continue;
-          removedFrom.push(ticket.id);
-          await persist(ticket);
+          if (filtered.length === ticket.subscriptions.length) continue;
+          const next = { ...ticket, subscriptions: filtered };
+          await persist(next);
+          memory.set(next.id, next);
+          removedFrom.push(next.id);
         }
         return removedFrom;
       });

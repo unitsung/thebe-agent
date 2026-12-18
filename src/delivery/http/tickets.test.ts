@@ -616,6 +616,7 @@ describe("tickets", () => {
         new Request(`http://127.0.0.1:8787${path}/log?follow=true`)
       );
       expect(stream.headers.get("content-type")).toBe("text/event-stream");
+      expect(stream.headers.get("x-accel-buffering")).toBe("no");
       expect(await stream.text()).toContain("event: ticket_completed");
     } finally {
       await second.app.agent.quiesce();

@@ -1,9 +1,11 @@
-import { Button, Card, Modal, Tag } from "@douyinfe/semi-ui-19";
+import { healthWarnings } from "../shared/types.ts";
+import { Banner, Button, Card, Modal, Tag } from "@douyinfe/semi-ui-19";
 import type { AdminAction, AdminApi, Json } from "../shared/types.ts";
 import { useAdminLocale } from "../shared/locale.tsx";
 
 export function Overview({
   version,
+  restarting,
   security,
   busy,
   apiCall,
@@ -12,15 +14,16 @@ export function Overview({
   onNavigate,
 }: {
   version: Json | null;
+  restarting: boolean;
   security: Json | null;
   busy: boolean;
   apiCall: AdminApi;
   action: AdminAction;
   counts: {
-    schedules: number;
-    skills: number;
-    servers: number;
-    devices: number;
+    schedules: number | undefined;
+    skills: number | undefined;
+    servers: number | undefined;
+    devices: number | undefined;
   };
   onNavigate: (section: "Schedules" | "Skills" | "MCP" | "App push") => void;
 }) {
@@ -30,6 +33,29 @@ export function Overview({
     Array.isArray(version.capabilities) &&
     version.capabilities.includes("mcp-oauth")
   );
+  const warnings = healthWarnings(version, security, t);
+  const paused = version?.quiesced === true;
+  const toggleMaintenance = () => {
+    const title = t(paused ? "End maintenance" : "Start maintenance");
+    Modal.confirm({
+      title,
+      content: t(
+        paused ? "Resume Core writes?" : "Pause Core writes before maintenance?"
+      ),
+      okText: title,
+      cancelText: t("Cancel"),
+      onOk: () =>
+        action(
+          () =>
+            apiCall(
+              paused ? "/v1/system/unquiesce" : "/v1/system/quiesce",
+              "POST",
+              {}
+            ),
+          t(paused ? "Writes resumed." : "Maintenance started.")
+        ),
+    });
+  };
   const restart = () => {
     Modal.confirm({
       title: t("Restart Core"),
@@ -38,11 +64,7 @@ export function Overview({
       cancelText: t("Cancel"),
       okType: "danger",
       onOk: () =>
-        action(
-          () => apiCall("/v1/system/restart", "POST", {}),
-          t("Graceful restart accepted; Core is draining active requests."),
-          false
-        ),
+        action(() => apiCall("/v1/system/restart", "POST", {}), "", false),
     });
   };
 
@@ -54,9 +76,9 @@ export function Overview({
     },
     { label: t("Enabled skills"), value: counts.skills, note: t("Enabled") },
     {
-      label: t("Connected MCP servers"),
+      label: t("Enabled MCP servers"),
       value: counts.servers,
-      note: t("Connected"),
+      note: t("Enabled"),
     },
     {
       label: t("Paired App devices"),
@@ -84,10 +106,17 @@ export function Overview({
             className={`metric-card metric-accent-${index}`}
           >
             <span className="metric-label">{metric.label}</span>
-            <strong className="metric-value">{metric.value}</strong>
+            <strong className="metric-value">{metric.value ?? "—"}</strong>
             <span className="metric-note">
-              <span className="metric-dot" />
-              {metric.note}
+              <span
+                aria-hidden="true"
+                className={
+                  metric.value === undefined
+                    ? "metric-dot unavailable"
+                    : "metric-dot"
+                }
+              />
+              {metric.value === undefined ? t("Unavailable") : metric.note}
             </span>
           </Card>
         ))}
@@ -102,9 +131,32 @@ export function Overview({
                 {String(version?.version ?? "—")}
               </strong>
             </div>
-            <Tag color={version?.quiesced ? "orange" : "green"}>
-              <span className="status-dot" />
-              {version?.quiesced ? t("Quiesced") : t("Active")}
+            <Tag
+              color={
+                !version
+                  ? "grey"
+                  : restarting || version.quiesced
+                    ? "orange"
+                    : "green"
+              }
+            >
+              <span
+                aria-hidden="true"
+                className={
+                  !version
+                    ? "status-dot unavailable"
+                    : restarting || version.quiesced
+                      ? "status-dot paused"
+                      : "status-dot"
+                }
+              />
+              {!version
+                ? t("Unavailable")
+                : restarting
+                  ? t("Restarting")
+                  : version.quiesced
+                    ? t("Quiesced")
+                    : t("Active")}
             </Tag>
           </div>
           <dl className="runtime-details">
@@ -123,9 +175,16 @@ export function Overview({
           </dl>
           <div className="runtime-actions">
             <Button
+              theme="light"
+              disabled={busy || restarting}
+              onClick={toggleMaintenance}
+            >
+              {t(paused ? "End maintenance" : "Start maintenance")}
+            </Button>
+            <Button
               type="danger"
               theme="light"
-              disabled={busy}
+              disabled={busy || restarting}
               onClick={restart}
             >
               {t("Restart Core")}
@@ -158,8 +217,20 @@ export function Overview({
         <p className="card-description">
           {t("Values are returned by Core’s redacted security endpoint.")}
         </p>
+        {warnings.length > 0 && (
+          <Banner
+            type="warning"
+            description={
+              <ul>
+                {warnings.map((warning, i) => (
+                  <li key={i}>{warning}</li>
+                ))}
+              </ul>
+            }
+          />
+        )}
         <pre>
-          {security ? JSON.stringify(security, null, 2) : t("Loading…")}
+          {security ? JSON.stringify(security, null, 2) : t("Unavailable")}
         </pre>
       </Card>
     </>

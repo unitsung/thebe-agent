@@ -54,15 +54,10 @@ function createWebHandler(
     async handle(request) {
       const url = new URL(request.url);
       const path = url.pathname;
-      if (frontDoor && path === "/") {
-        return new Response(null, {
-          status: 308,
-          headers: { location: `/web/${url.search}` },
-        });
-      }
+      const isRootFrontDoor = frontDoor && path === "/";
       const isWeb = path === "/web" || path.startsWith("/web/");
       const isLegacyAdmin = path === "/admin" || path.startsWith("/admin/");
-      if (!isWeb && !isLegacyAdmin) {
+      if (!isWeb && !isLegacyAdmin && !isRootFrontDoor) {
         return api.handle(request);
       }
       if (!requestHostAllowed(request.headers.get("host") ?? url.host, hosts)) {
@@ -72,6 +67,12 @@ function createWebHandler(
         return new Response(null, {
           status: 405,
           headers: { allow: "GET, HEAD" },
+        });
+      }
+      if (isRootFrontDoor) {
+        return new Response(null, {
+          status: 308,
+          headers: { location: `/web/${url.search}` },
         });
       }
       if (isLegacyAdmin) {
@@ -115,7 +116,7 @@ function createWebHandler(
         ) {
           return new Response(null, { status: 404 });
         }
-        throw error;
+        return new Response(null, { status: 500 });
       }
       return new Response(
         request.method === "HEAD" ? null : new Uint8Array(file),

@@ -36,7 +36,7 @@ export async function runChatBash(
           opts.onData(chunk);
           tui.requestRender();
         },
-        { excludeFromContext }
+        { excludeFromContext, signal: opts.signal }
       );
       bashComp.setComplete(res.exitCode, res.cancelled);
       return { exitCode: res.exitCode, cancelled: res.cancelled };
@@ -51,8 +51,9 @@ export async function runChatBash(
         tui.requestRender();
       }
     );
-    bashComp.setComplete(exitCode, false);
-    return { exitCode, cancelled: false };
+    const cancelled = opts.signal.aborted;
+    bashComp.setComplete(exitCode, cancelled);
+    return { exitCode, cancelled };
   } catch (err: unknown) {
     if (opts.signal.aborted) {
       bashComp.setComplete(undefined, true);
@@ -73,7 +74,9 @@ function runLocalCommand(
   onData: (chunk: string) => void
 ): Promise<number | undefined> {
   return new Promise((resolve, reject) => {
+    const useProcessGroup = process.platform !== "win32";
     const child = spawn(command, {
+      detached: useProcessGroup,
       cwd,
       shell: true,
       stdio: ["ignore", "pipe", "pipe"],
@@ -81,7 +84,18 @@ function runLocalCommand(
     const forward = (data: Buffer) => onData(data.toString("utf8"));
     child.stdout.on("data", forward);
     child.stderr.on("data", forward);
-    const abort = () => child.kill("SIGTERM");
+    const abort = () => {
+      // Descendants can keep the output pipes open after the shell exits.
+      if (useProcessGroup && child.pid) {
+        try {
+          process.kill(-child.pid, "SIGTERM");
+          return;
+        } catch {
+          // Fall back to the direct child if the group is unavailable.
+        }
+      }
+      child.kill("SIGTERM");
+    };
     if (signal.aborted) abort();
     signal.addEventListener("abort", abort, { once: true });
     child.once("error", reject);

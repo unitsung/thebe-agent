@@ -13,7 +13,7 @@ import { createWebSearchProvider } from "../adapters/web-search/client.ts";
 import { createServiceAPIProvidersFromEnv } from "../adapters/service-api/client.ts";
 import { createQBittorrentDownloadProviderFromEnv } from "../adapters/pipeline/qbittorrent-downloads.ts";
 import { createAria2DownloadProviderFromEnv } from "../adapters/pipeline/aria2-downloads.ts";
-import { createDownloadHub } from "../adapters/pipeline/download-hub.ts";
+import { createAgentDownloadHub } from "./downloads-service.ts";
 import { loadStorageConfig, StorageRegistry } from "./storage-config.ts";
 import { resolveActiveDshBundlePatches } from "../adapters/dsh/bundles.ts";
 import { createFilesService } from "./files-service.ts";
@@ -21,7 +21,10 @@ import { createHomelabService } from "./homelab-service.ts";
 import { createHomelabProvidersFromEnv } from "../adapters/homelab/infra.ts";
 import { createPluginsService } from "./plugins-service.ts";
 import { loadSourcesConfig } from "./sources-config.ts";
-import { buildEffectiveIntegrationsEnv } from "./integrations-config.ts";
+import {
+  buildEffectiveIntegrationsEnv,
+  loadIntegrationsConfig,
+} from "./integrations-config.ts";
 import { createOpenListTransferProvider } from "../adapters/pipeline/openlist-transfer.ts";
 import { createFileJobStore } from "../agent/pipeline/job-store.ts";
 import { createProwlarrSearchProviderFromEnv } from "../adapters/pipeline/prowlarr-search.ts";
@@ -59,10 +62,11 @@ import type {
   AgentRuntime,
   RuntimeModelRef,
 } from "../agent/runtime/interface.ts";
-import { loadThebeUserConfig } from "../adapters/pi/config/provider-config.ts";
+import { loadThebeUserConfig } from "./config/user-config.ts";
 import {
   selectDeepSeekHarnessModel,
   selectRuntimeBootstrap,
+  DEFAULT_RUNTIME,
   selectRuntimeName,
   type AgentRuntimeName,
 } from "./runtime-registry.ts";
@@ -110,6 +114,7 @@ export type ThebeBootstrap = {
    * library (see `architecture.test.ts`).
    */
   disposeSandboxVms: () => Promise<void>;
+  allowedHosts: string[];
   oauth?: ThebeOAuthService;
 };
 
@@ -123,8 +128,8 @@ export type BootstrapOptions = {
 };
 
 /**
- * Shared factory for serve / CLI / TUI. Loads `.env.local`, selects DSH or the
- * Pi compatibility runtime through AgentRuntime, and returns an agent service.
+ * Shared factory for serve / CLI / TUI. Loads `.env.local`, selects the
+ * configured runtime through AgentRuntime, and returns an agent service.
  */
 export async function bootstrapThebe(
   options?: BootstrapOptions
@@ -395,7 +400,7 @@ export async function bootstrapThebe(
             ? { environmentId: arcaneEnvironmentId }
             : {}),
         })
-      : (dockerEngineProvider ?? stubProvider());
+      : (dockerEngineProvider ?? unconfiguredContainerProvider());
   // Storage is re-read on every file tool call; environment variables remain a
   // fallback only until config.json gains a storage section.
   const storage = new StorageRegistry();
@@ -417,9 +422,7 @@ export async function bootstrapThebe(
   const strmRepairProvider = openList
     ? createOpenListStrmRepairProvider(openList)
     : undefined;
-  const effectiveEnv = buildEffectiveIntegrationsEnv(process.env);
   const navidrome = createNavidromeProviderFromEnv();
-  const releaseSearch = createProwlarrSearchProviderFromEnv(effectiveEnv);
   const emby = createMediaBrowserProviderFromEnv("emby");
   const jellyfin = createMediaBrowserProviderFromEnv("jellyfin");
   const immich = createImmichProviderFromEnv();
@@ -488,17 +491,15 @@ export async function bootstrapThebe(
       env: process.env,
     });
     settings.apply = applyRuntime;
-    const bundleEnv = buildEffectiveIntegrationsEnv(process.env);
+    const integrations = loadIntegrationsConfig({ path: configFilePath });
+    const bundleEnv = buildEffectiveIntegrationsEnv(process.env, {
+      loaded: integrations,
+    });
     const bundleReleaseSearch = createProwlarrSearchProviderFromEnv(bundleEnv);
-    const sourcesCfg = loadSourcesConfig(configDir, process.env);
-    const effectiveSources =
-      parseSources(process.env) ??
-      (sourcesCfg.sources.containerHealth ||
-      sourcesCfg.sources.downloadCompleted
-        ? sourcesCfg.sources
-        : undefined);
-    const effectiveEvalMaxPerHour =
-      parseEvalMaxPerHour(process.env) ?? sourcesCfg.evalMaxPerHour;
+    const { sources, evalMaxPerHour } = loadSourcesConfig(
+      configDir,
+      process.env
+    );
     const app = createThebeApp({
       runtime: built.runtime,
       provider,
@@ -514,6 +515,7 @@ export async function bootstrapThebe(
       version,
       machines: {
         configDir,
+        integrations,
         containerConnection:
           baseUrl && arcaneKey
             ? "arcane"
@@ -531,8 +533,13 @@ export async function bootstrapThebe(
       mcpApprovalTtlMs: positiveInt(process.env.THEBE_MCP_APPROVAL_TTL_MS),
       mcpCallerActive: async (name, fingerprint, scopes) => {
         if (!fingerprint) return false;
+        if (fingerprint === "stdio:local") {
+          return scopes === undefined;
+        }
         if (fingerprint.startsWith("oauth:")) {
-          return !!(await oauth?.provider.AccessToken.find(fingerprint.slice(6)));
+          return !!(await oauth?.provider.AccessToken.find(
+            fingerprint.slice(6)
+          ));
         }
         const fingerprintOf = (value: string) =>
           createHash("sha256").update(value).digest("hex");
@@ -545,7 +552,8 @@ export async function bootstrapThebe(
           try {
             token = readFileSync(tokenFilePath(configDir), "utf8").trim();
           } catch (error) {
-            if ((error as NodeJS.ErrnoException).code !== "ENOENT") return false;
+            if ((error as NodeJS.ErrnoException).code !== "ENOENT")
+              return false;
             // Match the verifier fallback for an initially unwritable token file.
             token = tokenResolution.path ? undefined : tokenResolution.token;
           }
@@ -562,20 +570,24 @@ export async function bootstrapThebe(
         const expected = [...scopes].sort();
         return (
           activeScopes.length === expected.length &&
-          activeScopes.map((scope) => scope as string).sort().every(
-            (scope, index) => scope === expected[index]
-          )
+          activeScopes
+            .map((scope) => scope as string)
+            .sort()
+            .every((scope, index) => scope === expected[index])
         );
       },
       agentStoreDir,
-      sources: effectiveSources,
+      sources:
+        sources.containerHealth || sources.downloadCompleted
+          ? sources
+          : undefined,
       sourceAdapters: eventIntegrations.map(
         (integration) => integration.source
       ),
       channelAdapters: eventIntegrations.map(
         (integration) => integration.channel
       ),
-      evalMaxPerHour: effectiveEvalMaxPerHour,
+      evalMaxPerHour,
       dailyBackgroundTokenBudget: parseDailyBackgroundTokenBudget(process.env),
       maxProactiveWords: parseMaxProactiveWords(process.env),
       dailyBackgroundTokenBudgetThresholds:
@@ -610,14 +622,20 @@ export async function bootstrapThebe(
       strmRepairProvider,
       navidrome,
       pipeline: {
-        downloads: createDownloadHub(
+        // Agent-side downloads/search/music/webSearch/serviceApis snapshot bundleEnv at startup
+        // (`hotReload: false` in INTEGRATION_SERVICE_DESCRIPTORS); only homelab/indexer check resolve live.
+        downloads: createAgentDownloadHub(
           [
             createQBittorrentDownloadProviderFromEnv(bundleEnv),
             createAria2DownloadProviderFromEnv(bundleEnv),
           ].filter((engine) => engine !== undefined),
           {
+            configDir,
+            loaded: integrations,
             isIndexerAddress: (url) =>
-              (bundleReleaseSearch ?? releaseSearch)?.ownsAddress(url) === true,
+              createProwlarrSearchProviderFromEnv(
+                buildEffectiveIntegrationsEnv(process.env)
+              )?.ownsAddress(url) === true,
           }
         ),
         transfer: openList
@@ -626,7 +644,7 @@ export async function bootstrapThebe(
         storage,
         uploadRoots: [workspacePath, outputDirectory],
         libraries: createLibraryRefreshProvidersFromEnv(),
-        search: bundleReleaseSearch ?? releaseSearch,
+        search: bundleReleaseSearch,
         media: { ...(emby ? { emby } : {}), ...(jellyfin ? { jellyfin } : {}) },
         jobStore: createFileJobStore(join(agentStoreDir, "pipeline-jobs.json")),
       },
@@ -702,7 +720,7 @@ export async function bootstrapThebe(
         "busy"
       );
     }
-    const nextName = value ?? "dsh";
+    const nextName = value ?? DEFAULT_RUNTIME;
     if (nextName === current.name) {
       return current.settings.set(value);
     }
@@ -743,20 +761,27 @@ export async function bootstrapThebe(
   };
 
   return {
-    runtime: current.runtime,
-    agent: current.app.agent,
+    get runtime() {
+      return current.runtime;
+    },
+    get agent() {
+      return current.app.agent;
+    },
     prompt: (text) => current.app.prompt(text),
     send: (text) => current.app.send(text),
     handler,
     quiesce,
     version,
-    model: current.model,
+    get model() {
+      return current.model;
+    },
     workspacePath,
     outputDirectory,
     token: tokenResolution.token,
     tokenGenerated: tokenResolution.generated,
     tokenPath: tokenResolution.path,
     disposeSandboxVms: disposeRuntimeBridge,
+    allowedHosts,
     ...(oauth ? { oauth } : {}),
   };
 }
@@ -777,28 +802,17 @@ function failEnv(message: string, fromDir: string): never {
   process.exit(1);
 }
 
-function stubProvider(): ContainerInfoProvider {
-  const notConfigured =
-    "No container provider is configured (set ARCANE_BASE_URL/ARCANE_API_KEY, or THEBE_DOCKER_PROXY_URL for the Docker Engine API)";
+function unconfiguredContainerProvider(): ContainerInfoProvider {
+  async function unavailable(): Promise<never> {
+    throw new Error(
+      "No container provider is configured (set ARCANE_BASE_URL/ARCANE_API_KEY, or THEBE_DOCKER_PROXY_URL for the Docker Engine API)"
+    );
+  }
   return {
-    async listContainers() {
-      return [];
-    },
-    async inspectContainer() {
-      throw new Error(notConfigured);
-    },
-    async getContainerLogs() {
-      throw new Error(notConfigured);
-    },
-    async getStatusSummary() {
-      return {
-        totalContainers: 0,
-        runningContainers: 0,
-        pausedContainers: 0,
-        exitedContainers: 0,
-        lastUpdated: Date.now(),
-      };
-    },
+    listContainers: unavailable,
+    inspectContainer: unavailable,
+    getContainerLogs: unavailable,
+    getStatusSummary: unavailable,
   };
 }
 
@@ -822,46 +836,6 @@ function readPackageVersion(fromDir: string): string {
     dir = parent;
   }
   return "0.1.0";
-}
-
-/**
- * `THEBE_SOURCES` is a comma list of the Sources Core watches: `container-health`,
- * `download-completed`. Unset or empty means none, so nothing is read in the background.
- * `THEBE_SOURCE_INTERVAL_MS` sets the poll interval.
- */
-export function parseSources(env: NodeJS.ProcessEnv):
-  | {
-      containerHealth: boolean;
-      downloadCompleted: boolean;
-      intervalMs?: number;
-    }
-  | undefined {
-  const names = (env.THEBE_SOURCES ?? "")
-    .split(",")
-    .map((name) => name.trim().toLowerCase())
-    .filter(Boolean);
-  if (names.length === 0) return undefined;
-  const interval = Number(env.THEBE_SOURCE_INTERVAL_MS);
-  return {
-    containerHealth: names.includes("container-health"),
-    downloadCompleted: names.includes("download-completed"),
-    ...(Number.isFinite(interval) && interval >= 1000
-      ? { intervalMs: interval }
-      : {}),
-  };
-}
-
-/**
- * `THEBE_EVAL_MAX_PER_HOUR`: how many times an hour Eval may ask the model. Unset or not a whole number
- * of at least 0 keeps Core's default (60); `0` turns the limit off.
- */
-export function parseEvalMaxPerHour(
-  env: NodeJS.ProcessEnv
-): number | undefined {
-  const raw = env.THEBE_EVAL_MAX_PER_HOUR?.trim();
-  if (!raw) return undefined;
-  const value = Number(raw);
-  return Number.isInteger(value) && value >= 0 ? value : undefined;
 }
 
 /**

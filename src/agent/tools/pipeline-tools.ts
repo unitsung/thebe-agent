@@ -1,11 +1,11 @@
 import { stat, realpath } from "node:fs/promises";
 import { basename, isAbsolute, relative, resolve } from "node:path";
 import {
+  DOWNLOAD_FILTERS,
   PIPELINE_TOOL_DESCRIPTIONS,
   PIPELINE_TOOL_SCHEMAS,
   PIPELINE_WRITE_TOOL_NAMES,
   type CloudTransferProvider,
-  type DownloadCapability,
   type DownloadProvider,
   type FilesProvider,
   type FilesProviderRegistry,
@@ -24,7 +24,23 @@ import {
   type PlacementContext,
 } from "../pipeline/job-runner.ts";
 import type { CustomToolDefinition } from "../runtime/index.ts";
+import type { SessionDownloadControls } from "../pipeline/download-controls.ts";
+import {
+  DownloadControlError,
+  isDownloadControl,
+  unknownDownloadResult,
+} from "../pipeline/download-operations.ts";
+import {
+  DownloadReferenceError,
+  type SessionDownloadReferences,
+} from "../pipeline/download-references.ts";
 import { httpError } from "../types.ts";
+import { downloadPage, inspectDownloads } from "../inspections/downloads.ts";
+import { inspectionQuery } from "../inspections/page.ts";
+import {
+  listingCoverage,
+  type ListingPublisher,
+} from "../inspections/listing-cards.ts";
 import type { createPolicyEngine } from "../security/policy/policy-engine.ts";
 import {
   asObject,
@@ -102,6 +118,36 @@ function fileProviders(providers: PipelineProviders): FilesProvider[] {
 
 function defaultFiles(providers: PipelineProviders): FilesProvider | undefined {
   return fileState(providers).default;
+}
+
+function requireDefaultFiles(providers: PipelineProviders): FilesProvider {
+  const backend = defaultFiles(providers);
+  if (!backend) {
+    throw httpError(
+      503,
+      "No storage backend is configured; add one with `thebe storage add`",
+      "storage_unavailable"
+    );
+  }
+  return backend;
+}
+
+/**
+ * Live FilesProvider view over PipelineProviders so acquisition jobs resolve
+ * the current default StorageRegistry backend on each step without restarts.
+ */
+export function resolvePipelineFiles(
+  providers: PipelineProviders
+): FilesProvider {
+  return {
+    get service() {
+      return requireDefaultFiles(providers).service;
+    },
+    list: (input) => requireDefaultFiles(providers).list(input),
+    mkdir: (path) => requireDefaultFiles(providers).mkdir(path),
+    copy: (input) => requireDefaultFiles(providers).copy(input),
+    move: (input) => requireDefaultFiles(providers).move(input),
+  };
 }
 
 const canRunJobs = (providers: PipelineProviders) =>
@@ -248,6 +294,11 @@ export function createPipelineTools(
   options: {
     policy: Policy;
     callerId: string;
+    downloadReferences?: SessionDownloadReferences;
+    controls?: SessionDownloadControls;
+    modelResultLimit?: number;
+    listing?: ListingPublisher;
+    inspectByDefault?: () => boolean;
     /** Shared book so the background advancer and the tools step one job set. */
     book?: JobBook;
     placementContext?: () => Promise<PlacementContext | undefined> | undefined;
@@ -262,7 +313,7 @@ export function createPipelineTools(
           {
             downloads: providers.downloads,
             transfer: providers.transfer,
-            files: defaultFiles(providers)!,
+            files: resolvePipelineFiles(providers),
             libraries: providers.libraries,
             media: providers.media,
           },
@@ -363,11 +414,58 @@ export function createPipelineTools(
       label: name,
       description: PIPELINE_TOOL_DESCRIPTIONS[name],
       parameters: PIPELINE_TOOL_SCHEMAS[name],
-      execute: async (_toolCallId: string, params: unknown) => {
+      ...(isDownloadControl(name)
+        ? { watchdogFailure: JSON.stringify(unknownDownloadResult) }
+        : {}),
+      execute: async (
+        toolCallId: string,
+        params: unknown,
+        signal?: AbortSignal
+      ) => {
         const decision = options.policy.allow(name, options.callerId);
         if (!decision.ok) throw new Error(decision.reason);
         const args = asObject(params);
-        return textResult(await run(name, args, providers));
+        try {
+          if (isDownloadControl(name)) {
+            if (!options.controls) throw new DownloadReferenceError();
+            return await options.controls.execute(
+              name,
+              toolCallId,
+              args,
+              signal
+            );
+          }
+          return textResult(
+            await run(
+              name,
+              name === "download_list" &&
+                args.limit === undefined &&
+                args.view === undefined &&
+                args.filter === undefined &&
+                options.inspectByDefault?.()
+                ? { ...args, view: "summary" }
+                : args,
+              providers,
+              options.downloadReferences,
+              options.modelResultLimit,
+              options.listing?.(toolCallId),
+              signal
+            )
+          );
+        } catch (error) {
+          if (!(
+            error instanceof DownloadReferenceError ||
+            error instanceof DownloadControlError
+          ))
+            throw error;
+          return {
+            ...textResult({
+              code: error.code,
+              message: error.message,
+            }),
+            isError: true,
+          };
+        }
       },
     })),
   ];
@@ -397,26 +495,14 @@ function view(job: import("../pipeline/job-runner.ts").Job) {
   };
 }
 
-/** Every named download must offer the control, so a batch is refused whole rather than half done. */
-async function requireCapability(
-  downloads: DownloadProvider,
-  ids: string[],
-  capability: DownloadCapability
-): Promise<void> {
-  for (const id of ids) {
-    const item = await downloads.get(id);
-    if (!item) throw new Error(`Unknown download: ${id.slice(0, 8)}`);
-    if (!item.capabilities.includes(capability))
-      throw new Error(
-        `${item.name} (${item.engine}) does not offer ${capability} while ${item.phase}`
-      );
-  }
-}
-
 async function run(
   name: PipelineToolName,
   args: Record<string, unknown>,
-  providers: PipelineProviders
+  providers: PipelineProviders,
+  references?: SessionDownloadReferences,
+  modelResultLimit?: number,
+  publish?: ReturnType<ListingPublisher>,
+  signal?: AbortSignal
 ): Promise<unknown> {
   switch (name) {
     case "download_add": {
@@ -432,35 +518,6 @@ async function run(
         note: "Submitted, not finished. Poll download_list or download_status for progress.",
       };
     }
-    case "download_pause":
-    case "download_resume": {
-      const hashes = stringArray(args.hashes, "hashes");
-      const verb = name === "download_pause" ? "pause" : "resume";
-      await requireCapability(providers.downloads!, hashes, verb);
-      await providers.downloads![verb]!(hashes);
-      return {
-        requested: hashes.length,
-        hashes,
-        note: `Requested ${verb}. Confirm with download_status.`,
-      };
-    }
-    case "download_delete": {
-      const hashes = stringArray(args.hashes, "hashes");
-      if (typeof args.deleteFiles !== "boolean")
-        throw new Error("deleteFiles must be stated as true or false");
-      await requireCapability(
-        providers.downloads!,
-        hashes,
-        args.deleteFiles ? "remove_with_files" : "remove"
-      );
-      await providers.downloads!.remove!(hashes, args.deleteFiles);
-      return {
-        requested: hashes.length,
-        hashes,
-        deleteFiles: args.deleteFiles,
-        note: "Requested removal. Confirm with download_list.",
-      };
-    }
     case "download_list": {
       const input: Parameters<DownloadProvider["list"]>[0] = {
         filter: filter(args.filter),
@@ -469,18 +526,41 @@ async function run(
         engine: optionalString(args.engine),
       };
       const provider = providers.downloads!;
-      if (!provider.listWithProblems)
-        return { downloads: await provider.list(input) };
-      const { downloads, unreachable } = await provider.listWithProblems(input);
-      return unreachable.length > 0
-        ? { downloads, unreachable }
-        : { downloads };
+      const issue = references?.startList(input.engine);
+      if (
+        issue &&
+        (publish ||
+          args.view !== undefined ||
+          args.filter !== undefined ||
+          args.offset !== undefined)
+      ) {
+        const query = inspectionQuery(args, DOWNLOAD_FILTERS);
+        const source = await inspectDownloads(provider, {
+          engine: input.engine,
+          category: input.category,
+          filter: query.filter,
+        });
+        const model = downloadPage(source, query, issue, modelResultLimit);
+        if (!signal?.aborted) publish?.({ toolName: name, inspection: source });
+        return model;
+      }
+      const { downloads, unreachable } = provider.listWithProblems
+        ? await provider.listWithProblems(input)
+        : { downloads: await provider.list(input), unreachable: [] };
+      return {
+        downloads: issue ? issue(downloads) : downloads,
+        ...(unreachable.length ? { unreachable } : {}),
+      };
     }
-    case "download_status":
-      return (
-        (await providers.downloads!.get(requiredString(args.hash, "hash"))) ??
-        null
+    case "download_status": {
+      // Older session handles may still send the field name "hash".
+      if ("ref" in args && "hash" in args) throw new DownloadReferenceError();
+      const item = await references?.status(
+        "ref" in args ? args.ref : args.hash
       );
+      if (!item) throw new DownloadReferenceError();
+      return item;
+    }
     case "files_list": {
       const files = pickFiles(providers, args.provider);
       const listing = await files.list({
@@ -488,6 +568,24 @@ async function run(
         page: integerOptional(args.page),
         perPage: integerOptional(args.perPage),
       });
+      if (publish && !signal?.aborted) {
+        const { entries, total } = listing;
+        const source = {
+          toolName: name,
+          total,
+          inspection: { rows: entries, anomalies: 0, checked: entries.length },
+        } as const;
+        publish(source);
+        if (args.view !== "full") {
+          return {
+            view: "summary",
+            total,
+            directories: entries.filter((entry) => entry.isDirectory).length,
+            files: entries.filter((entry) => !entry.isDirectory).length,
+            coverage: listingCoverage(source, false),
+          };
+        }
+      }
       const all = fileProviders(providers);
       return all.length > 1
         ? {

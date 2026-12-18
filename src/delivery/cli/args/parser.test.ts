@@ -310,5 +310,53 @@ describe("parseCliArgs", () => {
         "novalue",
       ])
     ).toMatchObject({ kind: "error" });
+    expect(
+      parseCliArgs([
+        "mcp",
+        "add",
+        "s",
+        "--url",
+        "http://x/mcp",
+        "--header",
+        "Authorization: Bearer a=b==",
+      ])
+    ).toEqual({
+      kind: "mcp-add",
+      name: "s",
+      url: "http://x/mcp",
+      command: undefined,
+      args: [],
+      env: {},
+      headers: { Authorization: "Bearer a=b==" },
+    });
+  });
+
+  it("rejects invalid --mode values and unknown or retired long flags", () => {
+    expect(parseCliArgs(["-p", "hi", "--mode", "bogus"])).toMatchObject({
+      kind: "error",
+    });
+    expect(parseCliArgs(["-p", "hi", "--unknown-flag"])).toMatchObject({
+      kind: "error",
+    });
+    expect(
+      parseCliArgs(["session", "fork", "abc", "--fork", "bad"])
+    ).toMatchObject({ kind: "error" });
+  });
+
+  it("parses token subcommands and preserves --scope / --help flags", () => {
+    expect(parseCliArgs(["token", "list"])).toEqual({
+      kind: "token",
+      argv: ["list"],
+    });
+    expect(
+      parseCliArgs(["token", "create", "Hub", "--scope", "mcp:read"])
+    ).toEqual({
+      kind: "token",
+      argv: ["create", "Hub", "--scope", "mcp:read"],
+    });
+    expect(parseCliArgs(["token", "--help"])).toEqual({
+      kind: "token",
+      argv: ["--help"],
+    });
   });
 });

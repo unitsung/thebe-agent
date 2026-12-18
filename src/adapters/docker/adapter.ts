@@ -1,4 +1,5 @@
 import {
+  CONTAINER_STATES,
   ProviderError,
   type ContainerDetail,
   type ContainerImageSummary,
@@ -35,14 +36,7 @@ export type DockerEngineAdapterOptions = {
 
 type Json = Record<string, unknown>;
 
-const STATES = new Set<ContainerState>([
-  "running",
-  "exited",
-  "paused",
-  "dead",
-  "created",
-  "restarting",
-]);
+const STATES = new Set<string>(CONTAINER_STATES);
 
 const MAX_LOG_TAIL = 200;
 
@@ -63,8 +57,28 @@ export class DockerEngineAdapter implements ContainerInfoProvider {
     this.now = options.now ?? (() => Date.now());
   }
 
-  async listContainers(): Promise<ContainerSummary[]> {
-    const rows = await this.requestJson(`/containers/json?all=true`);
+  async listContainers(options?: {
+    inspection: true;
+  }): Promise<ContainerSummary[]> {
+    const rows = await this.requestJson(
+      `/containers/json?all=true`,
+      options?.inspection
+    );
+    if (
+      options?.inspection &&
+      (!Array.isArray(rows) ||
+        rows.some(
+          (row) =>
+            typeof row?.Id !== "string" ||
+            !row.Id.trim() ||
+            typeof row.State !== "string" ||
+            !STATES.has(row.State.toLowerCase())
+        ))
+    )
+      throw new ProviderError(
+        "CONTRACT_DRIFT",
+        "Docker returned an invalid container list"
+      );
     if (!Array.isArray(rows)) return [];
     return rows.map(mapSummary);
   }
@@ -233,14 +247,21 @@ export class DockerEngineAdapter implements ContainerInfoProvider {
     return response;
   }
 
-  private async requestJson(path: string): Promise<unknown> {
+  private async requestJson(
+    path: string,
+    inspection = false
+  ): Promise<unknown> {
     const response = await this.request("GET", path);
     const text = await response.text();
     if (!text.trim()) return undefined;
     try {
       return JSON.parse(text) as unknown;
     } catch (cause) {
-      throw new ProviderError("UNKNOWN", "Docker returned invalid JSON", cause);
+      throw new ProviderError(
+        inspection ? "CONTRACT_DRIFT" : "UNKNOWN",
+        "Docker returned invalid JSON",
+        cause
+      );
     }
   }
 }

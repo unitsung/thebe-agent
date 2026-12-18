@@ -2,12 +2,12 @@
 
 [English](README.md) · [官网](https://www.thebe.cc) · [产品概览](https://core.thebe.cc) · [文档站](https://docs.thebe.cc)
 
-**Thebe Agent**（`thebe-agent`，npm 包为 `thebe-core`）是一个开源、可自托管的 Homelab AI Agent 服务端，内置审批门控、只追加审计日志、MCP 服务器、终端 TUI 和 HTTP API。它连接你已经在跑的服务（NAS、Docker/Arcane、影视库、照片、音乐、文件、下载、通知），让 Agent 能安全地操作它们：读操作直接执行，有风险的操作等你批准，每次调用都有记录。
+**Thebe Agent** 是一个开源、可自托管的 Homelab AI Agent 服务端，内置审批门控、只追加审计日志、MCP 服务器、终端 TUI 和 HTTP API。它连接你已经在跑的服务（NAS、Docker/Arcane、影视库、照片、音乐、文件、下载、通知），让 Agent 能安全地操作它们：读操作直接执行，有风险的操作等你批准，每次调用都有记录。
 
 可以跑在 NAS、迷你主机、树莓派或云服务器上。有三种用法：
 
 - **作为 MCP 服务器**，给你已经在用的 Agent 使用。MCP 客户端既可以带 scoped token 调用 HTTP `/mcp` 端点，也可以直接 spawn 独立的 `thebe-mcp` stdio 入口。
-- **作为终端 Agent。** Thebe Agent 默认通过 `AgentRuntime` 接缝运行 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)，`thebe` 提供 TUI 和一次性 CLI，可以在你指定的工作区里读文件、改文件、执行命令。设置 `THEBE_RUNTIME=pi` 可继续使用兼容的内嵌 [pi-coding-agent](https://www.npmjs.com/package/@earendil-works/pi-coding-agent) 后端。
+- **作为终端 Agent。** TUI 和 CLI 默认使用内嵌的 [Pi](https://www.npmjs.com/package/@earendil-works/pi-coding-agent)，可在指定工作区读写文件、执行命令。手动设置 `THEBE_RUNTIME=dsh` 可启用实验性的 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)。
 - **通过 HTTP API。** 会话、工单（Tickets，承载持久化执行与后台任务）、定时任务、活动流、SSE 审批事件流（`/v1/approval-events`）、审批与审计日志，OpenAPI 文档在 `/docs`。
 
 名字来自木星的卫星 Thebe（木卫十四），读作 /ˈθiːbi/。
@@ -46,12 +46,12 @@ curl -s -H "X-Thebe-Token: $TOKEN" http://127.0.0.1:8787/v1/health
 不使用 Docker 时，从源码运行（需要 Node.js `^24.22.3` 或 `>=26.13.1`，自带 npm；必须指定工作区目录）：
 
 ```bash
-npm install
+npm ci
 cp .env.example .env
 THEBE_WORKSPACE_DIR=/srv/thebe-workspace npm start
 ```
 
-Thebe Agent 不自带模型。默认 DeepSeek Harness 运行时使用 `DEEPSEEK_API_KEY` 和 `deepseek-official` 模型；Pi 兼容运行时（`THEBE_RUNTIME=pi`）可在终端界面里用 `/settings` 或通过 `GET /v1/provider` 接入更多模型服务商。然后按[配置指南](docs/configuration.md)连接你的服务。
+Thebe Agent 不自带模型。默认使用 Pi，可在终端界面里用 `/settings` 或通过 `GET /v1/provider` 接入更多模型服务商。然后按[配置指南](docs/configuration.md)连接你的服务。
 
 ## 使用方式
 
@@ -62,16 +62,28 @@ curl -s -X POST -H "X-Thebe-Token: $TOKEN" -H "Content-Type: application/json" \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' http://127.0.0.1:8787/mcp
 ```
 
-在 Agent 的 MCP 配置里指向这个地址并带上同样的请求头。需要由宿主直接 spawn 的 stdio MCP 时，使用包内独立的 `thebe-mcp`，无需启动容器或 HTTP 监听：
+使用 HTTP 时，在 MCP 客户端里填入上面的地址和请求头。
+
+使用 stdio 时，在本仓库根目录执行以下命令构建服务器。公开 npm 上的 `thebe-core` 属于另一个项目。
+
+```bash
+npm ci
+npm run build
+```
+
+在 MCP 客户端的 `args` 中填入构建后的脚本绝对路径。用 `THEBE_WORKSPACE_DIR` 指定允许 Agent 访问的工作区。[配置文件](docs/configuration.md)中的 `workspacePath` 优先于 `THEBE_WORKSPACE_DIR`。
 
 ```json
 {
-  "command": "npx",
-  "args": ["-y", "-p", "thebe-core", "thebe-mcp"]
+  "command": "node",
+  "args": ["/absolute/path/to/thebe-agent/dist/mcp-stdio.js"],
+  "env": { "THEBE_WORKSPACE_DIR": "/absolute/path/to/workspace" }
 }
 ```
 
-`thebe-mcp` 从 stdin 读逐行 JSON-RPC，stdout 只写协议消息，日志全部走 stderr；工具可见性、写权限、不可逆检查、审计和 quiesce 与 `/mcp` 共用同一条路径。
+客户端直接运行 `node /absolute/path/to/thebe-agent/dist/mcp-stdio.js`，无需启动 Core 对外提供的 HTTP 服务。手动启用的 DSH 运行时会在 `127.0.0.1` 启动内部 HTTP 桥接服务。
+
+stdio 服务器从 stdin 逐行读取 JSON-RPC，向 stdout 写入协议消息，向 stderr 写入日志。它与 `/mcp` 共用工具可见性、写权限、不可逆操作检查、审计和停机流程。
 
 经 `/mcp` 或 stdio 连接的 Agent 可以调用写工具（重启容器、改歌单、服务商 MCP 的写工具）。这条路径上 Thebe Agent 不会阻塞等待交互审批：每个工具都带 `readOnlyHint` 和 `destructiveHint`，要不要先问用户由调用方 Agent 和客户端决定，每次写操作都会记入审计日志。设置 `THEBE_MCP_WRITES=off` 可将 `/mcp` 设为只读。若希望按最小权限授权，可单独签发 scoped token：`thebe token create <名字> --scope mcp:read`（或 `mcp:write` / `mcp:irreversible`），该 token 仅可用于 `/mcp`，也支持 `Authorization: Bearer <token>`，并可重复 `--scope` 组合细粒度权限：
 

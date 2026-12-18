@@ -77,4 +77,6 @@ export type ThebeTuiOptions = {
    * delivery never imports the sandbox library (see `architecture.test.ts`).
    */
   disposeSandboxVms?: () => Promise<void>;
+  /** Exit handler override used by tests instead of terminating the process. */
+  onExit?: (code: number) => void;
 };

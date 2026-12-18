@@ -142,4 +142,16 @@ describe("runtime route", () => {
     });
     expect(apply).not.toHaveBeenCalled();
   });
+
+  it("rejects PATCH /v1/runtime with 503 while quiesced", async () => {
+    const router = createThebeHttpRouter({
+      version: "test",
+      agent: {
+        isQuiesced: () => true,
+      } as unknown as Parameters<typeof createThebeHttpRouter>[0]["agent"],
+      runtimeSettings: settings(),
+    });
+    const blocked = await router.handle(patch("pi"));
+    expect(blocked.status).toBe(503);
+  });
 });

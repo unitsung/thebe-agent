@@ -3,6 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ContainerInfoProvider } from "../../agent/capabilities/containers.ts";
+import type { McpRegistry } from "../../agent/extensions/mcp.ts";
+import type { CreateRuntimeSessionOptions } from "../../agent/runtime/interface.ts";
 import { createThebeApp } from "../../app/create.ts";
 import { createFakeRuntime } from "../../testing/runtime/index.ts";
 import { resetWorkerLogStreamsForTests } from "./protocol/sse.ts";
@@ -332,6 +334,7 @@ describe("subagent/worker product HTTP", () => {
     );
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toContain("text/event-stream");
+    expect(response.headers.get("x-accel-buffering")).toBe("no");
     const reader = response.body!.getReader();
     const chunk = new TextDecoder().decode((await reader.read()).value);
     expect(chunk).toContain("event: worker_update");
@@ -540,5 +543,94 @@ describe("subagent/worker product HTTP", () => {
       new Request("http://127.0.0.1:8787/v1/subagents/missing")
     );
     expect(res.status).toBe(404);
+  });
+
+  it("strips bash and mutating external MCP calls for readOnly experts, and mounts isolated external MCP on non-readOnly workers", async () => {
+    const captured: CreateRuntimeSessionOptions[] = [];
+    const fake = createFakeRuntime();
+    fake.queueTurns([
+      { kind: "text", text: "diag ok" },
+      { kind: "text", text: "worker ok" },
+    ]);
+    const mcp: McpRegistry = {
+      listTools: async () => [],
+      listServers: async () => [],
+      setServerEnabled: async () => undefined,
+      runtimeServers: () => [
+        {
+          name: "radarr",
+          command: "radarr-mcp",
+          enabled: true,
+          permission: "confirm",
+          readTools: ["list_movies"],
+        },
+      ],
+      invokeTool: async () => undefined,
+      close() {},
+    };
+    const app = createThebeApp({
+      runtime: {
+        ...fake.runtime,
+        async createSession(input) {
+          captured.push(input);
+          return fake.runtime.createSession(input);
+        },
+      },
+      provider: provider(),
+      mcp,
+      fullAccessAllowed: true,
+    });
+    const parent = await app.agent.createSession({ title: "parent" });
+    await app.agent.setSessionFullAccess(parent.thebeSessionId, true);
+
+    // 1) Read-only expert: no bash/write/edit, external MCP read allowed, mutating MCP blocked.
+    const diagRun = await app.agent.spawnSubagent({
+      profileName: "diagnostics",
+      taskPrompt: "check containers",
+      parentSessionId: parent.thebeSessionId,
+    });
+    await app.agent.waitSubagent(diagRun.runId);
+    const diagOptions = captured.at(-1)!;
+    expect(diagOptions.builtinTools).not.toContain("bash");
+    expect(diagOptions.builtinTools).not.toContain("write");
+    expect(diagOptions.builtinTools).not.toContain("edit");
+    expect(diagOptions.mcp?.servers().map((s) => s.name)).toContain("radarr");
+    await expect(
+      diagOptions.mcp?.beforeCall({
+        toolName: "mcp__radarr__list_movies",
+        toolCallId: "mc1",
+        input: {},
+      })
+    ).resolves.toBeUndefined();
+    await expect(
+      diagOptions.mcp?.beforeCall({
+        toolName: "mcp__radarr__delete_movie",
+        toolCallId: "mc2",
+        input: { id: 1 },
+      })
+    ).resolves.toMatchObject({ block: expect.any(String) });
+
+    // 2) Non-readOnly worker (ticket-worker): external MCP mounted, no parent fullAccess inheritance.
+    const workerRun = await app.agent.spawnSubagent({
+      profileName: "ticket-worker",
+      taskPrompt: "inspect or update radarr",
+      parentSessionId: parent.thebeSessionId,
+    });
+    await app.agent.waitSubagent(workerRun.runId);
+    const workerOptions = captured.at(-1)!;
+    expect(workerOptions.mcp).toBeDefined();
+    expect(workerOptions.mcp?.servers().map((s) => s.name)).toContain("radarr");
+    expect(workerOptions.fullAccess?.()).toBe(false);
+    expect(workerOptions.permissionHandler?.preflight).toBeDefined();
+    await expect(
+      workerOptions.permissionHandler!.preflight!({
+        permissionId: "p-mcp-1",
+        toolName: "mcp__radarr__delete_movie",
+        toolCallId: "mc3",
+        args: { id: 1 },
+        argsSummary: "{id:1}",
+        risk: "high",
+      })
+    ).resolves.toBe("ask");
   });
 });

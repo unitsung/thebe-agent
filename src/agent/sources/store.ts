@@ -113,9 +113,10 @@ export function createTriggerStore(options: {
         const fresh: Trigger[] = [];
         for (const trigger of triggers) {
           if (memory.has(trigger.id)) continue;
-          memory.set(trigger.id, trigger);
-          await write(trigger.id, trigger);
-          fresh.push(trigger);
+          const copy = structuredClone(trigger);
+          await write(copy.id, copy);
+          memory.set(copy.id, copy);
+          fresh.push(copy);
         }
         await prune();
         return fresh;
@@ -139,8 +140,10 @@ export function createTriggerStore(options: {
     setCursor(source, cursor) {
       return serialize(async () => {
         await ensureLoaded();
+        const nextCursors = new Map(cursors);
+        nextCursors.set(source, cursor);
+        await write("cursors", Object.fromEntries(nextCursors));
         cursors.set(source, cursor);
-        await write("cursors", Object.fromEntries(cursors));
       });
     },
   };

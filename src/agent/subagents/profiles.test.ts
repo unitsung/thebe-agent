@@ -106,4 +106,26 @@ describe("built-in subagent profiles", () => {
       BUILTIN_SUBAGENT_PROFILES["goal-reviewer"]!.maxTurns
     );
   });
+
+  it("never grants bash, edit, or write to any readOnly built-in expert profile", () => {
+    const readOnlyProfiles = Object.values(BUILTIN_SUBAGENT_PROFILES).filter(
+      (profile) => profile.readOnly === true
+    );
+    expect(readOnlyProfiles.map((p) => p.name)).toEqual(
+      expect.arrayContaining([
+        "diagnostics",
+        "log-analyzer",
+        "network-prober",
+        "ticket-observer",
+        "ticket-reviewer",
+      ])
+    );
+    for (const profile of readOnlyProfiles) {
+      for (const forbidden of ["bash", "edit", "write"]) {
+        expect(profile.tools ?? [], `${profile.name} tools`).not.toContain(
+          forbidden
+        );
+      }
+    }
+  });
 });

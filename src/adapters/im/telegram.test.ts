@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   chunkTelegramText,
   createTelegramImAdapter,
@@ -57,11 +57,11 @@ function messageUpdate(overrides: Record<string, unknown> = {}) {
 }
 
 async function waitFor(
-  check: () => boolean,
+  check: () => boolean | Promise<boolean>,
   label = "condition"
 ): Promise<void> {
   for (let attempt = 0; attempt < 100; attempt += 1) {
-    if (check()) return;
+    if (await check()) return;
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
   throw new Error(`timed out waiting for ${label}`);
@@ -74,6 +74,7 @@ function adapterWith(
     onInbound?: (message: ImInbound) => void;
     onCursor?: (cursor: string) => void;
     onError?: (message: string) => void;
+    now?: () => Date;
   } = {}
 ) {
   const fake = fakeFetch(response);
@@ -91,7 +92,7 @@ function adapterWith(
     ...(options.onError ? { onError: options.onError } : {}),
     fetch: fake.fetch,
     apiBase: "https://telegram.test",
-    now: () => new Date("2026-11-15T10:00:00.000Z"),
+    now: options.now ?? (() => new Date("2026-11-15T10:00:00.000Z")),
   });
   if (options.onInbound)
     adapter.onInbound(async (message) => options.onInbound!(message));
@@ -476,6 +477,77 @@ describe("Telegram IM adapter", () => {
     });
     expect(calls[0]!.body.parse_mode).toBeUndefined();
     expect(calls[0]!.body.text).toBe("**not bold** _not italic_");
+  });
+
+  it("caps repeated 429 rate-limit retries instead of looping indefinitely", async () => {
+    vi.useFakeTimers();
+    try {
+      const rateLimited = adapterWith(
+        () =>
+          jsonBody(
+            {
+              ok: false,
+              error_code: 429,
+              description: "Too Many Requests",
+              parameters: { retry_after: 1 },
+            },
+            429
+          ),
+        { now: () => new Date() }
+      );
+      const pending = rateLimited.adapter.send({
+        platform: "telegram",
+        accountId: "im-telegram-test",
+        chat: { kind: "direct", id: "42" },
+        text: "hello",
+        mode: "proactive",
+        idempotencyKey: "persistent-429",
+      });
+      for (let step = 0; step < 5; step += 1) {
+        await vi.advanceTimersByTimeAsync(1_050);
+      }
+      const sendResult = await pending;
+      expect(sendResult.status).toBe("retry");
+      expect(rateLimited.calls.length).toBeLessThanOrEqual(4);
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 1_500);
+
+  it("restarts cleanly after polling exits on 401 unauthorized", async () => {
+    let unauthorized = true;
+    const inbound: ImInbound[] = [];
+    const recoverable = adapterWith(
+      (call) => {
+        if (call.url.endsWith("/getUpdates")) {
+          if (unauthorized) {
+            return jsonBody(
+              { ok: false, error_code: 401, description: "Unauthorized" },
+              401
+            );
+          }
+          if (inbound.length === 0) {
+            return jsonBody({ ok: true, result: [messageUpdate()] });
+          }
+          return new Promise((_, reject) => {
+            call.signal?.addEventListener("abort", () => {
+              reject(new DOMException("Aborted", "AbortError"));
+            });
+          });
+        }
+        return jsonBody({ ok: true, result: {} });
+      },
+      { onInbound: (msg) => inbound.push(msg) }
+    );
+    await recoverable.adapter.start();
+    await waitFor(
+      async () => (await recoverable.adapter.health()).state === "needs_login",
+      "telegram needs_login"
+    );
+    unauthorized = false;
+    await recoverable.adapter.start();
+    await waitFor(() => inbound.length === 1, "telegram restarted inbound");
+    await recoverable.adapter.stop();
   });
 });
 

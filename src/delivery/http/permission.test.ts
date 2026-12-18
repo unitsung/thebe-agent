@@ -33,7 +33,17 @@ describe("pending-permission product HTTP", () => {
         calls: [
           {
             name: "bash",
-            args: { command: "ls", token: "sk-live-secret-value" },
+            args: {
+              command: "ls",
+              bypass: false,
+              idempotencyKey: "approve-8",
+              token: { nested: ["sk-live-secret-value"] },
+              password: "one approvalTail",
+              "api-key": "one,approvalTail",
+              client_secret: ["approvalTail"],
+              accessToken: null,
+              appKey: 42,
+            },
           },
         ],
       },
@@ -68,7 +78,18 @@ describe("pending-permission product HTTP", () => {
       })
     );
     expect(JSON.stringify(items)).not.toContain("sk-live-secret-value");
-    expect(items[0]?.input ?? items[0]?.argsSummary).toBeDefined();
+    expect(JSON.stringify(items)).not.toContain("approvalTail");
+    expect(items[0]?.input).toEqual({
+      command: "ls",
+      bypass: false,
+      idempotencyKey: "approve-8",
+      token: "***REDACTED***",
+      password: "***REDACTED***",
+      "api-key": "***REDACTED***",
+      client_secret: "***REDACTED***",
+      accessToken: "***REDACTED***",
+      appKey: "***REDACTED***",
+    });
 
     const permissionId = String(items[0]?.id);
     const got = await json(
@@ -149,6 +170,80 @@ describe("pending-permission product HTTP", () => {
       )
     );
     expect(res.status).toBe(200);
+    await pending;
+  });
+
+  it("rejects invalid rememberScope on permission resolve with 400 and ok: false", async () => {
+    const fake = createFakeRuntime();
+    fake.queueTurns([
+      { kind: "tools", calls: [{ name: "bash", args: { command: "ls" } }] },
+      { kind: "text", text: "after" },
+    ]);
+    const app = createThebeApp({ runtime: fake.runtime, provider: provider() });
+    const created = await json(
+      await app.handler.handle(
+        new Request("http://127.0.0.1:8787/v1/session", { method: "POST" })
+      )
+    );
+    const sessionId = String(created.thebeSessionId);
+    const pending = app.agent.prompt("run", { thebeSessionId: sessionId });
+    pending.catch(() => {});
+    await vi.waitFor(() => {
+      expect(app.agent.pendingPermissionIds().length).toBe(1);
+    });
+    const permissionId = app.agent.pendingPermissionIds()[0]!;
+
+    const badGlobal = await app.handler.handle(
+      new Request(
+        `http://127.0.0.1:8787/v1/permissions/${permissionId}/resolve`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            response: "allow",
+            remember: true,
+            rememberScope: "invalid_scope",
+          }),
+        }
+      )
+    );
+    expect(badGlobal.status).toBe(400);
+    await expect(badGlobal.json()).resolves.toMatchObject({
+      ok: false,
+      code: "invalid_body",
+    });
+
+    const badSession = await app.handler.handle(
+      new Request(
+        `http://127.0.0.1:8787/v1/session/${sessionId}/permission/${permissionId}`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            response: "allow",
+            remember: true,
+            rememberScope: "invalid_scope",
+          }),
+        }
+      )
+    );
+    expect(badSession.status).toBe(400);
+    await expect(badSession.json()).resolves.toMatchObject({
+      ok: false,
+      code: "invalid_body",
+    });
+
+    const denied = await app.handler.handle(
+      new Request(
+        `http://127.0.0.1:8787/v1/permissions/${permissionId}/resolve`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ response: "deny" }),
+        }
+      )
+    );
+    expect(denied.status).toBe(200);
     await pending;
   });
 });

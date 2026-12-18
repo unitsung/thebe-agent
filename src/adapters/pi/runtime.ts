@@ -2,7 +2,11 @@ import { existsSync, mkdirSync } from "node:fs";
 import { unlink } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
-import type { AgentRuntime } from "../../agent/runtime/interface.ts";
+import type {
+  AgentRuntime,
+  CreateRuntimeSessionOptions,
+  NormalizedEvent,
+} from "../../agent/runtime/interface.ts";
 import { PI_RUNTIME_ID } from "../../agent/runtime/interface.ts";
 import { createPiRuntimeAuth } from "./auth/oauth.ts";
 import {
@@ -14,10 +18,16 @@ import {
 } from "./config/model-config.ts";
 import { syncAgentModelsFile } from "./config/provider-config.ts";
 import { createProviderConfigurationStore } from "./config/provider-config.ts";
-import { thebeUserConfigPath } from "./config/provider-config.ts";
+import { thebeUserConfigPath } from "../../app/config/user-config.ts";
 import { discoverProviderModels } from "./config/model-config.ts";
 import { loadPiSdk, type PiSdk } from "./sdk/load-pi.ts";
-import { openPiSession, toolControllersFor } from "./session/open-session.ts";
+import {
+  attachPiSessionWrapper,
+  createSessionBashOperations,
+  openPiSession,
+  toolControllersFor,
+  workspaceFor,
+} from "./session/open-session.ts";
 import { wrapSession as wrapPiSession } from "./session/wrap-session.ts";
 import type { PiSession } from "./session/pi-tools.ts";
 import {
@@ -90,13 +100,49 @@ export async function createPiCodingAgentRuntime(
     );
   }
 
-  const live = new Map<string, PiSession>();
+  const live = new Map<
+    string,
+    { session: PiSession; cleanups: Set<() => void> }
+  >();
+
+  function acquireLive(session: PiSession, cleanup: () => void): () => void {
+    let entry = live.get(session.sessionId);
+    if (!entry || entry.session !== session) {
+      entry = { session, cleanups: new Set() };
+      live.set(session.sessionId, entry);
+    }
+    entry.cleanups.add(cleanup);
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      const current = live.get(session.sessionId);
+      if (!current || current.session !== session) return;
+      current.cleanups.delete(cleanup);
+      if (current.cleanups.size === 0) {
+        live.delete(session.sessionId);
+        session.dispose();
+      }
+    };
+  }
+
+  function disposeLiveEntry(runtimeSessionId: string): boolean {
+    const entry = live.get(runtimeSessionId);
+    if (!entry) return false;
+    live.delete(runtimeSessionId);
+    for (const cleanup of entry.cleanups) {
+      entry.cleanups.delete(cleanup);
+      cleanup();
+    }
+    entry.session.dispose();
+    return true;
+  }
   const backgroundTasks = new Map<string, BackgroundTaskRegistry>();
   const backgroundTaskDir = options.sessionDir
     ? join(options.sessionDir, "background-tasks")
     : undefined;
   let quiesced = false;
-  const livenessRegistry = new Map<string, () => boolean>();
+  const livenessRegistry = new Map<string, Set<() => boolean>>();
   const providerAgentDir =
     options.agentDir ?? join(process.env.HOME ?? ".", ".thebe", "agent");
   const auth = createPiRuntimeAuth(modelRuntime);
@@ -142,9 +188,45 @@ export async function createPiCodingAgentRuntime(
       modelRuntime,
       defaultModel: options.model,
       resolveModelRef,
-      live,
+      acquireLive,
       backgroundTasks: backgroundTasksFor(sessionManager.getSessionId()),
     });
+  }
+
+  function wrapExistingSession(
+    session: PiSession,
+    create: CreateRuntimeSessionOptions
+  ) {
+    const listeners = new Set<(event: NormalizedEvent) => void>();
+    const tasks = backgroundTasksFor(session.sessionId);
+    const resolvedWorkspacePath = create.cwd ?? workspaceFor(session) ?? cwd;
+    const hostHandle = attachPiSessionWrapper(session, {
+      create,
+      listeners,
+      workspacePath: resolvedWorkspacePath,
+    });
+    return wrapPiSession(
+      session,
+      create,
+      listeners,
+      resolveModelRef,
+      async () => {
+        await modelRuntime.refresh({ allowNetwork: false }).catch(() => {});
+      },
+      toolControllersFor(session),
+      tasks,
+      createSessionBashOperations(sdk, {
+        create,
+        workspacePath: resolvedWorkspacePath,
+        backgroundTasks: tasks,
+        listeners,
+      }),
+      {
+        onActivate: hostHandle.activate,
+        onDetach: hostHandle.detach,
+        attachLive: (cleanup) => acquireLive(session, cleanup),
+      }
+    );
   }
 
   return {
@@ -169,18 +251,10 @@ export async function createPiCodingAgentRuntime(
         (create.inMemory ?? inMemory)
           ? sdk.SessionManager.inMemory(create.cwd ?? cwd)
           : sdk.SessionManager.create(create.cwd ?? cwd, options.sessionDir);
-      const session = await open(create, sessionManager);
-      if (create.inMemory) {
-        const dispose = session.dispose.bind(session);
-        session.dispose = () => {
-          dispose();
-          live.delete(session.runtimeSessionId);
-        };
-      }
-      return session;
+      return open(create, sessionManager);
     },
     async deleteSession(runtimeSessionId) {
-      const active = live.get(runtimeSessionId);
+      const active = live.get(runtimeSessionId)?.session;
       let sessionPath = active?.sessionManager.getSessionFile?.();
       if (!sessionPath && !inMemory) {
         const listed = await sdk.SessionManager.list(cwd, options.sessionDir);
@@ -188,8 +262,7 @@ export async function createPiCodingAgentRuntime(
           (row: { id: string; path: string }) => row.id === runtimeSessionId
         )?.path;
       }
-      active?.dispose();
-      live.delete(runtimeSessionId);
+      disposeLiveEntry(runtimeSessionId);
       livenessRegistry.delete(runtimeSessionId);
       if (!sessionPath || !existsSync(sessionPath)) return;
 
@@ -201,22 +274,9 @@ export async function createPiCodingAgentRuntime(
       await unlink(sessionPath);
     },
     async resumeSession(runtimeSessionId, create) {
-      const existing = live.get(runtimeSessionId);
+      const existing = live.get(runtimeSessionId)?.session;
       if (existing) {
-        return wrapPiSession(
-          existing,
-          create,
-          undefined,
-          resolveModelRef,
-          async () => {
-            await modelRuntime.refresh({ allowNetwork: false }).catch(() => {});
-          },
-          toolControllersFor(existing),
-          backgroundTasksFor(runtimeSessionId),
-          backgroundTasksFor(runtimeSessionId).wrap(
-            sdk.createLocalBashOperations()
-          )
-        );
+        return wrapExistingSession(existing, create);
       }
       let info: { id: string; path: string } | undefined;
       if (!inMemory) {
@@ -374,28 +434,13 @@ export async function createPiCodingAgentRuntime(
       await modelRuntime.refresh({ allowNetwork: false });
     },
     async forkSession(runtimeSessionId, create, fork) {
-      const parent = live.get(runtimeSessionId);
-      const wrapLive = (session: PiSession) =>
-        wrapPiSession(
-          session,
-          create,
-          undefined,
-          resolveModelRef,
-          async () => {
-            await modelRuntime.refresh({ allowNetwork: false }).catch(() => {});
-          },
-          toolControllersFor(session),
-          backgroundTasksFor(session.sessionId),
-          backgroundTasksFor(session.sessionId).wrap(
-            sdk.createLocalBashOperations()
-          )
-        );
+      const parent = live.get(runtimeSessionId)?.session;
       if (fork?.mode === "branch_in_place") {
         if (parent) {
           if (fork.atEntryId) {
             await parent.navigateTree(fork.atEntryId);
           }
-          return wrapLive(parent);
+          return wrapExistingSession(parent, create);
         }
         const listed = inMemory
           ? []
@@ -410,10 +455,11 @@ export async function createPiCodingAgentRuntime(
           throw httpError(404, `unknown runtime session: ${runtimeSessionId}`);
         }
         const manager = sdk.SessionManager.open(info.path, options.sessionDir);
+        const branched = await open(create, manager);
         if (fork.atEntryId) {
-          await manager.navigateTree?.(fork.atEntryId);
+          await branched.navigateTo?.(fork.atEntryId);
         }
-        return open(create, manager);
+        return branched;
       }
       if (!parent) {
         const listed = inMemory
@@ -473,21 +519,30 @@ export async function createPiCodingAgentRuntime(
       sessionId: string,
       isActive: () => boolean
     ): () => void {
-      livenessRegistry.set(sessionId, isActive);
+      let callbacks = livenessRegistry.get(sessionId);
+      if (!callbacks) {
+        callbacks = new Set();
+        livenessRegistry.set(sessionId, callbacks);
+      }
+      callbacks.add(isActive);
       return () => {
-        livenessRegistry.delete(sessionId);
+        const current = livenessRegistry.get(sessionId);
+        if (!current) return;
+        current.delete(isActive);
+        if (current.size === 0) {
+          livenessRegistry.delete(sessionId);
+        }
       };
     },
     reapInactiveSessions(): number {
       let reaped = 0;
-      for (const [sessionId, isActive] of livenessRegistry.entries()) {
-        if (isActive()) {
+      for (const [sessionId, callbacks] of livenessRegistry.entries()) {
+        const anyActive = Array.from(callbacks).some((isActive) => isActive());
+        if (anyActive) {
           continue;
         }
         livenessRegistry.delete(sessionId);
-        const session = live.get(sessionId);
-        live.delete(sessionId);
-        session?.dispose();
+        disposeLiveEntry(sessionId);
         reaped += 1;
       }
       return reaped;

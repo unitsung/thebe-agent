@@ -1,4 +1,8 @@
 import { describeProviderFailure } from "../../../agent/provider-failure.ts";
+import {
+  isPromptContext,
+  type PromptContext,
+} from "../../../agent/conversations/prompt-context.ts";
 import { redactToolOutput } from "../../../agent/security/redaction.ts";
 import { json, asObject, readJson } from "../http-helpers.ts";
 import type {
@@ -21,6 +25,21 @@ export const INVALID_BODY = "invalid_body";
 
 export function invalidBody(error: string): Response {
   return json({ ok: false, error, code: INVALID_BODY }, 400);
+}
+
+export type DecodedSegment =
+  | { ok: true; value: string }
+  | { ok: false; response: Response };
+
+export function decodeSegment(
+  raw: string | undefined,
+  label = "path segment"
+): DecodedSegment {
+  try {
+    return { ok: true, value: decodeURIComponent(raw ?? "") };
+  } catch {
+    return { ok: false, response: invalidBody(`invalid ${label} encoding`) };
+  }
 }
 
 export function restartRequired(error: string): Response {
@@ -93,6 +112,7 @@ export type ParsedPromptBody =
       ok: true;
       text: string;
       mode: PromptMode;
+      context?: PromptContext;
       files: PromptFile[];
       sessionId?: string;
       stream?: boolean;
@@ -103,11 +123,17 @@ export type ParsedPromptBody =
 
 export async function readPromptBody(
   request: Request,
-  options: { runtimeSelection?: boolean } = {}
+  options: { runtimeSelection?: boolean; allowContext?: boolean } = {}
 ): Promise<ParsedPromptBody> {
   const body = await readJson(request);
   const text = typeof body.text === "string" ? body.text : "";
   const mode = body.mode === undefined ? "prompt" : parseMode(body.mode);
+  const { context } = body;
+  if (
+    context !== undefined &&
+    (!options.allowContext || mode !== "prompt" || !isPromptContext(context))
+  )
+    return { ok: false, error: "Invalid prompt context." };
   if (!mode)
     return {
       ok: false,
@@ -155,6 +181,7 @@ export async function readPromptBody(
     text,
     mode,
     files: filesResult.files,
+    context,
     sessionId,
     stream: body.stream === true,
     model,

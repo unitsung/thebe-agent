@@ -1,16 +1,14 @@
-import {
-  createInterface,
-  type Interface as ReadlineInterface,
-} from "node:readline";
 import type { Readable, Writable } from "node:stream";
 import type { ThebeAgent } from "../../agent/interface.ts";
 import { createThebeHttpContext } from "../http/context.ts";
 import { handleMcp } from "../http/routes/mcp.ts";
 
+export const STDIO_CALLER_FINGERPRINT = "stdio:local";
 const MAX_STDIO_MESSAGE_BYTES = 10 * 1024 * 1024;
 const MODERN_PROTOCOL_VERSION = "2026-07-28";
 const PROTOCOL_VERSION_META = "io.modelcontextprotocol/protocolVersion";
 const NAMED_METHODS = new Set(["tools/call", "resources/read", "prompts/get"]);
+const OVERSIZED_LINE = Symbol("oversized_line");
 
 export type McpStdioServer = {
   /** Handles one newline-delimited JSON-RPC message and returns one output line, if a response is due. */
@@ -29,6 +27,7 @@ export function createMcpStdioServer(options: {
 }): McpStdioServer {
   const caller = {
     name: options.callerName ?? "stdio",
+    fingerprint: STDIO_CALLER_FINGERPRINT,
     writes: true,
     irreversible: true,
   };
@@ -74,31 +73,117 @@ export async function serveMcpStdio(options: {
   signal?: AbortSignal;
   maxLineBytes?: number;
 }): Promise<void> {
-  const input = createInterface({
-    input: options.input,
-    crlfDelay: Infinity,
-    terminal: false,
-  });
   const maxBytes = options.maxLineBytes ?? MAX_STDIO_MESSAGE_BYTES;
-  const abort = () => input.close();
-  options.signal?.addEventListener("abort", abort, { once: true });
+  const lineError = JSON.stringify(
+    rpcError(null, -32600, "Request exceeds the stdio limit")
+  );
+  const queue: Array<string | typeof OVERSIZED_LINE> = [];
+  let chunks: Buffer[] = [];
+  let bufferedBytes = 0;
+  let dropping = false;
+  let ended = false;
+  let streamError: unknown;
+  let wake: (() => void) | undefined;
+  const notify = () => {
+    const resolve = wake;
+    wake = undefined;
+    resolve?.();
+  };
+
+  const onData = (raw: Buffer | string) => {
+    const buf = Buffer.isBuffer(raw) ? raw : Buffer.from(raw);
+    let offset = 0;
+    while (offset < buf.length) {
+      const nl = buf.indexOf(0x0a, offset);
+      const end = nl === -1 ? buf.length : nl;
+      const slice = buf.subarray(offset, end);
+      if (!dropping) {
+        if (bufferedBytes + slice.length > maxBytes) {
+          chunks = [];
+          bufferedBytes = 0;
+          dropping = true;
+        } else if (slice.length > 0) {
+          chunks.push(Buffer.from(slice));
+          bufferedBytes += slice.length;
+        }
+      }
+      if (nl !== -1) {
+        if (dropping) {
+          dropping = false;
+          queue.push(OVERSIZED_LINE);
+        } else {
+          const lineBuf =
+            chunks.length === 1
+              ? chunks[0]!
+              : Buffer.concat(chunks, bufferedBytes);
+          chunks = [];
+          bufferedBytes = 0;
+          const line = lineBuf.toString("utf8").replace(/\r$/, "").trim();
+          if (line) queue.push(line);
+        }
+        offset = nl + 1;
+      } else {
+        break;
+      }
+    }
+    notify();
+  };
+
+  const onEnd = () => {
+    if (ended) return;
+    ended = true;
+    if (dropping) {
+      dropping = false;
+      queue.push(OVERSIZED_LINE);
+    } else if (bufferedBytes > 0) {
+      const lineBuf =
+        chunks.length === 1 ? chunks[0]! : Buffer.concat(chunks, bufferedBytes);
+      chunks = [];
+      bufferedBytes = 0;
+      const line = lineBuf.toString("utf8").replace(/\r$/, "").trim();
+      if (line) queue.push(line);
+    }
+    notify();
+  };
+
+  const onError = (error: unknown) => {
+    streamError = error;
+    onEnd();
+  };
+
+  const onAbort = () => notify();
+
+  options.input.on("data", onData);
+  options.input.once("end", onEnd);
+  options.input.once("close", onEnd);
+  options.input.once("error", onError);
+  options.signal?.addEventListener("abort", onAbort, { once: true });
   try {
-    for await (const line of input) {
+    for (;;) {
+      while (queue.length > 0) {
+        if (options.signal?.aborted) break;
+        const item = queue.shift()!;
+        const response =
+          item === OVERSIZED_LINE
+            ? lineError
+            : await options.server.handleLine(item);
+        if (!response) continue;
+        await writeLine(options.output, response);
+        if (options.signal?.aborted) break;
+      }
       if (options.signal?.aborted) break;
-      if (!line.trim()) continue;
-      const response =
-        Buffer.byteLength(line) > maxBytes
-          ? JSON.stringify(
-              rpcError(null, -32600, "Request exceeds the stdio limit")
-            )
-          : await options.server.handleLine(line);
-      if (!response) continue;
-      await writeLine(options.output, response);
-      if (options.signal?.aborted) break;
+      if (streamError !== undefined) throw streamError;
+      if (ended) break;
+      await new Promise<void>((resolve) => {
+        wake = resolve;
+      });
     }
   } finally {
-    options.signal?.removeEventListener("abort", abort);
-    closeReadline(input);
+    options.input.off("data", onData);
+    options.input.off("end", onEnd);
+    options.input.off("close", onEnd);
+    options.input.off("error", onError);
+    options.signal?.removeEventListener("abort", onAbort);
   }
 }
 
@@ -121,7 +206,10 @@ function requestFor(body: Record<string, unknown>): Request {
       ? meta[PROTOCOL_VERSION_META]
       : undefined;
   const headers = new Headers({ "content-type": "application/json" });
-  if (protocolVersion && method !== "initialize") {
+  if (
+    method !== "initialize" &&
+    (protocolVersion !== undefined || method === "server/discover")
+  ) {
     headers.set(
       "mcp-protocol-version",
       protocolVersion || MODERN_PROTOCOL_VERSION
@@ -165,8 +253,4 @@ function writeLine(output: Writable, line: string): Promise<void> {
       else resolve();
     });
   });
-}
-
-function closeReadline(input: ReadlineInterface): void {
-  input.close();
 }

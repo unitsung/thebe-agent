@@ -535,6 +535,7 @@ describe("capability product HTTP", () => {
 
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toContain("text/event-stream");
+    expect(response.headers.get("x-accel-buffering")).toBe("no");
     const reader = response.body!.getReader();
     const initial = new TextDecoder().decode((await reader.read()).value);
     expect(initial).toContain("event: capability_update");
@@ -763,5 +764,31 @@ describe("capability product HTTP", () => {
       })
     );
     expect(res.status).toBe(404);
+  });
+
+  it("returns a JSON snapshot for GET /v1/capabilities/runs/:runId/log without Accept text/event-stream", async () => {
+    const created = app();
+    const started = await created.handler.handle(
+      new Request(
+        "http://127.0.0.1:8787/v1/capabilities/diagnose_from_events/invoke",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            mode: "background",
+            arguments: { category: "all" },
+          }),
+        }
+      )
+    );
+    const { runId } = await json(started);
+    const logRes = await created.handler.handle(
+      new Request(`http://127.0.0.1:8787/v1/capabilities/runs/${runId}/log`)
+    );
+    expect(logRes.status).toBe(200);
+    expect(await json(logRes)).toMatchObject({
+      runId: String(runId),
+      capabilityId: "diagnose_from_events",
+    });
   });
 });

@@ -39,12 +39,7 @@ export function attachSettingsMenu(
     autoCompact?: boolean;
     autoSummary?: boolean;
     autoSummaryDelayMs?: number;
-    steeringMode?: "one-at-a-time" | "all";
-    followUpMode?: "one-at-a-time" | "all";
     hideThinking?: boolean;
-    quietStartup?: boolean;
-    fullscreenExitOutput?: "transcript" | "resume-hint";
-    fullscreenScrollbar?: "auto" | "always" | "hidden";
     onSettingChange: (id: string, value: string) => void | Promise<void>;
   }
 ): Promise<void> {
@@ -119,46 +114,11 @@ export function attachSettingsMenu(
         values: ["60s", "120s", "300s"],
       },
       {
-        id: "steeringMode",
-        label: "Steering mode",
-        description: "Message delivery mode when steering agent",
-        currentValue: options.steeringMode ?? "one-at-a-time",
-        values: ["one-at-a-time", "all"],
-      },
-      {
-        id: "followUpMode",
-        label: "Follow-up mode",
-        description: "Follow-up queue processing mode",
-        currentValue: options.followUpMode ?? "one-at-a-time",
-        values: ["one-at-a-time", "all"],
-      },
-      {
         id: "hideThinking",
         label: "Hide thinking",
         description: "Collapse or hide thinking process blocks in chat",
         currentValue: String(options.hideThinking ?? true),
         values: ["false", "true"],
-      },
-      {
-        id: "quietStartup",
-        label: "Quiet startup",
-        description: "Suppress banner and tips on launch",
-        currentValue: String(options.quietStartup ?? false),
-        values: ["false", "true"],
-      },
-      {
-        id: "fullscreenExitOutput",
-        label: "Exit output",
-        description: "What to print when exiting fullscreen TUI",
-        currentValue: options.fullscreenExitOutput ?? "transcript",
-        values: ["transcript", "resume-hint"],
-      },
-      {
-        id: "fullscreenScrollbar",
-        label: "Scrollbar",
-        description: "Scrollbar display in fullscreen mode",
-        currentValue: options.fullscreenScrollbar ?? "auto",
-        values: ["auto", "always", "hidden"],
       },
     ];
     list = new SettingsList(

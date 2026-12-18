@@ -179,29 +179,37 @@ describe("resident main Session integration", () => {
     try {
       await initializeMainSession(state.fake, state.agent);
       await emitContainerChanges(state.world, ["emby"]);
-      await vi.advanceTimersByTimeAsync(100);
+      const decision = await vi.waitFor(async () => {
+        const rows = await state.agent.listDecisions({
+          thread: "resource:container:emby",
+        });
+        expect(rows).toHaveLength(1);
+        return rows[0]!;
+      });
+      expect(decision.triggerIds).toHaveLength(1);
       expect(state.backgroundPrompts()).toEqual([]);
 
-      await state.agent.setDailyBackgroundTokenBudget(1_000_000);
       state.fake.queueTurns([
         { kind: "text", text: "Your chat still works." },
         { kind: "text", text: "Background work resumed." },
       ]);
-      await state.agent.askMainSession("Are you there?");
-      await vi.advanceTimersByTimeAsync(100);
+      const reply = await state.agent.askMainSession("Are you there?");
+      expect(reply.text).toBe("Your chat still works.");
+      expect(state.backgroundPrompts()).toEqual([]);
+
+      await state.agent.setDailyBackgroundTokenBudget(1_000_000);
       await vi.waitFor(() => {
         expect(state.backgroundPrompts()).toHaveLength(1);
       });
+      expect(state.backgroundPrompts()[0]).toContain(decision.triggerIds[0]);
     } finally {
       await state.agent.quiesce();
     }
   });
 
   it("attaches a recovered Source event to the open Ticket", async () => {
-    const state = await harness(0);
+    const state = await harness();
     try {
-      await initializeMainSession(state.fake, state.agent);
-      await state.agent.setDailyBackgroundTokenBudget(1_000_000);
       state.fake.queueTurns([{ kind: "hang" }]);
       const ticket = await state.agent.delegateTicket({
         task: "Watch the media server",
@@ -216,6 +224,8 @@ describe("resident main Session integration", () => {
       });
 
       await state.agent.setDailyBackgroundTokenBudget(0);
+      // Startup recovery must not consume the worker's hanging turn.
+      await initializeMainSession(state.fake, state.agent);
       await emitContainerChanges(state.world, ["emby"]);
       await vi.waitFor(async () => {
         expect(

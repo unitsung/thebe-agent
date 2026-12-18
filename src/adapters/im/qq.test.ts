@@ -141,11 +141,11 @@ function message(
 }
 
 async function waitFor(
-  check: () => boolean,
+  check: () => boolean | Promise<boolean>,
   label = "condition"
 ): Promise<void> {
   for (let attempt = 0; attempt < 500; attempt += 1) {
-    if (check()) return;
+    if (await check()) return;
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
   throw new Error(`timed out waiting for ${label}`);
@@ -481,6 +481,92 @@ describe("QQ IM adapter", () => {
     expect(qqCursorIdentity({ appId: "1" })).toBe(
       qqCursorIdentity({ appId: "1" })
     );
+  });
+
+  it("advances msg_seq across multi-chunk replies, refreshes token on 401, and restarts after unauthorized", async () => {
+    let tokenSeq = 0;
+    let force401Once = true;
+    const sockets: FakeSocket[] = [];
+    const calls: FetchCall[] = [];
+    const adapter = createQqImAdapter({
+      account: {
+        id: "im-qq-fix",
+        platform: "qq",
+        label: "QQ",
+        enabled: true,
+        createdAt: "2026-11-18T00:00:00Z",
+      },
+      credentials: { appId: "app-1", clientSecret: "secret-1" },
+      onCursor: () => {},
+      socketFactory: socketFactory(sockets),
+      fetch: fakeFetch((call) => {
+        calls.push(call);
+        if (call.url.endsWith("/app/getAppAccessToken")) {
+          tokenSeq += 1;
+          if (tokenSeq === 1) {
+            return jsonBody({ code: 10004, message: "bad secret" }, 401);
+          }
+          return jsonBody({
+            access_token: `token-${tokenSeq}`,
+            expires_in: "7200",
+          });
+        }
+        if (call.url.endsWith("/gateway/bot")) {
+          return jsonBody({ url: "wss://qq.test/ws" });
+        }
+        if (call.url.endsWith("/messages")) {
+          if (force401Once && call.authorization === "QQBot token-2") {
+            force401Once = false;
+            return jsonBody({ code: 11243, message: "expired" }, 401);
+          }
+          return jsonBody({ id: `m-${calls.length}` });
+        }
+        return jsonBody({});
+      }).fetch,
+    });
+
+    // Unauthorized stops runLoop and clears `loop`, allowing a later start() to recover.
+    await adapter.start();
+    await waitFor(
+      async () => (await adapter.health()).state === "needs_login",
+      "qq needs_login"
+    );
+    await adapter.start();
+    await waitFor(() => sockets.length === 1, "qq restarted socket");
+
+    // 401 during /messages triggers forced token refresh (token-2 -> token-3).
+    const first = await adapter.send({
+      platform: "qq",
+      accountId: "im-qq-fix",
+      chat: { kind: "direct", id: "user-9" },
+      text: "x".repeat(QQ_MAX_TEXT + 50),
+      mode: "reply",
+      replyTo: "qq-seq-1",
+      idempotencyKey: "k1",
+    });
+    expect(first.status).toBe("sent");
+    expect(tokenSeq).toBe(3);
+
+    // Next reply on the same replyTo must continue at msg_seq = 3 (after chunks 1 and 2).
+    const second = await adapter.send({
+      platform: "qq",
+      accountId: "im-qq-fix",
+      chat: { kind: "direct", id: "user-9" },
+      text: "follow-up",
+      mode: "reply",
+      replyTo: "qq-seq-1",
+      idempotencyKey: "k2",
+    });
+    expect(second.status).toBe("sent");
+    const sentSeqs = calls
+      .filter(
+        (call) =>
+          call.url.endsWith("/messages") &&
+          call.authorization === "QQBot token-3"
+      )
+      .map((call) => call.body.msg_seq);
+    expect(sentSeqs).toEqual([1, 2, 3]);
+    await adapter.stop();
   });
 });
 

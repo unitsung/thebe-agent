@@ -1,7 +1,13 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
+import { z } from "zod";
+import {
+  recipeInput,
+  recipeSchedule,
+} from "../../agent/schedules/recipe-schema.ts";
 import { HOMELAB_CAPABILITY_CATEGORIES } from "../../agent/extensions/mcp.ts";
+import { diagnosticServices } from "../../agent/conversations/prompt-context.ts";
 import { PRODUCT_HTTP_PATH, PRODUCT_HTTP_SEGMENT } from "./http-helpers.ts";
 
 /**
@@ -63,38 +69,615 @@ const queryParameter = (
 const operations: Operation[] = [
   {
     method: "get",
+    path: "/v1/system/telemetry",
+    tag: "system",
+    summary: "Read host telemetry",
+  },
+  {
+    method: "post",
+    path: "/v1/system/restart",
+    tag: "system",
+    summary: "Restart Core",
+    response: 202,
+  },
+  {
+    method: "get",
+    path: "/v1/runtime",
+    tag: "system",
+    summary: "Read runtime selection",
+  },
+  {
+    method: "patch",
+    path: "/v1/runtime",
+    tag: "system",
+    summary: "Switch runtime",
+    requestBody: { required: true },
+  },
+  {
+    method: "get",
+    path: "/v1/notifications/channels",
+    tag: "system",
+    summary: "List notification channels",
+  },
+  {
+    method: "get",
+    path: "/v1/settings/security",
+    tag: "settings",
+    summary: "Read security posture",
+  },
+  {
+    method: "get",
+    path: "/v1/settings/sources",
+    tag: "settings",
+    summary: "Read event source settings",
+  },
+  {
+    method: "put",
+    path: "/v1/settings/sources",
+    tag: "settings",
+    summary: "Update event source settings",
+    requestBody: { required: true },
+  },
+  {
+    method: "get",
+    path: "/v1/settings/integrations",
+    tag: "settings",
+    summary: "Read redacted integration settings",
+  },
+  {
+    method: "put",
+    path: "/v1/settings/integrations",
+    tag: "settings",
+    summary: "Update integrations by revision",
+    requestBody: { required: true },
+  },
+  {
+    method: "post",
+    path: "/v1/settings/integrations/test",
+    tag: "settings",
+    summary: "Test integration connectivity",
+    requestBody: { required: true },
+  },
+  {
+    method: "get",
+    path: "/v1/skills/directory",
+    tag: "skills",
+    summary: "Search the remote skill directory",
+    parameters: [queryParameter("q"), queryParameter("limit")],
+  },
+  {
+    method: "post",
+    path: "/v1/skills/directory/install",
+    tag: "skills",
+    summary: "Install a directory skill",
+    response: 201,
+    requestBody: { required: true },
+  },
+  {
+    method: "put",
+    path: "/v1/skills/{name}/content",
+    tag: "skills",
+    summary: "Update an editable skill",
+    parameters: [idParameter("name")],
+    requestBody: { required: true },
+    responseSchema: "Skill",
+  },
+  {
+    method: "get",
+    path: "/v1/subagents/personas",
+    tag: "workers",
+    summary: "List available personas",
+  },
+  {
+    method: "get",
+    path: "/v1/subagents/library",
+    tag: "workers",
+    summary: "Search expert profiles",
+    parameters: [
+      queryParameter("source"),
+      queryParameter("locale"),
+      queryParameter("scene"),
+      queryParameter("q"),
+    ],
+  },
+  {
+    method: "get",
+    path: "/v1/subagents/library/detail",
+    tag: "workers",
+    summary: "Preview a profile",
+    parameters: [
+      queryParameter("source"),
+      queryParameter("locale"),
+      queryParameter("id"),
+    ],
+  },
+  {
+    method: "post",
+    path: "/v1/subagents/library/install",
+    tag: "workers",
+    summary: "Install a profile",
+    response: 201,
+    requestBody: { required: true },
+  },
+  {
+    method: "post",
+    path: "/v1/subagents/profiles",
+    tag: "workers",
+    summary: "Create a local profile",
+    response: 201,
+    requestBody: { required: true },
+  },
+  {
+    method: "delete",
+    path: "/v1/subagents/profiles/{name}",
+    tag: "workers",
+    summary: "Delete a local profile",
+    parameters: [idParameter("name")],
+  },
+  {
+    method: "get",
+    path: "/v1/write-plans",
+    tag: "permissions",
+    summary: "List the operator's write plan previews and receipts",
+    responseSchema: "WritePlanList",
+  },
+  {
+    method: "get",
+    path: "/v1/write-plans/{id}",
+    tag: "permissions",
+    summary: "Read one write plan without replay",
+    parameters: [idParameter()],
+    responseSchema: "WritePlan",
+  },
+  {
+    method: "post",
+    path: "/v1/write-plans/{id}/preview",
+    tag: "permissions",
+    summary: "Invalidate a preview and dry-run the selected steps",
+    parameters: [idParameter()],
+    requestBody: { required: true },
+    requestSchema: "WritePlanSelection",
+    responseSchema: "WritePlan",
+  },
+  {
+    method: "post",
+    path: "/v1/write-plans/{id}/resolve",
+    tag: "permissions",
+    summary: "Approve the current write plan once, or deny it",
+    parameters: [idParameter()],
+    requestBody: { required: true },
+    requestSchema: "WritePlanDecision",
+    responseSchema: "WritePlan",
+  },
+  {
+    method: "get",
+    path: "/v1/mcp-approvals",
+    tag: "mcp",
+    summary: "List MCP approvals",
+  },
+  {
+    method: "get",
+    path: "/v1/mcp-approvals/{id}",
+    tag: "mcp",
+    summary: "Read an MCP approval",
+    parameters: [idParameter("id")],
+  },
+  {
+    method: "post",
+    path: "/v1/mcp-approvals/{id}/resolve",
+    tag: "mcp",
+    summary: "Resolve an MCP approval",
+    parameters: [idParameter("id")],
+    requestBody: { required: true },
+  },
+  {
+    method: "get",
+    path: "/v1/plugins",
+    tag: "extensions",
+    summary: "Read installed plugins",
+  },
+  {
+    method: "get",
+    path: "/v1/plugins/repo-meta",
+    tag: "extensions",
+    summary: "Read package or repository metadata",
+    parameters: [queryParameter("repo"), queryParameter("npm")],
+  },
+  {
+    method: "get",
+    path: "/v1/plugins/search",
+    tag: "extensions",
+    summary: "Search community packages",
+    parameters: [queryParameter("q")],
+  },
+  {
+    method: "patch",
+    path: "/v1/plugins/builtin/{id}",
+    tag: "extensions",
+    summary: "Toggle a built-in plugin",
+    parameters: [idParameter("id")],
+    requestBody: { required: true },
+  },
+  {
+    method: "patch",
+    path: "/v1/plugins/codemode-mode",
+    tag: "extensions",
+    summary: "Set Code Mode exposure",
+    requestBody: { required: true },
+  },
+  {
+    method: "post",
+    path: "/v1/plugins/dsh/toggle",
+    tag: "extensions",
+    summary: "Toggle a DSH bundle",
+    requestBody: { required: true },
+  },
+  {
+    method: "post",
+    path: "/v1/plugins/install",
+    tag: "extensions",
+    summary: "Install a package",
+    requestBody: { required: true },
+  },
+  {
+    method: "delete",
+    path: "/v1/plugins/packages",
+    tag: "extensions",
+    summary: "Remove a package",
+    requestBody: { required: true },
+  },
+  {
+    method: "post",
+    path: "/v1/plugins/update",
+    tag: "extensions",
+    summary: "Update packages",
+    requestBody: { required: true },
+  },
+  {
+    method: "get",
+    path: "/v1/files/backends",
+    tag: "resources",
+    summary: "List file backends",
+  },
+  {
+    method: "get",
+    path: "/v1/files/list",
+    tag: "resources",
+    summary: "List directory entries",
+    parameters: [
+      queryParameter("backend"),
+      queryParameter("path"),
+      queryParameter("refresh"),
+      queryParameter("page"),
+      queryParameter("perPage"),
+    ],
+  },
+  {
+    method: "get",
+    path: "/v1/files/read",
+    tag: "resources",
+    summary: "Read a text file",
+    parameters: [queryParameter("backend"), queryParameter("path")],
+  },
+  {
+    method: "get",
+    path: "/v1/files/download",
+    tag: "resources",
+    summary: "Download a file",
+    parameters: [queryParameter("backend"), queryParameter("path")],
+    responseContentType: "application/octet-stream",
+  },
+  {
+    method: "post",
+    path: "/v1/files/mkdir",
+    tag: "resources",
+    summary: "Create a directory",
+    requestBody: { required: true },
+  },
+  {
+    method: "delete",
+    path: "/v1/files",
+    tag: "resources",
+    summary: "Remove a file or directory",
+    requestBody: { required: true },
+  },
+  {
+    method: "get",
+    path: "/v1/downloads",
+    tag: "resources",
+    summary: "List downloads",
+    parameters: [
+      queryParameter("filter"),
+      queryParameter("engine"),
+      queryParameter("category"),
+      queryParameter("limit"),
+    ],
+  },
+  {
+    method: "post",
+    path: "/v1/downloads",
+    tag: "resources",
+    summary: "Submit a download",
+    response: 201,
+    requestBody: { required: true },
+  },
+  {
+    method: "post",
+    path: "/v1/downloads/{hash}/pause",
+    tag: "resources",
+    summary: "Pause a download",
+    parameters: [idParameter("hash")],
+  },
+  {
+    method: "post",
+    path: "/v1/downloads/{hash}/resume",
+    tag: "resources",
+    summary: "Resume a download",
+    parameters: [idParameter("hash")],
+  },
+  {
+    method: "delete",
+    path: "/v1/downloads/{hash}",
+    tag: "resources",
+    summary: "Delete a download",
+    parameters: [idParameter("hash"), queryParameter("deleteFiles")],
+  },
+  {
+    method: "get",
+    path: "/v1/resources/search",
+    tag: "resources",
+    summary: "Search configured resource providers",
+    parameters: [
+      queryParameter("q"),
+      queryParameter("source"),
+      queryParameter("category"),
+      queryParameter("plugin"),
+      queryParameter("kind"),
+      queryParameter("limit"),
+    ],
+  },
+  {
+    method: "get",
+    path: "/v1/resources/sqmusic/plugins",
+    tag: "resources",
+    summary: "List music providers",
+  },
+  {
+    method: "post",
+    path: "/v1/resources/sqmusic/download",
+    tag: "resources",
+    summary: "Download a song or album",
+    response: 201,
+    requestBody: { required: true },
+  },
+  {
+    method: "get",
+    path: "/v1/personal/status",
+    tag: "resources",
+    summary: "Read personal service availability",
+  },
+  {
+    method: "get",
+    path: "/v1/personal/cloudsaver/search",
+    tag: "resources",
+    summary: "Search CloudSaver",
+    parameters: [queryParameter("q"), queryParameter("lastMessageId")],
+  },
+  {
+    method: "get",
+    path: "/v1/personal/cloudsaver/douban",
+    tag: "resources",
+    summary: "Browse Douban results",
+    parameters: [
+      queryParameter("type"),
+      queryParameter("category"),
+      queryParameter("api"),
+      queryParameter("limit"),
+    ],
+  },
+  {
+    method: "get",
+    path: "/v1/personal/cloudsaver/folders",
+    tag: "resources",
+    summary: "List cloud folders",
+    parameters: [queryParameter("cloudType"), queryParameter("parentCid")],
+  },
+  {
+    method: "post",
+    path: "/v1/personal/cloudsaver/share-info",
+    tag: "resources",
+    summary: "Inspect a share",
+    requestBody: { required: true },
+  },
+  {
+    method: "post",
+    path: "/v1/personal/cloudsaver/save",
+    tag: "resources",
+    summary: "Save a cloud share",
+    requestBody: { required: true },
+  },
+  {
+    method: "get",
+    path: "/v1/personal/autobangumi/overview",
+    tag: "resources",
+    summary: "Read AutoBangumi status",
+  },
+  {
+    method: "get",
+    path: "/v1/personal/autobangumi/search",
+    tag: "resources",
+    summary: "Search AutoBangumi",
+    parameters: [queryParameter("q"), queryParameter("site")],
+  },
+  {
+    method: "post",
+    path: "/v1/personal/autobangumi/rss",
+    tag: "resources",
+    summary: "Add an RSS subscription",
+    response: 201,
+    requestBody: { required: true },
+  },
+  {
+    method: "post",
+    path: "/v1/personal/autobangumi/bangumi/{id}/toggle",
+    tag: "resources",
+    summary: "Toggle a subscription",
+    parameters: [idParameter("id")],
+    requestBody: { required: true },
+  },
+  {
+    method: "post",
+    path: "/v1/personal/autobangumi/refresh",
+    tag: "resources",
+    summary: "Refresh subscriptions",
+  },
+  {
+    method: "get",
+    path: "/v1/personal/qmediasync/overview",
+    tag: "resources",
+    summary: "Read QMediaSync status",
+  },
+  {
+    method: "post",
+    path: "/v1/personal/qmediasync/sync",
+    tag: "resources",
+    summary: "Start a sync",
+    requestBody: { required: true },
+  },
+  {
+    method: "get",
+    path: "/v1/personal/quark-autosave/tasks",
+    tag: "resources",
+    summary: "List autosave tasks",
+  },
+  {
+    method: "post",
+    path: "/v1/personal/quark-autosave/tasks",
+    tag: "resources",
+    summary: "Create an autosave task",
+    response: 201,
+    requestBody: { required: true },
+  },
+  {
+    method: "post",
+    path: "/v1/personal/quark-autosave/run",
+    tag: "resources",
+    summary: "Run autosave",
+  },
+  {
+    method: "get",
+    path: "/v1/personal/arr/search",
+    tag: "resources",
+    summary: "Search media",
+    parameters: [queryParameter("service"), queryParameter("q")],
+  },
+  {
+    method: "get",
+    path: "/v1/personal/arr/options",
+    tag: "resources",
+    summary: "Read media request options",
+    parameters: [queryParameter("service")],
+  },
+  {
+    method: "post",
+    path: "/v1/personal/arr/request",
+    tag: "resources",
+    summary: "Request media",
+    response: 201,
+    requestBody: { required: true },
+  },
+  {
+    method: "get",
+    path: "/v1/homelab/overview",
+    tag: "capabilities",
+    summary: "Read infrastructure status",
+  },
+  {
+    method: "get",
+    path: "/v1/homelab/containers",
+    tag: "capabilities",
+    summary: "List containers",
+  },
+  {
+    method: "post",
+    path: "/v1/homelab/containers/prune-images",
+    tag: "capabilities",
+    summary: "Prune unused images",
+    requestBody: { required: true },
+  },
+  {
+    method: "get",
+    path: "/v1/homelab/containers/{id}/stats",
+    tag: "capabilities",
+    summary: "Read container statistics",
+    parameters: [idParameter("id")],
+  },
+  {
+    method: "get",
+    path: "/v1/homelab/containers/{id}/logs",
+    tag: "capabilities",
+    summary: "Read container logs",
+    parameters: [idParameter("id"), queryParameter("tail")],
+  },
+  {
+    method: "post",
+    path: "/v1/homelab/containers/{id}/action",
+    tag: "capabilities",
+    summary: "Run a container action",
+    parameters: [idParameter("id")],
+    requestBody: { required: true },
+  },
+  {
+    method: "post",
+    path: "/v1/homelab/portainer/stacks/{id}/action",
+    tag: "capabilities",
+    summary: "Run a stack action",
+    parameters: [idParameter("id")],
+    requestBody: { required: true },
+  },
+  {
+    method: "post",
+    path: "/v1/homelab/dns/{service}/pause",
+    tag: "capabilities",
+    summary: "Pause DNS filtering",
+    parameters: [idParameter("service")],
+  },
+  {
+    method: "get",
     path: "/v1/schedules",
-    summary: "List durable Goal schedules",
+    summary:
+      "List Goal schedules by default or deterministic inspections with kind=recipe",
+    parameters: [queryParameter("kind", { type: "string", enum: ["recipe"] })],
     tag: "goal",
-    responseSchema: "GoalScheduleList",
+    responseSchema: "ScheduleList",
   },
   {
     method: "post",
     path: "/v1/schedules",
-    summary: "Create a durable Goal schedule",
+    summary: "Create a Goal or deterministic inspection schedule",
     tag: "goal",
     response: 201,
     requestBody: { required: true },
-    requestSchema: "GoalScheduleInput",
-    responseSchema: "GoalSchedule",
+    requestSchema: "ScheduleInput",
+    responseSchema: "Schedule",
   },
   {
     method: "get",
     path: "/v1/schedules/{id}",
-    summary: "Read a Goal schedule",
+    summary: "Read a schedule",
     tag: "goal",
     parameters: [idParameter()],
-    responseSchema: "GoalSchedule",
+    responseSchema: "Schedule",
   },
   {
     method: "put",
     path: "/v1/schedules/{id}",
-    summary: "Edit a Goal schedule",
+    summary: "Edit a schedule or revise a quarantined recipe",
     tag: "goal",
     parameters: [idParameter()],
     requestBody: { required: true },
-    requestSchema: "GoalScheduleInput",
-    responseSchema: "GoalSchedule",
+    requestSchema: "ScheduleInput",
+    responseSchema: "Schedule",
   },
   {
     method: "patch",
@@ -104,7 +687,7 @@ const operations: Operation[] = [
     parameters: [idParameter()],
     requestBody: { required: true },
     requestSchema: "GoalScheduleEnabled",
-    responseSchema: "GoalSchedule",
+    responseSchema: "Schedule",
   },
   {
     method: "delete",
@@ -117,10 +700,11 @@ const operations: Operation[] = [
   {
     method: "post",
     path: "/v1/schedules/{id}/run",
-    summary: "Run now through the normal Goal lifecycle",
+    summary:
+      "Run a Goal or read-only inspection now without changing its cadence",
     tag: "goal",
     parameters: [idParameter()],
-    responseSchema: "GoalSchedule",
+    responseSchema: "Schedule",
   },
   {
     method: "get",
@@ -215,6 +799,12 @@ const operations: Operation[] = [
     method: "delete",
     path: "/v1/push/devices/{registrationId}",
     summary: "Revoke the device locally and synchronize with the Relay",
+    extraStatuses: [
+      {
+        status: 202,
+        description: "Device revoked locally, relay synchronization pending",
+      },
+    ],
     tag: "compatibility",
     parameters: [idParameter("registrationId")],
   },
@@ -258,7 +848,7 @@ const operations: Operation[] = [
     path: "/v1/notifications/settings",
     summary: "Read notification targets with credentials masked",
     tag: "system",
-    responseSchema: "NotificationSettings",
+    responseSchema: "NotificationSettingsResponse",
   },
   {
     method: "put",
@@ -267,7 +857,7 @@ const operations: Operation[] = [
     tag: "system",
     requestBody: { required: true },
     requestSchema: "NotificationSettingsInput",
-    responseSchema: "NotificationSettings",
+    responseSchema: "NotificationSettingsResponse",
   },
   {
     method: "get",
@@ -606,11 +1196,11 @@ const operations: Operation[] = [
   {
     method: "get",
     path: `${PRODUCT_HTTP_PATH.capabilities}/${PRODUCT_HTTP_SEGMENT.runs}/{runId}/${PRODUCT_HTTP_SEGMENT.log}`,
-    summary: "Follow a background capability run over SSE",
+    summary: "Read a capability run or follow it over SSE",
     tag: "capabilities",
     parameters: [idParameter("runId")],
     responseSchema: "CapabilityRun",
-    responseContentType: "text/event-stream",
+    streamResponse: true,
   },
   {
     method: "get",
@@ -661,7 +1251,7 @@ const operations: Operation[] = [
     tag: "workers",
     parameters: [idParameter("runId")],
     responseSchema: "WorkerLog",
-    responseContentType: "text/event-stream",
+    streamResponse: true,
   },
   {
     method: "get",
@@ -893,6 +1483,17 @@ const operations: Operation[] = [
     responseSchema: "AgentSettings",
     extraStatuses: [
       { status: 409, description: "A setting requires a Core restart" },
+    ],
+  },
+  {
+    method: "get",
+    path: "/v1/instances",
+    summary:
+      "List configured service instances, connection status and Agent capabilities",
+    tag: "settings",
+    responseSchema: "ServiceInstanceList",
+    extraStatuses: [
+      { status: 503, description: "Service directory unavailable" },
     ],
   },
   {
@@ -1390,6 +1991,17 @@ const operations: Operation[] = [
   },
   {
     method: "get",
+    path: "/v1/session/{id}/listings/{snapshotId}",
+    summary: "Page a session listing snapshot without executing a tool",
+    tag: "session",
+    parameters: [
+      idParameter(),
+      idParameter("snapshotId"),
+      queryParameter("offset", { type: "integer", minimum: 0 }),
+    ],
+  },
+  {
+    method: "get",
     path: "/v1/session/{id}/log",
     summary: "Read events or follow an SSE log",
     tag: "events",
@@ -1398,7 +2010,7 @@ const operations: Operation[] = [
       queryParameter("follow", { type: "boolean" }),
       queryParameter("after", { type: "integer", minimum: 0 }),
     ],
-    responseContentType: "text/event-stream",
+    streamResponse: true,
   },
   {
     method: "get",
@@ -1428,6 +2040,7 @@ const operations: Operation[] = [
     tag: "prompt",
     parameters: [idParameter()],
     requestBody: { required: true },
+    requestSchema: "SessionPromptRequest",
   },
   {
     method: "post",
@@ -1525,6 +2138,7 @@ const operations: Operation[] = [
     method: "post",
     path: "/v1/session/{id}/fork",
     summary: "Fork a session",
+    response: 201,
     tag: "session",
     parameters: [idParameter()],
     requestBody: { required: false },
@@ -1807,16 +2421,18 @@ export function createOpenApiDocument(version: string): OpenApiDocument {
             : {}),
           [operation.responseContentType ?? "application/json"]: {
             schema:
-              operation.responseContentType === "text/event-stream"
-                ? { type: "string" }
-                : operation.alternateResponseSchema
-                  ? {
-                      anyOf: [
-                        schemaRef(operation.responseSchema),
-                        schemaRef(operation.alternateResponseSchema),
-                      ],
-                    }
-                  : schemaRef(operation.responseSchema),
+              operation.responseContentType === "application/octet-stream"
+                ? { type: "string", format: "binary" }
+                : operation.responseContentType === "text/event-stream"
+                  ? { type: "string" }
+                  : operation.alternateResponseSchema
+                    ? {
+                        anyOf: [
+                          schemaRef(operation.responseSchema),
+                          schemaRef(operation.alternateResponseSchema),
+                        ],
+                      }
+                    : schemaRef(operation.responseSchema),
           },
         },
       },
@@ -1982,6 +2598,24 @@ export function createOpenApiDocument(version: string): OpenApiDocument {
           type: "object",
           required: ["ok", "version", "runtimeId", "capabilities"],
           properties: {
+            im: {
+              type: "object",
+              required: ["channels", "pending"],
+              properties: {
+                channels: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    properties: {
+                      id: { type: "string" },
+                      platform: { type: "string" },
+                      state: { type: "string" },
+                    },
+                  },
+                },
+                pending: { type: "integer" },
+              },
+            },
             ok: { type: "boolean" },
             version: { type: "string" },
             runtimeId: {
@@ -2024,11 +2658,123 @@ export function createOpenApiDocument(version: string): OpenApiDocument {
             },
           },
         },
+        PromptContext: {
+          type: "object",
+          description:
+            "A selected download, a consented device probe, or both for the same service. Only available for prompt mode.",
+          minProperties: 1,
+          additionalProperties: false,
+          properties: {
+            diagnostics: {
+              type: "object",
+              additionalProperties: false,
+              required: ["service", "networkMode", "reachability"],
+              properties: {
+                service: { type: "string", enum: diagnosticServices },
+                networkMode: {
+                  type: "string",
+                  enum: ["local", "remote", "remoteUsingLocal"],
+                },
+                reachability: {
+                  type: "string",
+                  enum: ["reachable", "unreachable", "unknown"],
+                },
+                rttMs: { type: "integer", minimum: 0, maximum: 3000 },
+                httpStatus: { type: "integer", minimum: 100, maximum: 599 },
+                connectionError: {
+                  type: "integer",
+                  enum: [
+                    -1001, -1003, -1004, -1005, -1006, -1009, -1200, -1202,
+                  ],
+                },
+                playerError: {
+                  type: "integer",
+                  minimum: -100,
+                  maximum: -1,
+                  description:
+                    "Recent libmpv failure for this Emby or Jellyfin service only.",
+                },
+              },
+              oneOf: [
+                {
+                  properties: { reachability: { enum: ["reachable"] } },
+                  required: ["httpStatus", "rttMs"],
+                  not: { required: ["connectionError"] },
+                },
+                {
+                  properties: {
+                    reachability: { enum: ["unreachable"] },
+                    connectionError: {
+                      enum: [-1003, -1004, -1005, -1006, -1200, -1202],
+                    },
+                  },
+                  required: ["connectionError"],
+                  not: {
+                    anyOf: [
+                      { required: ["httpStatus"] },
+                      { required: ["rttMs"] },
+                    ],
+                  },
+                },
+                {
+                  properties: {
+                    reachability: { enum: ["unknown"] },
+                    connectionError: { enum: [-1001, -1009] },
+                  },
+                  not: {
+                    anyOf: [
+                      { required: ["httpStatus"] },
+                      { required: ["rttMs"] },
+                    ],
+                  },
+                },
+              ],
+            },
+            download: {
+              type: "object",
+              additionalProperties: false,
+              required: [
+                "instanceId",
+                "connectionRevision",
+                "engine",
+                "nativeId",
+              ],
+              properties: {
+                instanceId: { type: "string", maxLength: 128 },
+                connectionRevision: { type: "string", maxLength: 128 },
+                engine: { type: "string", enum: ["qbittorrent", "aria2"] },
+                nativeId: {
+                  type: "string",
+                  description:
+                    "Hex torrent hash (40 or 64 digits) or aria2 gid (16).",
+                },
+                errorCode: {
+                  type: "string",
+                  description:
+                    "no_progress, error, missing_files for qBittorrent, or a 1–3 digit aria2 code.",
+                },
+              },
+            },
+          },
+        },
+        SessionPromptRequest: {
+          type: "object",
+          properties: {
+            context: { $ref: "#/components/schemas/PromptContext" },
+            text: { type: "string" },
+            mode: { type: "string", enum: ["prompt", "steer", "followUp"] },
+            files: {
+              type: "array",
+              items: { type: "object", additionalProperties: true },
+            },
+          },
+        },
         MainSessionPromptRequest: {
           type: "object",
           description:
             "The main Session accepts the same text, file attachments and prompt modes as a normal Session; its id cannot be overridden. Model and thinking selections are applied before the prompt.",
           properties: {
+            context: { $ref: "#/components/schemas/PromptContext" },
             text: { type: "string" },
             mode: {
               type: "string",
@@ -2091,6 +2837,7 @@ export function createOpenApiDocument(version: string): OpenApiDocument {
             relayUrl: { type: "string", nullable: true },
             pairingRequired: { type: "boolean", enum: [true] },
             invitationsAvailable: { type: "boolean", enum: [true] },
+            testPushAvailable: { type: "boolean", enum: [true] },
           },
         },
         PushPairingChallenge: {
@@ -2119,6 +2866,7 @@ export function createOpenApiDocument(version: string): OpenApiDocument {
           type: "object",
           required: ["pending", "consecutiveFailures", "dropped"],
           properties: {
+            quotaResetsAt: { type: "string", format: "date-time" },
             pending: { type: "integer", minimum: 0 },
             consecutiveFailures: { type: "integer", minimum: 0 },
             dropped: { type: "integer", minimum: 0 },
@@ -2284,6 +3032,11 @@ export function createOpenApiDocument(version: string): OpenApiDocument {
             rateLimitPerHour: { type: "integer", minimum: 0 },
             updatedAt: { type: "string", format: "date-time" },
           },
+        },
+        NotificationSettingsResponse: {
+          type: "object",
+          required: ["settings"],
+          properties: { settings: schemaRef("NotificationSettings") },
         },
         NotificationSettingsInput: {
           type: "object",
@@ -2771,8 +3524,10 @@ export function createOpenApiDocument(version: string): OpenApiDocument {
         },
         OAuthPairingCode: {
           type: "object",
-          required: ["ok", "code", "expiresAt"],
+          required: ["ok", "code", "expiresAt", "issuer", "resource"],
           properties: {
+            issuer: { type: "string" },
+            resource: { type: "string" },
             ok: { type: "boolean" },
             code: { type: "string" },
             expiresAt: { type: "string", format: "date-time" },
@@ -2854,9 +3609,14 @@ export function createOpenApiDocument(version: string): OpenApiDocument {
             },
             thresholds: {
               type: "array",
-              items: { type: "number", minimum: 0, maximum: 1 },
+              items: {
+                type: "number",
+                minimum: 0,
+                exclusiveMinimum: true,
+                maximum: 1,
+              },
               description:
-                "Threshold ratios strictly between 0 and 1 at which to alert the owner.",
+                "Threshold ratios greater than 0 and at most 1 at which to alert the owner.",
             },
           },
         },
@@ -3627,6 +4387,133 @@ export function createOpenApiDocument(version: string): OpenApiDocument {
             },
           },
         },
+        WritePlanSelection: {
+          type: "object",
+          additionalProperties: false,
+          required: ["digest", "selected"],
+          properties: {
+            digest: { type: "string" },
+            selected: {
+              type: "array",
+              items: { type: "string" },
+              minItems: 1,
+              maxItems: 20,
+              uniqueItems: true,
+            },
+          },
+        },
+        WritePlanDecision: {
+          type: "object",
+          additionalProperties: false,
+          required: ["digest", "response"],
+          properties: {
+            digest: { type: "string" },
+            response: { type: "string", enum: ["allow", "deny"] },
+          },
+        },
+        WritePlanList: {
+          type: "object",
+          required: ["plans"],
+          properties: {
+            plans: {
+              type: "array",
+              items: { $ref: "#/components/schemas/WritePlan" },
+            },
+          },
+        },
+        WritePlan: {
+          type: "object",
+          required: [
+            "id",
+            "sessionId",
+            "callerId",
+            "digest",
+            "revision",
+            "createdAt",
+            "expiresAt",
+            "status",
+            "steps",
+          ],
+          properties: {
+            id: { type: "string" },
+            sessionId: { type: "string" },
+            callerId: { type: "string" },
+            digest: { type: "string" },
+            revision: { type: "integer" },
+            createdAt: { type: "integer", format: "int64" },
+            expiresAt: { type: "integer", format: "int64" },
+            status: {
+              type: "string",
+              enum: [
+                "pending",
+                "refreshing",
+                "executing",
+                "succeeded",
+                "partial",
+                "failed",
+                "unknown",
+                "denied",
+                "expired",
+              ],
+            },
+            steps: {
+              type: "array",
+              items: {
+                type: "object",
+                required: [
+                  "id",
+                  "selected",
+                  "action",
+                  "target",
+                  "status",
+                  "dependsOn",
+                  "impact",
+                  "irreversible",
+                ],
+                properties: {
+                  id: { type: "string" },
+                  selected: { type: "boolean" },
+                  action: {
+                    type: "string",
+                    enum: [
+                      "download_pause",
+                      "download_resume",
+                      "download_delete",
+                    ],
+                  },
+                  target: {
+                    type: "object",
+                    required: ["name", "instanceId", "engine", "ref", "phase"],
+                    properties: {
+                      name: { type: "string" },
+                      instanceId: { type: "string" },
+                      engine: { type: "string" },
+                      ref: { type: "string" },
+                      phase: { type: "string" },
+                    },
+                  },
+                  dependsOn: { type: "array", items: { type: "string" } },
+                  impact: { type: "string" },
+                  irreversible: { type: "boolean" },
+                  status: { type: "string" },
+                  reason: { type: "string" },
+                  receipt: {
+                    type: "object",
+                    required: ["verified", "idempotencyKey", "at"],
+                    properties: {
+                      verified: { type: "boolean" },
+                      idempotencyKey: { type: "string" },
+                      at: { type: "integer", format: "int64" },
+                      present: { type: "boolean" },
+                      phase: { type: "string" },
+                      badges: { type: "array", items: { type: "string" } },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
         PermissionResolution: {
           type: "object",
           required: ["response"],
@@ -3641,8 +4528,9 @@ export function createOpenApiDocument(version: string): OpenApiDocument {
         },
         Skill: {
           type: "object",
-          required: ["name", "description", "scope", "enabled"],
+          required: ["name", "description", "scope", "enabled", "editable"],
           properties: {
+            editable: { type: "boolean" },
             name: { type: "string" },
             description: { type: "string" },
             scope: { type: "string", enum: ["project", "global", "builtin"] },
@@ -3717,6 +4605,10 @@ export function createOpenApiDocument(version: string): OpenApiDocument {
           properties: {
             name: { type: "string" },
             configSource: { type: "string", enum: ["config", "env"] },
+            removable: {
+              type: "boolean",
+              description: "Defined in the writable workspace .thebe/mcp.json.",
+            },
             command: { type: "string" },
             url: { type: "string" },
             service: { type: "string" },
@@ -3923,7 +4815,7 @@ export function createOpenApiDocument(version: string): OpenApiDocument {
             sandboxEnabled: {
               type: "boolean",
               description:
-                "Pi compatibility runtime preference for its host OS sandbox. The default DSH runtime owns a separate file-sandbox policy. False inside a container, when THEBE_SANDBOX=off, or when turned off here.",
+                "Pi runtime preference for its host OS sandbox. The experimental DSH runtime owns a separate file-sandbox policy. False inside a container, when THEBE_SANDBOX=off, or when turned off here.",
             },
             sandboxAllowedDomains: {
               type: "array",
@@ -4107,6 +4999,72 @@ export function createOpenApiDocument(version: string): OpenApiDocument {
             username: { type: "string" },
             hasToken: { type: "boolean" },
             hasPassword: { type: "boolean" },
+          },
+        },
+        ServiceInstance: {
+          type: "object",
+          required: [
+            "instanceId",
+            "connectionRevision",
+            "displayName",
+            "serviceType",
+            "machine",
+            "source",
+            "status",
+            "checkedAt",
+            "capabilities",
+          ],
+          properties: {
+            instanceId: {
+              type: "string",
+              description:
+                "Stable identifier scoped to this Core installation.",
+            },
+            connectionRevision: {
+              type: "string",
+              description:
+                "Opaque equality token for the current connection and credentials.",
+            },
+            displayName: { type: "string" },
+            serviceType: {
+              type: "string",
+              description:
+                "Provider type such as qbittorrent, aria2, emby, webdav, mcp or openapi.",
+            },
+            machine: { type: "string", nullable: true },
+            source: { type: "string", enum: ["config", "env", "unknown"] },
+            status: {
+              type: "string",
+              enum: [
+                "unknown",
+                "online",
+                "offline",
+                "unauthorized",
+                "error",
+                "disabled",
+              ],
+            },
+            checkedAt: { type: "string", format: "date-time", nullable: true },
+            promptContexts: {
+              type: "array",
+              items: { type: "string", enum: ["download"] },
+            },
+            capabilities: {
+              type: "array",
+              items: { type: "string" },
+              description:
+                "Supported Agent capabilities. Permission checks still apply.",
+            },
+          },
+        },
+        ServiceInstanceList: {
+          type: "object",
+          required: ["instances"],
+          properties: {
+            instances: {
+              type: "array",
+              items: { $ref: "#/components/schemas/ServiceInstance" },
+            },
           },
         },
         MachineService: {
@@ -4312,6 +5270,40 @@ export function createOpenApiDocument(version: string): OpenApiDocument {
             createdAt: { type: "string" },
             updatedAt: { type: "string" },
           },
+        },
+        RecipeScheduleInput: z.toJSONSchema(recipeInput, {
+          target: "openapi-3.0",
+          io: "input",
+        }),
+        RecipeSchedule: z.toJSONSchema(recipeSchedule, {
+          target: "openapi-3.0",
+        }),
+        ScheduleInput: {
+          oneOf: [
+            { $ref: "#/components/schemas/GoalScheduleInput" },
+            { $ref: "#/components/schemas/RecipeScheduleInput" },
+          ],
+        },
+        Schedule: {
+          oneOf: [
+            { $ref: "#/components/schemas/GoalSchedule" },
+            { $ref: "#/components/schemas/RecipeSchedule" },
+          ],
+        },
+        ScheduleList: {
+          anyOf: [
+            { $ref: "#/components/schemas/GoalScheduleList" },
+            {
+              type: "object",
+              required: ["schedules"],
+              properties: {
+                schedules: {
+                  type: "array",
+                  items: { $ref: "#/components/schemas/RecipeSchedule" },
+                },
+              },
+            },
+          ],
         },
         GoalScheduleInput: {
           type: "object",
@@ -5125,16 +6117,7 @@ export function createOpenApiDocument(version: string): OpenApiDocument {
             channel: { $ref: "#/components/schemas/ChannelRef" },
           },
         },
-        ProductGoalList: {
-          type: "object",
-          required: ["goals"],
-          properties: {
-            goals: {
-              type: "array",
-              items: { $ref: "#/components/schemas/ProductGoal" },
-            },
-          },
-        },
+
         ProductGoal: {
           type: "object",
           description:

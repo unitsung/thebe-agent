@@ -63,7 +63,11 @@ export function toProductPendingPermission(
     input,
     argsSummary,
     requestedAt: pending.requestedAt,
-    rememberScopes: network ? ["request"] : [...PERMISSION_REMEMBER_SCOPES],
+    rememberScopes: request.oneShot
+      ? []
+      : network
+        ? ["request"]
+        : [...PERMISSION_REMEMBER_SCOPES],
     risk,
   };
 }
@@ -207,8 +211,16 @@ export function createWorkspaceAccessPolicy(workspacePath: string): {
     workspacePath: root,
     async preflight(request): Promise<PermissionPreflightDecision> {
       if (!isWorkspaceReadTool(request.toolName)) return "ask";
+      if (
+        !request.args ||
+        typeof request.args !== "object" ||
+        Array.isArray(request.args)
+      ) {
+        return "ask";
+      }
 
       const rawPath = requestPath(request);
+      if (request.toolName === "read" && rawPath === undefined) return "ask";
       const canonicalRoot = await realpath(root).catch(() => root);
       const candidate = resolve(canonicalRoot, rawPath ?? ".");
       // Resolve existing symlinks so a path that looks in-workspace cannot

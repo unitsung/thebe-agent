@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { key } from "./helpers.ts";
+import { createTriggerStore } from "../sources/store.ts";
 import { createTicketStore, MAX_INPUTS_PER_TICKET } from "./store.ts";
 
 const request = (n: number) => ({
@@ -679,5 +680,95 @@ describe("ticket fan-out and inputs", () => {
     expect(inputs).toHaveLength(MAX_INPUTS_PER_TICKET);
     expect(inputs[0]?.seq).toBe(2);
     expect(inputs.at(-1)?.seq).toBe(MAX_INPUTS_PER_TICKET + 1);
+  });
+
+  it("prune protects active Tickets and evicts only terminal ones when exceeding maxItems", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thebe-prune-active-"));
+    const store = createTicketStore({ dir, maxItems: 2 });
+
+    // Oldest ticket stays active (running assignment)
+    const active = await store.recordDirect({
+      ...request(1),
+      at: "2026-11-06T10:00:01.000Z",
+    });
+    await store.ensureAssignment(active.id, {
+      executorId: "s1",
+      at: "2026-11-06T10:00:01.000Z",
+      state: "running",
+      startedAt: "2026-11-06T10:00:01.000Z",
+    });
+
+    // Three terminal tickets arrive afterwards
+    const endedIds: string[] = [];
+    for (const n of [2, 3, 4]) {
+      const t = await store.recordDirect({
+        ...request(n),
+        at: `2026-11-06T10:00:0${n}.000Z`,
+      });
+      await store.ensureAssignment(t.id, {
+        executorId: `s${n}`,
+        at: `2026-11-06T10:00:0${n}.000Z`,
+        state: "ended",
+        endedAt: `2026-11-06T10:00:1${n}.000Z`,
+        endedReason: "completed",
+      });
+      endedIds.push(t.id);
+    }
+
+    // Active ticket must still exist, and oldest ended tickets pruned down toward bound.
+    expect(await store.get(active.id)).toBeDefined();
+    expect(await store.get(endedIds[0]!)).toBeUndefined();
+    expect(await store.get(endedIds[1]!)).toBeUndefined();
+    expect(await store.get(endedIds[2]!)).toBeDefined();
+    const onDisk = await createTicketStore({ dir }).list();
+    expect(onDisk.some((t) => t.id === active.id)).toBe(true);
+  });
+
+  it("keeps TicketStore and TriggerStore memory snapshots clean when disk persist fails", async () => {
+    const base = await mkdtemp(join(tmpdir(), "thebe-store-fail-"));
+    const blocker = join(base, "blocker");
+    await writeFile(blocker, "file-not-dir");
+    const badDir = join(blocker, "nested");
+
+    // 1) Failing recordDirect does not leave half-written Ticket in memory
+    const blockedTicketStore = createTicketStore({ dir: badDir });
+    const req1 = request(1);
+    await expect(blockedTicketStore.recordDirect(req1)).rejects.toThrow();
+    expect(await blockedTicketStore.list()).toEqual([]);
+
+    // 2) Failing attachToTicket / unsubscribeThread on existing Ticket keeps original subscriptions/inputs
+    const goodDir = await mkdtemp(join(tmpdir(), "thebe-ticket-rollback-"));
+    const goodStore = createTicketStore({ dir: goodDir });
+    const ticket = await goodStore.recordDirect({
+      ...request(2),
+      subscriptions: ["resource:container:emby"],
+    });
+    // Place a directory matching the temp filename to fail writeFile reproducibly
+    await mkdir(join(goodDir, `${ticket.id}.${process.pid}.tmp.json`));
+    await expect(
+      goodStore.attachToTicket({
+        ticketId: ticket.id,
+        triggers: [trigger(9)],
+      })
+    ).rejects.toThrow();
+    await expect(
+      goodStore.unsubscribeThread("resource:container:emby")
+    ).rejects.toThrow();
+    const afterFailure = await goodStore.get(ticket.id);
+    expect(afterFailure?.inputs).toEqual([]);
+    expect(afterFailure?.subscriptions).toEqual([
+      "chat:s2",
+      "resource:container:emby",
+    ]);
+
+    // 3) TriggerStore add & setCursor leave memory clean on write failure
+    const blockedTriggers = createTriggerStore({ dir: badDir });
+    const t1 = trigger(1);
+    await expect(blockedTriggers.add([t1])).rejects.toThrow();
+    expect(await blockedTriggers.get(t1.id)).toBeUndefined();
+    await expect(
+      blockedTriggers.setCursor("container-health", "c1")
+    ).rejects.toThrow();
+    expect(await blockedTriggers.cursor("container-health")).toBeUndefined();
   });
 });

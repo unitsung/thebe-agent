@@ -50,10 +50,14 @@ export async function handleCapabilityRoutes(
       parts.length === 5 &&
       parts[2] === PRODUCT_HTTP_SEGMENT.runs &&
       parts[3] &&
-      parts[4] === PRODUCT_HTTP_SEGMENT.log &&
-      (request.headers.get("accept") ?? "").includes("text/event-stream")
+      parts[4] === PRODUCT_HTTP_SEGMENT.log
     ) {
-      return await capabilityRunEventStream(agent, parts[3], request);
+      if ((request.headers.get("accept") ?? "").includes("text/event-stream")) {
+        return await capabilityRunEventStream(agent, parts[3], request);
+      }
+      const run = await agent.getCapabilityRun(parts[3]);
+      if (!run) return notFound("capability run not found");
+      return json(run);
     }
     if (
       request.method === "POST" &&

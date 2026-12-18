@@ -55,6 +55,10 @@ export function createAutoSummary(input: {
   streaming: Set<string>;
   promptLocks: Set<string>;
   persist(meta: OpenedSession["meta"]): Promise<void>;
+  updateMeta?(
+    thebeSessionId: string,
+    mutator: (meta: OpenedSession["meta"]) => OpenedSession["meta"]
+  ): Promise<OpenedSession["meta"]>;
   appendEvent(
     thebeSessionId: string,
     event: { type: "summary_ready"; summary: string; generatedAt: string }
@@ -126,12 +130,20 @@ export function createAutoSummary(input: {
       )
         return;
       const generatedAt = input.now().toISOString();
-      current.meta = {
-        ...current.meta,
-        lastSummary: summary,
-        lastSummaryAt: generatedAt,
-      };
-      await input.persist(current.meta);
+      if (input.updateMeta) {
+        await input.updateMeta(thebeSessionId, (meta) => ({
+          ...meta,
+          lastSummary: summary,
+          lastSummaryAt: generatedAt,
+        }));
+      } else {
+        current.meta = {
+          ...current.meta,
+          lastSummary: summary,
+          lastSummaryAt: generatedAt,
+        };
+        await input.persist(current.meta);
+      }
       input.appendEvent(thebeSessionId, {
         type: "summary_ready",
         summary,

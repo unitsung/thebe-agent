@@ -89,6 +89,40 @@ describe("sources-config", () => {
     });
   });
 
+  it("keeps the stored interval when only the enabled sources are overridden", () => {
+    const dir = makeTempDir();
+    saveSourcesConfig(
+      dir,
+      {
+        sources: { downloadCompleted: true, intervalMs: 15_000 },
+        evalMaxPerHour: 12,
+      },
+      {}
+    );
+    expect(
+      loadSourcesConfig(dir, {
+        THEBE_SOURCES: " Container-Health ",
+        THEBE_SOURCE_INTERVAL_MS: "5",
+        THEBE_EVAL_MAX_PER_HOUR: "2.5",
+      })
+    ).toEqual({
+      sources: {
+        containerHealth: true,
+        downloadCompleted: false,
+        intervalMs: 15_000,
+      },
+      evalMaxPerHour: 12,
+      envOverridden: true,
+    });
+    expect(
+      loadSourcesConfig(dir, { THEBE_SOURCES: " " }).sources.downloadCompleted
+    ).toBe(true);
+    expect(
+      loadSourcesConfig(dir, { THEBE_SOURCES: "unknown" }).sources
+        .downloadCompleted
+    ).toBe(false);
+  });
+
   it("serves GET and PUT /v1/settings/sources via handleSettingsRoutes", async () => {
     const dir = makeTempDir();
     const getCtx = createThebeHttpContext(

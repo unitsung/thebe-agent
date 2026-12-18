@@ -17,6 +17,7 @@ Usage:
   thebe storage add webdav <id> --url <url> [--username <u> --password <p>]
   thebe storage add webdav <id> --url <url> --token <token> [--default]
   thebe storage remove|default <id> | test [<id>] | import-env
+  thebe token status|show|create|list|rotate|revoke
   thebe doctor                   Report the effective isolation posture
 
 Options:
@@ -46,7 +47,7 @@ Options:
   --default                Make the added storage backend the default
   -h, --help               Show help
 
-Architecture: the default AgentRuntime drives the DeepSeek Harness SDK profile;
-THEBE_RUNTIME=pi selects the embedded Pi compatibility runtime. Arcane, auth,
+Architecture: the default AgentRuntime is embedded Pi.
+THEBE_RUNTIME=dsh selects experimental DeepSeek Harness. Arcane, auth,
 AgentStore, PolicyEngine, approvals, and audit stay Thebe-owned.
 `;

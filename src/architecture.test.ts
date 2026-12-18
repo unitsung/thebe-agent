@@ -11,7 +11,7 @@ const interfacePath = join(agentRuntimeRoot, "interface.ts");
 const deliveryRoot = join(srcRoot, "delivery");
 const tuiRoot = join(deliveryRoot, "tui");
 const tuiRenderingAdapter = join(tuiRoot, "rendering", "adapter.ts");
-const deliveryRoots = ["cli", "http", "tui"].map((name) =>
+const deliveryRoots = ["cli", "http", "mcp", "tui"].map((name) =>
   join(deliveryRoot, name)
 );
 
@@ -89,6 +89,23 @@ describe("source architecture", () => {
     expect(text).not.toContain("src/delivery");
     expect(text).not.toContain(PI_CODING_AGENT);
     expect(text).not.toContain(PI_TUI);
+  });
+
+  it("loads app configuration independently of Pi", async () => {
+    const leaks: string[] = [];
+    for (const file of await collectProductionTs(join(srcRoot, "app"))) {
+      for (const specifier of staticImportSpecifiers(
+        await readFile(file, "utf8")
+      )) {
+        if (
+          resolve(dirname(file), specifier).startsWith(
+            join(piAdapterRoot, "config") + "/"
+          )
+        )
+          leaks.push(relative(srcRoot, file));
+      }
+    }
+    expect(leaks).toEqual([]);
   });
 
   it("keeps the Pi adapter independent of TUI implementation", async () => {

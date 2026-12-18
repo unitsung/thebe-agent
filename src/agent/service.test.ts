@@ -1045,7 +1045,12 @@ describe("Thebe agent service (fake runtime)", () => {
     const path = join(dir, `${session.thebeSessionId}.json`);
     const stored = JSON.parse(await readFile(path, "utf8"));
     expect(stored.goalRun.stopRequested).toBe(true);
+    const updatedAt = stored.goalRun.updatedAt;
     stored.goalRun.status = "running";
+    delete stored.goalRun.finishedAt;
+    delete stored.goalRun.summary;
+    delete stored.goalRun.error;
+    stored.goalEvents = [];
     await writeFile(path, JSON.stringify(stored));
 
     const second = createThebeAgent({
@@ -1054,10 +1059,22 @@ describe("Thebe agent service (fake runtime)", () => {
       agentStoreDir: dir,
     });
     await second.resume(session.thebeSessionId);
-    expect(second.getGoal(session.thebeSessionId)).toMatchObject({
+    const recovered = second.getGoal(session.thebeSessionId);
+    expect(recovered).toMatchObject({
       status: "cancelled",
       stopRequested: true,
+      finishedAt: updatedAt,
+      summary: "Goal stopped before Core restarted.",
     });
+    expect(recovered?.error).toBeUndefined();
+    expect(
+      second
+        .goalEvents(session.thebeSessionId)
+        .some(
+          (row) =>
+            row.event.type === "goal_status" && row.event.status === "paused"
+        )
+    ).toBe(false);
     await second.quiesce();
   });
 
@@ -2233,5 +2250,137 @@ describe("Thebe agent service (fake runtime)", () => {
       if (previousHome === undefined) delete process.env.HOME;
       else process.env.HOME = previousHome;
     }
+  });
+
+  it("interrupts timed-out eval assessments before deleting them and preserves active session", async () => {
+    vi.useFakeTimers();
+    try {
+      const dir = await mkdtemp(join(tmpdir(), "thebe-eval-timeout-"));
+      let state: "running" | "exited" = "running";
+      const fake = createFakeRuntime();
+      const agent = createThebeAgent({
+        runtime: fake.runtime,
+        agentStoreDir: dir,
+        sources: { containerHealth: true, intervalMs: 1_000 },
+        provider: {
+          listContainers: async () => [
+            {
+              id: "c1",
+              name: "emby",
+              image: "emby/embyserver",
+              state,
+              status: state,
+              created: 1,
+            },
+          ],
+          inspectContainer: async () => {
+            throw new Error("unused");
+          },
+          getContainerLogs: async () => "",
+          getStatusSummary: async () => ({
+            totalContainers: 1,
+            runningContainers: state === "running" ? 1 : 0,
+            pausedContainers: 0,
+            exitedContainers: state === "exited" ? 1 : 0,
+            lastUpdated: 1,
+          }),
+        },
+      });
+      await agent.setPolicy({ rules: ["Restart a stopped container"] });
+      const user = await agent.createSession({ title: "operator-chat" });
+      expect(agent.lastThebeSessionId()).toBe(user.thebeSessionId);
+
+      fake.queueTurns([{ kind: "hang" }]);
+      await vi.advanceTimersByTimeAsync(0);
+      state = "exited";
+      await vi.advanceTimersByTimeAsync(1_000);
+
+      // Session creation precedes both the assessment timer and prompt dispatch.
+      await vi.waitFor(async () => {
+        const sessions = await fake.runtime.listSessions();
+        expect(sessions).toHaveLength(2);
+        expect(
+          sessions.some(
+            ({ runtimeSessionId }) =>
+              runtimeSessionId !== user.runtimeSessionId &&
+              fake.hasHangingTurn(runtimeSessionId)
+          )
+        ).toBe(true);
+      });
+      expect(agent.lastThebeSessionId()).toBe(user.thebeSessionId);
+
+      await vi.advanceTimersByTimeAsync(60_000);
+      await vi.waitFor(async () => {
+        expect(await agent.listDecisions()).toHaveLength(1);
+      });
+
+      const decisions = await agent.listDecisions();
+      expect(decisions[0]).toMatchObject({
+        outcome: "unavailable",
+      });
+      expect(agent.lastThebeSessionId()).toBe(user.thebeSessionId);
+      expect((await agent.listSessions()).map((s) => s.thebeSessionId)).toEqual(
+        [user.thebeSessionId]
+      );
+      expect(
+        (await fake.runtime.listSessions()).map((s) => s.runtimeSessionId)
+      ).toEqual([user.runtimeSessionId]);
+
+      await agent.quiesce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not hijack lastThebeSessionId when running internal container diagnosis", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thebe-diagnosis-active-"));
+    const fake = createFakeRuntime();
+    fake.queueTurns([
+      {
+        kind: "text",
+        text: JSON.stringify({
+          code: "container_exited",
+          title: "Stopped",
+          summary: "Container exited cleanly.",
+          confidence: "high",
+          recommendations: [],
+        }),
+      },
+    ]);
+    const agent = createThebeAgent({
+      runtime: fake.runtime,
+      agentStoreDir: dir,
+      provider: {
+        listContainers: async () => [],
+        inspectContainer: async (id) => ({
+          id,
+          name: "emby",
+          image: "emby/embyserver",
+          state: "exited",
+          config: {},
+        }),
+        getContainerLogs: async () => "exited",
+        getStatusSummary: async () => ({
+          totalContainers: 1,
+          runningContainers: 0,
+          pausedContainers: 0,
+          exitedContainers: 1,
+          lastUpdated: 1,
+        }),
+      },
+    });
+    const user = await agent.createSession({ title: "operator-chat" });
+    expect(agent.lastThebeSessionId()).toBe(user.thebeSessionId);
+
+    const diagnosed = await agent.diagnose({
+      resource: { kind: "container", id: "emby", provider: "docker" },
+    });
+    const explained = await agent.explainDiagnosis(
+      diagnosed.runId,
+      "Why did it stop?"
+    );
+    expect(explained.sessionId).toBeDefined();
+    expect(explained.sessionId).not.toBe(user.thebeSessionId);
+    expect(agent.lastThebeSessionId()).toBe(user.thebeSessionId);
   });
 });

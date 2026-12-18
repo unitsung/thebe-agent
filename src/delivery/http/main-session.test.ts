@@ -4,10 +4,13 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { ContainerInfoProvider } from "../../agent/capabilities/containers.ts";
 import type { McpRegistry } from "../../agent/extensions/mcp.ts";
+import type { Source } from "../../agent/sources/types.ts";
 import type { EnabledResource } from "../../agent/runtime/interface.ts";
 import { createArtifactStore } from "../../agent/artifacts/store.ts";
 import { createThebeApp } from "../../app/create.ts";
 import { createFakeRuntime } from "../../testing/runtime/index.ts";
+import { downloadItem } from "../../testing/download-item.ts";
+import type { DownloadProvider } from "../../agent/capabilities/pipeline.ts";
 
 const provider: ContainerInfoProvider = {
   listContainers: async () => [],
@@ -28,9 +31,12 @@ function open(
   agentStoreDir?: string,
   fake = createFakeRuntime(),
   extra: {
+    pipeline?: { downloads: DownloadProvider };
     mcp?: McpRegistry;
     enabledResources?: EnabledResource[];
     artifactStore?: ReturnType<typeof createArtifactStore>;
+    sourceAdapters?: Source[];
+    sources?: { intervalMs?: number };
   } = {}
 ) {
   const app = createThebeApp({
@@ -55,7 +61,304 @@ function open(
 }
 
 describe("main Session", () => {
-  it("starts lazily and exposes only Decision and Ticket tools", async () => {
+  it("reads downloads directly and resolves the same conversation's ref without delegating", async () => {
+    const item = downloadItem({
+      engine: "aria2",
+      hash: "b".repeat(16),
+      name: "b".repeat(16),
+      state: "error",
+      progress: 0,
+    });
+    const downloads = {
+      service: "aria2",
+      add: vi.fn(),
+      pause: vi.fn(),
+      list: vi.fn(async () => [item]),
+      get: vi.fn(async () => item),
+    };
+    const { fake, call } = open(undefined, undefined, {
+      pipeline: { downloads },
+    });
+    const read = async (name: string, args: Record<string, string>) => {
+      fake.queueTurns([
+        { kind: "tools", calls: [{ name, args }] },
+        { kind: "text", text: "Checked" },
+      ]);
+      const reply = await call("/v1/main-session/messages", {
+        method: "POST",
+        body: JSON.stringify({ text: "Check the download" }),
+      });
+      expect(reply.status).toBe(200);
+      return fake.inboundToolResults().at(-1)!.text;
+    };
+    const list = await read("download_list", {});
+    expect(list).not.toContain(item.hash);
+    expect(list).toContain('"name":""');
+    const ref = list.match(/dl_[a-f0-9]{32}/)?.[0];
+    expect(ref).toBeDefined();
+    const detail = await read("download_status", { ref: ref! });
+    expect(detail).toContain('"phase":"error"');
+    expect(detail).toContain('"name":""');
+    expect(downloads.list).toHaveBeenCalledTimes(1);
+    expect(downloads.get.mock.calls).toEqual([[item.id]]);
+    const info = await call("/v1/main-session");
+    const state = fake.snapshot(info.body.session.runtimeSessionId);
+    expect(
+      state.tools
+        .filter((t) => t.name.startsWith("download_"))
+        .map((t) => t.name)
+    ).toEqual(["download_list", "download_status"]);
+  });
+
+  it("lets diagnostics read the configured download queue without a Ticket", async () => {
+    const downloads = {
+      service: "aria2",
+      add: vi.fn(),
+      list: vi.fn(async () => []),
+      get: vi.fn(),
+    };
+    const { fake, call } = open(undefined, undefined, {
+      pipeline: { downloads },
+    });
+    fake.queueTurns([
+      {
+        kind: "tools",
+        calls: [
+          {
+            name: "subagent_ask",
+            args: {
+              profile: "diagnostics",
+              question: "Check downloads and containers",
+            },
+          },
+        ],
+      },
+      {
+        kind: "tools",
+        calls: [{ name: "download_list", args: { view: "summary" } }],
+      },
+      { kind: "text", text: "No downloads in this window." },
+      { kind: "text", text: "Checked." },
+    ]);
+    const result = await call("/v1/main-session/messages", {
+      method: "POST",
+      body: JSON.stringify({ text: "Check downloads and containers" }),
+    });
+    expect(result.status).toBe(200);
+    expect(downloads.list).toHaveBeenCalledTimes(1);
+    expect(downloads.add).not.toHaveBeenCalled();
+  });
+
+  it("separates client connection failures, HTTP errors and unknowns without assuming NAS health", async () => {
+    const { app, fake, call } = open();
+    const selection = { service: "jellyfin", networkMode: "remote" };
+    for (const [facts, guidance] of [
+      [
+        { reachability: "unreachable", connectionError: -1004 },
+        "Check the client route first",
+      ],
+      [
+        { reachability: "reachable", httpStatus: 503, rttMs: 150 },
+        "Check the service or proxy",
+      ],
+      [
+        { reachability: "reachable", httpStatus: 401, rttMs: 12 },
+        "unauthenticated",
+      ],
+      [
+        { reachability: "unknown", connectionError: -1001 },
+        "Client state unknown",
+      ],
+      [
+        { reachability: "unknown", connectionError: -1009 },
+        "Client state unknown",
+      ],
+    ] as const) {
+      fake.queueTurns([{ kind: "text", text: "Received." }]);
+      const diagnostics = { ...selection, ...facts, playerError: -13 };
+      const result = await call("/v1/main-session/messages", {
+        method: "POST",
+        body: JSON.stringify({ text: "Why?", context: { diagnostics } }),
+      });
+      expect(result.status).toBe(200);
+      const history = await app.agent.loadMessages("thebe-main");
+      const prompt = history.filter((m) => m.role === "user").at(-1)?.text;
+      expect(prompt).toContain(guidance);
+      expect(prompt).toContain("no restart");
+      expect(prompt).toContain('"playerError":-13');
+      expect(prompt).toContain('"networkMode":"remote"');
+    }
+    fake.queueTurns([{ kind: "text", text: "OK." }]);
+    await call("/v1/main-session/messages", {
+      method: "POST",
+      body: JSON.stringify({ text: "Without diagnostics" }),
+    });
+    const history = await app.agent.loadMessages("thebe-main");
+    expect(history.filter((m) => m.role === "user").at(-1)?.text).toBe(
+      "Without diagnostics"
+    );
+  });
+
+  it("rejects extra fields, impossible results and a mismatched download probe before a turn", async () => {
+    const { call } = open();
+    const probe = {
+      service: "aria2",
+      networkMode: "local",
+      reachability: "reachable",
+      httpStatus: 200,
+      rttMs: 45,
+    };
+    const download = {
+      engine: "aria2",
+      instanceId: "ins_a",
+      connectionRevision: "rev_a",
+      nativeId: "0123456789abcdef",
+    };
+    for (const context of [
+      {},
+      { diagnostics: probe, url: "private-value" },
+      { diagnostics: { ...probe, headers: { token: "private-value" } } },
+      { diagnostics: { ...probe, service: "private-value" } },
+      { diagnostics: { ...probe, playerError: "private-value" } },
+      { diagnostics: { ...probe, connectionError: -1001 } },
+      { diagnostics: { ...probe, rttMs: 3001 } },
+      { diagnostics: { ...probe, httpStatus: 600 } },
+      { diagnostics: { ...probe, reachability: "unknown" } },
+      { diagnostics: { ...probe, service: "jellyfin" }, download },
+    ]) {
+      const result = await call("/v1/main-session/messages", {
+        method: "POST",
+        body: JSON.stringify({ text: "Why?", context }),
+      });
+      expect(result.status).toBe(400);
+      expect(JSON.stringify(result)).not.toContain("private-value");
+    }
+    expect((await call("/v1/main-session")).body.initialized).toBe(false);
+  });
+
+  it("rejects malformed or unverifiable selections before calling the model or falling back to lists", async () => {
+    const binding = { instanceId: "ins_a", connectionRevision: "rev_a" };
+    const nativeId = "0123456789abcdef";
+    const target = { ...binding, nativeId, engine: "aria2", errorCode: "13" };
+    const get = vi.fn<DownloadProvider["get"]>();
+    const downloads = {
+      service: "aria2",
+      connection: () => ({ ...binding, capabilities: ["download_status"] }),
+      add: vi.fn(),
+      list: vi.fn(),
+      get,
+    };
+    const { app, call } = open(undefined, undefined, {
+      pipeline: { downloads },
+    });
+    const send = (download: unknown) =>
+      call("/v1/main-session/messages", {
+        method: "POST",
+        body: JSON.stringify({ text: "Why?", context: { download } }),
+      });
+    for (const fields of [
+      { engine: "qbittorrent" },
+      { errorCode: "secret-value" },
+      { title: "secret-value" },
+    ]) {
+      expect((await send({ ...target, ...fields })).status).toBe(400);
+    }
+    expect((await send({ ...target, instanceId: "ins_b" })).status).toBe(409);
+    expect(
+      (await send({ ...target, connectionRevision: "rev_b" })).status
+    ).toBe(409);
+    expect(get).not.toHaveBeenCalled();
+    const task = downloadItem({
+      engine: "aria2",
+      hash: nativeId,
+      state: "error",
+      name: "same",
+      progress: 0,
+    });
+    get
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error(nativeId))
+      .mockResolvedValueOnce({ ...task, id: "fedcba9876543210" })
+      .mockImplementationOnce(async () => {
+        binding.connectionRevision = "rev_c";
+        return task;
+      });
+    for (let i = 0; i < 4; i++) {
+      const result = await send(target);
+      expect(result).toMatchObject({
+        status: 409,
+        body: { code: "download_unconfirmed" },
+      });
+      expect(JSON.stringify(result)).not.toContain(nativeId);
+    }
+    expect(downloads.list).not.toHaveBeenCalled();
+    expect(await app.agent.loadMessages("thebe-main")).toEqual([]);
+  });
+
+  it("reads only the selected bound download and gives the first turn a scoped reference", async () => {
+    const binding = { instanceId: "ins_a", connectionRevision: "rev_a" };
+    const nativeId = "a".repeat(40);
+    const item = downloadItem({
+      hash: nativeId,
+      name: nativeId,
+      state: "downloading",
+      progress: 0.25,
+      badges: ["no_progress"],
+      message: "private error",
+    });
+    const downloads = {
+      service: "qbittorrent",
+      connection: () => ({ ...binding, capabilities: ["download_status"] }),
+      add: vi.fn(),
+      list: vi.fn(),
+      get: vi.fn(async () => item),
+    };
+    const { app, fake, call } = open(undefined, undefined, {
+      pipeline: { downloads },
+    });
+    fake.queueTurns([{ kind: "text", text: "No progress." }]);
+    const result = await call("/v1/main-session/messages", {
+      method: "POST",
+      body: JSON.stringify({
+        text: "Why stopped?",
+        context: {
+          diagnostics: {
+            service: "qbittorrent",
+            networkMode: "local",
+            reachability: "unreachable",
+            connectionError: -1003,
+          },
+          download: {
+            ...binding,
+            nativeId,
+            engine: "qbittorrent",
+            errorCode: "no_progress",
+          },
+        },
+      }),
+    });
+    expect(result.status).toBe(200);
+    expect(downloads.get.mock.calls).toEqual([[nativeId]]);
+    expect(downloads.list).not.toHaveBeenCalled();
+    const history = await app.agent.loadMessages("thebe-main");
+    const prompt = history.find((m) => m.role === "user")?.text;
+    expect(prompt).toContain("Why stopped?");
+    expect(prompt).toMatch(/dl_[a-f0-9]{32}/);
+    expect(prompt).toContain('"phase":"downloading"');
+    expect(prompt).toContain('"connectionError":-1003');
+    expect(prompt).toContain("Check the client route first");
+    expect(prompt).toContain('"errorCode":"no_progress"');
+    const exposed = JSON.stringify([
+      result,
+      history,
+      app.agent.events("thebe-main"),
+      await app.agent.getMainSession(),
+    ]);
+    for (const secret of [nativeId, "private error", "ins_a", "rev_a"])
+      expect(exposed).not.toContain(secret);
+  });
+
+  it("starts lazily with bounded main tools and no unconfigured download reads", async () => {
     const mcp: McpRegistry = {
       listTools: async () => [],
       listServers: async () => [],
@@ -132,6 +435,7 @@ describe("main Session", () => {
       "ticket_note",
       "ticket_control",
       "subagent_ask",
+      "container_list",
     ]);
     expect(state.toolsRequiringApproval).toEqual(
       expect.arrayContaining([
@@ -496,6 +800,7 @@ describe("main Session", () => {
       "ticket_note",
       "ticket_control",
       "subagent_ask",
+      "container_list",
     ]);
     await expect(second.app.agent.loadMessages("thebe-main")).resolves.toEqual(
       expect.arrayContaining([
@@ -532,5 +837,176 @@ describe("main Session", () => {
       body: JSON.stringify({ text: "Hello" }),
     });
     expect(blocked.status).toBe(503);
+  });
+
+  it("strips bypassPermissions on resident autonomous turns while preserving interactive main Session mode", async () => {
+    let release!: () => void;
+    let readStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      readStarted = resolve;
+    });
+    let releaseSecond!: () => void;
+    let secondRequested = false;
+    const secondReady = new Promise<void>((resolve) => {
+      releaseSecond = resolve;
+    });
+    const event = {
+      id: "e".repeat(32),
+      source: "sensor-events",
+      kind: "message.created",
+      at: "2026-11-12T10:00:00.000Z",
+      threads: ["conversation:9"],
+      payload: { text: "Please inspect this" },
+      actor: { source: "sensor-events", id: "person-1" },
+      human: true,
+      addressed: "direct" as const,
+      channel: {
+        source: "sensor-events",
+        thread: "conversation:9",
+        address: { conversationId: "9" },
+      },
+    };
+    const source: Source = {
+      id: "sensor-events",
+      scope: "one conversation",
+      assessedKinds: ["message.created"],
+      admit: () => "explicit",
+      read: async (cursor) => {
+        if (cursor === "offset-1" && !secondRequested) {
+          secondRequested = true;
+          await secondReady;
+          return {
+            triggers: [{ ...event, id: "d".repeat(32) }],
+            cursor: "offset-2",
+          };
+        }
+        if (cursor) return { triggers: [], cursor };
+        await new Promise<void>((resolve) => {
+          release = resolve;
+          readStarted();
+        });
+        return { triggers: [event], cursor: "offset-1" };
+      },
+    };
+    const { app, fake, call } = open(undefined, undefined, {
+      sourceAdapters: [source],
+      sources: { intervalMs: 15 },
+    });
+    try {
+      await started;
+      fake.queueTurns([{ kind: "text", text: "Main Session ready." }]);
+      expect(
+        (
+          await call("/v1/main-session/messages", {
+            method: "POST",
+            body: JSON.stringify({ text: "Wake up." }),
+          })
+        ).status
+      ).toBe(200);
+
+      await app.agent.setSessionPermissionMode(
+        "thebe-main",
+        "bypassPermissions"
+      );
+      fake.queueTurns([
+        {
+          kind: "tools",
+          calls: [
+            {
+              name: "ticket_delegate",
+              args: {
+                task: "Unauthorized background delegation",
+                idempotencyKey: "resident-bypass-test",
+                observe: true,
+                maxIterations: 1,
+              },
+            },
+          ],
+        },
+        { kind: "text", text: "No additional action." },
+        // Second resident poll in manual mode also denies immediately without hanging
+        {
+          kind: "tools",
+          calls: [
+            {
+              name: "ticket_delegate",
+              args: {
+                task: "Unauthorized manual background delegation",
+                idempotencyKey: "resident-manual-test",
+                observe: true,
+                maxIterations: 1,
+              },
+            },
+          ],
+        },
+        { kind: "text", text: "Denied quickly." },
+      ]);
+      release();
+
+      const info = await call("/v1/main-session");
+      await vi.waitFor(() => {
+        const msgs = fake.snapshot(info.body.session.runtimeSessionId).messages;
+        expect(
+          msgs.filter(
+            (m) => m.role === "tool" && m.toolName === "ticket_delegate"
+          )
+        ).toHaveLength(1);
+      });
+      const residentToolResult = fake
+        .snapshot(info.body.session.runtimeSessionId)
+        .messages.find(
+          (m) => m.role === "tool" && m.toolName === "ticket_delegate"
+        );
+      expect(residentToolResult?.text).toBe("denied by user");
+      expect(app.agent.pendingPermissionIds()).toEqual([]);
+      expect(await app.agent.listTickets()).toEqual([]);
+
+      // Also verify manual mode denies immediately without parking on pending permissions.
+      await app.agent.setSessionPermissionMode("thebe-main", "manual");
+      releaseSecond();
+      await vi.waitFor(() => {
+        const msgs = fake.snapshot(info.body.session.runtimeSessionId).messages;
+        expect(
+          msgs.filter(
+            (m) => m.role === "tool" && m.toolName === "ticket_delegate"
+          )
+        ).toHaveLength(2);
+      });
+      expect(app.agent.pendingPermissionIds()).toEqual([]);
+      expect(await app.agent.listTickets()).toEqual([]);
+
+      // Restore bypassPermissions for interactive person turn check (AC2).
+      await app.agent.setSessionPermissionMode(
+        "thebe-main",
+        "bypassPermissions"
+      );
+      fake.queueTurns([
+        {
+          kind: "tools",
+          calls: [
+            {
+              name: "ticket_delegate",
+              args: {
+                task: "Person requested check",
+                idempotencyKey: "person-bypass-test",
+                observe: true,
+                maxIterations: 1,
+              },
+            },
+          ],
+        },
+        { kind: "text", text: "Delegated." },
+      ]);
+      const personRes = await call("/v1/main-session/messages", {
+        method: "POST",
+        body: JSON.stringify({ text: "Delegate that check now." }),
+      });
+      expect(personRes.status).toBe(200);
+      expect(await app.agent.listTickets()).toHaveLength(1);
+    } finally {
+      release();
+      releaseSecond();
+      await app.agent.quiesce();
+    }
   });
 });

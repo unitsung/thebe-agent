@@ -3,6 +3,8 @@ import type { createAuditLog } from "../security/audit/audit-log.ts";
 import type { createPolicyEngine } from "../security/policy/policy-engine.ts";
 import {
   REDACTED,
+  redactErrorMessage,
+  redactRecord,
   redactToolOutput,
   summarizeArgs,
 } from "../security/redaction.ts";
@@ -36,15 +38,16 @@ export function wrapCustomTools(
   }
 ): CustomToolDefinition[] {
   const limit = options.modelResultLimit;
-  const callSummary = (toolName: string, params: unknown) =>
-    options.summarizeCall?.(toolName)
-      ? { summary: summarizeArgs(params, AUDIT_SUMMARY_MAX_CHARS) }
-      : {};
   return tools.map((tool) => ({
     ...tool,
     execute: async (toolCallId, params, signal) => {
       const started = Date.now();
       const runKey = options.sessionId?.();
+      const summary =
+        options.audit && options.summarizeCall?.(tool.name)
+          ? summarizeArgs(params, AUDIT_SUMMARY_MAX_CHARS)
+          : undefined;
+      const summaryRedacted = summary?.includes(REDACTED) ?? false;
       const decision = await options.policy.beforeToolCall({
         toolCall: { name: tool.name },
         runKey,
@@ -53,10 +56,10 @@ export function wrapCustomTools(
         await options.audit?.append({
           method: tool.name,
           parameterHash: hashParameters(params),
-          ...callSummary(tool.name, params),
+          summary,
           responseBytes: 0,
           budgetConsumed: 0,
-          redactionFired: false,
+          redactionFired: summaryRedacted,
           sessionId: options.sessionId?.(),
           result: "denied",
           durationMs: Date.now() - started,
@@ -84,10 +87,14 @@ export function wrapCustomTools(
       const followParent = () => toolAbort.abort(signal?.reason);
       if (signal?.aborted) followParent();
       else signal?.addEventListener("abort", followParent, { once: true });
-      const executePromise = tool.execute(toolCallId, params, toolAbort.signal);
-      // A tool that finishes or fails after the watchdog fired must not become an unhandled rejection.
-      executePromise.catch(() => {});
       try {
+        const executePromise = tool.execute(
+          toolCallId,
+          params,
+          toolAbort.signal
+        );
+        // A tool that finishes or fails after the watchdog fired must not become an unhandled rejection.
+        executePromise.catch(() => {});
         let result: CustomToolResult;
         if (watchdogMs && watchdogMs > 0) {
           const timeoutPromise = new Promise<never>((_, reject) => {
@@ -119,26 +126,36 @@ export function wrapCustomTools(
         await options.audit?.append({
           method: tool.name,
           parameterHash: hashParameters(params),
-          ...callSummary(tool.name, params),
+          summary: result.auditSummary
+            ? redactToolOutput(result.auditSummary).slice(
+                0,
+                AUDIT_SUMMARY_MAX_CHARS
+              )
+            : summary,
           responseBytes: Buffer.byteLength(text),
           budgetConsumed: 0,
-          redactionFired: text.includes(REDACTED),
+          redactionFired:
+            summaryRedacted ||
+            text.includes(REDACTED) ||
+            JSON.stringify(wrapped.details).includes(REDACTED),
           sessionId: options.sessionId?.(),
           result: wrapped.isError ? "error" : "ok",
           durationMs: Date.now() - started,
         });
         return wrapped;
       } catch (error) {
-        const message = redactToolOutput(
-          error instanceof Error ? error.message : String(error)
-        );
+        const uncertain =
+          timedOut && tool.watchdogFailure
+            ? redactToolOutput(tool.watchdogFailure)
+            : undefined;
+        const message = uncertain ?? redactErrorMessage(error);
         await options.audit?.append({
           method: tool.name,
           parameterHash: hashParameters(params),
-          ...callSummary(tool.name, params),
+          summary: uncertain?.slice(0, AUDIT_SUMMARY_MAX_CHARS) ?? summary,
           responseBytes: 0,
           budgetConsumed: 0,
-          redactionFired: message.includes(REDACTED),
+          redactionFired: summaryRedacted || message.includes(REDACTED),
           sessionId: options.sessionId?.(),
           result: "error",
           durationMs: Date.now() - started,
@@ -162,7 +179,7 @@ function wrapResult(
 ): CustomToolResult {
   return {
     isError: result.isError,
-    details: result.details ?? {},
+    details: redactRecord(result.details ?? {}),
     content: result.content.map((block) => ({
       type: "text" as const,
       text: fenceToolOutput(

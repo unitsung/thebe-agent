@@ -188,15 +188,47 @@ describe("Integrations & Security HTTP routes", () => {
       const initial = (await initialRes.json()) as {
         revision: string;
         source: string;
+        hotReload: Record<string, boolean>;
+        restartRequired: boolean;
+        restartRequiredServices: string[];
       };
       expect(initial.source).toBe("none");
+      expect(initial.hotReload.proxmox).toBe(true);
+      expect(initial.hotReload.prowlarr).toBe(false);
+      expect(initial.restartRequired).toBe(false);
+      expect(initial.restartRequiredServices).toEqual([]);
+
+      const hotPutRes = await app.handler.handle(
+        new Request("http://127.0.0.1:8787/v1/settings/integrations", {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            revision: initial.revision,
+            services: {
+              proxmox: {
+                baseUrl: "https://127.0.0.1:8006",
+                tokenId: "root@pam!bot",
+                apiKey: "pve-secret",
+              },
+            },
+          }),
+        })
+      );
+      expect(hotPutRes.status).toBe(200);
+      const hotSaved = (await hotPutRes.json()) as {
+        revision: string;
+        restartRequired: boolean;
+        restartRequiredServices: string[];
+      };
+      expect(hotSaved.restartRequired).toBe(false);
+      expect(hotSaved.restartRequiredServices).toEqual([]);
 
       const putRes = await app.handler.handle(
         new Request("http://127.0.0.1:8787/v1/settings/integrations", {
           method: "PUT",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
-            revision: initial.revision,
+            revision: hotSaved.revision,
             services: {
               prowlarr: {
                 baseUrl: "http://127.0.0.1:9696",
@@ -208,8 +240,12 @@ describe("Integrations & Security HTTP routes", () => {
       );
       expect(putRes.status).toBe(200);
       const saved = (await putRes.json()) as {
+        restartRequired: boolean;
+        restartRequiredServices: string[];
         services: { prowlarr?: { baseUrl: string; hasApiKey: boolean } };
       };
+      expect(saved.restartRequired).toBe(true);
+      expect(saved.restartRequiredServices).toEqual(["prowlarr"]);
       expect(saved.services.prowlarr).toEqual({
         baseUrl: "http://127.0.0.1:9696",
         hasApiKey: true,
@@ -286,5 +322,41 @@ describe("Integrations & Security HTTP routes", () => {
     expect(typeof body.remoteBashAllowed).toBe("boolean");
     expect(typeof body.mcpWritesAllowed).toBe("boolean");
     expect(typeof body.isolation.commandGuard).toBe("boolean");
+  });
+
+  it("returns offline status instead of throwing when qBittorrent credential login fails network probe", async () => {
+    await withConfigDir(async (_dir, configPath) => {
+      await writeFile(
+        configPath,
+        configWith({
+          qbittorrent: {
+            baseUrl: "http://127.0.0.1:8080",
+            username: "admin",
+            password: "pw",
+          },
+        })
+      );
+      const ctx = createThebeHttpContext(
+        new Request("http://127.0.0.1:8787/v1/settings/integrations/test", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ service: "qbittorrent" }),
+        }),
+        { version: "test" }
+      );
+      const res = await handleIntegrationsRoutes(ctx, {
+        configPath,
+        env: {},
+        fetchImpl: async () => {
+          throw new Error("connect ECONNREFUSED 127.0.0.1:8080");
+        },
+      });
+      expect(res?.status).toBe(200);
+      expect(await res?.json()).toMatchObject({
+        ok: false,
+        service: "qbittorrent",
+        status: "offline",
+      });
+    });
   });
 });

@@ -54,7 +54,7 @@ export async function handleUsageRoutes(
       if (body.thresholds !== undefined) {
         if (!Array.isArray(body.thresholds)) {
           return invalidBody(
-            "thresholds must be an array of numbers strictly between 0 and 1"
+            "thresholds must be an array of numbers greater than 0 and at most 1"
           );
         }
         thresholds = [];
@@ -66,7 +66,7 @@ export async function handleUsageRoutes(
             item > 1
           ) {
             return invalidBody(
-              "thresholds items must be numbers strictly between 0 and 1"
+              "thresholds items must be numbers greater than 0 and at most 1"
             );
           }
           thresholds.push(item);
