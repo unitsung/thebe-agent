@@ -1,4 +1,5 @@
 import {
+  CONTAINER_STATES,
   ProviderError,
   type ContainerDetail,
   type ContainerInfoProvider,
@@ -37,14 +38,7 @@ export type ArcaneAdapterOptions = {
 
 type Json = Record<string, unknown>;
 
-const STATES = new Set<ContainerState>([
-  "running",
-  "exited",
-  "paused",
-  "dead",
-  "created",
-  "restarting",
-]);
+const STATES = new Set<string>(CONTAINER_STATES);
 
 const DEFAULT_MAX_PAGES = 1_000;
 const MAX_LOG_TAIL = 200;
@@ -81,19 +75,52 @@ export class ArcaneAdapter implements ContainerInfoProvider {
     this.apiStyle = options.apiStyle;
   }
 
-  async listContainers(): Promise<ContainerSummary[]> {
+  async listContainers(options?: {
+    inspection: true;
+  }): Promise<ContainerSummary[]> {
     const style = await this.style();
     const all: ContainerSummary[] = [];
     let start = 0;
     for (let page = 0; page < this.maxPages; page += 1) {
       const body = await this.requestJson(
-        `${environmentPath(style, this.environmentId)}/containers?limit=${this.pageSize}&start=${start}&order=asc`
+        `${environmentPath(style, this.environmentId)}/containers?limit=${this.pageSize}&start=${start}&order=asc`,
+        { inspection: options?.inspection }
       );
+      if (
+        options?.inspection &&
+        (!Array.isArray(body.data) ||
+          body.data.some(
+            (row) =>
+              typeof row?.id !== "string" ||
+              !row.id.trim() ||
+              typeof row.state !== "string" ||
+              !STATES.has(row.state.toLowerCase())
+          ))
+      )
+        throw new ProviderError(
+          "CONTRACT_DRIFT",
+          "Arcane returned an invalid container list"
+        );
       const rows = asArray(body.data).map(mapSummary);
       all.push(...rows);
-      const total =
-        numberField(asObject(body.pagination), "totalItems") || all.length;
+      const pagination = asObject(body.pagination);
+      if (
+        options?.inspection &&
+        (!Number.isSafeInteger(pagination.totalItems) ||
+          numberField(pagination, "totalItems") < 0)
+      )
+        throw new ProviderError("CONTRACT_DRIFT", "Invalid Arcane pagination");
+      const total = numberField(pagination, "totalItems") || all.length;
       start += rows.length;
+      if (options?.inspection) {
+        if (start >= total && pagination.hasNextPage !== true) return all;
+        if (!rows.length)
+          throw new ProviderError(
+            "UNKNOWN",
+            "Arcane returned an incomplete container list"
+          );
+        continue;
+      }
       if (rows.length === 0 || start >= total || rows.length < this.pageSize) {
         return all;
       }
@@ -200,12 +227,13 @@ export class ArcaneAdapter implements ContainerInfoProvider {
 
   private async requestJson(
     path: string,
-    init: { method?: string } = {}
+    init: { method?: string; inspection?: boolean } = {}
   ): Promise<Json> {
     let response: Response;
     try {
       response = await this.fetchImpl(`${this.baseUrl}${path}`, {
         method: init.method ?? "GET",
+        ...(init.inspection ? { signal: AbortSignal.timeout(20_000) } : {}),
         headers: {
           Accept: "application/json",
           "X-Api-Key": this.apiKey,
@@ -231,7 +259,11 @@ export class ArcaneAdapter implements ContainerInfoProvider {
       if (cause instanceof ProviderError) {
         throw cause;
       }
-      throw new ProviderError("UNKNOWN", "Arcane returned invalid JSON", cause);
+      throw new ProviderError(
+        init.inspection ? "CONTRACT_DRIFT" : "UNKNOWN",
+        "Arcane returned invalid JSON",
+        cause
+      );
     }
   }
 }

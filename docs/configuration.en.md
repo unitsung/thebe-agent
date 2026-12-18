@@ -603,11 +603,21 @@ OpenList MCP server enabled with `THEBE_OPENLIST_MCP=on` still reads
 `THEBE_ARIA2_URL` (and `THEBE_ARIA2_SECRET`, aria2's `rpc-secret`, when it has one) adds aria2 as a second
 download engine behind the same `download_*` tools. `download_add` sends magnets and `.torrent` links to
 qBittorrent and every other link to aria2 unless `engine` names one; `download_list` merges both and names an
-engine that did not answer in `unreachable`. Every download carries `engine`, `id`, `phase` (`queued`,
+engine that did not answer in `unreachable`. Every download carries `engine`, `phase` (`queued`,
 `downloading`, `paused`, `error`, `completed`), `badges` and `capabilities`, the same vocabulary clients
 use (`contracts/download-states.json`). aria2's RPC cannot delete files: an unfinished
 aria2 download offers `remove_with_files` because removing it makes the owner's own `on-download-stop` script
 clean up; a finished one cannot have its files deleted through aria2 and offers only `remove`.
+
+For [container and download inspections](CORE-PRODUCT-HTTP.md#read-only-inspections), use
+`view: "summary"` on `container_list` or `download_list`. Use `view: "full"` for all matching rows.
+Follow `page.nextOffset` and check `coverage.flags` before drawing conclusions about empty results.
+
+In a Core conversation, `download_list` gives each task a unique `ref`. Pass it unchanged to
+`download_status` in the same conversation. The reference expires after five minutes, a Core restart
+or a connection change. On `download_ref_invalid`, call `download_list` again. If the engine's
+settings changed, restart Core to load the new connection. The direct `/v1/downloads` API and
+acquisition jobs continue to use the engine's native IDs.
 
 An acquisition job can start from a torrent or from a network-drive transfer:
 `pipeline_acquire` with `kind: "cloud_transfer"` and a `transferSource` fetches
@@ -618,8 +628,20 @@ so an import finishes while the phone is asleep. A job restored after a Core
 restart is not auto-resumed — call `pipeline_advance` to continue it — and a
 failed job is never retried automatically.
 
-- `download_pause` and `download_resume` take `hashes` (1 to 20 download ids: torrent info-hashes, or aria2 ids when aria2 is configured; there is no "pause all"), keep the task and files, and need approval. qBittorrent 5 uses `stop`/`start` and 4.x uses `pause`/`resume`; Core detects the version. Unknown hashes are rejected rather than silently ignored. If the downloader lacks the operation, the tool does not appear.
-- `download_delete` also takes `hashes` (1 to 20), is irreversible, and needs approval. `deleteFiles` must be explicitly `true` or `false`: `false` removes only the task, `true` also deletes files on disk. A missing or non-boolean value is rejected; nothing is deleted by default.
+Pass one `ref` or an array of 1–20 `refs` to `download_pause`, `download_resume` or
+`download_delete`. Core checks current capabilities before approval and dispatch. Even a
+full-access conversation requires a fresh confirmation. Pause and resume preserve files.
+Core detects the qBittorrent version and uses `stop`/`start` for version 5 or `pause`/`resume` for 4.x.
+Deletion requires an explicit boolean `deleteFiles`. Use `false` for queue removal alone.
+Core rejects that choice for unfinished aria2 tasks because a stop hook can delete files.
+Use `true` only for irreversible deletion on a task with `remove_with_files`. Core can verify removal
+from the queue. Check disk separately for file deletion.
+
+An optional `idempotencyKey` identifies one request in this conversation. Without one, Core
+uses the action, references and deletion flag. While the references are valid, duplicate
+requests return the original receipt. A status of `verified` means an independent read
+confirmed the change. For `unverified` or `unknown` (including timeout or a lost response),
+check `download_list` or `download_status` first. Core never automatically retries a write.
 
 qBittorrent also supplies native download tasks to the Activity feed and, for
 completed tasks, bounded `task_output` Artifacts (Web API v4 and v5).

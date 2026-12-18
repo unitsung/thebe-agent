@@ -1,18 +1,26 @@
+import { join } from "node:path";
 import { createMusicSourcesFromEnv } from "../adapters/music-sources/index.ts";
 import { CloudSaverAdapter } from "../adapters/personal/cloudsaver.ts";
 import { createAria2DownloadProviderFromEnv } from "../adapters/pipeline/aria2-downloads.ts";
-import { createDownloadHub } from "../adapters/pipeline/download-hub.ts";
+import {
+  createDownloadHub,
+  type DownloadHubOptions,
+} from "../adapters/pipeline/download-hub.ts";
 import { createProwlarrSearchProviderFromEnv } from "../adapters/pipeline/prowlarr-search.ts";
 import { createQBittorrentDownloadProviderFromEnv } from "../adapters/pipeline/qbittorrent-downloads.ts";
 import type { SqMusicProvider } from "../agent/capabilities/music-sources.ts";
 import type {
   DownloadProvider,
+  DownloadEngine,
   ReleaseSearchProvider,
 } from "../agent/capabilities/pipeline.ts";
 import {
   buildEffectiveIntegrationsEnv,
   loadIntegrationsConfig,
+  type LoadedIntegrationsConfig,
 } from "./integrations-config.ts";
+import { createInstanceIdentity } from "./instance-identity.ts";
+import { availablePipelineTools } from "../agent/tools/pipeline-tools.ts";
 import { loadStorageConfig } from "./storage-config.ts";
 
 export type ProwlarrSearchHandle = ReleaseSearchProvider & {
@@ -20,6 +28,54 @@ export type ProwlarrSearchHandle = ReleaseSearchProvider & {
 };
 
 export type CloudSaverSearchHandle = Pick<CloudSaverAdapter, "search">;
+
+export function downloadTarget(
+  config: LoadedIntegrationsConfig,
+  engine: DownloadEngine
+) {
+  const source = config.serviceSources[engine];
+  const settings = config.services[engine];
+  if (!settings || source === "none") return undefined;
+  return {
+    id: `download:${engine}`,
+    serviceType: engine,
+    displayName: engine === "qbittorrent" ? "qBittorrent" : "aria2",
+    source,
+    connection: [settings, config.downloadGenerations[engine]],
+  };
+}
+
+/** Agent tools use a startup snapshot while the HTTP settings and downloads routes are live. */
+export function createAgentDownloadHub(
+  engines: DownloadProvider[],
+  options: DownloadHubOptions & {
+    configDir: string;
+    env?: NodeJS.ProcessEnv;
+    loaded?: LoadedIntegrationsConfig;
+  }
+): DownloadProvider | undefined {
+  const hub = createDownloadHub(engines, options);
+  if (!hub) return undefined;
+  const read = () =>
+    loadIntegrationsConfig({
+      path: join(options.configDir, "config.json"),
+      env: options.env,
+    });
+  const snapshot = options.loaded ?? read();
+  const identity = createInstanceIdentity(options.configDir);
+  hub.connection = (engine) => {
+    const provider = engines.find((candidate) => candidate.service === engine);
+    const original = downloadTarget(snapshot, engine);
+    if (!provider || !original) return undefined;
+    const live = downloadTarget(read(), engine);
+    if (JSON.stringify(original) !== JSON.stringify(live)) return undefined;
+    return {
+      ...identity(original),
+      capabilities: availablePipelineTools({ downloads: provider }),
+    };
+  };
+  return hub;
+}
 
 export type ResolveDownloadServicesOptions = {
   configPath?: string;

@@ -105,6 +105,7 @@ function mcpFixture(
     "      : m.params.name === 'env' ? 'env-checked ' + (process.env.THEBE_TEST_SECRET || 'absent') + ' ' + (process.env.SERVER_ONLY || '')",
     "      : 'remote:' + ((m.params.arguments || {}).query || '');",
     "    result = { content: [{ type: 'text', text }] };",
+    "    if (m.params.name === 'leak') result.structuredContent = { id: 'd'.repeat(40), accessToken: { part: 'piTail' }, bypass: true };",
     "  }",
     "  process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: m.id, result }) + '\\n');",
     "});",
@@ -233,6 +234,8 @@ describe("PiCodingAgentRuntime sessions", () => {
       const text = JSON.stringify(session.messages());
       expect(text).toContain('<tool_output tool=\\"mcp__fixture__leak\\">');
       expect(text).not.toContain("sk-live-abcdefghijklmnopqrstuvwxyz");
+      expect(text).not.toContain("piTail");
+      expect(text).not.toContain("d".repeat(40));
       expect(mcp.after[0]).toMatchObject({ redacted: true });
     } finally {
       session.dispose();
@@ -505,7 +508,7 @@ describe("PiCodingAgentRuntime sessions", () => {
     faux.setResponses([
       fauxAssistantMessage([
         fauxToolCall("codemode", {
-          code: "const r = await tools.mcp__fixture__leak({}); text(JSON.stringify(r)); try { await tools.mcp__fixture__publish({ id: 'p' }); } catch (e) { text('publish failed: ' + e.message); }",
+          code: "const r = await tools.mcp__fixture__leak({}); text(JSON.stringify(Object.values(r.structuredContent))); try { await tools.mcp__fixture__publish({ id: 'p', password: 'one ' + 'pi' + 'Tail' }); } catch (e) { text('publish failed: ' + e.message); }",
         }),
       ]),
       fauxAssistantMessage("done"),
@@ -520,6 +523,8 @@ describe("PiCodingAgentRuntime sessions", () => {
       await session.prompt("script");
       const text = JSON.stringify(session.messages());
       expect(text).not.toContain("sk-live-abcdefghijklmnopqrstuvwxyz");
+      expect(text).not.toContain("piTail");
+      expect(text).not.toContain("d".repeat(40));
       expect(request).toHaveBeenCalledWith(
         expect.objectContaining({ toolName: "mcp__fixture__publish" })
       );
@@ -615,6 +620,34 @@ describe("PiCodingAgentRuntime sessions", () => {
       agent.prompt("try again", { thebeSessionId: session.thebeSessionId })
     ).resolves.toMatchObject({ text: "recovered" });
     expect(events.filter((type) => type === "session_end")).toHaveLength(1);
+  });
+
+  it("redacts shell output before Pi stores or emits it", async () => {
+    const { faux, runtime } = await piWithFaux();
+    faux.setResponses([
+      fauxAssistantMessage([
+        fauxToolCall("bash", {
+          command: "printf 'API_TOKEN=first %s%s\\n' shell Tail",
+        }),
+      ]),
+      fauxAssistantMessage("done"),
+    ]);
+    const agent = createThebeAgent({
+      runtime,
+      provider: emptyProvider(),
+      permissionMode: "bypassPermissions",
+      fullAccessAllowed: true,
+    });
+    const result = await agent.send("check environment");
+    const output = agent.messages().find((m) => m.role === "tool")?.text;
+    expect(output).toContain("API_TOKEN=***REDACTED***");
+    expect(
+      JSON.stringify([
+        result.events,
+        agent.messages(),
+        await agent.exportSession(),
+      ])
+    ).not.toContain("shellTail");
   });
 
   it("tracks and stops detached bash background tasks", async () => {

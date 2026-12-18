@@ -3,6 +3,7 @@ import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { writeFileAtomic } from "../../atomic-write.ts";
 import type { AgentContext } from "../internal/context.ts";
+import type { PublishListing } from "../inspections/listing-cards.ts";
 import type {
   PromptInput,
   RuntimeModelRef,
@@ -84,6 +85,7 @@ type MainSessionDependencies = {
   /** Read-only expert runs, so the main Session can ask for evidence without a shell of its own. */
   experts: {
     askExpert(input: {
+      publishListing?: PublishListing;
       profileName: string;
       question: string;
       parentSessionId: string;
@@ -271,7 +273,7 @@ export function createMainSessionApi(dependencies: MainSessionDependencies) {
       },
       exposure: "direct" as const,
       requiresApproval: false,
-      async execute(_toolCallId: string, input: unknown) {
+      async execute(toolCallId: string, input: unknown) {
         const args =
           input && typeof input === "object" && !Array.isArray(input)
             ? (input as Record<string, unknown>)
@@ -287,6 +289,10 @@ export function createMainSessionApi(dependencies: MainSessionDependencies) {
             "invalid_body"
           );
         const result = await experts.askExpert({
+          publishListing: ctx.listingCards.publisher(
+            MAIN_SESSION_ID,
+            "subagent_ask"
+          )(toolCallId),
           profileName: profile,
           question,
           parentSessionId: MAIN_SESSION_ID,

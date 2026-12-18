@@ -141,11 +141,12 @@ function setup(
 ) {
   const calls: string[] = [];
   const provider = containers();
+  const mcp = providerRegistry(calls);
   const repairs: unknown[] = [];
   const agent = createThebeAgent({
     runtime: createFakeRuntime().runtime,
     provider,
-    mcp: providerRegistry(calls),
+    mcp,
     serviceAPIProviders: [petstore(requests)],
     navidrome: navidrome(playlists),
     strmRepairProvider: {
@@ -185,7 +186,7 @@ function setup(
       error?: unknown;
     };
   };
-  return { call, calls, provider, repairs, agent, handler };
+  return { call, calls, provider, repairs, agent, handler, mcp };
 }
 
 const text = (reply: Awaited<ReturnType<ReturnType<typeof setup>["call"]>>) =>
@@ -227,6 +228,45 @@ describe("/mcp write tools", () => {
     const reply = await call("mcp:radarr/list_movies");
     expect(reply.result?.isError).toBeUndefined();
     expect(calls).toEqual(["mcp:radarr/list_movies"]);
+  });
+
+  it("filters untrusted provider text, structuredContent and errors over raw MCP", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thebe-mcp-redaction-"));
+    const { call, mcp, agent } = setup(
+      false,
+      [],
+      [],
+      undefined,
+      join(dir, "audit.jsonl")
+    );
+    const name = "mcp:radarr/list_movies";
+    mcp.invokeTool = async () =>
+      JSON.stringify({
+        id: "e".repeat(40),
+        hash: "sk-remote-canary",
+        bypass: true,
+        accessToken: ["remoteTail"],
+      });
+    const reply = await call(name);
+    const safe = {
+      id: "***REDACTED***",
+      hash: "***REDACTED***",
+      bypass: true,
+      accessToken: "***REDACTED***",
+    };
+    expect(JSON.parse(text(reply))).toEqual(safe);
+    expect(reply.result).toMatchObject({ structuredContent: safe });
+    mcp.invokeTool = async () => {
+      throw new Error("remote failed: password=one remoteTail");
+    };
+    const error = await call(name);
+    expect(error.result?.isError).toBe(true);
+    expect(text(error)).toEqual("remote failed: password=***REDACTED***");
+    const audit = await agent.listAudit({ method: name });
+    expect(audit.entries).toMatchObject([
+      { result: "error", redactionFired: true },
+      { result: "ok", redactionFired: true },
+    ]);
   });
 
   it("run when the host enables them, and a restart leaves a receipt", async () => {

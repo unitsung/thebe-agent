@@ -1,6 +1,7 @@
 import { SERVICE_API_CONFIRM_TOOL_NAME } from "../capabilities/service-api.ts";
 import type { CreateThebeAgentOptions, McpCaller } from "../interface.ts";
 import type { createAuditLog } from "../security/audit/audit-log.ts";
+import { redactErrorMessage } from "../security/redaction.ts";
 import { httpError } from "../types.ts";
 import {
   MAX_PENDING_MCP_APPROVALS,
@@ -292,7 +293,7 @@ export function createMcpApprovalApi({
       // A 4xx was refused before anything was sent; anything else may have reached the service.
       const refusedBeforeSend =
         typeof status === "number" && status >= 400 && status < 500;
-      const message = error instanceof Error ? error.message : String(error);
+      const message = redactErrorMessage(error);
       const failed = mcpApprovals.update(id, {
         status: refusedBeforeSend ? "failed" : "unknown",
         error: refusedBeforeSend

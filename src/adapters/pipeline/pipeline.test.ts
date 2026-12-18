@@ -194,88 +194,25 @@ describe("qBittorrent pause and resume", () => {
     expect(actions()).toEqual([]);
   });
 
-  it("exposes the tools only when the provider supports them, and routes to it", async () => {
+  it("only offers provider controls and refuses direct hashes without a session approval", async () => {
     const base = { service: "q", add: vi.fn(), list: vi.fn(), get: vi.fn() };
     expect(availablePipelineTools({ downloads: base })).not.toContain(
       "download_pause"
     );
-    const pause = vi.fn(async () => {});
-    const resume = vi.fn(async () => {});
-    const get = vi.fn(async () =>
-      downloadItem({
-        hash,
-        name: "Show",
-        state: "downloading",
-        progress: 0.4,
-        capabilities: ["pause", "resume", "remove", "remove_with_files"],
-      })
-    );
-    const downloads = { ...base, get, pause, resume };
-    const names = availablePipelineTools({ downloads });
-    expect(names).toEqual(
-      expect.arrayContaining(["download_pause", "download_resume"])
-    );
-    expect(PIPELINE_WRITE_TOOL_NAMES).toEqual(
-      expect.arrayContaining(["download_pause", "download_resume"])
-    );
-
-    const allow = { allow: () => ({ ok: true }) } as any;
+    const downloads = { ...base, pause: vi.fn(), resume: vi.fn() };
     const tools = createPipelineTools(
       { downloads },
-      { policy: allow, callerId: "c" }
+      { policy: { allow: () => ({ ok: true }) } as any, callerId: "c" }
     );
-    const result = await tools
-      .find((tool) => tool.name === "download_pause")!
-      .execute("1", { hashes: [hash] });
-    expect(pause).toHaveBeenCalledWith([hash]);
-    expect(JSON.parse(result.content[0]!.text)).toMatchObject({
-      requested: 1,
-      hashes: [hash],
-    });
-    await tools
-      .find((tool) => tool.name === "download_resume")!
-      .execute("2", { hashes: [hash] });
-    expect(resume).toHaveBeenCalledWith([hash]);
-    await expect(
-      tools
-        .find((tool) => tool.name === "download_pause")!
-        .execute("3", { hashes: [] })
-    ).rejects.toThrow("must not be empty");
-    expect(pause).toHaveBeenCalledTimes(1);
-
-    // A control the download does not offer is refused before anything is sent to the engine.
-    get.mockResolvedValueOnce(
-      downloadItem({
-        hash,
-        name: "Show",
-        state: "paused",
-        progress: 0.4,
-        capabilities: ["resume", "remove"],
-      })
-    );
-    await expect(
-      tools
-        .find((tool) => tool.name === "download_pause")!
-        .execute("3b", { hashes: [hash] })
-    ).rejects.toThrow("does not offer pause while paused");
-    get.mockResolvedValueOnce(undefined as never);
-    await expect(
-      tools
-        .find((tool) => tool.name === "download_resume")!
-        .execute("3c", { hashes: [hash] })
-    ).rejects.toThrow("Unknown download");
-    expect(pause).toHaveBeenCalledTimes(1);
-    expect(resume).toHaveBeenCalledTimes(1);
-
-    const deny = { allow: () => ({ ok: false, reason: "blocked" }) } as any;
-    const blocked = createPipelineTools(
-      { downloads },
-      { policy: deny, callerId: "c" }
-    ).find((tool) => tool.name === "download_resume")!;
-    await expect(blocked.execute("4", { hashes: [hash] })).rejects.toThrow(
-      "blocked"
-    );
-    expect(resume).toHaveBeenCalledTimes(1);
+    for (const name of ["download_pause", "download_resume"]) {
+      expect(PIPELINE_WRITE_TOOL_NAMES).toContain(name);
+      const tool = tools.find((item) => item.name === name)!;
+      const result = await tool.execute("1", { hashes: [hash] });
+      expect(result.isError).toBe(true);
+      expect(result.content[0]!.text).not.toContain(hash);
+    }
+    expect(downloads.pause).not.toHaveBeenCalled();
+    expect(downloads.resume).not.toHaveBeenCalled();
   });
 });
 
@@ -337,53 +274,13 @@ describe("qBittorrent delete", () => {
     expect(deletes()).toEqual([]);
   });
 
-  it("is exposed only with provider support, needs an explicit deleteFiles, and is policy-gated", async () => {
+  it("only offers deletion with provider support and keeps the tool policy gate", async () => {
     const base = { service: "q", add: vi.fn(), list: vi.fn(), get: vi.fn() };
     expect(availablePipelineTools({ downloads: base })).not.toContain(
       "download_delete"
     );
-    const remove = vi.fn(async () => {});
-    const get = vi.fn(async () =>
-      downloadItem({
-        hash,
-        name: "Show",
-        state: "completed",
-        progress: 1,
-        capabilities: ["remove"],
-      })
-    );
-    const downloads = { ...base, get, remove };
-    expect(availablePipelineTools({ downloads })).toContain("download_delete");
+    const downloads = { ...base, remove: vi.fn() };
     expect(PIPELINE_WRITE_TOOL_NAMES).toContain("download_delete");
-
-    const allow = { allow: () => ({ ok: true }) } as any;
-    const tool = createPipelineTools(
-      { downloads },
-      { policy: allow, callerId: "c" }
-    ).find((item) => item.name === "download_delete")!;
-    await expect(tool.execute("1", { hashes: [hash] })).rejects.toThrow(
-      "deleteFiles"
-    );
-    await expect(
-      tool.execute("2", { hashes: [hash], deleteFiles: "yes" })
-    ).rejects.toThrow("deleteFiles");
-    expect(remove).not.toHaveBeenCalled();
-    const result = await tool.execute("3", {
-      hashes: [hash],
-      deleteFiles: false,
-    });
-    expect(remove).toHaveBeenCalledWith([hash], false);
-    expect(JSON.parse(result.content[0]!.text)).toMatchObject({
-      requested: 1,
-      deleteFiles: false,
-    });
-
-    // This download can be removed but not together with its files.
-    await expect(
-      tool.execute("3b", { hashes: [hash], deleteFiles: true })
-    ).rejects.toThrow("does not offer remove_with_files");
-    expect(remove).toHaveBeenCalledTimes(1);
-
     const deny = { allow: () => ({ ok: false, reason: "blocked" }) } as any;
     const blocked = createPipelineTools(
       { downloads },
@@ -392,7 +289,7 @@ describe("qBittorrent delete", () => {
     await expect(
       blocked.execute("4", { hashes: [hash], deleteFiles: true })
     ).rejects.toThrow("blocked");
-    expect(remove).toHaveBeenCalledTimes(1);
+    expect(downloads.remove).not.toHaveBeenCalled();
   });
 });
 

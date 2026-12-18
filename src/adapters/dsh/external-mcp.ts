@@ -13,6 +13,7 @@ import type {
 } from "../../agent/runtime/interface.ts";
 import {
   REDACTED,
+  redactStructured,
   redactToolOutput,
   summarizeArgs,
 } from "../../agent/security/redaction.ts";
@@ -68,31 +69,15 @@ function resultText(result: ToolResult): string {
   for (const value of result.content ?? []) {
     const block = record(value);
     if (block.type === "text" && typeof block.text === "string") {
-      parts.push(block.text);
+      parts.push(redactToolOutput(block.text));
     } else {
-      parts.push(JSON.stringify(block));
+      parts.push(JSON.stringify(redactStructured(block)));
     }
   }
   if (result.structuredContent !== undefined) {
     parts.push(JSON.stringify(result.structuredContent));
   }
   return parts.filter(Boolean).join("\n");
-}
-
-function redactStructured(value: unknown): unknown {
-  if (typeof value === "string") return redactToolOutput(value);
-  if (Array.isArray(value)) return value.map(redactStructured);
-  if (value && typeof value === "object") {
-    return Object.fromEntries(
-      Object.entries(value).map(([key, item]) => [
-        key,
-        /^(password|token|secret|api_?key|credential)$/i.test(key)
-          ? REDACTED
-          : redactStructured(item),
-      ])
-    );
-  }
-  return value;
 }
 
 async function abortable<T>(
@@ -273,21 +258,16 @@ export async function createExternalMcpSession(options: {
                 isError: true,
               };
             }
-            const rawText = resultText(result);
-            const text = redactToolOutput(rawText);
-            const structured =
-              result.structuredContent === undefined
-                ? undefined
-                : redactStructured(result.structuredContent);
-            const redacted =
-              text !== rawText ||
-              JSON.stringify(structured) !==
-                JSON.stringify(result.structuredContent);
+            const structured = redactStructured(result.structuredContent);
+            const text = resultText({
+              ...result,
+              structuredContent: structured,
+            });
             const output = fenceToolOutput(name, text);
             await options.mcp.afterCall(call, {
               bytes: Buffer.byteLength(output),
               isError: result.isError === true,
-              redacted,
+              redacted: text.includes(REDACTED),
               durationMs: Date.now() - startedAt,
             });
             return {

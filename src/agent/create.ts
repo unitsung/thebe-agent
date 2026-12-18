@@ -47,6 +47,7 @@ import { createSubagentApi } from "./subagents/api.ts";
 import { createGoalReportInbox } from "./goals/report.ts";
 import { createArtifactStore } from "./artifacts/store.ts";
 import { createScheduleApi } from "./schedules/service.ts";
+import { createRecipeRunner } from "./schedules/recipes.ts";
 import { canRunPipelineJobs } from "./tools/pipeline-tools.ts";
 import { createMainSessionApi } from "./main-session/service.ts";
 import { createResidentMainSession } from "./main-session/resident.ts";
@@ -54,7 +55,15 @@ import { createBackgroundBudgetService } from "./usage/budget.ts";
 
 /** Authoritative composition root for the agent layer. */
 export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
-  const ctx = createAgentContext(options);
+  const artifactStore =
+    options.artifactStore ??
+    createArtifactStore({
+      dir: options.agentStoreDir
+        ? join(options.agentStoreDir, "artifacts")
+        : undefined,
+      now: options.now ?? (() => new Date()),
+    });
+  const ctx = createAgentContext({ ...options, artifactStore });
   const backgroundBudget = createBackgroundBudgetService({
     dir: options.agentStoreDir
       ? join(options.agentStoreDir, "usage")
@@ -66,14 +75,6 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
     onThreshold: options.onBackgroundBudgetThreshold,
     onNotice: options.onBackgroundBudgetNotice,
   });
-  const artifactStore =
-    options.artifactStore ??
-    createArtifactStore({
-      dir: options.agentStoreDir
-        ? join(options.agentStoreDir, "artifacts")
-        : undefined,
-      now: ctx.now,
-    });
   const extensions = createExtensionApi(ctx, artifactStore);
   const reportInbox = createGoalReportInbox(ctx.now);
   const subagents = createSubagentApi(
@@ -238,6 +239,15 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
       : undefined,
     now: ctx.now,
     goals: { ...sessions, ...goals },
+    recipes: createRecipeRunner({
+      provider: options.provider,
+      containerBinding: options.containerBinding,
+      downloads: options.pipeline?.downloads,
+      audit: ctx.audit,
+      tickets: ticketStore,
+      now: ctx.now,
+      onRecipeIncident: options.onRecipeIncident,
+    }),
     onGoalStarted: (run) => recordScheduledGoal?.(run),
     checkWritable: ctx.checkNotQuiesced,
     isQuiesced: () => options.runtime.isQuiesced(),
@@ -748,6 +758,7 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
   return {
     runtime: options.runtime,
     workspacePath: ctx.workspacePath,
+    writePlans: ctx.writePlans,
     mainSessionId: mainSession.mainSessionId,
     getMainSession: mainSession.getMainSession,
     askMainSession: mainSession.askMainSession,

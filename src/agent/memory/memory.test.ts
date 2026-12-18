@@ -124,6 +124,9 @@ describe("what memory refuses to hold", () => {
   });
 
   it("allows ordinary facts, in either language", () => {
+    expect(refused('{"nas": "Atlas", "bypass": false}')).toMatchObject({
+      ok: true,
+    });
     expect(
       refused("The NAS is called Atlas and lives in the hall")
     ).toMatchObject({ ok: true });

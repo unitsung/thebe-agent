@@ -56,6 +56,10 @@ _Avoid_: pairing, subscription
 A short-lived platform authorization flow (QR, link or code) that yields credentials for an IM account; its challenge is never persisted or logged.
 _Avoid_: binding, stored QR
 
+**Inspection recipe**
+
+A `kind: "recipe"` schedule runs one versioned, read-only inspection bound to an instance and connection revision. The scheduler owns reservations, audit summaries, incident deduplication and quarantine. The owner's explicit schedule authorizes a direct Ticket with evidence and an owner notice on failure. It grants no worker assignment or write authority. See [Deterministic inspections](docs/CORE-PRODUCT-HTTP.md#deterministic-inspections).
+
 **Ticket**:
 An authorised unit of work in `src/agent/tickets/`. Created by a decision: a person asking (`direct`, through `POST /v1/tickets` or `/mcp`), an explicitly admitted human Source request bound by `ticket_delegate`, or Eval taking on an event under the person's policy (`eval`). Its id is derived from its content, so the same request or event produces the same Ticket; HTTP and `/mcp` delegation use the caller's stable `idempotencyKey`, while an explicitly bound Source event uses its stable Trigger id. A Ticket owns its Mandate, Subscriptions, Inputs, Channels, origins, and its `Assignment` history; its stage is derived on every read and not stored. Execution state belongs to the Assignment's Executor, not to the Ticket.
 A Ticket subscribes to resource threads (`subscriptions`). While the Ticket is open, subsequent events on those threads are fanned out to it directly as `inputs` (`seq`, `source`, `kind`, `thread`, `at`, `attachedAt`), skipping Eval (0 tokens). Actor, human, admission, addressing, and channel provenance remain on each input. The worker receives each fresh input as fenced untrusted data at its next checkpoint; the active checkpoint is not interrupted. An ended Ticket stops receiving inputs. Attention notices use only the Ticket's stored `ChannelRef`s and enter a durable Core outbox before delivery; failures retry after restart with the same idempotency key.
@@ -218,7 +222,17 @@ Agent-owned Immich capability in the same module. `immich_search` is semantic se
 _Avoid_: treating semantic search as a filename filter, or hiding an unavailable search as an empty library
 
 **Download**:
-One task on a download engine, in the shape `download_list` returns: `engine`, `id` (a torrent info-hash or an aria2 id), `phase` (`queued`, `downloading`, `paused`, `error`, `completed`), `badges`, `capabilities`, progress, size, speed and ETA. `src/adapters/pipeline/download-hub.ts` puts qBittorrent and aria2 behind the one `DownloadProvider`: links go to the engine that suits them unless one is named, and an id belongs to the engine its shape says. The engine-state → phase table is `contracts/download-states.json`, which a client can run through its own readers. A Download is not an AcquisitionJob: a job is the durable download → place → scan → verify state machine that uses one.
+Core conversations receive a short-lived `ref` in each `download_list` row and pass it to
+`download_status`, `download_pause`, `download_resume` or `download_delete`.
+An App prompt can instead identify one explicitly bound Download. Core resolves
+the ID through the active instance and revision before the first model turn,
+then supplies bounded status evidence and a reference for that Session only.
+Controls require a fresh one-call approval. Core checks the target and its capabilities before
+approval and dispatch, then records a read-back receipt. An unknown outcome prevents automatic
+replay. Queue removal cannot verify file deletion.
+The in-memory map binds the reference to one Session, instance, connection revision
+and engine for five minutes. The direct HTTP API and acquisition jobs keep using native ids.
+Each provider task includes `engine`, `id` (a torrent info-hash or an aria2 id), `phase` (`queued`, `downloading`, `paused`, `error`, `completed`), `badges`, `capabilities`, progress, size, speed and ETA. `src/adapters/pipeline/download-hub.ts` puts qBittorrent and aria2 behind one `DownloadProvider`. Links go to the engine that suits them unless one is named, and an id belongs to the engine its shape says. The engine-state → phase table is `contracts/download-states.json`, which a client can run through its own readers. An AcquisitionJob uses a Download as one step in a durable download → place → scan → verify state machine.
 _Avoid_: a second vocabulary of states per engine in the tools, or offering an action the engine does not support for that download (`capabilities` is what it allows)
 
 **AcquisitionJob**:

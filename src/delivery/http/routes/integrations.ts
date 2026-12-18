@@ -85,7 +85,7 @@ export async function handleIntegrationsRoutes(
   }
 }
 
-async function probeIntegrationService(
+export async function probeIntegrationService(
   loaded: LoadedIntegrationsConfig,
   service: string,
   fetchImpl: typeof fetch

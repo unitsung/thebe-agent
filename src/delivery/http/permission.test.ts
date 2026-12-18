@@ -33,7 +33,17 @@ describe("pending-permission product HTTP", () => {
         calls: [
           {
             name: "bash",
-            args: { command: "ls", token: "sk-live-secret-value" },
+            args: {
+              command: "ls",
+              bypass: false,
+              idempotencyKey: "approve-8",
+              token: { nested: ["sk-live-secret-value"] },
+              password: "one approvalTail",
+              "api-key": "one,approvalTail",
+              client_secret: ["approvalTail"],
+              accessToken: null,
+              appKey: 42,
+            },
           },
         ],
       },
@@ -68,7 +78,18 @@ describe("pending-permission product HTTP", () => {
       })
     );
     expect(JSON.stringify(items)).not.toContain("sk-live-secret-value");
-    expect(items[0]?.input ?? items[0]?.argsSummary).toBeDefined();
+    expect(JSON.stringify(items)).not.toContain("approvalTail");
+    expect(items[0]?.input).toEqual({
+      command: "ls",
+      bypass: false,
+      idempotencyKey: "approve-8",
+      token: "***REDACTED***",
+      password: "***REDACTED***",
+      "api-key": "***REDACTED***",
+      client_secret: "***REDACTED***",
+      accessToken: "***REDACTED***",
+      appKey: "***REDACTED***",
+    });
 
     const permissionId = String(items[0]?.id);
     const got = await json(

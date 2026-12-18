@@ -9,14 +9,16 @@ Use Core's download and pipeline tools. They exist only when the downloader and 
 
 ## Check progress
 
-- `download_list` shows tasks. Filter with `filter` (`downloading`, `completed`, `paused`, `errored`) and `category`; keep `limit` small. Keep each torrent info-hash so a later reference such as "the second one" stays exact.
-- `download_status` takes that `hash` and returns progress, state, save path and content path. Submission is not completion: a task only counts as finished when it reports completed.
+- Start inspections with `download_list` and `view: "summary"` to find errors and stalled downloads. A task can have the `no_progress` badge while still downloading. Use `filter: "no_progress"` or `"errored"` to narrow the results.
+- For a named task, use `view: "full"` with an optional phase filter or category. Follow `page.nextOffset` as `offset` with the same view and filters. Report unreachable engines, limited windows and unread pages. The recent aria2 window cannot establish that the entire history is clear.
+- Pass the task's exact `ref` to `download_status` for progress, state and paths. Refresh expired references with `download_list`. A task only counts as finished when it reports completed.
 - `pipeline_status` lists acquisition jobs, their stage, attempt counts, log and any failure advice. Pass `jobId` for one job.
 
 ## Find what is stuck
 
-- To hold or restart a download the user names, call `download_pause` or `download_resume` with its info-hash in `hashes` (from `download_list`). They need approval, never delete the task or its files, and are only available when the downloader supports them. Confirm the new state with `download_status`; a resumed finished download shows as seeding. Do not pause or resume downloads the user did not ask about.
-- `download_delete` is irreversible and needs approval. Use it only when the user explicitly asks to remove a download, and always state `deleteFiles`: `false` keeps the downloaded files, `true` deletes them too. If the user did not say, ask rather than choose. Prefer `download_pause` when they only want it to stop.
+- For a task the user selected, send its `ref` to `download_pause` or `download_resume`. For several tasks send `refs` with up to 20 references. Check the live capabilities. Both actions keep the task and its files and require approval. A finished torrent resumes as seeding.
+- Use `download_delete` only when the user asks to remove a task. Specify `deleteFiles` explicitly. Use `false` to keep files. Use `true` only with the user's approval for irreversible file deletion and the `remove_with_files` capability. Ask if the user did not specify. Queue removal cannot establish that files were erased.
+- Report the receipt's verification status. If the result is `unknown` or `unverified`, check `download_list` or `download_status` before any further action. Never automatically resubmit a write.
 - A job that is not done and not failed can move forward: call `pipeline_advance` with its `jobId`. It performs whatever step is possible now and never blocks, so call it again later rather than in a tight loop.
 - A failed job carries a reason and advice. Report both to the user and fix the stated cause before advancing again; advancing without a fix repeats the failure.
 - If a completed download is not in the library, inspect the folder with `files_list` (absolute `path`) and then check the media server with `emby_search` or `jellyfin_search` before saying where the break is. `library_scan` is the approval-gated way to ask the server to rescan; scanning is asynchronous, so verify with a search afterwards.

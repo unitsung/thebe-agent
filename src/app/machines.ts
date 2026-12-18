@@ -1,4 +1,5 @@
 import { mkdirSync, readFileSync } from "node:fs";
+import { stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import {
   CONTAINER_RESTART_ACTION_ID,
@@ -7,12 +8,84 @@ import {
   type ContainerInfoProvider,
   type ContainerSummary,
 } from "../agent/capabilities/containers.ts";
-import type { ServiceAPIProvider } from "../agent/capabilities/service-api.ts";
+import {
+  SERVICE_API_TOOL_NAMES,
+  type ServiceAPIProvider,
+} from "../agent/capabilities/service-api.ts";
 import type { McpRegistry } from "../agent/extensions/mcp.ts";
 import { writeFileAtomicSync } from "../atomic-write.ts";
 import { createFilesProvider, loadStorageConfig } from "./storage-config.ts";
+import { createInstanceIdentity } from "./instance-identity.ts";
+import { availablePipelineTools } from "../agent/tools/pipeline-tools.ts";
+import {
+  DOWNLOAD_ENGINES,
+  type DownloadProvider,
+} from "../agent/capabilities/pipeline.ts";
+import {
+  loadIntegrationsConfig,
+  type LoadedIntegrationsConfig,
+} from "./integrations-config.ts";
+import {
+  configuredAPIs,
+  integrationInstances,
+  type IntegrationProviders,
+  type IntegrationProbe,
+} from "./instance-integrations.ts";
+import { downloadTarget } from "./downloads-service.ts";
+import {
+  mediaInstances,
+  instanceCapabilities,
+  probeInstance,
+  safeLabel,
+  type MediaServices,
+  type InstanceTarget,
+} from "./instances.ts";
 
 export type ContainerConnection = "arcane" | "docker_proxy";
+
+function containerTarget(via: ContainerConnection, env: NodeJS.ProcessEnv) {
+  return {
+    id: `containers:${via}`,
+    source: "env" as const,
+    connection:
+      via === "arcane"
+        ? [
+            env.ARCANE_BASE_URL,
+            env.ARCANE_API_KEY,
+            env.ARCANE_ENVIRONMENT_ID,
+            env.THEBE_ARCANE_ENVIRONMENT_ID,
+          ]
+        : [
+            env.THEBE_DOCKER_PROXY_URL,
+            env.DOCKER_PROXY_URL,
+            env.THEBE_DOCKER_API_VERSION,
+            env.DOCKER_API_VERSION,
+          ],
+  };
+}
+
+/** The container adapter is a startup snapshot. Never bind it to credentials changed since launch. */
+export function containerBinding(options: {
+  configDir: string;
+  env?: NodeJS.ProcessEnv;
+  containerConnection?: ContainerConnection;
+}) {
+  const via = options.containerConnection;
+  if (!via) return undefined;
+  const env = options.env ?? process.env;
+  const target = containerTarget(via, env);
+  const identity = createInstanceIdentity(options.configDir);
+  return () => {
+    const current = containerTarget(via, env);
+    if (
+      target.connection.some(
+        (value, index) => value !== current.connection[index]
+      )
+    )
+      return undefined;
+    return identity(target);
+  };
+}
 type ServiceKind = "containers" | "mcp" | "openapi" | "storage";
 type ServiceCheck =
   | {
@@ -34,7 +107,13 @@ type ServiceView = {
   disabled?: boolean;
 };
 
-type Service = ServiceView & { check?: () => Promise<ServiceCheck> };
+type Service = ServiceView & {
+  binding: Pick<
+    InstanceTarget,
+    "connection" | "capabilities" | "serviceType" | "displayName" | "check"
+  >;
+  check?: () => Promise<ServiceCheck>;
+};
 type Checked = ServiceCheck & { checkedAt: string };
 
 const MAX_LABELS = 512;
@@ -48,6 +127,13 @@ export function machineName(value: unknown): string | undefined {
 
 export function createMachineServices(options: {
   configDir: string;
+  env?: NodeJS.ProcessEnv;
+  probeTimeoutMs?: number;
+  media?: MediaServices;
+  uploadRoots?: string[];
+  downloads?: DownloadProvider;
+  integrations?: LoadedIntegrationsConfig;
+  providers?: IntegrationProviders;
   containers?: { via: ContainerConnection; provider: ContainerInfoProvider };
   mcp: Pick<McpRegistry, "listServers" | "checkServer">;
   openapi?: readonly ServiceAPIProvider[];
@@ -55,6 +141,14 @@ export function createMachineServices(options: {
   now?: () => Date;
 }) {
   const labelsPath = join(options.configDir, "machines.json");
+  const env = options.env ?? process.env;
+  const identity = createInstanceIdentity(options.configDir);
+  const loadConnections = () =>
+    loadIntegrationsConfig({
+      path: join(options.configDir, "config.json"),
+      env,
+    });
+  const startup = options.integrations ?? loadConnections();
   const checks = new Map<string, Checked>();
   const checking = new Map<string, Promise<Checked>>();
   const now = options.now ?? (() => new Date());
@@ -63,10 +157,21 @@ export function createMachineServices(options: {
     const rows: Service[] = [];
     if (options.containers) {
       const { via, provider } = options.containers;
+      const target = containerTarget(via, env);
+      const capabilities = [
+        ...CONTAINER_TOOL_NAMES,
+        ...(provider.restartContainer ? [CONTAINER_RESTART_ACTION_ID] : []),
+      ];
       rows.push({
-        id: `containers:${via}`,
+        id: target.id,
         integrationId: via,
         kind: "containers",
+        binding: {
+          serviceType: via,
+          displayName: via === "arcane" ? "Arcane" : "Docker",
+          capabilities,
+          connection: target.connection,
+        },
         via,
         source: "env",
         restartRequired: true,
@@ -74,12 +179,7 @@ export function createMachineServices(options: {
           const containers = await provider.listContainers();
           return {
             status: "online",
-            capabilities: [
-              ...CONTAINER_TOOL_NAMES,
-              ...(provider.restartContainer
-                ? [CONTAINER_RESTART_ACTION_ID]
-                : []),
-            ],
+            capabilities,
             containers: containers
               .slice(0, 100)
               .map(({ id, name, state, health }) => ({
@@ -97,6 +197,11 @@ export function createMachineServices(options: {
         id: `mcp:${server.name}`,
         integrationId: server.name,
         kind: "mcp",
+        binding: {
+          serviceType: "mcp",
+          displayName: server.name,
+          connection: server,
+        },
         via: server.command ? "stdio" : "http",
         source: server.configSource ?? "unknown",
         // The registry re-reads files, but the deployment environment is fixed at startup.
@@ -122,6 +227,12 @@ export function createMachineServices(options: {
         id: `openapi:${provider.id}`,
         integrationId: provider.id,
         kind: "openapi",
+        binding: {
+          serviceType: "openapi",
+          displayName: provider.id,
+          connection: provider.id,
+          capabilities: SERVICE_API_TOOL_NAMES,
+        },
         via: "openapi",
         source: "env",
         restartRequired: true,
@@ -163,12 +274,37 @@ export function createMachineServices(options: {
     }
     const storage = (options.loadStorage ?? loadStorageConfig)({
       path: join(options.configDir, "config.json"),
+      env,
     });
     for (const backend of storage.backends) {
       rows.push({
         id: `storage:${backend.id}`,
         integrationId: backend.id,
         kind: "storage",
+        get binding() {
+          return {
+            serviceType: backend.type,
+            displayName: backend.id,
+            connection: backend,
+            // The file provider's virtual '/' still lists roots that have been unmounted.
+            ...(backend.type === "local" && {
+              async check() {
+                const roots = await Promise.all(
+                  backend.roots.map((root) => stat(root).catch(() => undefined))
+                );
+                return {
+                  status: roots.every((root) => root?.isDirectory())
+                    ? ("online" as const)
+                    : ("offline" as const),
+                };
+              },
+            }),
+            capabilities: availablePipelineTools({
+              files: createFilesProvider(backend),
+              uploadRoots: options.uploadRoots,
+            }),
+          };
+        },
         via: backend.type,
         source: storage.source === "env" ? "env" : "config",
         restartRequired: storage.source === "env",
@@ -186,16 +322,100 @@ export function createMachineServices(options: {
     return rows;
   }
 
-  function view({ check, ...service }: Service, labels: Map<string, string>) {
+  function view(service: Service, labels: Map<string, string>) {
+    const { id, integrationId, kind, source, via, restartRequired, disabled } =
+      service;
     return {
-      ...service,
+      id,
+      integrationId,
+      kind,
+      source,
+      via,
+      restartRequired,
+      disabled,
       machine: labels.get(service.id) ?? null,
-      canCheck: check !== undefined,
+      canCheck: service.check !== undefined,
       check: service.disabled ? null : (checks.get(service.id) ?? null),
     };
   }
 
   return {
+    async instances(probe: IntegrationProbe) {
+      const labels = readLabels(labelsPath);
+      const integrations = loadConnections();
+      const targets: InstanceTarget[] = [];
+      const apis: InstanceTarget[] = [];
+      for (const {
+        id,
+        source,
+        disabled,
+        check,
+        binding,
+        kind,
+      } of await services()) {
+        (kind === "openapi" ? apis : targets).push({
+          id,
+          source,
+          disabled,
+          check,
+          ...binding,
+        });
+      }
+      targets.push(...configuredAPIs(apis, integrations, startup, env));
+      targets.push(
+        ...integrationInstances(integrations, startup, options.providers, probe)
+      );
+      targets.push(...mediaInstances(options.media ?? {}, env));
+      const { downloads } = options;
+      for (const engine of DOWNLOAD_ENGINES) {
+        const target = downloadTarget(integrations, engine);
+        if (!target) continue;
+        const agent = downloads?.connection?.(engine);
+        const configured = identity(target);
+        const active =
+          agent?.instanceId === configured.instanceId &&
+          agent.connectionRevision === configured.connectionRevision;
+        targets.push({
+          ...target,
+          capabilities: active ? (agent.capabilities ?? []) : [],
+          check:
+            active && downloads
+              ? async () => {
+                  await downloads.list({ engine, limit: 1 });
+                  return { status: "online" };
+                }
+              : undefined,
+        });
+      }
+      return Promise.all(
+        targets.map(async (target) => {
+          const { id, source, serviceType, displayName, disabled } = target;
+          const check =
+            target.check && !disabled
+              ? await probeInstance(
+                  target.check,
+                  options.probeTimeoutMs ?? 5000
+                ).catch(checkFailure)
+              : undefined;
+          const status =
+            check?.status === "no_schema" ? "error" : check?.status;
+          return {
+            ...identity(target),
+            displayName: safeLabel(displayName) ?? serviceType,
+            serviceType,
+            source,
+            machine: safeLabel(labels.get(id)),
+            status: disabled ? "disabled" : (status ?? "unknown"),
+            checkedAt: check ? now().toISOString() : null,
+            capabilities: instanceCapabilities(target, check),
+            ...(id.startsWith("download:") &&
+            target.capabilities?.includes("download_status")
+              ? { promptContexts: ["download"] }
+              : {}),
+          };
+        })
+      );
+    },
     async list() {
       const rows = await services();
       const ids = new Set(rows.map((row) => row.id));
@@ -269,19 +489,27 @@ function readLabels(path: string): Map<string, string> {
 function checkFailure(error: unknown): ServiceCheck {
   const message = error instanceof Error ? error.message : "";
   const httpStatus =
-    error && typeof error === "object" && "statusCode" in error
-      ? error.statusCode
+    error && typeof error === "object"
+      ? "statusCode" in error
+        ? error.statusCode
+        : "status" in error
+          ? error.status
+          : undefined
       : undefined;
   if (
     (error instanceof ProviderError && error.code === "UNAUTHORIZED") ||
     httpStatus === 401 ||
     httpStatus === 403 ||
-    /(?:HTTP|status(?: code)?)[: ]+(?:401|403)\b/i.test(message)
+    /(?:HTTP|status(?: code)?|request failed \()[: ]*(?:401|403)\b/i.test(
+      message
+    )
   )
     return { status: "unauthorized" };
   if (
     (error instanceof ProviderError && error.code === "UNREACHABLE") ||
-    /(?:timed? ?out|timeout|fetch failed|connection (?:refused|closed)|ENOTFOUND|ECONNREFUSED|socket hang up)/i.test(
+    (error instanceof Error &&
+      ["AbortError", "TimeoutError"].includes(error.name)) ||
+    /(?:timed? ?out|timeout|fetch failed|connection (?:refused|closed)|ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|socket hang up)/i.test(
       message
     )
   )

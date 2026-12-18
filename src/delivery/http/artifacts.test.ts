@@ -148,8 +148,40 @@ describe("Artifact product HTTP", () => {
       )
     );
     expect(JSON.parse(content.content as string)).toEqual(
-      expect.objectContaining({ receiptId: receipt.receiptId })
+      expect.objectContaining({
+        receiptId: receipt.receiptId,
+        idempotencyKey: "artifact-restart-1",
+      })
     );
+  });
+
+  it("keeps provider credentials out of both a failed action and its persisted receipt", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thebe-artifact-failed-action-"));
+    const app = createThebeApp({
+      runtime: createFakeRuntime().runtime,
+      provider: {
+        ...provider(),
+        restartContainer: async () => {
+          throw new Error(
+            'restart failed: {"accessToken": ["privateTail"], "password": "a privateTail"}'
+          );
+        },
+      },
+      agentStoreDir: dir,
+    });
+    const receipt = await app.agent.executeApprovedAction({
+      actionId: "container_restart",
+      resource: { kind: "container", id: "ctr-emby", provider: "arcane" },
+      approval: { approved: true },
+      idempotencyKey: "restart-once",
+    });
+    const persisted = await app.agent.getArtifactContent(receipt.artifactId!);
+    expect(receipt.action.status).toBe("failed");
+    expect(JSON.stringify([receipt, persisted])).not.toContain("privateTail");
+    expect(JSON.parse(persisted!.content)).toMatchObject({
+      idempotencyKey: "restart-once",
+      action: receipt.action,
+    });
   });
 
   it("documents Artifact metadata and content routes", async () => {

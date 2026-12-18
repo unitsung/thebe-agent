@@ -220,6 +220,11 @@ export function createPermissionControl(input: {
         if (policy === "deny") return deny(thebeSessionId, request);
         const remembered = await rememberedFor(thebeSessionId, request);
         if (remembered === "deny") return deny(thebeSessionId, request);
+        if (request.oneShot) {
+          return effective === "plan" || (await noOneIsThere(thebeSessionId))
+            ? deny(thebeSessionId, request)
+            : "ask";
+        }
         // Bypass lifts the command guard and the sandbox; an explicit remembered
         // denial and the workspace boundary still win, and a turn nobody is watching
         // is still held to its Ticket's Mandate.
@@ -258,7 +263,7 @@ export function createPermissionControl(input: {
         const effective = modeOf();
         const remembered = await rememberedFor(thebeSessionId, request);
         if (remembered === "deny") return deny(thebeSessionId, request);
-        if (effective === "bypassPermissions") {
+        if (!request.oneShot && effective === "bypassPermissions") {
           if (await bypassLeavesTheMandate(thebeSessionId, request))
             return deny(thebeSessionId, request);
           return "allow";
@@ -269,7 +274,7 @@ export function createPermissionControl(input: {
         ) {
           return deny(thebeSessionId, request);
         }
-        if (remembered === "allow") {
+        if (!request.oneShot && remembered === "allow") {
           if (await bypassLeavesTheMandate(thebeSessionId, request))
             return deny(thebeSessionId, request);
           return "allow";
@@ -327,7 +332,7 @@ export function createPermissionControl(input: {
       await input.recordDecision?.(pending, decision.response);
       return;
     }
-    if (decision.remember) {
+    if (decision.remember && !pending.request.oneShot) {
       const key = rememberedPermissionKey(
         pending.request,
         decision.response,

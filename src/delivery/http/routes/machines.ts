@@ -2,6 +2,7 @@ import { machineName, type MachineServices } from "../../../app/machines.ts";
 import { quiescedWrite, type ThebeHttpContext } from "../context.ts";
 import { json, readJson } from "../http-helpers.ts";
 import { invalidBody, notFound } from "../parsing/parsing.ts";
+import { probeIntegrationService } from "./integrations.ts";
 
 const servicesPath = "/v1/machines/services";
 
@@ -11,6 +12,34 @@ export async function handleMachineRoutes(
 ): Promise<Response | undefined> {
   if (!machines) return undefined;
   const { path, request, parts } = context;
+  if (path === "/v1/instances" && request.method === "GET") {
+    if (!context.caller)
+      return json(
+        {
+          ok: false,
+          code: "unauthorized",
+          error: "Full-access Core token required",
+        },
+        401
+      );
+    try {
+      const instances = await machines.instances((config, id) =>
+        probeIntegrationService(config, id, (input, init) =>
+          fetch(input, { ...init, redirect: "error" })
+        )
+      );
+      return json({ instances }, 200, { "cache-control": "no-store" });
+    } catch {
+      return json(
+        {
+          ok: false,
+          code: "instances_unavailable",
+          error: "Service directory unavailable",
+        },
+        503
+      );
+    }
+  }
   if (path === servicesPath && request.method === "GET")
     return json({ services: await machines.list() });
   if (!path.startsWith(`${servicesPath}/`)) return undefined;

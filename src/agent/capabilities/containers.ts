@@ -1,3 +1,5 @@
+import { inspectionFields } from "./inspections.ts";
+
 export type ContainerStatsSummary = {
   cpuPercent?: number;
   memoryBytes?: number;
@@ -15,7 +17,8 @@ export type ContainerImageSummary = {
 };
 
 export interface ContainerInfoProvider {
-  listContainers(): Promise<ContainerSummary[]>;
+  /** An inspection must fail if the provider cannot verify a complete list. */
+  listContainers(options?: { inspection: true }): Promise<ContainerSummary[]>;
   inspectContainer(id: string): Promise<ContainerDetail>;
   getContainerLogs(id: string, tail?: number): Promise<string>;
   getStatusSummary(): Promise<HostStatusSummary>;
@@ -31,6 +34,7 @@ export interface ContainerInfoProvider {
 }
 
 export type ProviderErrorCode =
+  | "CONTRACT_DRIFT"
   | "UNREACHABLE"
   | "NOT_FOUND"
   | "UNAUTHORIZED"
@@ -47,15 +51,17 @@ export class ProviderError extends Error {
   }
 }
 
-export type ContainerState =
-  | "running"
-  | "exited"
-  | "paused"
-  | "dead"
-  | "created"
-  | "restarting";
-
-export type ContainerHealth = "starting" | "healthy" | "unhealthy";
+export const CONTAINER_STATES = [
+  "running",
+  "exited",
+  "paused",
+  "dead",
+  "created",
+  "restarting",
+] as const;
+export type ContainerState = (typeof CONTAINER_STATES)[number];
+export const CONTAINER_HEALTH = ["starting", "healthy", "unhealthy"] as const;
+export type ContainerHealth = (typeof CONTAINER_HEALTH)[number];
 
 export type ContainerSummary = {
   id: string;
@@ -153,12 +159,34 @@ export const CONTAINER_CAPABILITY_METADATA: Record<
 export const CONTAINER_RESTART_METADATA =
   CONTAINER_CAPABILITY_METADATA[CONTAINER_RESTART_ACTION_ID];
 
+export const CONTAINER_FILTERS = [
+  "all",
+  "anomalies",
+  "healthy",
+  "unhealthy",
+  "starting",
+  "missing_health",
+  "non_running",
+  "running",
+  "exited",
+  "paused",
+  "dead",
+  "created",
+  "restarting",
+] as const;
+
 /** Shared tool metadata used by the Agent runtime and its MCP view. */
 export const CONTAINER_TOOL_SCHEMAS: Record<
   (typeof CONTAINER_TOOL_NAMES)[number],
   Record<string, unknown>
 > = {
-  container_list: { type: "object", properties: {} },
+  container_list: {
+    type: "object",
+    properties: {
+      ...inspectionFields,
+      filter: { type: "string", enum: [...CONTAINER_FILTERS] },
+    },
+  },
   container_inspect: {
     type: "object",
     properties: { id: { type: "string", description: "Container id" } },
@@ -185,7 +213,8 @@ export const CONTAINER_TOOL_DESCRIPTIONS: Record<
   (typeof CONTAINER_TOOL_NAMES)[number] | typeof CONTAINER_RESTART_ACTION_ID,
   string
 > = {
-  container_list: "List container summaries in the configured environment",
+  container_list:
+    "List containers. For inspections use view=summary to count healthy containers and show non-running, unhealthy, starting and missing health checks. Use view=full or a filter for matching rows. Follow page.nextOffset.",
   container_inspect: "Inspect one container (env already redacted)",
   container_logs: "Read recent container logs (redacted and truncated)",
   container_status_summary: "Host-level container counts",
