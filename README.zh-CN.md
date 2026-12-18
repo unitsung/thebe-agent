@@ -12,7 +12,7 @@
 
 名字来自木星的卫星 Thebe（木卫十四），读作 /ˈθiːbi/。
 
-> **状态：v0.1.0 预览版。** 测试套件和容器冒烟测试全部通过，并已在真实服务器上运行验证。Claude Code、Codex 和 OpenCode 都已在真实会话里列出并调用过 `/mcp` 工具，官方 MCP TypeScript SDK 也通过了 `initialize`、`tools/list`、`tools/call`。DeepSeek Harness 上游目前为 developer preview，Thebe Agent 当前接入其 SDK 兼容的 Session 生命周期子集。在把 Thebe Agent 暴露到本机以外之前，请先阅读 [SECURITY.md](SECURITY.md)。
+> **[v0.1.1](https://github.com/unitsung/thebe-agent/releases/tag/v0.1.1)** · 从 0.1.0 升级前，请先查看[不兼容变更](CHANGELOG.md#breaking-changes)和[安全指南](SECURITY.md)。
 
 ## 能做什么
 
