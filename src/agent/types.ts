@@ -210,6 +210,7 @@ export type GoalRun = {
 export type ThebeReply = ThebePromptResult;
 
 export type ThebePromptOptions = {
+  context?: import("./conversations/prompt-context.ts").PromptContext;
   thebeSessionId?: string;
   mode?: PromptMode;
   /** Auto-deny pending tool approvals instead of waiting (JSON /v1/messages). */

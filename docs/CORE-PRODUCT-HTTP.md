@@ -408,6 +408,43 @@ reports `unknown` with no download tools. Settings changes rotate the relevant
 `downloadGenerations` entry in `config.json` so restoring a previous credential
 cannot revalidate old references.
 
+### Selected download in a prompt
+
+An active download instance that supports a targeted read advertises
+`promptContexts: ["download"]` alongside its `download_status` capability.
+Clients should verify the saved binding, online status, exact instance and revision
+again before sending. Older directories can lack this marker.
+
+`POST /v1/main-session/messages` and `POST /v1/session/{id}/prompt` accept
+the following optional context in ordinary prompt mode.
+
+```json
+{
+  "text": "Why has this download stopped?",
+  "context": {
+    "download": {
+      "instanceId": "ins_example",
+      "connectionRevision": "rev_example",
+      "engine": "aria2",
+      "nativeId": "0123456789abcdef",
+      "errorCode": "13"
+    }
+  }
+}
+```
+
+The native ID is a 16-digit hexadecimal aria2 gid or a 40- or 64-digit hexadecimal
+qBittorrent hash. The optional App code is `no_progress`, `error`, qBittorrent
+`missing_files` or one to three decimal digits for aria2. Omit the entire context
+when the person removes it. Unknown fields and queued modes fail with `400`.
+
+Core checks the active connection and status capability before and after one
+targeted read. An absent task, unavailable provider or changed connection returns
+`409 download_unconfirmed` before a model turn. The runtime receives the user text,
+a short-lived Session reference, bounded status facts and any selected App code.
+The handoff excludes raw identifiers, names, paths, provider errors and credentials.
+It preserves the main Session's restricted tools and grants no write permission.
+
 Keep the owner-only `instance-identity.key` with Core's configuration backups.
 Core creates it in the configuration directory on first use. Losing the key
 changes all instance IDs and requires clients to bind again.

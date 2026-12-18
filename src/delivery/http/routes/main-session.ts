@@ -38,12 +38,14 @@ export async function handleMainSessionRoutes(
       if (blocked) return blocked;
       const parsed = await readPromptBody(request, {
         runtimeSelection: true,
+        allowContext: true,
       });
       if (!parsed.ok) return promptBodyError(parsed);
       const result = await agent.askMainSession(
         { text: parsed.text, files: parsed.files },
         {
           mode: parsed.mode,
+          context: parsed.context,
           model: parsed.model,
           thinking: parsed.thinking,
         }

@@ -220,6 +220,9 @@ _Avoid_: treating semantic search as a filename filter, or hiding an unavailable
 **Download**:
 Core conversations receive a short-lived `ref` in each `download_list` row and pass it to
 `download_status`, `download_pause`, `download_resume` or `download_delete`.
+An App prompt can instead identify one explicitly bound Download. Core resolves
+the ID through the active instance and revision before the first model turn,
+then supplies bounded status evidence and a reference for that Session only.
 Controls require a fresh one-call approval. Core checks the target and its capabilities before
 approval and dispatch, then records a read-back receipt. An unknown outcome prevents automatic
 replay. Queue removal cannot verify file deletion.
