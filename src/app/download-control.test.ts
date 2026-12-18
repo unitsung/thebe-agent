@@ -5,11 +5,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
   DownloadItem,
   DownloadProvider,
-} from "../../agent/capabilities/pipeline.ts";
-import { createThebeApp } from "../../app/create.ts";
-import { QBittorrentDownloadProvider } from "../../adapters/pipeline/qbittorrent-downloads.ts";
-import { Aria2DownloadProvider } from "../../adapters/pipeline/aria2-downloads.ts";
-import { createFakeRuntime } from "../../testing/runtime/index.ts";
+} from "../agent/capabilities/pipeline.ts";
+import { createThebeApp } from "./create.ts";
+import { QBittorrentDownloadProvider } from "../adapters/pipeline/qbittorrent-downloads.ts";
+import { Aria2DownloadProvider } from "../adapters/pipeline/aria2-downloads.ts";
+import { createFakeRuntime } from "../testing/runtime/index.ts";
 
 function torrent(index: number): DownloadItem {
   const id = index.toString(16).padStart(40, "b");
