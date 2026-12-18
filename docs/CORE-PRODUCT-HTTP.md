@@ -380,6 +380,38 @@ and are not presented as Web administration screens.
 | `PATCH /v1/machines/services/{id}`      | Assign a name with `{"machine":"Home NAS"}`. Send an empty string to clear it.        |
 | `POST /v1/machines/services/{id}/check` | Check one configured service using its existing connection.                           |
 
+## Service instance directory
+
+`GET /v1/instances` requires a full-access Core token. It returns an `instances`
+array for the active container connector, storage backends, media providers,
+download engines, configured integrations, OpenAPI connections and MCP servers.
+An empty array means no services are configured. Older Core versions return
+`404` for this route. The existing machine and health responses are unchanged.
+
+Each row has `instanceId`, `connectionRevision`, `serviceType`, `displayName`,
+`machine` (nullable), `source` (`config`, `env` or `unknown`), `status`,
+`checkedAt` (nullable ISO timestamp) and `capabilities` (Agent tool IDs).
+Use the instance ID to distinguish repeated names and compare the opaque revision
+before using a saved target. Neither value grants permission to execute a tool.
+Service URLs, credentials, resource listings and raw probe errors are omitted.
+
+Read-only checks run concurrently with a five-second response budget per
+service. A failed check leaves the row visible as `offline`, `unauthorized` or
+`error`. A successful check reports `online`. A disabled MCP server reports
+`disabled`. A connection without an active check reports `unknown` with no
+timestamp. HTTP-only integrations can have an empty capability list.
+
+Core supports one native slot per download engine (`qbittorrent` and `aria2`).
+After a connection edit, restart Core to activate its updated Agent adapter.
+While the running adapter differs from the configured target, the directory
+reports `unknown` with no download tools. Settings changes rotate the relevant
+`downloadGenerations` entry in `config.json` so restoring a previous credential
+cannot revalidate old references.
+
+Keep the owner-only `instance-identity.key` with Core's configuration backups.
+Core creates it in the configuration directory on first use. Losing the key
+changes all instance IDs and requires clients to bind again.
+
 ## Composable service APIs (2026-10-07)
 
 The execution primitives are `service_discover`, `service_read` and
