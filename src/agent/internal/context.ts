@@ -109,6 +109,7 @@ import {
 } from "../app-control/client-tools.ts";
 export { DEFAULT_AUTO_SUMMARY_DELAY_MS } from "./auto-summary.ts";
 import { createEventLog } from "./event-log.ts";
+import { redactErrorMessage } from "../security/redaction.ts";
 import {
   createListingCards,
   type PublishListing,
@@ -1329,12 +1330,11 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
         if (mode === "prompt") autoSummary.schedule(sid);
         return promptResult(opened.session, runEvents, sid);
       } catch (error) {
-        if (state.abortRequested.delete(sid)) throw error;
-        eventLog.appendEvent(sid, {
-          type: "error",
-          message: error instanceof Error ? error.message : String(error),
-        });
-        throw error;
+        const message = redactErrorMessage(error);
+        if (!state.abortRequested.delete(sid))
+          eventLog.appendEvent(sid, { type: "error", message });
+        if (error instanceof Error && error.message === message) throw error;
+        throw new Error(message);
       } finally {
         state.streaming.delete(sid);
         planOwners.delete(sid);

@@ -89,6 +89,72 @@ function fakeHarness(options: { resume?: boolean; seq?: number } = {}) {
 }
 
 describe("DeepSeek Harness AgentRuntime", () => {
+  it("keeps credentials out of local tool events, exports and resumed histories", async () => {
+    const root = await mkdtemp(join(tmpdir(), "thebe-dsh-safe-"));
+    const runtime = createDeepSeekHarnessRuntime({
+      cwd: root,
+      sessionRoot: root,
+      harnessFactory: () => ({
+        ...fakeHarness().harness,
+        session: () => ({
+          async run() {
+            return {
+              events: [
+                {
+                  seq: 1,
+                  type: "tool/call",
+                  data: {
+                    callId: "s",
+                    name: "bash",
+                    arguments: '{"password":"argTail"}',
+                  },
+                },
+                {
+                  seq: 2,
+                  type: "tool/result",
+                  data: {
+                    message: {
+                      toolCallId: "s",
+                      content: [
+                        { type: "text", text: "password=private " },
+                        { type: "text", text: "splitTail" },
+                      ],
+                      details: { token: "detailsTail" },
+                    },
+                  },
+                },
+                {
+                  seq: 3,
+                  type: "turn/end",
+                  data: {
+                    reason: { kind: "error", message: "token=errorTail" },
+                  },
+                },
+              ],
+            };
+          },
+        }),
+      }),
+    });
+    const first = await runtime.createSession({ customTools: [] });
+    await first.prompt("Check");
+    first.dispose();
+    const saved = await readFile(
+      join(root, first.runtimeSessionId, "thebe-transcript.jsonl"),
+      "utf8"
+    );
+    const restored = await runtime.resumeSession(first.runtimeSessionId, {
+      customTools: [],
+    });
+    expect(restored.messages()).toMatchObject([
+      { role: "user", text: "Check" },
+      { role: "tool", text: "password=***REDACTED***" },
+    ]);
+    expect(
+      JSON.stringify([saved, await restored.exportSession()])
+    ).not.toContain("Tail");
+    restored.dispose();
+  });
   it("keeps App rows out of MCP structuredContent and correlates an unlabelled request with the DSH call", async () => {
     const root = await mkdtemp(join(tmpdir(), "thebe-dsh-listing-"));
     const bridge = await startInternalMcpBridge({
