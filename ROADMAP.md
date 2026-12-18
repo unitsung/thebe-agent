@@ -31,8 +31,8 @@ It is not a general agent platform or a chat gateway. That shapes the plan:
 
 **Runtime and delivery**
 
-- The default reasoning loop is DeepSeek Harness (DSH), reached through the
-  `AgentRuntime` interface. Pi remains available with `THEBE_RUNTIME=pi`.
+- The default reasoning loop is Pi, reached through the
+  `AgentRuntime` interface. Experimental DSH requires an explicit selection.
   Core still ships no second reasoning loop of its own.
 - Delivery surfaces: terminal TUI (`node dist/tui.js`), a one-shot CLI, the HTTP
   `/v1` API, and an MCP endpoint `/mcp`.

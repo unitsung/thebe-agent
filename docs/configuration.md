@@ -16,7 +16,7 @@ Thebe 的用户配置文件默认位于：
 ~/.thebe/notification-config.json
 ```
 
-默认的 DeepSeek Harness（DSH）运行时为每个 Core Session 使用独立的 DSH home，位于：
+手动启用的 DeepSeek Harness（DSH）运行时为每个 Core Session 使用独立的 DSH home，位于：
 
 ```text
 ~/.thebe/agent/dsh-sessions/auth.json
@@ -25,7 +25,7 @@ Thebe 的用户配置文件默认位于：
 
 通过 TUI 或 `/v1/auth` 设置的 DSH API key 保存在 owner-only 的 `auth.json` 中；环境变量中的 key 优先使用。
 
-设置 `THEBE_RUNTIME=pi` 时，Pi 兼容 Adapter 使用的 agent 文件位于：
+设置 `THEBE_RUNTIME=pi` 时，Pi Adapter 使用的 agent 文件位于：
 
 ```text
 ~/.thebe/agent/
@@ -135,14 +135,14 @@ export EDITOR=vim
 ```bash
 export THEBE_CONFIG_DIR=/path/to/thebe-config
 export THEBE_AGENT_DIR=/path/to/pi-agent
-export THEBE_RUNTIME=dsh
-export DEEPSEEK_API_KEY=...
+export THEBE_RUNTIME=pi
+export OPENAI_API_KEY=...
 export THEBE_AGENT_STORE_DIR=/path/to/thebe-session-metadata
 export THEBE_WORKSPACE_DIR=/path/to/project
 export THEBE_OUTPUT_DIR=/path/to/project/.thebe/outputs
 ```
 
-- `THEBE_RUNTIME` 默认 `dsh`，通过官方 DeepSeek Harness SDK profile 运行。设为 `pi` 使用内嵌 Pi 兼容运行时。其它值会使启动失败。`~/.thebe/config.json` 的 `runtime` 字段可以持久化同一选择；环境变量优先，二者都未设置时使用 `dsh`。客户端可在线切换并持久化运行时，无需重启 Core；`THEBE_RUNTIME` 固定运行时后，需修改环境变量并重启。
+- `THEBE_RUNTIME` 默认 `pi`。手动设为 `dsh` 可启用实验性的 DeepSeek Harness。其它值会使启动失败。`~/.thebe/config.json` 的 `runtime` 字段可以持久化同一选择；环境变量优先，二者都未设置时使用 `pi`。客户端可在线切换并持久化运行时，无需重启 Core；`THEBE_RUNTIME` 固定运行时后，需修改环境变量并重启。
 - `DEEPSEEK_API_KEY` 是默认 `deepseek-official` DSH provider 使用的 API key。
 - `THEBE_DSH_PROVIDER` / `THEBE_DSH_MODEL` 设置 DSH provider 和初始模型，默认分别为 `deepseek-official` 与 `deepseek-flash`。
 - `THEBE_DSH_MODELS` 是逗号分隔的 DSH 模型列表；未设置 `THEBE_DSH_MODEL` 时第一项为默认值。
@@ -155,7 +155,7 @@ export THEBE_OUTPUT_DIR=/path/to/project/.thebe/outputs
 - `THEBE_TOOL_RESULT_COMPACTION` 可选，默认关闭。设为 `on` 时，每次调用模型前把模型已经据以回答过的工具结果缩短（本轮约 3000 字符，更早的轮次约 1200 字符，更早轮次的图片会被去掉）；模型最后一条消息之后新到的结果保持完整，会话记录不变。它减小输入，但会改写服务商已经见过的文本，从改写处起丢失提示缓存命中，所以只在输入体积比缓存复用更重要时开启。
 - `THEBE_OUTPUT_DIR` 设置用户明确要求保存生成文档时的默认目录；配置文件中的 `outputDirectory` 优先级更高。
 - 只设置 `THEBE_CONFIG_DIR` 时，运行时数据目录默认为 `$THEBE_CONFIG_DIR/agent`。
-- `THEBE_SESSION_DIR` 设置 Pi 兼容运行时保存会话 transcript 的目录，默认 `~/.thebe/sessions`。容器镜像里它位于 `HOME`（`/data/home`）之下，随 `/data` 卷保留。
+- `THEBE_SESSION_DIR` 设置 Pi 运行时保存会话 transcript 的目录，默认 `~/.thebe/sessions`。容器镜像里它位于 `HOME`（`/data/home`）之下，随 `/data` 卷保留。
 - Eval 的 `auto` 不是环境变量，是策略里的接单模式：默认 `observe`，只记录「本来会做什么」，不动手；选了 `auto` 才行动。规则就是授权，没有名单：规则判断「值得」，Core 就生成一张工单（Ticket），交给执行器（能用 Core 的全部家庭运维工具，不带 shell 和文件编辑，怎么做自己规划；它的 reviewer 只拿不改东西的工具）。工单的范围（Mandate）从事件涉及的资源推出，不是模型说了算。写操作逐次判断：落在范围内的服务上、且不是不可逆（`DELETE`、`deleteFiles` 之类，用网关同一个分类器）就直接执行，否则立刻被拒、工单转给你，不会挂起等审批。能改策略的只有 App 和你自己的令牌，`/mcp` 令牌够不到。
 - `auto` 有三道保险，用来防止无人值守时失控，不是调优参数，数字也没有实测依据：同一条线程 1 小时内最多接单 3 次（第 4 次只在「观察」页记「本来会接单」，原因 `thread_limit`）；Eval 每小时最多问模型 60 次，超过后每个事件仍记一条 Decision，原因 `assessment_limit`，`THEBE_EVAL_MAX_PER_HOUR` 可改，`0` 不限；重启后只评估 24 小时内的事件。模型不可用、回复无法解析或达到小时上限时，Decision 记为 `unavailable`；同一次故障只推送一次，直到之后有一次成功的 Assessment 才重新允许提示。
 - 后台模型工作还有每日预算：输入、输出和 cache-write 计入，cache-read 单独展示但不扣预算；用户自己的聊天不计入。默认每天 1,000,000 tokens，可用 `THEBE_BACKGROUND_TOKEN_BUDGET` 或 `PUT /v1/usage/budget` 调整，`0` 会暂停后台模型工作。告警阈值默认为 50%、80%、90%、100%（`THEBE_BACKGROUND_TOKEN_BUDGET_THRESHOLDS` 可配，支持小数或百分数），达到 50%、80%、90% 时推送预警提醒，达到 100% 耗尽时自动暂停并推送一次，每个阈值每天去重一次；次日 UTC 零点恢复。`GET /v1/usage/summary` 返回当天用量、估算美元成本、阈值状态、暂停状态和最近 30 天；满 15 天后会给出一次「日 p95 的两倍」建议，接受前不会改预算。
@@ -812,8 +812,8 @@ export THEBE_IMESSAGE_PASSWORD=...
 模型工具和 Core 进程不是同一层边界。沙箱由 `THEBE_RUNTIME` 选择。
 
 - **容器部署**（发布形态）：检测到 `/.dockerenv` 或 `/run/.containerenv` 就不启动嵌套的宿主沙箱。不要设置 `THEBE_SANDBOX`，也不要在容器里再套 bubblewrap 或虚拟机。DSH 仍通过 Core permission handler 逐次询问。
-- **Pi 兼容宿主运行时**：`THEBE_RUNTIME=pi` 使用钉死的 `@anthropic-ai/sandbox-runtime`（Seatbelt / bubblewrap）。TUI 设置和图形客户端可关闭宿主默认沙箱，关闭前会确认；`THEBE_SANDBOX=off` 和容器部署会强制关闭。完全访问同样会拿掉沙箱。
-- **默认 DSH 宿主运行时**：DeepSeek Harness 自己提供文件沙箱，通常为 `workspace-write`，Core 把 DSH 的审批请求交给 Core permission handler。DSH 当前的 sandbox 词汇只覆盖文件效果；Core 的宿主网络 allowlist 和 Seatbelt/bubblewrap wrapper 只覆盖 Pi，不覆盖 DSH 原生工具。DSH 宿主网络隔离仍是待补齐边界。
+- **Pi 宿主运行时**：`THEBE_RUNTIME=pi` 使用钉死的 `@anthropic-ai/sandbox-runtime`（Seatbelt / bubblewrap）。TUI 设置和图形客户端可关闭宿主默认沙箱，关闭前会确认；`THEBE_SANDBOX=off` 和容器部署会强制关闭。完全访问同样会拿掉沙箱。
+- **实验性 DSH 宿主运行时**：DeepSeek Harness 自己提供文件沙箱，通常为 `workspace-write`，Core 把 DSH 的审批请求交给 Core permission handler。DSH 当前的 sandbox 词汇只覆盖文件效果；Core 的宿主网络 allowlist 和 Seatbelt/bubblewrap wrapper 只覆盖 Pi，不覆盖 DSH 原生工具。DSH 宿主网络隔离仍是待补齐边界。
 - DSH 审批请求只带工具名，不带参数。Core 能等待人的批准，但参数级 `CommandRisk` 规则无法检查 DSH 原生 shell 命令。应保留 `manual` 并依赖 DSH 文件沙箱；带参数的审批已列为 SDK parity 缺口。
 
 `os`、`auto`、`vm`、`gondolin`、`bwrap`、`docker`、`seatbelt` 以及任何其它值都当作没设置：宿主仍用 OS 沙箱，容器里仍关闭。不再映射，也不再因此启动失败。

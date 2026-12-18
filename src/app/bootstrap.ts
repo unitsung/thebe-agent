@@ -66,6 +66,7 @@ import { loadThebeUserConfig } from "./config/user-config.ts";
 import {
   selectDeepSeekHarnessModel,
   selectRuntimeBootstrap,
+  DEFAULT_RUNTIME,
   selectRuntimeName,
   type AgentRuntimeName,
 } from "./runtime-registry.ts";
@@ -127,8 +128,8 @@ export type BootstrapOptions = {
 };
 
 /**
- * Shared factory for serve / CLI / TUI. Loads `.env.local`, selects DSH or the
- * Pi compatibility runtime through AgentRuntime, and returns an agent service.
+ * Shared factory for serve / CLI / TUI. Loads `.env.local`, selects the
+ * configured runtime through AgentRuntime, and returns an agent service.
  */
 export async function bootstrapThebe(
   options?: BootstrapOptions
@@ -719,7 +720,7 @@ export async function bootstrapThebe(
         "busy"
       );
     }
-    const nextName = value ?? "dsh";
+    const nextName = value ?? DEFAULT_RUNTIME;
     if (nextName === current.name) {
       return current.settings.set(value);
     }

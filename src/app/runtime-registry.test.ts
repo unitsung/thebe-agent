@@ -6,11 +6,13 @@ import {
 } from "./runtime-registry.ts";
 
 describe("Agent runtime selection", () => {
-  it("uses DeepSeek Harness by default", () => {
-    expect(selectRuntimeName({})).toBe("dsh");
+  it("defaults to Pi unless DSH is selected explicitly", () => {
+    expect(selectRuntimeName({})).toBe("pi");
+    expect(selectRuntimeName({ THEBE_RUNTIME: " " }, " ")).toBe("pi");
+    expect(selectRuntimeName({}, "dsh")).toBe("dsh");
   });
 
-  it("keeps Pi as an explicit compatibility runtime", () => {
+  it("accepts a normalized explicit Pi selection", () => {
     expect(selectRuntimeName({ THEBE_RUNTIME: " PI " })).toBe("pi");
   });
 
@@ -29,7 +31,7 @@ describe("Agent runtime selection", () => {
     expect(() => selectRuntimeName({}, "codex")).toThrow(/config\.json/);
   });
 
-  it("does not let Pi provider credentials redirect the default DSH runtime", () => {
+  it("does not let Pi provider credentials redirect an explicit DSH selection", () => {
     expect(
       selectRuntimeBootstrap("dsh", undefined, {
         OPENAI_API_KEY: "openai-key",

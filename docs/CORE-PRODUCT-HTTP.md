@@ -571,10 +571,10 @@ Repeated container IDs or repeated download IDs within an engine fail inspection
 so they cannot satisfy a recipe's minimum coverage.
 Direct `/v1/downloads` and acquisition jobs keep their existing limits and native IDs.
 
-| Tool | Exceptions | Useful filters | Follow-up |
-| --- | --- | --- | --- |
-| `container_list` | Unhealthy, starting, missing health or non-running | `anomalies`, `unhealthy`, `missing_health`, `non_running`, specific state or health | Pass `id` to `container_inspect` |
-| `download_list` | Error phase or `no_progress` badge | `anomalies`, `errored`, `no_progress`, `downloading`, `paused`, `completed`, `queued` | Pass the same-session `ref` to `download_status` |
+| Tool             | Exceptions                                         | Useful filters                                                                        | Follow-up                                        |
+| ---------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| `container_list` | Unhealthy, starting, missing health or non-running | `anomalies`, `unhealthy`, `missing_health`, `non_running`, specific state or health   | Pass `id` to `container_inspect`                 |
+| `download_list`  | Error phase or `no_progress` badge                 | `anomalies`, `errored`, `no_progress`, `downloading`, `paused`, `completed`, `queued` | Pass the same-session `ref` to `download_status` |
 
 Use `filter` to select matching rows. An explicit state or health filter defaults to the full view.
 The `anomalies` filter defaults to the summary. `coverage.checked` counts observed rows before the
@@ -636,15 +636,15 @@ trigger, status, checked and abnormal counts, coverage flags and up to ten
 findings with hashed resource identifiers. Raw names, task IDs, provider
 messages and credentials stay out of the evidence.
 
-| Status | Meaning |
-| --- | --- |
-| `passed` | Complete coverage, no anomalies and the requested minimum count met. |
-| `anomaly` | Unhealthy, starting, non-running or missing-health containers, or errored or stalled downloads. |
-| `assertion_failed` | A complete listing contained fewer items than `minimumChecked`. |
-| `window_limited` | No anomaly in the aria2 window of active, first 100 waiting and latest 100 stopped tasks. Full-history assertions remain unverified. |
-| `binding_changed` | The target, revision or capability is unavailable. Refresh the binding. |
-| `offline`, `unauthorized` | The read failed, exceeded 30 seconds or was denied. Check connectivity or access. |
-| `contract_drift` | The provider returned an incompatible inspection response. |
+| Status                    | Meaning                                                                                                                              |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `passed`                  | Complete coverage, no anomalies and the requested minimum count met.                                                                 |
+| `anomaly`                 | Unhealthy, starting, non-running or missing-health containers, or errored or stalled downloads.                                      |
+| `assertion_failed`        | A complete listing contained fewer items than `minimumChecked`.                                                                      |
+| `window_limited`          | No anomaly in the aria2 window of active, first 100 waiting and latest 100 stopped tasks. Full-history assertions remain unverified. |
+| `binding_changed`         | The target, revision or capability is unavailable. Refresh the binding.                                                              |
+| `offline`, `unauthorized` | The read failed, exceeded 30 seconds or was denied. Check connectivity or access.                                                    |
+| `contract_drift`          | The provider returned an incompatible inspection response.                                                                           |
 
 An anomaly or failed assertion opens a Ticket and sends an attention notice
 through configured owner channels. Read `GET /v1/tickets/{incident.ticketId}`
@@ -734,7 +734,7 @@ The public `/mcp` catalog and a chat session have different audiences. Check
 built-in download providers makes `download_list` available to a regular
 tool-enabled Core chat without adding it to the public catalog.
 
-DSH, the default runtime, exposes session tools through its authenticated
+DSH, when explicitly enabled, exposes session tools through its authenticated
 bridge. The optional `dsh-ptc` plugin switches the tool registry for new
 tool-enabled sessions. Pi supports `tool_search`, direct tools and `codemode`.
 The number of tool definitions in a model request depends on the runtime and
@@ -948,7 +948,7 @@ token `401` `unauthorized`.
 ## Runtime and operations
 
 `GET /v1/runtime` reports the active and configured runtime. `PATCH /v1/runtime`
-accepts `runtime` set to `pi`, `dsh` or null. An environment override takes precedence.
+accepts `runtime` set to `pi`, `dsh` or null. Pi is the default. Choose `dsh` to opt into experimental DeepSeek Harness. Clearing the preference with null restores Pi. An environment override takes precedence.
 `GET /v1/system/telemetry` returns host telemetry. `GET /v1/notifications/channels`
 lists notification channels. Both reads and writes of notification settings
 return `{ settings }`. Budget alert thresholds are greater than zero and at most one.

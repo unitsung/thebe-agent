@@ -19,14 +19,14 @@ Notification channel credentials live in:
 ~/.thebe/notification-config.json
 ```
 
-When `THEBE_RUNTIME=pi`, files managed by the Pi compatibility adapter
+When `THEBE_RUNTIME=pi`, files managed by the Pi adapter
 (`models.json`, `auth.json`, and so on) live in:
 
 ```text
 ~/.thebe/agent/
 ```
 
-The default DSH runtime gives every Core Session its own DSH home under:
+The experimental DSH runtime gives every Core Session its own DSH home under:
 
 ```text
 ~/.thebe/agent/dsh-sessions/auth.json
@@ -44,14 +44,14 @@ Override the defaults with environment variables:
 ```bash
 export THEBE_CONFIG_DIR=/path/to/thebe-config
 export THEBE_AGENT_DIR=/path/to/pi-agent
-export THEBE_RUNTIME=dsh
-export DEEPSEEK_API_KEY=...
+export THEBE_RUNTIME=pi
+export OPENAI_API_KEY=...
 export THEBE_AGENT_STORE_DIR=/path/to/thebe-session-metadata
 export THEBE_WORKSPACE_DIR=/path/to/project
 export THEBE_OUTPUT_DIR=/path/to/project/.thebe/outputs
 ```
 
-- `THEBE_RUNTIME`: `dsh` by default, backed by the official DeepSeek Harness SDK profile. Set `pi` to use the embedded Pi compatibility runtime. Any other value fails startup. The `runtime` field in `~/.thebe/config.json` persists the same choice; the environment variable wins, and `dsh` applies when neither is set. A client can switch the runtime in place and persist the choice without a Core restart. When `THEBE_RUNTIME` pins the runtime, unset or change it in the environment and restart instead.
+- `THEBE_RUNTIME`: `pi` by default. Explicitly select `dsh` to try experimental DeepSeek Harness. Any other value fails startup. The `runtime` field in `~/.thebe/config.json` persists the same choice; the environment variable wins, and `pi` applies when neither is set. A client can switch the runtime in place and persist the choice without a Core restart. When `THEBE_RUNTIME` pins the runtime, unset or change it in the environment and restart instead.
 - `DEEPSEEK_API_KEY`: API key used by the default `deepseek-official` DSH provider.
 - `THEBE_DSH_PROVIDER` / `THEBE_DSH_MODEL`: DSH provider and initial model. Defaults are `deepseek-official` and `deepseek-flash`.
 - `THEBE_DSH_MODELS`: optional comma-separated model ids exposed by the DSH runtime. The first is the default when `THEBE_DSH_MODEL` is unset.
@@ -62,7 +62,7 @@ export THEBE_OUTPUT_DIR=/path/to/project/.thebe/outputs
 - `THEBE_AGENT_STORE_DIR`: session, goal, and subagent metadata. Pi transcripts are not stored here.
 - `THEBE_WORKSPACE_DIR`: the workspace for file tools and the TUI when `workspacePath` is not set in the config file. If neither is set, Core refuses to start; it never falls back to the process working directory.
 - `THEBE_OUTPUT_DIR`: the default directory for generated documents the user explicitly asks to save. `outputDirectory` in the config file takes precedence.
-- `THEBE_SESSION_DIR`: where the Pi compatibility runtime keeps session transcripts. Defaults to `~/.thebe/sessions`. The container image keeps it under `HOME` (`/data/home`), so it survives with the `/data` volume.
+- `THEBE_SESSION_DIR`: where the Pi runtime keeps session transcripts. Defaults to `~/.thebe/sessions`. The container image keeps it under `HOME` (`/data/home`), so it survives with the `/data` volume.
 - `THEBE_MCP_WRITES`: whether an agent connected over `/mcp` may call write tools: `container_restart`, the Navidrome playlist writes, a provider MCP server's write tools, and the preview-and-confirm calls of a configured service API. **On by default.** Set `off` (or `deny`/`false`/`0`/`no`) to make `/mcp` read-only; a client cannot change this for itself. Set `approval` (or `ask`/`review`) to require a person to decide each external write. The call returns `pending_approval` without a side effect; an operator with a full-access token lists it at `GET /v1/mcp-approvals` and allows or denies it at `POST /v1/mcp-approvals/{id}/resolve`. Tokens scoped to `/mcp` cannot access the approval API. Before an allow, Core rechecks that writes remain enabled and the requesting credential and grants are still valid, then dispatches once. Requests expire after ten minutes by default; `THEBE_MCP_APPROVAL_TTL_MS` changes the timeout. A write interrupted by a Core restart is marked `unknown` and must be checked at the external service. Ticket tools and service API previews are not held; the executing `service_confirm` is. Service API preview tokens still expire after five minutes or a Core restart. After expiry, preview and submit the write again. In the default mode, the calling agent and its client decide whether to ask. Each tool carries `readOnlyHint` and `destructiveHint`, and asking the user is up to the calling agent and its client. A provider MCP server's tool counts as a write unless its permission is `read`, which Core takes from the `readTools` you list for that server in `.thebe/mcp.json` or from a server-level `permission: "read"` — not from the server's own `readOnlyHint`. A restart leaves a normal receipt whose approval source is `mcp_client`, and every write is written to the audit log.
 - `THEBE_AUDIT_PATH`: the append-only audit log (JSON lines: method, parameter hash, result, duration; no arguments or output). Defaults to `audit.jsonl` in the agent store directory. `GET /v1/audit` reads it back.
 - `THEBE_TOOL_RESULT_COMPACTION` (optional, off by default): set `on` to shorten, before each model call, tool results the model has already answered from (to about 3000 characters in the same turn, about 1200 from earlier turns; images from earlier turns are dropped). Results that arrived after the model's last message stay whole and the session record is unchanged. It lowers input size but rewrites text the provider has already seen, which forfeits prompt-cache hits from that point, so enable it only when input size matters more than cache reuse.
@@ -278,12 +278,12 @@ export THEBE_IMESSAGE_PASSWORD=...
 
 ## Model providers and sign-in
 
-The default DSH runtime exposes the `deepseek-official` provider. Set
+The experimental DSH runtime exposes the `deepseek-official` provider. Set
 `DEEPSEEK_API_KEY` in the service environment or write the key through the
 runtime auth API. DSH itself is a developer preview; the current Core adapter
 does not expose DSH account OAuth through `/v1/provider`.
 
-With `THEBE_RUNTIME=pi`, model providers are managed by the Pi compatibility
+With `THEBE_RUNTIME=pi`, model providers are managed by the Pi
 adapter. List and configure them from the TUI settings or through
 `GET /v1/provider`; credentials are kept in the agent directory, never in
 `config.json`. `POST /v1/provider/{id}/test` checks a provider with a real probe.
@@ -872,8 +872,8 @@ Model tools and the Core process are different boundaries. Sandbox ownership
 depends on `THEBE_RUNTIME`.
 
 - **Container deployment** (the release shape): `/.dockerenv` or `/run/.containerenv` means no sandbox is started. Leave `THEBE_SANDBOX` unset. Do not nest bubblewrap or a VM inside the container.
-- **Pi compatibility host install**: `THEBE_RUNTIME=pi` uses pinned `@anthropic-ai/sandbox-runtime` (Seatbelt on macOS, bubblewrap on Linux). The TUI settings menu and a graphical client's Agent settings can turn it off, and both ask first; the command guard stays on. That is not bypass. `THEBE_SANDBOX=off` and a container force it off. Full access (`bypassPermissions`, confirmed in the TUI or a graphical client) also lifts the sandbox.
-- **Default DSH host install**: DeepSeek Harness owns its file sandbox, normally `workspace-write`, and Core forwards its approval requests to the Core permission handler. DSH's sandbox vocabulary covers file effects only. The Core host network allowlist and Seatbelt/bubblewrap wrapper apply to the Pi runtime, not to DSH's native tools. Treat DSH-host network enforcement as an open boundary until a DSH network provider is installed.
+- **Pi host install**: `THEBE_RUNTIME=pi` uses pinned `@anthropic-ai/sandbox-runtime` (Seatbelt on macOS, bubblewrap on Linux). The TUI settings menu and a graphical client's Agent settings can turn it off, and both ask first; the command guard stays on. That is not bypass. `THEBE_SANDBOX=off` and a container force it off. Full access (`bypassPermissions`, confirmed in the TUI or a graphical client) also lifts the sandbox.
+- **Experimental DSH host install**: DeepSeek Harness owns its file sandbox, normally `workspace-write`, and Core forwards its approval requests to the Core permission handler. DSH's sandbox vocabulary covers file effects only. The Core host network allowlist and Seatbelt/bubblewrap wrapper apply to the Pi runtime, not to DSH's native tools. Treat DSH-host network enforcement as an open boundary until a DSH network provider is installed.
 - DSH approval requests expose the tool name but not its arguments. Core can require the person's decision, but its argument-level `CommandRisk` rules cannot inspect a DSH-native shell command. Use the DSH sandbox and keep the session in `manual`; argument-bearing approvals are a tracked SDK parity gap.
 - **Container**: DSH runs without a nested host sandbox. The container mounts and Docker hardening are the process boundary, while DSH approval remains `ask`.
 

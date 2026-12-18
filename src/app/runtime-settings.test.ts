@@ -102,7 +102,7 @@ describe("runtime settings", () => {
     ]);
     await writeFile(
       join(configDir, "config.json"),
-      JSON.stringify({ workspacePath: workspaceDir, runtime: "pi" }),
+      JSON.stringify({ workspacePath: workspaceDir }),
       "utf8"
     );
 
@@ -150,6 +150,24 @@ describe("runtime settings", () => {
       expect(booted.runtime.runtimeId).toBe("deepseek-harness");
       expect(booted.agent).not.toBe(initialAgent);
       expect(booted.model?.providerId).toBe("deepseek-official");
+
+      const reset = await booted.handler.handle(
+        new Request("http://127.0.0.1:8787/v1/runtime", {
+          method: "PATCH",
+          headers: {
+            "content-type": "application/json",
+            Authorization: `Bearer ${booted.token}`,
+          },
+          body: JSON.stringify({ runtime: null }),
+        })
+      );
+      expect(await reset.json()).toMatchObject({
+        ok: true,
+        active: "pi",
+        configured: null,
+        source: "default",
+      });
+      expect(booted.runtime.runtimeId).toBe("pi-coding-agent");
     } finally {
       await booted?.quiesce().catch(() => {});
       await booted?.disposeSandboxVms().catch(() => {});

@@ -1,6 +1,7 @@
-export const AGENT_RUNTIME_NAMES = ["dsh", "pi"] as const;
+export const AGENT_RUNTIME_NAMES = ["pi", "dsh"] as const;
 export type AgentRuntimeName = (typeof AGENT_RUNTIME_NAMES)[number];
 type RuntimeModelRef = { providerId: string; modelId: string };
+export const DEFAULT_RUNTIME: AgentRuntimeName = "pi";
 const DEFAULT_DSH_MODEL = "deepseek-flash";
 
 export type RuntimeBootstrapSelection = {
@@ -9,8 +10,8 @@ export type RuntimeBootstrapSelection = {
 };
 
 /**
- * DeepSeek Harness is the product runtime. Pi remains an explicit
- * compatibility option through THEBE_RUNTIME=pi, while unknown names fail at
+ * An explicit environment choice overrides the saved preference.
+ * DSH requires an explicit selection. Unknown names fail at
  * startup instead of silently selecting a different reasoning loop.
  */
 export function selectRuntimeName(
@@ -27,7 +28,7 @@ export function selectRuntimeName(
     );
   }
   const configValue = configured?.trim().toLowerCase();
-  if (!configValue) return "dsh";
+  if (!configValue) return DEFAULT_RUNTIME;
   if ((AGENT_RUNTIME_NAMES as readonly string[]).includes(configValue)) {
     return configValue as AgentRuntimeName;
   }
@@ -37,9 +38,9 @@ export function selectRuntimeName(
 }
 
 /**
- * Pi keeps its legacy environment-based provider defaults. DSH owns its own
+ * Pi uses environment-based provider defaults. DSH owns its own
  * provider selection so unrelated OpenAI or Anthropic credentials cannot
- * accidentally select an incompatible model for the default runtime.
+ * accidentally select an incompatible model for DSH.
  */
 export function selectRuntimeBootstrap(
   runtimeName: AgentRuntimeName,
