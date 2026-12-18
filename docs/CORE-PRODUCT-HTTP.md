@@ -449,6 +449,45 @@ Keep the owner-only `instance-identity.key` with Core's configuration backups.
 Core creates it in the configuration directory on first use. Losing the key
 changes all instance IDs and requires clients to bind again.
 
+### One-turn device diagnostics
+
+In ordinary prompt mode, the App can attach an explicitly reviewed device probe
+on either prompt route above. It can accompany a download of the same service
+type or stand alone. The service type describes the App selection and cannot
+resolve a Core instance or authorize any action.
+
+```json
+{
+  "text": "Why did playback fail?",
+  "context": {
+    "diagnostics": {
+      "service": "jellyfin",
+      "networkMode": "remote",
+      "reachability": "reachable",
+      "httpStatus": 503,
+      "rttMs": 152,
+      "playerError": -13
+    }
+  }
+}
+```
+
+The service is an App service type from the OpenAPI enum. Network mode is
+`local`, `remote`, or `remoteUsingLocal` when no remote address is set.
+An optional `playerError` is a recent libmpv code (−100 to −1) for the same
+Emby or Jellyfin connection. A reachable result requires a 100–599 HTTP status
+and 0–3000 ms for the App’s unauthenticated HEAD to the selected origin.
+An unreachable result carries only a URL loading error code (`connectionError`
+−1003, −1004, −1005, −1006, −1200 or −1202). Use `unknown` with no measurements
+when still pending or inconclusive, optionally with −1001 for timeout or −1009
+for offline. Omit `diagnostics` entirely when declined. Extra fields, invalid
+combinations or a mismatched download engine fail with 400 before a turn.
+
+Core labels these facts as App reports in the runtime transcript. An HTTP
+response establishes that an endpoint answered. A 5xx warrants an independent
+read of the service or proxy. A connection failure points first to the client
+route. Neither outcome establishes NAS health or justifies a restart.
+
 ## Read-only inspections
 
 Core conversations use `container_list` and `download_list` with `{"view":"summary"}` for inspections.
