@@ -376,6 +376,10 @@ export function createMachineServices(options: {
             status: disabled ? "disabled" : (status ?? "unknown"),
             checkedAt: check ? now().toISOString() : null,
             capabilities: instanceCapabilities(target, check),
+            ...(id.startsWith("download:") &&
+            target.capabilities?.includes("download_status")
+              ? { promptContexts: ["download"] }
+              : {}),
           };
         })
       );

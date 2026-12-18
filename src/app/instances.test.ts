@@ -263,6 +263,7 @@ describe("Bound service instances HTTP", () => {
       serviceType: "qbittorrent",
       source: "config",
       status: "online",
+      promptContexts: ["download"],
       capabilities: expect.arrayContaining([
         "download_list",
         "download_status",

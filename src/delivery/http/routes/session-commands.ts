@@ -156,7 +156,7 @@ export async function handleSessionCommands(
     return json({ ok: true });
   }
   if (method === "POST" && action === "prompt") {
-    const parsed = await readPromptBody(request);
+    const parsed = await readPromptBody(request, { allowContext: true });
     if (!parsed.ok) {
       return promptBodyError(parsed);
     }
@@ -175,6 +175,7 @@ export async function handleSessionCommands(
       {
         thebeSessionId: id,
         mode: parsed.mode,
+        context: parsed.context,
         listingCards: acceptsListingCards(request),
       }
     );
