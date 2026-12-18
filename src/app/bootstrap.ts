@@ -13,7 +13,7 @@ import { createWebSearchProvider } from "../adapters/web-search/client.ts";
 import { createServiceAPIProvidersFromEnv } from "../adapters/service-api/client.ts";
 import { createQBittorrentDownloadProviderFromEnv } from "../adapters/pipeline/qbittorrent-downloads.ts";
 import { createAria2DownloadProviderFromEnv } from "../adapters/pipeline/aria2-downloads.ts";
-import { createDownloadHub } from "../adapters/pipeline/download-hub.ts";
+import { createAgentDownloadHub } from "./downloads-service.ts";
 import { loadStorageConfig, StorageRegistry } from "./storage-config.ts";
 import { resolveActiveDshBundlePatches } from "../adapters/dsh/bundles.ts";
 import { createFilesService } from "./files-service.ts";
@@ -21,7 +21,10 @@ import { createHomelabService } from "./homelab-service.ts";
 import { createHomelabProvidersFromEnv } from "../adapters/homelab/infra.ts";
 import { createPluginsService } from "./plugins-service.ts";
 import { loadSourcesConfig } from "./sources-config.ts";
-import { buildEffectiveIntegrationsEnv } from "./integrations-config.ts";
+import {
+  buildEffectiveIntegrationsEnv,
+  loadIntegrationsConfig,
+} from "./integrations-config.ts";
 import { createOpenListTransferProvider } from "../adapters/pipeline/openlist-transfer.ts";
 import { createFileJobStore } from "../agent/pipeline/job-store.ts";
 import { createProwlarrSearchProviderFromEnv } from "../adapters/pipeline/prowlarr-search.ts";
@@ -487,7 +490,10 @@ export async function bootstrapThebe(
       env: process.env,
     });
     settings.apply = applyRuntime;
-    const bundleEnv = buildEffectiveIntegrationsEnv(process.env);
+    const integrations = loadIntegrationsConfig({ path: configFilePath });
+    const bundleEnv = buildEffectiveIntegrationsEnv(process.env, {
+      loaded: integrations,
+    });
     const bundleReleaseSearch = createProwlarrSearchProviderFromEnv(bundleEnv);
     const { sources, evalMaxPerHour } = loadSourcesConfig(
       configDir,
@@ -508,6 +514,7 @@ export async function bootstrapThebe(
       version,
       machines: {
         configDir,
+        integrations,
         containerConnection:
           baseUrl && arcaneKey
             ? "arcane"
@@ -616,12 +623,14 @@ export async function bootstrapThebe(
       pipeline: {
         // Agent-side downloads/search/music/webSearch/serviceApis snapshot bundleEnv at startup
         // (`hotReload: false` in INTEGRATION_SERVICE_DESCRIPTORS); only homelab/indexer check resolve live.
-        downloads: createDownloadHub(
+        downloads: createAgentDownloadHub(
           [
             createQBittorrentDownloadProviderFromEnv(bundleEnv),
             createAria2DownloadProviderFromEnv(bundleEnv),
           ].filter((engine) => engine !== undefined),
           {
+            configDir,
+            loaded: integrations,
             isIndexerAddress: (url) =>
               createProwlarrSearchProviderFromEnv(
                 buildEffectiveIntegrationsEnv(process.env)
