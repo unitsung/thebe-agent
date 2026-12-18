@@ -2144,7 +2144,7 @@ describe("Thebe TUI provider, model, and login apply the chosen item", () => {
     const ac = new AbortController();
     const bashPromise = runChatBash(
       { tui, insertBeforeFooter: () => {}, notice: () => {} },
-      "sleep 5",
+      "sleep 5; echo finished",
       false,
       { signal: ac.signal, onData: () => {} }
     );
