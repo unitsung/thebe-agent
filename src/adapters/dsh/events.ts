@@ -2,7 +2,10 @@ import type {
   NormalizedEvent,
   RuntimeMessage,
 } from "../../agent/runtime/interface.ts";
-import { summarizeArgs } from "../../agent/security/redaction.ts";
+import {
+  redactToolOutput,
+  summarizeArgs,
+} from "../../agent/security/redaction.ts";
 
 export type DshSessionEventLike = {
   seq?: number;
@@ -113,7 +116,10 @@ export function mapDshSessionEvent(
         ? message.toolCallId
         : "unknown-tool-call";
     const toolName = toolNames.get(toolCallId) ?? "tool";
-    const content = textBlocks(message.content);
+    const output = textBlocks(message.content).text;
+    const text = /^(?:tool-)?(?:bash|pwsh|shell)$/.test(toolName)
+      ? redactToolOutput(output)
+      : output;
     const isError = message.isError === true;
     return {
       events: [
@@ -122,7 +128,7 @@ export function mapDshSessionEvent(
           toolName,
           toolCallId,
           isError,
-          text: content.text,
+          text,
         },
       ],
       message: {
@@ -131,7 +137,7 @@ export function mapDshSessionEvent(
         role: "tool",
         toolName,
         toolCallId,
-        text: content.text,
+        text,
         isError,
       },
     };

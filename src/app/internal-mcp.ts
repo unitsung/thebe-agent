@@ -10,7 +10,11 @@ import type {
   NormalizedEvent,
   PermissionHandler,
 } from "../agent/runtime/interface.ts";
-import { summarizeArgs } from "../agent/security/redaction.ts";
+import {
+  redactErrorMessage,
+  redactStructured,
+  summarizeArgs,
+} from "../agent/security/redaction.ts";
 
 const MAX_BRIDGE_BODY_BYTES = 10 * 1024 * 1024;
 const SESSION_PATH = /^\/sessions\/([^/]+)\/mcp$/;
@@ -275,7 +279,9 @@ async function handleSessionMcp(
       status: 200,
       body: mcpResult(id, {
         content: result.content,
-        ...(result.details ? { structuredContent: result.details } : {}),
+        ...(result.details
+          ? { structuredContent: redactStructured(result.details) }
+          : {}),
         ...(result.isError ? { isError: true } : {}),
       }),
     };
@@ -368,7 +374,7 @@ export async function startInternalMcpBridge(options: {
     } catch (error) {
       const status = (error as { status?: unknown }).status === 413 ? 413 : 500;
       writeJson(outgoing, status, {
-        error: error instanceof Error ? error.message : String(error),
+        error: redactErrorMessage(error),
       });
     }
   });

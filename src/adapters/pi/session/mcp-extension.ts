@@ -6,6 +6,7 @@ import type {
 } from "../../../agent/runtime/interface.ts";
 import {
   REDACTED,
+  redactStructured,
   redactToolOutput,
   summarizeArgs,
 } from "../../../agent/security/redaction.ts";
@@ -73,15 +74,15 @@ function redactBlocks(
  * Guards for the runtime's own MCP client: policy, approval, audit and redaction ride on Pi's
  * `tool_call` and `tool_result` hooks, which also see calls made from a codemode script.
  */
-export function createMcpGuardExtension(
+export function createToolGuardExtension(
   sdk: PiSdk,
-  mcp: RuntimeMcpOptions,
+  mcp: RuntimeMcpOptions | undefined,
   permission?: PermissionPort
 ) {
   const started = new Map<string, number>();
   const serverFor = (toolName: string): RuntimeMcpServer | undefined =>
     mcp
-      .servers()
+      ?.servers()
       .find((server) =>
         toolName.startsWith(`${sdk.mcpNamespace(server.name)}__`)
       );
@@ -94,7 +95,7 @@ export function createMcpGuardExtension(
         toolCallId?: string;
         input?: unknown;
       }) => {
-        if (!sdk.isMcpToolName(event.toolName)) return undefined;
+        if (!mcp || !sdk.isMcpToolName(event.toolName)) return undefined;
         const toolCallId = event.toolCallId ?? randomUUID();
         const call = {
           toolName: event.toolName,
@@ -102,7 +103,8 @@ export function createMcpGuardExtension(
           input: event.input,
         };
         const blocked = await mcp.beforeCall(call);
-        if (blocked) return { block: true, reason: blocked.block };
+        if (blocked)
+          return { block: true, reason: redactToolOutput(blocked.block) };
         started.set(toolCallId, Date.now());
 
         const server = serverFor(event.toolName);
@@ -147,20 +149,21 @@ export function createMcpGuardExtension(
         isError: boolean;
         input?: unknown;
         structuredContent?: unknown;
+        details?: unknown;
       }) => {
-        const isMcp = sdk.isMcpToolName(event.toolName);
-        if (!isMcp && event.toolName !== "codemode") return undefined;
+        const isMcp = mcp && sdk.isMcpToolName(event.toolName);
+        const isShell = event.toolName === "bash";
+        if (!isMcp && !isShell && event.toolName !== "codemode")
+          return undefined;
         // A direct call is fenced as untrusted data. A nested call hands raw data to a script, whose own
         // result is fenced when the script finishes.
         const direct = event.parentToolCallId === undefined;
         const { blocks, redacted } = redactBlocks(
           event.content,
-          direct ? event.toolName : undefined
+          direct && !isShell ? event.toolName : undefined
         );
-        const structured =
-          event.structuredContent === undefined
-            ? undefined
-            : redactStructured(event.structuredContent);
+        const structured = redactStructured(event.structuredContent);
+        const details = redactStructured(event.details);
         if (isMcp) {
           const startedAt = started.get(event.toolCallId);
           started.delete(event.toolCallId);
@@ -174,13 +177,16 @@ export function createMcpGuardExtension(
             {
               bytes: Buffer.byteLength(text),
               isError: event.isError,
-              redacted,
+              redacted:
+                redacted ||
+                JSON.stringify([structured, details]).includes(REDACTED),
               durationMs: startedAt ? Date.now() - startedAt : 0,
             }
           );
         }
         return {
           content: blocks,
+          ...(details === undefined ? {} : { details }),
           ...(structured === undefined
             ? {}
             : { structuredContent: structured }),
@@ -188,22 +194,6 @@ export function createMcpGuardExtension(
       }
     );
   };
-}
-
-function redactStructured(value: unknown): unknown {
-  if (typeof value === "string") return redactToolOutput(value);
-  if (Array.isArray(value)) return value.map(redactStructured);
-  if (value && typeof value === "object") {
-    return Object.fromEntries(
-      Object.entries(value).map(([key, item]) => [
-        key,
-        /^(password|token|secret|api_?key|credential)$/i.test(key)
-          ? REDACTED
-          : redactStructured(item),
-      ])
-    );
-  }
-  return value;
 }
 
 /**

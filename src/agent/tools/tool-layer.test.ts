@@ -81,6 +81,8 @@ describe("Tool Layer", () => {
               "DB_PASS=p2",
               "APP_CREDENTIAL=c",
               "TLS_PRIVATE=x",
+              "BYPASS=true",
+              "SESSION_COOKIE=private",
               "NODE_ENV=production",
             ],
           },
@@ -98,6 +100,8 @@ describe("Tool Layer", () => {
       "DB_PASS=***REDACTED***",
       "APP_CREDENTIAL=***REDACTED***",
       "TLS_PRIVATE=***REDACTED***",
+      "BYPASS=true",
+      "SESSION_COOKIE=***REDACTED***",
       "NODE_ENV=production",
     ]);
   });
