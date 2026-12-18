@@ -178,6 +178,15 @@ export async function advanceJob(job: Job, deps: JobDeps): Promise<Job> {
     try {
       await step(job, deps, now);
     } catch (error) {
+      if (isStorageUnavailable(error)) {
+        fail(
+          job,
+          error.message,
+          "Configure a storage backend with `thebe storage add`, then start the job again.",
+          now()
+        );
+        return job;
+      }
       const message = error instanceof Error ? error.message : String(error);
       const key = `error:${job.stage}`;
       if (bump(job, key) >= 3) {
@@ -506,9 +515,17 @@ async function exists(
   try {
     const listing = await files.list({ path: dir, perPage: 200 });
     return listing.entries.some((entry) => entry.name === name);
-  } catch {
+  } catch (error) {
+    if (isStorageUnavailable(error)) throw error;
     return false;
   }
+}
+
+function isStorageUnavailable(error: unknown): error is Error {
+  return (
+    error instanceof Error &&
+    (error as { code?: unknown }).code === "storage_unavailable"
+  );
 }
 
 function pickLibrary(deps: JobDeps, wanted?: "emby" | "jellyfin") {

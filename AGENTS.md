@@ -4,7 +4,7 @@
 
 Build and maintain Thebe Agent: a terminal-first coding and homelab agent whose conversation loop is supplied by the runtime behind the `AgentRuntime` interface. Deliver the requested behavior completely, preserve unrelated user work, and leave the tree easier to understand than you found it.
 
-`CONTEXT.md` is the authoritative vocabulary and architecture reference. Read it before changing an unfamiliar subsystem. Read the relevant document in `docs/` before changing configuration, sessions, summaries, security, MCP, skills, or subagents.
+`CONTEXT.md` records domain vocabulary and architecture decisions. Read it before changing an unfamiliar subsystem. Read the relevant document in `docs/` before changing configuration, sessions, summaries, security, MCP, skills, or subagents.
 
 For client-facing runtime/API work, read **`docs/CORE-PRODUCT-HTTP.md`** for shipped routes and non-goals before starting a new product capability.
 
@@ -31,6 +31,25 @@ Always use Context7 when library/API documentation, code generation, setup, or c
 
 Keep entry points thin. Put related implementation and its test in the same feature folder. Prefer moving dead or duplicated code into one authoritative module over adding a compatibility layer with no callers.
 
+## Let the code express intent
+
+- Name directories for the features they own, files for their responsibilities, and functions for
+  the actions they perform. Put code that changes for the same reason together. Keep entry points
+  focused on startup, protocol translation, and wiring.
+- Define valid inputs, states, and results in the TypeScript module that owns the rule. Validate
+  HTTP bodies, configuration, persisted records, and external responses at their boundaries.
+  Narrow untrusted values before passing them into the domain. Put rules used by multiple entry
+  points in a shared implementation owned by the feature.
+- Encode defaults, precedence, state transitions, and errors in the code that runs. Distinguish
+  empty results, unavailable configuration, and failed operations when callers act differently.
+  Verify observable behavior through the same entry points production callers use.
+- Clarify intent first through names, types, and module structure. Use comments for reasons a
+  reader cannot infer from the code, such as an external protocol requirement, a compatibility
+  constraint, or an ordering dependency. Update or remove those comments when the reason changes.
+- When a description, test, and implementation disagree, trace the normal entry point and verify
+  the behavior. Resolve the discrepancy against the confirmed product requirement and existing
+  caller contract, then align the implementation, tests, and any relevant documentation.
+
 ## Web Admin
 
 `web/` is the Lite Admin client for server configuration and operations. Keep
@@ -40,11 +59,12 @@ usable touch controls when changing an admin workflow.
 
 Keep the Lite Admin shell in `web/admin/main.tsx`, feature pages in
 `web/admin/pages/`, and shared API, locale, and types in `web/admin/shared/`.
-Put Lite Admin unit tests in `web/tests/`. Keep HTTP serving tests with the
-HTTP delivery code and client compatibility tests under `src/testing/web-compat/`.
+Put Lite Admin unit tests in `web/tests/`. Keep HTTP serving and client
+contract tests with the HTTP delivery code.
 
-Branch from `dev` for development and target it when merging day to day changes.
-`main` holds the shared baseline until the project resumes releases.
+Use `dev` for day-to-day development. Maintainers can push tested, signed-off
+commits directly, and CI runs after the push. Merge changes into `main` through
+the protected pull request workflow.
 
 ## Runtime and safety invariants
 
@@ -64,7 +84,12 @@ Use `apply_patch` for edits. Preserve existing uncommitted changes. Avoid destru
 
 ## Commits
 
-- Conventional commits (`@commitlint/config-conventional`): a scoped imperative subject (`core: …`, `fix: …`, `chore: …`) and body lines of at most 100 characters. Include concise `- ...` bullets in the commit body and update `CHANGELOG.md` (`## [Unreleased]`) for user-visible features or bug fixes; run `npm run changelog:draft` when cutting a release.
+- Use a scoped, imperative Conventional Commit subject and body lines of at most 100 characters.
+  Record each user-visible change as a complete `- ...` bullet on a single line in the commit body.
+- Reserve edits to `CHANGELOG.md` for applying tool-generated entries during release preparation.
+  Run `npm run changelog:draft` and verify the range, accuracy, and completeness of the draft.
+  Use `npm run changelog:draft -- --since <ref>` to set the base commit explicitly.
+  Check for duplicate entries before applying the draft.
 - One focused change per commit. Do not bundle unrelated features, and never commit another process's uncommitted work.
 - The pre-commit hook runs lint-staged (oxfmt on staged files, oxlint on staged JS/TS), then typecheck, a full lint, and the tests affected by the change. lint-staged re-stages formatted files, which flattens a partial `git add -p`. Split those commits with `git commit --no-verify` and run `npm run typecheck`, `npx vitest run` and `npm run lint` yourself.
 - Follow [the PR workflow](CONTRIBUTING.md#pull-requests) when opening, reviewing, or merging PRs.

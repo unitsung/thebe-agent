@@ -1,6 +1,8 @@
 import type { createPolicyEngine } from "../security/policy/policy-engine.ts";
 import {
   type ContainerInfoProvider,
+  ProviderError,
+  CONTAINER_FILTERS,
   CONTAINER_TOOL_DESCRIPTIONS,
   CONTAINER_TOOL_NAMES,
   CONTAINER_TOOL_SCHEMAS,
@@ -10,10 +12,15 @@ import type {
   NormalizedEvent,
 } from "../runtime/interface.ts";
 import {
+  asObject,
   createToolLayer,
   skippedResearch,
   type ResearchBudget,
+  textResult,
 } from "./tool-support.ts";
+import { containerPage, inspectContainers } from "../inspections/containers.ts";
+import { inspectionQuery } from "../inspections/page.ts";
+import type { ListingPublisher } from "../inspections/listing-cards.ts";
 import {
   CORE_EVENT_TOOLS,
   DIAGNOSE_FROM_EVENTS_TOOL,
@@ -34,29 +41,48 @@ export function createContainerTools(
   options: {
     policy: Policy;
     callerId: string;
+    modelResultLimit?: number;
+    listing?: ListingPublisher;
+    inspectByDefault?: () => boolean;
   }
 ): CustomToolDefinition[] {
   const layer = createToolLayer(provider);
 
   const run =
     (name: (typeof CONTAINER_TOOL_NAMES)[number]) =>
-    async (_toolCallId: string, params: unknown) => {
-      const args = (params ?? {}) as { id?: string; tail?: number };
+    async (toolCallId: string, params: unknown, signal?: AbortSignal) => {
+      const args = asObject(params);
       const decision = options.policy.allow(name, options.callerId);
       if (!decision.ok) {
         throw new Error(decision.reason);
       }
-      try {
-        const result = await layer.invoke(name, args);
-        const text = JSON.stringify(result);
-        return {
-          content: [{ type: "text" as const, text }],
-          details: {},
-        };
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        throw new Error(message);
+      const publish = options.listing?.(toolCallId);
+      if (
+        name === "container_list" &&
+        (publish ||
+          options.inspectByDefault?.() ||
+          ["view", "filter", "limit", "offset"].some(
+            (key) => args[key] !== undefined
+          ))
+      ) {
+        const query = inspectionQuery(args, CONTAINER_FILTERS);
+        const containers = await provider
+          .listContainers({ inspection: true })
+          .catch((error) => {
+            if (error instanceof ProviderError && error.code === "UNREACHABLE")
+              throw new ProviderError(
+                error.code,
+                "UNREACHABLE: container source unavailable. Health and counts unknown.",
+                error
+              );
+            throw error;
+          });
+        const source = inspectContainers(containers, query.filter);
+        const model = containerPage(source, query, options.modelResultLimit);
+        if (!signal?.aborted) publish?.({ toolName: name, inspection: source });
+        return textResult(model);
       }
+      return textResult(await layer.invoke(name, args));
     };
 
   return [

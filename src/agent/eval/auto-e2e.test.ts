@@ -155,7 +155,7 @@ async function start(
       { kind: "text" as const, text: REVIEW_PASS },
     ]),
   ]);
-  return { app, d, fake, pushes };
+  return { app, d, fake, pushes, auditDir };
 }
 
 const decisionsOf = (app: Awaited<ReturnType<typeof start>>["app"]) =>
@@ -413,11 +413,79 @@ describe("auto, end to end on a Core with a Docker stand-in", () => {
     const [decision] = await decisionsOf(app);
     expect(decision).toMatchObject({ outcome: "ignore", wouldAccept: true });
     expect(decision!.ticketId).toBeUndefined();
+    expect((await app.agent.getPolicy()).acceptMode).toBe("observe");
     expect(await app.agent.listTickets()).toEqual([]);
+    expect(d.requests).toEqual([]);
     expect(d.restarted).toEqual([]);
     expect(d.inspections).toContain("emby");
     expect(await app.agent.listArtifacts({ kind: "diagnosis" })).toEqual([]);
     await app.agent.quiesce();
+  });
+
+  it("keeps the observed decision across restart and reports an outage only for the new event", async () => {
+    const { app, d, fake, auditDir } = await start("observe", "accept", [
+      { kind: "error", message: "provider offline" },
+    ]);
+    try {
+      d.set("emby", "exited");
+      await vi.advanceTimersByTimeAsync(1000);
+      await vi.waitFor(async () =>
+        expect(await decisionsOf(app)).toHaveLength(1)
+      );
+    } finally {
+      await app.agent.quiesce();
+    }
+    const [observed] = await decisionsOf(app);
+    expect(observed).toMatchObject({
+      wouldAccept: true,
+      thread: "resource:container:emby",
+    });
+    await fake.runtime.unquiesce();
+    let modelCalls = 0;
+    const restarted = createThebeApp({
+      runtime: {
+        ...fake.runtime,
+        async createSession(options) {
+          const session = await fake.runtime.createSession(options);
+          return {
+            ...session,
+            async prompt(input: Parameters<typeof session.prompt>[0]) {
+              modelCalls++;
+              await session.prompt(input);
+            },
+          };
+        },
+      },
+      provider: d.provider,
+      serviceAPIProviders: [d.service],
+      agentStoreDir: auditDir,
+      sources: { containerHealth: true, intervalMs: 1000 },
+    });
+    try {
+      await vi.waitFor(() =>
+        expect(restarted.agent.sourceHealth?.()[0]?.state).toBe("healthy")
+      );
+      d.set("nightly-backup", "exited");
+      await vi.advanceTimersByTimeAsync(1000);
+      await vi.waitFor(async () =>
+        expect(await decisionsOf(restarted)).toHaveLength(2)
+      );
+      const decisions = await decisionsOf(restarted);
+      expect(decisions).toContainEqual(observed);
+      expect(decisions).toContainEqual(
+        expect.objectContaining({
+          thread: "resource:container:nightly-backup",
+          outcome: "unavailable",
+          unavailableReason: "provider offline",
+        })
+      );
+      expect(modelCalls).toBe(1);
+      expect((await restarted.agent.getPolicy()).acceptMode).toBe("observe");
+      expect(await restarted.agent.listTickets()).toEqual([]);
+      expect(d.requests).toEqual([]);
+    } finally {
+      await restarted.agent.quiesce();
+    }
   });
 
   it("makes no Ticket when the rules do not call for it", async () => {

@@ -353,4 +353,48 @@ describe("cloud transfer job", () => {
     expect(acquired).toEqual([payload.jobId]);
     expect(sharedBook.status(payload.jobId)).toHaveLength(1);
   });
+
+  it("resolvePipelineFiles tracks StorageRegistry default switches and errors explicitly when absent", async () => {
+    const { allPipelineToolNames, canRunPipelineJobs, resolvePipelineFiles } =
+      await import("../tools/pipeline-tools.ts");
+    const makeBackend = (name: string) => ({
+      service: name,
+      list: vi.fn(async () => ({ entries: [], total: 0 })),
+      mkdir: vi.fn(async () => {}),
+      copy: vi.fn(async () => ({ taskIds: [] })),
+      move: vi.fn(async () => ({ taskIds: [] })),
+    });
+    const a = makeBackend("a");
+    const b = makeBackend("b");
+    let current: ReturnType<typeof makeBackend> | undefined = a;
+    const providers = {
+      transfer: transfer({ current: { state: "pending" } }),
+      storage: {
+        snapshot: () => ({
+          providers: current ? [current] : [],
+          ...(current
+            ? { defaultProvider: current, defaultId: current.service }
+            : {}),
+        }),
+      },
+    };
+    expect(canRunPipelineJobs(providers)).toBe(true);
+    expect(allPipelineToolNames(providers)).toContain("pipeline_acquire");
+
+    const proxy = resolvePipelineFiles(providers);
+    expect(proxy.service).toBe("a");
+    await proxy.list({ path: "/dl" });
+    expect(a.list).toHaveBeenCalledTimes(1);
+
+    current = b;
+    expect(proxy.service).toBe("b");
+    await proxy.mkdir("/media/Movies");
+    expect(b.mkdir).toHaveBeenCalledWith("/media/Movies");
+
+    current = undefined;
+    expect(() => proxy.service).toThrow("No storage backend is configured");
+    expect(() => proxy.list({ path: "/dl" })).toThrow(
+      "No storage backend is configured"
+    );
+  });
 });

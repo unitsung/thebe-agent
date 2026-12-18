@@ -18,9 +18,14 @@ import type {
   ThebeSessionContext,
 } from "./runtime/index.ts";
 import type { ContainerInfoProvider } from "./capabilities/containers.ts";
+import type { ListingPage, ListingRef } from "./inspections/listing-cards.ts";
 import type { HomelabProviders } from "./capabilities/homelab.ts";
 import type { ServiceAPIProvider } from "./capabilities/service-api.ts";
-import type { GoalSchedule, GoalScheduleInput } from "./schedules/types.ts";
+import type {
+  Schedule,
+  ScheduleInput,
+  InstanceBinding,
+} from "./schedules/types.ts";
 import type { NavidromeProvider } from "./capabilities/navidrome.ts";
 import type { PipelineProviders } from "./tools/pipeline-tools.ts";
 import type { MusicResearchProvider } from "./capabilities/misc.ts";
@@ -70,6 +75,7 @@ import type {
   MainSessionPromptOptions,
 } from "./main-session/service.ts";
 import type { McpApprovalView } from "./control/mcp-approvals.ts";
+import type { WritePlanReview } from "./pipeline/write-plans.ts";
 import type { Source, Trigger } from "./sources/types.ts";
 import type { ChannelAdapter } from "./channels/types.ts";
 import type { SourceHealth } from "./sources/runner.ts";
@@ -109,6 +115,8 @@ export type CreateSessionInput = {
   selectedContext?: AgentSessionMeta["selectedContext"];
   model?: RuntimeModelRef;
   builtinTools?: readonly string[];
+  /** Whether creating this Session makes it `lastThebeSessionId()`. Defaults to true. */
+  setActive?: boolean;
 };
 
 export type PermissionResolution = {
@@ -121,6 +129,11 @@ export type PermissionResolution = {
 export type CreateThebeAgentOptions = {
   runtime: AgentRuntime;
   provider: ContainerInfoProvider;
+  /** Identity of the container provider advertised in the configured instance directory. */
+  containerBinding?: () => InstanceBinding | undefined;
+  onRecipeIncident?: (
+    notice: import("./notifications/types.ts").Notification
+  ) => Promise<void>;
   /**
    * Reads a Session owned by another runtime through that runtime's own
    * transcript store. History stays viewable after switching runtimes; prompts
@@ -188,7 +201,7 @@ export type CreateThebeAgentOptions = {
   dailyBackgroundTokenBudget?: number;
   /** Maximum word/token limit for proactive messages (default: 100). */
   maxProactiveWords?: number;
-  /** Threshold ratios (strictly between 0 and 1) at which warnings fire. Default: [0.5, 0.8, 0.9, 1.0]. */
+  /** Threshold ratios (greater than 0 and at most 1) at which warnings fire. Default: [0.5, 0.8, 0.9, 1.0]. */
   dailyBackgroundTokenBudgetThresholds?: number[];
   /** Deterministic stuck-task thresholds. Defaults: 60 s scan; Goal 30/60 min; worker/reviewer 10/10 min. */
   watchdog?: {
@@ -336,6 +349,12 @@ export interface ThebeAgent {
     listener: (event: NormalizedEvent) => void
   ): () => void;
   messages(): RuntimeMessage[];
+  listingRefs(sessionId: string, toolCallId: string): ListingRef[];
+  readListing(
+    sessionId: string,
+    snapshotId: string,
+    offset?: number
+  ): ListingPage;
   loadMessages(thebeSessionId: string): Promise<RuntimeMessage[]>;
   message(
     thebeSessionId: string,
@@ -496,13 +515,13 @@ export interface ThebeAgent {
     /** After the independent review passes, wait for the person to accept before finishing. */
     reviewBeforeDone?: boolean;
   }): Promise<GoalRun>;
-  listSchedules(): Promise<GoalSchedule[]>;
-  getSchedule(id: string): Promise<GoalSchedule>;
-  createSchedule(input: GoalScheduleInput): Promise<GoalSchedule>;
-  updateSchedule(id: string, input: GoalScheduleInput): Promise<GoalSchedule>;
-  setScheduleEnabled(id: string, enabled: boolean): Promise<GoalSchedule>;
+  listSchedules(): Promise<Schedule[]>;
+  getSchedule(id: string): Promise<Schedule>;
+  createSchedule(input: ScheduleInput): Promise<Schedule>;
+  updateSchedule(id: string, input: ScheduleInput): Promise<Schedule>;
+  setScheduleEnabled(id: string, enabled: boolean): Promise<Schedule>;
   deleteSchedule(id: string): Promise<void>;
-  runSchedule(id: string): Promise<GoalSchedule>;
+  runSchedule(id: string): Promise<Schedule>;
   getGoal(thebeSessionId: string): GoalRun | undefined;
   listGoals(): Promise<GoalRun[]>;
   goalEvents(thebeSessionId: string): Array<{ event: GoalEvent; at: string }>;
@@ -605,6 +624,7 @@ export interface ThebeAgent {
   ): Promise<{ text: string; isError: boolean }>;
   /** Writes held for a person's decision under `THEBE_MCP_WRITES=approval`, newest first. */
   listMcpApprovals(): McpApprovalView[];
+  writePlans: WritePlanReview;
   getMcpApproval(id: string): McpApprovalView | undefined;
   /**
    * Decides one held write. Allow dispatches it exactly once, after rechecking that writes are
@@ -751,7 +771,7 @@ export interface ThebeAgent {
     thebeSessionId: string,
     command: string,
     onChunk?: (chunk: string) => void,
-    options?: { excludeFromContext?: boolean }
+    options?: { excludeFromContext?: boolean; signal?: AbortSignal }
   ): Promise<{ exitCode?: number; cancelled: boolean; output: string }>;
   /**
    * Run one command the client has already had approved. Host-gated; refused when the command

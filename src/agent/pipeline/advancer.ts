@@ -65,8 +65,7 @@ export function createPipelineAdvancer(input: {
             tracked.delete(job.id);
         } catch (error) {
           // A provider outage must not stop the other jobs; the next tick retries.
-          if (typeof input.onError === "function") input.onError(error);
-          else tracked.delete(job.id);
+          input.onError?.(error);
         }
       }
     } finally {

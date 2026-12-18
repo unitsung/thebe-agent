@@ -69,6 +69,7 @@ describe("internal DSH MCP bridge", () => {
           requiresApproval: true,
           execute: async (_id, params) => ({
             content: [{ type: "text", text: JSON.stringify(params) }],
+            details: { bypass: false, accessToken: { part: "bridgeTail" } },
           }),
         },
       ],
@@ -107,6 +108,7 @@ describe("internal DSH MCP bridge", () => {
     await expect(call.json()).resolves.toMatchObject({
       result: {
         content: [{ type: "text", text: '{"state":"ready"}' }],
+        structuredContent: { bypass: false, accessToken: REDACTED },
       },
     });
     expect(permission).toHaveBeenCalledWith(

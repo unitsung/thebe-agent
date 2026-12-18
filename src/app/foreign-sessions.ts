@@ -3,6 +3,7 @@ import {
   DSH_RUNTIME_ID,
   PI_RUNTIME_ID,
   type AgentRuntime,
+  type RuntimeMessage,
 } from "../agent/runtime/interface.ts";
 
 export type ForeignSessionReadOptions = {
@@ -27,6 +28,7 @@ export function createForeignSessionReader(
   options: ForeignSessionReadOptions
 ): NonNullable<CreateThebeAgentOptions["foreignSessionMessages"]> {
   const runtimes = new Map<string, Promise<AgentRuntime>>();
+  const inFlight = new Map<string, Promise<RuntimeMessage[] | undefined>>();
 
   function runtimeFor(runtimeId: string): Promise<AgentRuntime> | undefined {
     const existing = runtimes.get(runtimeId);
@@ -61,21 +63,35 @@ export function createForeignSessionReader(
 
   return async (meta) => {
     if (meta.runtimeId === options.activeRuntimeId) return undefined;
-    const runtime = await runtimeFor(meta.runtimeId);
-    if (!runtime) return undefined;
-    // Never let a resume create a transcript for an id the runtime does not have.
-    const known = await runtime.listSessions().catch(() => []);
-    if (!known.some((row) => row.runtimeSessionId === meta.runtimeSessionId)) {
-      return undefined;
-    }
-    const session = await runtime.resumeSession(meta.runtimeSessionId, {
-      customTools: [],
-      builtinTools: [],
-    });
+    const key = `${meta.runtimeId}:${meta.runtimeSessionId}`;
+    const existing = inFlight.get(key);
+    if (existing) return existing;
+
+    const reading = (async () => {
+      const runtime = await runtimeFor(meta.runtimeId);
+      if (!runtime) return undefined;
+      // Never let a resume create a transcript for an id the runtime does not have.
+      const known = await runtime.listSessions().catch(() => []);
+      if (
+        !known.some((row) => row.runtimeSessionId === meta.runtimeSessionId)
+      ) {
+        return undefined;
+      }
+      const session = await runtime.resumeSession(meta.runtimeSessionId, {
+        customTools: [],
+        builtinTools: [],
+      });
+      try {
+        return session.messages();
+      } finally {
+        session.dispose();
+      }
+    })();
+    inFlight.set(key, reading);
     try {
-      return session.messages();
+      return await reading;
     } finally {
-      session.dispose();
+      inFlight.delete(key);
     }
   };
 }

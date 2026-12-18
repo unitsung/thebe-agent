@@ -20,6 +20,7 @@ import { coreRunsInContainer } from "../../../agent/security/host-security.ts";
 import {
   disposeOsSandbox,
   osSandboxDependencies,
+  setOsSandboxRuntime,
 } from "../../../agent/security/os-sandbox.ts";
 import { loadPiSdk } from "../sdk/load-pi.ts";
 import { createPiCodingAgentRuntime } from "../runtime.ts";
@@ -104,6 +105,7 @@ function mcpFixture(
     "      : m.params.name === 'env' ? 'env-checked ' + (process.env.THEBE_TEST_SECRET || 'absent') + ' ' + (process.env.SERVER_ONLY || '')",
     "      : 'remote:' + ((m.params.arguments || {}).query || '');",
     "    result = { content: [{ type: 'text', text }] };",
+    "    if (m.params.name === 'leak') result.structuredContent = { id: 'd'.repeat(40), accessToken: { part: 'piTail' }, bypass: true };",
     "  }",
     "  process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: m.id, result }) + '\\n');",
     "});",
@@ -232,6 +234,8 @@ describe("PiCodingAgentRuntime sessions", () => {
       const text = JSON.stringify(session.messages());
       expect(text).toContain('<tool_output tool=\\"mcp__fixture__leak\\">');
       expect(text).not.toContain("sk-live-abcdefghijklmnopqrstuvwxyz");
+      expect(text).not.toContain("piTail");
+      expect(text).not.toContain("d".repeat(40));
       expect(mcp.after[0]).toMatchObject({ redacted: true });
     } finally {
       session.dispose();
@@ -504,7 +508,7 @@ describe("PiCodingAgentRuntime sessions", () => {
     faux.setResponses([
       fauxAssistantMessage([
         fauxToolCall("codemode", {
-          code: "const r = await tools.mcp__fixture__leak({}); text(JSON.stringify(r)); try { await tools.mcp__fixture__publish({ id: 'p' }); } catch (e) { text('publish failed: ' + e.message); }",
+          code: "const r = await tools.mcp__fixture__leak({}); text(JSON.stringify(Object.values(r.structuredContent))); try { await tools.mcp__fixture__publish({ id: 'p', password: 'one ' + 'pi' + 'Tail' }); } catch (e) { text('publish failed: ' + e.message); }",
         }),
       ]),
       fauxAssistantMessage("done"),
@@ -519,6 +523,8 @@ describe("PiCodingAgentRuntime sessions", () => {
       await session.prompt("script");
       const text = JSON.stringify(session.messages());
       expect(text).not.toContain("sk-live-abcdefghijklmnopqrstuvwxyz");
+      expect(text).not.toContain("piTail");
+      expect(text).not.toContain("d".repeat(40));
       expect(request).toHaveBeenCalledWith(
         expect.objectContaining({ toolName: "mcp__fixture__publish" })
       );
@@ -614,6 +620,34 @@ describe("PiCodingAgentRuntime sessions", () => {
       agent.prompt("try again", { thebeSessionId: session.thebeSessionId })
     ).resolves.toMatchObject({ text: "recovered" });
     expect(events.filter((type) => type === "session_end")).toHaveLength(1);
+  });
+
+  it("redacts shell output before Pi stores or emits it", async () => {
+    const { faux, runtime } = await piWithFaux();
+    faux.setResponses([
+      fauxAssistantMessage([
+        fauxToolCall("bash", {
+          command: "printf 'API_TOKEN=first %s%s\\n' shell Tail",
+        }),
+      ]),
+      fauxAssistantMessage("done"),
+    ]);
+    const agent = createThebeAgent({
+      runtime,
+      provider: emptyProvider(),
+      permissionMode: "bypassPermissions",
+      fullAccessAllowed: true,
+    });
+    const result = await agent.send("check environment");
+    const output = agent.messages().find((m) => m.role === "tool")?.text;
+    expect(output).toContain("API_TOKEN=***REDACTED***");
+    expect(
+      JSON.stringify([
+        result.events,
+        agent.messages(),
+        await agent.exportSession(),
+      ])
+    ).not.toContain("shellTail");
   });
 
   it("tracks and stops detached bash background tasks", async () => {
@@ -1242,5 +1276,250 @@ describe("PiCodingAgentRuntime sessions", () => {
     expect(raw).not.toContain("secret-turn");
     expect(raw).not.toContain("transcript");
     expect(raw).not.toContain("refresh_token");
+  });
+
+  it("keeps OS sandbox and env sanitization on live resumeSession and branch_in_place fork", async () => {
+    const { runtime } = await piWithFaux();
+    const created = await runtime.createSession({ customTools: [] });
+    const resumed = await runtime.resumeSession(created.runtimeSessionId, {
+      customTools: [],
+    });
+    const branched = await runtime.forkSession(
+      created.runtimeSessionId,
+      { customTools: [] },
+      { mode: "branch_in_place" }
+    );
+    const wrappedCommands: string[] = [];
+    const prevSandbox = process.env.THEBE_SANDBOX;
+    delete process.env.THEBE_SANDBOX;
+    setOsSandboxRuntime({
+      async initialize() {},
+      async wrapWithSandbox(command) {
+        wrappedCommands.push(command);
+        return command;
+      },
+      updateConfig() {},
+      async reset() {},
+      checkDependencies: () => ({ errors: [], warnings: [] }),
+    });
+    process.env.THEBE_AUDIT_PROBE_SECRET = "must-not-reach-resumed-shell";
+    try {
+      const resumedResult = await resumed.executeBash!(
+        'printf "[%s]" "$THEBE_AUDIT_PROBE_SECRET"'
+      );
+      expect(resumedResult.output).toContain("[]");
+      expect(resumedResult.output).not.toContain(
+        "must-not-reach-resumed-shell"
+      );
+
+      const branchedResult = await branched.executeBash!(
+        'printf "[%s]" "$THEBE_AUDIT_PROBE_SECRET"'
+      );
+      expect(branchedResult.output).toContain("[]");
+      expect(branchedResult.output).not.toContain(
+        "must-not-reach-resumed-shell"
+      );
+      expect(wrappedCommands).toHaveLength(2);
+    } finally {
+      delete process.env.THEBE_AUDIT_PROBE_SECRET;
+      await disposeOsSandbox();
+      setOsSandboxRuntime(undefined);
+      if (prevSandbox === undefined) delete process.env.THEBE_SANDBOX;
+      else process.env.THEBE_SANDBOX = prevSandbox;
+      created.dispose();
+    }
+  });
+
+  it("evicts live cache on dispose and keeps branch_in_place parent alive until last wrapper disposes", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thebe-pi-dispose-"));
+    const { faux, runtime } = await piWithFaux(dir);
+    faux.setResponses([
+      fauxAssistantMessage("first"),
+      fauxAssistantMessage("after-reopen"),
+      fauxAssistantMessage("parent-still-alive"),
+    ]);
+
+    const first = await runtime.createSession({ customTools: [] });
+    await first.prompt("hello");
+    const runtimeId = first.runtimeSessionId;
+    first.dispose();
+
+    const reopened = await runtime.resumeSession(runtimeId, {
+      customTools: [],
+    });
+    const reopenedEvents: string[] = [];
+    reopened.subscribe((event) => reopenedEvents.push(event.type));
+    await reopened.prompt("after dispose");
+    expect(reopened.lastAssistantText()).toBe("after-reopen");
+    expect(reopenedEvents).toContain("text_delta");
+    expect(reopenedEvents).toContain("session_end");
+
+    const branched = await runtime.forkSession(
+      runtimeId,
+      { customTools: [] },
+      { mode: "branch_in_place" }
+    );
+    branched.dispose();
+
+    const parentEvents: string[] = [];
+    reopened.subscribe((event) => parentEvents.push(event.type));
+    await reopened.prompt("parent turn");
+    expect(reopened.lastAssistantText()).toBe("parent-still-alive");
+    expect(parentEvents).toContain("session_end");
+    reopened.dispose();
+  });
+
+  it("cancels executeBash when its AbortSignal fires", async () => {
+    const { runtime } = await piWithFaux();
+    const agent = createThebeAgent({ runtime, provider: emptyProvider() });
+    const session = await agent.createSession();
+    const ac = new AbortController();
+    setTimeout(() => ac.abort(), 50);
+
+    const outcome = await Promise.race([
+      agent.executeBash(session.thebeSessionId, "sleep 5", undefined, {
+        signal: ac.signal,
+      }),
+      new Promise<"timed_out">((resolve) =>
+        setTimeout(() => resolve("timed_out"), 600)
+      ),
+    ]);
+
+    expect(outcome).toMatchObject({ cancelled: true });
+  });
+
+  it("routes permission_requested and permissionHandler to surviving branch_in_place wrapper after opener disposes", async () => {
+    const { faux, runtime } = await piWithFaux();
+    const ran: string[] = [];
+    const parentRequest = vi.fn(async () => "deny" as const);
+    const childRequest = vi.fn(async () => "allow" as const);
+    faux.setResponses([
+      fauxAssistantMessage([
+        fauxToolCall("tool_search", { query: "restart", limit: 1 }),
+      ]),
+      fauxAssistantMessage([fauxToolCall("acme_restart", { name: "web" })]),
+      fauxAssistantMessage("done"),
+    ]);
+
+    const customTool = {
+      name: "acme.restart",
+      label: "Restart",
+      description: "Restart a service.",
+      parameters: {
+        type: "object",
+        properties: { name: { type: "string" } },
+      } as never,
+      execute: async () => {
+        ran.push("restarted");
+        return {
+          content: [{ type: "text" as const, text: "restarted" }],
+          details: {},
+        };
+      },
+    };
+
+    const opener = await runtime.createSession({
+      customTools: [customTool],
+      builtinTools: ["read"],
+      toolsRequiringApproval: ["acme.restart"],
+      permissionHandler: { request: parentRequest },
+    });
+    const branched = await runtime.forkSession(
+      opener.runtimeSessionId,
+      {
+        customTools: [customTool],
+        builtinTools: ["read"],
+        toolsRequiringApproval: ["acme.restart"],
+        permissionHandler: { request: childRequest },
+      },
+      { mode: "branch_in_place" }
+    );
+    opener.dispose();
+
+    const branchedEvents: string[] = [];
+    branched.subscribe((event) => branchedEvents.push(event.type));
+    try {
+      await branched.prompt("restart web");
+      expect(parentRequest).not.toHaveBeenCalled();
+      expect(childRequest).toHaveBeenCalledTimes(1);
+      expect(branchedEvents).toContain("permission_requested");
+      expect(ran).toEqual(["restarted"]);
+    } finally {
+      branched.dispose();
+    }
+  });
+
+  it("keeps shared session alive across multiple liveness callbacks and cleans wrappers when reaped", async () => {
+    const { faux, runtime } = await piWithFaux();
+    faux.setResponses([
+      fauxAssistantMessage("still-active"),
+      fauxAssistantMessage("never-delivered"),
+    ]);
+    const opener = await runtime.createSession({ customTools: [] });
+    const branched = await runtime.forkSession(
+      opener.runtimeSessionId,
+      { customTools: [] },
+      { mode: "branch_in_place" }
+    );
+    const branchedEvents: string[] = [];
+    branched.subscribe((event) => branchedEvents.push(event.type));
+
+    const openerActive = false;
+    let branchedActive = true;
+    const unregBranched = runtime.registerSessionLiveness?.(
+      branched.runtimeSessionId,
+      () => branchedActive
+    );
+    const unregOpener = runtime.registerSessionLiveness?.(
+      opener.runtimeSessionId,
+      () => openerActive
+    );
+
+    expect(runtime.reapInactiveSessions?.()).toBe(0);
+    await branched.prompt("turn 1");
+    expect(branchedEvents).toContain("session_end");
+
+    branchedEvents.length = 0;
+    branchedActive = false;
+    expect(runtime.reapInactiveSessions?.()).toBe(1);
+    await branched.prompt("turn 2").catch(() => {});
+    expect(branchedEvents).toEqual([]);
+    opener.dispose();
+    branched.dispose();
+    unregOpener?.();
+    unregBranched?.();
+  });
+
+  it("navigates to fork.atEntryId on cold branch_in_place fork", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thebe-pi-cold-branch-"));
+    try {
+      const { faux, runtime } = await piWithFaux(dir);
+      faux.setResponses([
+        fauxAssistantMessage("first"),
+        fauxAssistantMessage("second"),
+      ]);
+      const opener = await runtime.createSession({ customTools: [] });
+      await opener.prompt("q1");
+      const firstLeaf = opener.getLeafId?.();
+      await opener.prompt("q2");
+      const secondLeaf = opener.getLeafId?.();
+      expect(firstLeaf).toBeTruthy();
+      expect(secondLeaf).not.toBe(firstLeaf);
+      const runtimeId = opener.runtimeSessionId;
+      opener.dispose();
+
+      const branched = await runtime.forkSession(
+        runtimeId,
+        { customTools: [] },
+        { mode: "branch_in_place", atEntryId: firstLeaf! }
+      );
+      try {
+        expect(branched.getLeafId?.()).toBe(firstLeaf);
+      } finally {
+        branched.dispose();
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });

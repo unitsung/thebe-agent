@@ -29,9 +29,8 @@ export async function handleSettingsRoutes(
   options: { configDir?: string; env?: NodeJS.ProcessEnv } = {}
 ): Promise<Response | undefined> {
   const isAgentSettings = context.path === PRODUCT_HTTP_PATH.agentSettings;
-  const isPermissionSettings = context.path.startsWith(
-    PRODUCT_HTTP_PATH.permissionSettings
-  );
+  const isPermissionSettings =
+    context.path === PRODUCT_HTTP_PATH.permissionSettings;
   const isFullAccessSettings =
     context.path === PRODUCT_HTTP_PATH.fullAccessSettings;
   const isSourcesSettings = context.path === PRODUCT_HTTP_PATH.sourcesSettings;

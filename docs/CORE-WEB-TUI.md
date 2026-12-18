@@ -5,15 +5,23 @@ It uses the authenticated `/v1` API and keeps the access token in the current
 page session. The page exposes these sections:
 
 - **Overview** shows Core version, runtime and system status, redacted security
-  diagnostics, and a graceful restart action.
+  diagnostics, source and push warnings, maintenance controls and graceful restart.
+  Confirm maintenance to pause writes before a backup, then end maintenance to resume.
+- **Operations** edits the daily background token limit (zero pauses automatic work),
+  alert ratios in (0, 1], Eval mode and rules, agent defaults, permissions and runtime.
+  Bypassing permissions requires confirmation. An environment override takes precedence
+  over the saved runtime.
+- **Audit** filters read-only records by token identity, method and result. Use Next and
+  Previous to page through matches.
 - **Schedules** creates and edits scheduled jobs, pauses or resumes them, runs
   them immediately, and removes them.
 - **Skills** imports, edits, enables, disables, and removes editable skills.
-  Built-in and protected skills stay read-only.
+  Built-in skills can be disabled. Their files stay read-only.
 - **MCP** adds and manages remote MCP servers, checks connections, and lists
   tool names and permission metadata. The page does not run tools.
-- **App push** creates a five-minute pairing QR code over HTTPS, tests paired
-  devices, and requests device revocation.
+- **App push** creates a five-minute pairing QR code when Core and its pairing
+  relay use HTTPS, tests paired devices when Core offers test delivery, and
+  requests device revocation.
 - **Connectors** issues OAuth pairing codes and reviews or revokes connector
   grants.
 

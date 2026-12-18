@@ -2,7 +2,7 @@ import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { bootstrapThebe } from "../../app/bootstrap.ts";
 import { parseCliArgs } from "../cli/args.ts";
-import { startThebeTui } from "./types.ts";
+import { launchThebeTuiSession } from "./launch.ts";
 import { loadThebeConfig } from "./settings/config.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -42,10 +42,6 @@ const {
 const defaultModelRef =
   flags.kind === "tui" && flags.model ? flags.model : bootModel;
 
-const modelRef = defaultModelRef
-  ? `${defaultModelRef.providerId}/${defaultModelRef.modelId}`
-  : undefined;
-
 let resolvedSessionId = sessionId;
 if (continueLast && !resolvedSessionId) {
   const rows = await agent.listSessions();
@@ -60,40 +56,15 @@ if (resolvedSessionId) {
   await agent.resume(resolvedSessionId);
 }
 
-if (resolvedSessionId && typeof userConfig.autoCompact === "boolean") {
-  await agent.setAutoCompactionEnabled(
-    resolvedSessionId,
-    userConfig.autoCompact
-  );
-}
-if (typeof userConfig.autoSummary === "boolean") {
-  await agent.setAutoSummaryEnabled(userConfig.autoSummary);
-}
-if (typeof userConfig.autoSummaryDelayMs === "number") {
-  await agent.setAutoSummaryDelayMs(userConfig.autoSummaryDelayMs);
-}
-
-startThebeTui({
+await launchThebeTuiSession({
   agent,
   sessionId: resolvedSessionId,
   title,
-  model: modelRef,
+  model: defaultModelRef,
   version,
   tuiMode,
-  theme: userConfig.theme,
-  cwd: workspacePath,
+  workspacePath,
+  userConfig,
+  oauth,
   disposeSandboxVms,
-  issueOAuthPairingCode: oauth
-    ? () => ({
-        ...oauth.issuePairingCode(),
-        issuer: oauth.issuer,
-        resource: oauth.resource,
-      })
-    : undefined,
-  oauthConnectors: oauth
-    ? {
-        list: () => oauth.listConnections(),
-        revoke: (id) => oauth.revokeConnection(id),
-      }
-    : undefined,
 });

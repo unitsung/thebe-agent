@@ -128,6 +128,7 @@ export function createQuietHoursNotifier(options: {
     },
     async resume() {
       stopped = false;
+      options.inner.resume?.();
       const count = await serial(async () => {
         await load();
         return held.length;

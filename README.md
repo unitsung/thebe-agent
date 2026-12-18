@@ -2,12 +2,12 @@
 
 [简体中文](README.zh-CN.md) · [Website](https://www.thebe.cc) · [Product Overview](https://core.thebe.cc/en/) · [Documentation](https://docs.thebe.cc/en/)
 
-**Thebe Agent** (`thebe-agent`, npm package `thebe-core`) is an open-source, self-hosted homelab AI agent server with approval gates, an append-only audit log, an MCP server, a terminal TUI, and an HTTP API. It connects to the services you already run (NAS, Docker/Arcane, media library, photos, music, files, downloads, notifications) and lets an agent operate them safely: reads run freely, risky actions wait for your approval, and every call is recorded.
+**Thebe Agent** is an open-source, self-hosted homelab AI agent server with approval gates, an append-only audit log, an MCP server, a terminal TUI, and an HTTP API. It connects to the services you already run (NAS, Docker/Arcane, media library, photos, music, files, downloads, notifications) and lets an agent operate them safely: reads run freely, risky actions wait for your approval, and every call is recorded.
 
 Run it on a NAS, a mini PC, a Raspberry Pi, or a cloud server. Use it three ways:
 
 - **As an MCP server** for the agent you already use. Clients can call the HTTP `/mcp` endpoint with a scoped token or spawn the dedicated `thebe-mcp` stdio binary.
-- **As a terminal agent.** Thebe Agent runs [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) through the `AgentRuntime` seam by default, so `thebe` gives you a TUI and a one-shot CLI that can read files, edit files, and run commands in a workspace you choose. Set `THEBE_RUNTIME=pi` to use the compatible embedded [pi-coding-agent](https://www.npmjs.com/package/@earendil-works/pi-coding-agent) backend.
+- **As a terminal agent.** The TUI and CLI use embedded [Pi](https://www.npmjs.com/package/@earendil-works/pi-coding-agent) by default to read files, edit files and run commands in your workspace. Set `THEBE_RUNTIME=dsh` to opt into experimental [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness).
 - **Through its HTTP API.** Sessions, Tickets (durable execution & background work), schedules, an activity feed, SSE approval events (`/v1/approval-events`), approvals, and the audit log, documented in OpenAPI at `/docs`.
 
 The name comes from Thebe, a moon of Jupiter (Jupiter XIV), pronounced /ˈθiːbi/.
@@ -46,12 +46,12 @@ curl -s -H "X-Thebe-Token: $TOKEN" http://127.0.0.1:8787/v1/health
 From source, without Docker (Node.js `^24.22.3` or `>=26.13.1`; npm is bundled, and a workspace directory is required):
 
 ```bash
-npm install
+npm ci
 cp .env.example .env
 THEBE_WORKSPACE_DIR=/srv/thebe-workspace npm start
 ```
 
-Thebe Agent does not ship a model. The default DeepSeek Harness runtime uses `DEEPSEEK_API_KEY` and `deepseek-official` models; the Pi compatibility runtime (`THEBE_RUNTIME=pi`) can sign in to its wider provider catalog from the terminal UI (`/settings`) or through `GET /v1/provider`. Connect services with the [configuration guide](docs/configuration.en.md).
+Thebe Agent does not ship a model. With Pi you can configure providers from the terminal UI (`/settings`) or through `GET /v1/provider`. Connect services with the [configuration guide](docs/configuration.en.md).
 
 ## Using Thebe Agent
 
@@ -62,16 +62,28 @@ curl -s -X POST -H "X-Thebe-Token: $TOKEN" -H "Content-Type: application/json" \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' http://127.0.0.1:8787/mcp
 ```
 
-Point your agent's MCP configuration at that URL with the same header. For a host that spawns stdio servers, use the package's dedicated `thebe-mcp` binary instead of starting the container or HTTP listener:
+For HTTP, configure your MCP host with that URL and header.
+
+For stdio, build the server from the root of this checkout. The public npm package `thebe-core` belongs to another project.
+
+```bash
+npm ci
+npm run build
+```
+
+In your MCP host, set `args` to the absolute path of the built script and `THEBE_WORKSPACE_DIR` to the workspace you want the agent to access. If your [configuration file](docs/configuration.en.md) sets `workspacePath`, it takes precedence over `THEBE_WORKSPACE_DIR`.
 
 ```json
 {
-  "command": "npx",
-  "args": ["-y", "-p", "thebe-core", "thebe-mcp"]
+  "command": "node",
+  "args": ["/absolute/path/to/thebe-agent/dist/mcp-stdio.js"],
+  "env": { "THEBE_WORKSPACE_DIR": "/absolute/path/to/workspace" }
 }
 ```
 
-`thebe-mcp` reads newline-delimited JSON-RPC on stdin and writes protocol-only messages on stdout. It shares the same tool, write, irreversible, audit, and quiesce paths as `/mcp`; logs go to stderr.
+The host runs `node /absolute/path/to/thebe-agent/dist/mcp-stdio.js` directly. You can leave Core's public HTTP server stopped. The experimental DSH runtime starts an internal HTTP bridge on `127.0.0.1`.
+
+The stdio server reads newline-delimited JSON-RPC on stdin, writes protocol messages to stdout and logs to stderr. It shares tool visibility, write permissions, irreversible action checks, auditing and shutdown behavior with `/mcp`.
 
 An agent connected either way can use write tools (restart a container, edit a playlist, or a provider's write tools). Thebe Agent does not prompt interactively on the MCP path: each tool carries `readOnlyHint` and `destructiveHint`, and asking the user is up to the calling agent and its client. Every write is recorded in the audit log. Set `THEBE_MCP_WRITES=off` to make `/mcp` read-only, or `THEBE_MCP_WRITES=approval` to hold writes until a person decides them through `GET /v1/mcp-approvals` and `POST /v1/mcp-approvals/{id}/resolve`. Only a full-access token can decide; an `/mcp`-scoped token cannot approve its own request. To grant least-privilege access, issue a scoped token with `thebe token create <name> --scope mcp:read` (or `mcp:write`, or `mcp:irreversible` for destructive actions): that token works only on `/mcp`, and can be sent as `Authorization: Bearer <token>`. Repeat `--scope` to combine grants:
 

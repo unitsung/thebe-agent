@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
   createFeishuChannelAdapter,
@@ -268,7 +269,7 @@ describe("Feishu Source", () => {
     const read = await source.read(baseline.cursor);
     // Without `botOpenId` the mention could be anyone: it cannot be an explicit request to Thebe.
     expect(read.triggers[0]?.admission).toBe("ignore");
-    expect(read.triggers[0]?.addressed).toBe("direct");
+    expect(read.triggers[0]?.addressed).toBeUndefined();
   });
 
   it("treats a configured mention name as the bot in a group", async () => {
@@ -312,6 +313,7 @@ describe("Feishu Source", () => {
     ]);
     const read = await source.read(baseline.cursor);
     expect(read.triggers[0]?.admission).toBe("inferred");
+    expect(read.triggers[0]?.addressed).toBeUndefined();
   });
 });
 
@@ -391,14 +393,45 @@ describe("Feishu Channel", () => {
       idempotencyKey: "b".repeat(32),
     });
     expect(feishu.sent).toHaveLength(1);
+    const expectedUuid = (key: string) =>
+      createHash("sha256").update(key).digest("hex").slice(0, 32);
     expect(feishu.sent[0]).toMatchObject({
       receive_id: "oc_home",
       msg_type: "text",
-      uuid: "b".repeat(32),
+      uuid: expectedUuid("b".repeat(32)),
     });
     expect(JSON.parse(String(feishu.sent[0]?.content))).toEqual({
       text: "I need your answer about the backup.",
     });
+
+    const prefix = "goal-long-idempotency-key-shared-prefix-1234567890-";
+    await adapter.send({
+      channel,
+      notice: {
+        id: "n2",
+        ticketId: "t1",
+        goalId: "g1",
+        type: "goal_needs_person",
+        reason: "answer",
+        message: "first",
+      },
+      idempotencyKey: `${prefix}first`,
+    });
+    await adapter.send({
+      channel,
+      notice: {
+        id: "n3",
+        ticketId: "t1",
+        goalId: "g1",
+        type: "goal_needs_person",
+        reason: "answer",
+        message: "second",
+      },
+      idempotencyKey: `${prefix}second`,
+    });
+    expect(feishu.sent[1]?.uuid).toMatch(/^[a-f0-9]{32}$/);
+    expect(feishu.sent[2]?.uuid).toMatch(/^[a-f0-9]{32}$/);
+    expect(feishu.sent[1]?.uuid).not.toBe(feishu.sent[2]?.uuid);
   });
 });
 

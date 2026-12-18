@@ -45,6 +45,44 @@ function fixture(options?: { permission?: boolean }) {
 }
 
 describe("DSH external MCP adapter", () => {
+  it("redacts each text block and the structured result before bridging both copies", async () => {
+    const f = fixture();
+    const row = {
+      id: "b".repeat(40),
+      bypass: true,
+      accessToken: { secretPart: "dshTail" },
+      "api-key": 42,
+    };
+    f.client.callTool = async () => ({
+      content: [
+        { type: "text", text: "lookup" },
+        { type: "text", text: JSON.stringify(row) },
+      ],
+      structuredContent: { rows: [row] },
+    });
+    const session = await createExternalMcpSession({
+      mcp: f.mcp,
+      cwd: "/workspace",
+      connectClient: async () => f.client,
+      emit: () => {},
+    });
+    try {
+      const result = await session.tools[0]!.execute("call-1", {});
+      const safe = {
+        id: "***REDACTED***",
+        bypass: true,
+        accessToken: "***REDACTED***",
+        "api-key": "***REDACTED***",
+      };
+      expect(result.details).toEqual({ structuredContent: { rows: [safe] } });
+      const lines = result.content[0]!.text.split("\n");
+      expect(JSON.parse(lines[2]!)).toEqual(safe);
+      expect(JSON.parse(lines[3]!)).toEqual({ rows: [safe] });
+    } finally {
+      await session.close();
+    }
+  });
+
   it("bridges external tools through Core policy and result redaction", async () => {
     const f = fixture();
     const emitted: string[] = [];

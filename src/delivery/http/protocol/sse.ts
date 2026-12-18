@@ -8,9 +8,17 @@ import { json } from "../http-helpers.ts";
 import type { TicketExecutionLog } from "../../../agent/tickets/helpers.ts";
 
 export const APPROVAL_EVENT_POLL_MS = 1_000;
-export const APPROVAL_EVENT_HEARTBEAT_MS = 15_000;
+const SSE_HEARTBEAT_MS = 15_000;
+export const APPROVAL_EVENT_HEARTBEAT_MS = SSE_HEARTBEAT_MS;
 export const MAX_APPROVAL_EVENT_STREAMS = 32;
 const MAX_QUEUED_APPROVAL_EVENTS = 128;
+
+export const SSE_HEADERS = {
+  "content-type": "text/event-stream",
+  "cache-control": "no-cache",
+  connection: "keep-alive",
+  "x-accel-buffering": "no",
+} as const;
 
 let maxApprovalEventStreams = MAX_APPROVAL_EVENT_STREAMS;
 let activeApprovalEventStreams = 0;
@@ -173,7 +181,12 @@ export async function approvalEventStream(
           chunk = nextChunk();
         }
         if (chunk !== undefined) {
-          streamController.enqueue(encoder.encode(chunk));
+          try {
+            streamController.enqueue(encoder.encode(chunk));
+          } catch {
+            close();
+            return;
+          }
           if ((streamController.desiredSize ?? 1) <= 0) {
             unreadSince ??= Date.now();
           }
@@ -187,12 +200,7 @@ export async function approvalEventStream(
   );
 
   return new Response(stream, {
-    headers: {
-      "content-type": "text/event-stream",
-      "cache-control": "no-cache",
-      connection: "keep-alive",
-      "x-accel-buffering": "no",
-    },
+    headers: SSE_HEADERS,
   });
 }
 
@@ -229,7 +237,14 @@ export function sessionLogStream(
       let closed = false;
       let idleTimer: ReturnType<typeof setTimeout> | undefined;
       let unsub: () => void = () => {};
+      // Proxy keepalives do not count as session activity or advance event IDs.
+      const heartbeat = setInterval(() => {
+        if (!closed && (controller.desiredSize ?? 0) > 0) {
+          controller.enqueue(encoder.encode(": heartbeat\n\n"));
+        }
+      }, SSE_HEARTBEAT_MS);
       close = () => {
+        clearInterval(heartbeat);
         if (closed) {
           return;
         }
@@ -258,7 +273,24 @@ export function sessionLogStream(
         if (closed) {
           return;
         }
-        const line = `id: ${nextId}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`;
+        // Prefix the matching completion so reconnects replay both under the original cursor.
+        const cards =
+          event.type === "tool_end" && !event.isError
+            ? agent
+                .listingRefs(thebeSessionId, event.toolCallId)
+                .flatMap((ref) => {
+                  try {
+                    return [agent.readListing(thebeSessionId, ref.snapshotId)];
+                  } catch {
+                    return [];
+                  }
+                })
+            : [];
+        const line =
+          cards
+            .map((card) => `event: listing\ndata: ${JSON.stringify(card)}\n\n`)
+            .join("") +
+          `id: ${nextId}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`;
         nextId += 1;
         try {
           controller.enqueue(encoder.encode(line));
@@ -276,27 +308,29 @@ export function sessionLogStream(
           close();
         }
       };
-      for (const event of agent.events(thebeSessionId).slice(after)) {
-        send(event);
-      }
-      unsub = agent.subscribeLog(thebeSessionId, send);
-      bumpIdle();
       if (request.signal.aborted) {
         close();
         return;
       }
-      request.signal.addEventListener("abort", close);
+      request.signal.addEventListener("abort", close, { once: true });
+      for (const event of agent.events(thebeSessionId).slice(after)) {
+        send(event);
+        if (closed) {
+          return;
+        }
+      }
+      if (closed) {
+        return;
+      }
+      unsub = agent.subscribeLog(thebeSessionId, send);
+      bumpIdle();
     },
     cancel() {
       close();
     },
   });
   return new Response(stream, {
-    headers: {
-      "content-type": "text/event-stream",
-      "cache-control": "no-cache",
-      connection: "keep-alive",
-    },
+    headers: SSE_HEADERS,
   });
 }
 
@@ -336,7 +370,7 @@ export function ticketEventStream(
         clearTimeout(idle);
         unsubscribe();
         request.signal.removeEventListener("abort", close);
-        activeTicketLogStreams -= 1;
+        activeTicketLogStreams = Math.max(0, activeTicketLogStreams - 1);
         try {
           controller.close();
         } catch {
@@ -347,11 +381,16 @@ export function ticketEventStream(
         if (closed) return;
         const page = log.read(cursor);
         for (const event of page.events) {
-          controller.enqueue(
-            encoder.encode(
-              `id: ${event.id}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`
-            )
-          );
+          try {
+            controller.enqueue(
+              encoder.encode(
+                `id: ${event.id}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`
+              )
+            );
+          } catch {
+            close();
+            return;
+          }
         }
         cursor = page.next;
         if (log.finished()) close();
@@ -360,23 +399,20 @@ export function ticketEventStream(
           idle = setTimeout(close, TICKET_LOG_IDLE_MS);
         }
       };
-      unsubscribe = log.subscribe(send);
-      if (request.signal.aborted) close();
-      else {
-        request.signal.addEventListener("abort", close);
-        send();
+      if (request.signal.aborted) {
+        close();
+        return;
       }
+      request.signal.addEventListener("abort", close, { once: true });
+      unsubscribe = log.subscribe(send);
+      send();
     },
     cancel() {
       close();
     },
   });
   return new Response(stream, {
-    headers: {
-      "content-type": "text/event-stream",
-      "cache-control": "no-cache",
-      connection: "keep-alive",
-    },
+    headers: SSE_HEADERS,
   });
 }
 
@@ -447,26 +483,22 @@ export function workerEventStream(
         if (isTerminalWorkerStatus(snapshot.status)) close();
       };
 
-      send(run);
-      if (closed) return;
-      unsub = agent.subscribeSubagent(runId, (update) => send(update.run));
-      bumpIdle();
       if (request.signal.aborted) {
         close();
         return;
       }
-      request.signal.addEventListener("abort", close);
+      request.signal.addEventListener("abort", close, { once: true });
+      send(run);
+      if (closed) return;
+      unsub = agent.subscribeSubagent(runId, (update) => send(update.run));
+      bumpIdle();
     },
     cancel() {
       close();
     },
   });
   return new Response(stream, {
-    headers: {
-      "content-type": "text/event-stream",
-      "cache-control": "no-cache",
-      connection: "keep-alive",
-    },
+    headers: SSE_HEADERS,
   });
 }
 
@@ -549,25 +581,20 @@ export async function capabilityRunEventStream(
         if (isTerminalCapabilityRunStatus(snapshot.status)) close();
       };
 
-      unsub = agent.subscribeCapabilityRun(runId, send);
-      send(run);
-      if (closed) return;
       if (request.signal.aborted) {
         close();
         return;
       }
-      request.signal.addEventListener("abort", close);
+      request.signal.addEventListener("abort", close, { once: true });
+      unsub = agent.subscribeCapabilityRun(runId, send);
+      send(run);
     },
     cancel() {
       close();
     },
   });
   return new Response(stream, {
-    headers: {
-      "content-type": "text/event-stream",
-      "cache-control": "no-cache",
-      connection: "keep-alive",
-    },
+    headers: SSE_HEADERS,
   });
 }
 

@@ -1,4 +1,4 @@
-import { redactToolOutput } from "../security/redaction.ts";
+import { containsCredential } from "../security/redaction.ts";
 
 // --- threats.ts ---
 
@@ -98,7 +98,7 @@ export function memoryThreat(text: string): string | undefined {
     if (pattern.test(text))
       return `matches the blocked pattern "${id}" (possible injection)`;
   }
-  if (redactToolOutput(text) !== text) {
+  if (containsCredential(text)) {
     return "looks like it contains a credential; memory must not hold secrets";
   }
   return undefined;

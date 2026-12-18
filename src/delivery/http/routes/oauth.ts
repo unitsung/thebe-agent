@@ -1,6 +1,7 @@
 import { quiescedWrite, type ThebeHttpContext } from "../context.ts";
 import { json } from "../http-helpers.ts";
 import type { OAuthHttpIntegration } from "../oauth/service.ts";
+import { decodeSegment } from "../parsing/parsing.ts";
 
 export async function handleOAuthRoutes(
   context: ThebeHttpContext,
@@ -36,13 +37,17 @@ export async function handleOAuthRoutes(
     });
   }
   if (!context.path.startsWith(`${base}/`)) return undefined;
-  const grantId = context.parts[3];
-  if (!grantId || context.parts.length !== 4) return undefined;
+  const rawGrantId = context.parts[3];
+  if (!rawGrantId || context.parts.length !== 4) return undefined;
   if (context.request.method !== "DELETE") {
     return methodNotAllowed("DELETE");
   }
   const blocked = quiescedWrite(context);
   if (blocked) return blocked;
+  const decodedGrantId = decodeSegment(rawGrantId, "grant id");
+  if (!decodedGrantId.ok) return decodedGrantId.response;
+  const grantId = decodedGrantId.value;
+  if (!grantId) return undefined;
   if (!(await oauth.revokeConnection(grantId))) {
     return json(
       { ok: false, error: "OAuth connection not found", code: "not_found" },

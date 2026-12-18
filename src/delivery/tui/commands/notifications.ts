@@ -11,8 +11,8 @@ import {
 
 /**
  * `/notifications` edits the owner-only channel credential file. It never prints a secret; the
- * prompt masks typed characters and Enter keeps an existing value. Core loads the file at startup,
- * so a save takes effect after a restart.
+ * prompt masks typed characters and Enter keeps an existing value. A running Core watches this file
+ * and reloads notification channels automatically.
  */
 export async function handleNotificationsCommand(
   host: SlashHost,

@@ -152,6 +152,7 @@ export type HomelabCapability = {
 export type McpToolInfo = HomelabCapability;
 
 export type McpServerInfo = {
+  removable?: boolean;
   name: string;
   configSource?: "config" | "env";
   command?: string;

@@ -1,11 +1,11 @@
-import type { GoalScheduleInput } from "../../../agent/schedules/types.ts";
+import type { ScheduleInput } from "../../../agent/schedules/types.ts";
 import {
   agentUnavailable,
   quiescedWrite,
   type ThebeHttpContext,
 } from "../context.ts";
 import { json, readJson } from "../http-helpers.ts";
-import { agentError, invalidBody } from "../parsing/parsing.ts";
+import { agentError, decodeSegment, invalidBody } from "../parsing/parsing.ts";
 
 export async function handleScheduleRoutes(
   context: ThebeHttpContext
@@ -14,26 +14,45 @@ export async function handleScheduleRoutes(
   if (parts[0] !== "v1" || parts[1] !== "schedules") return undefined;
   if (!agent) return agentUnavailable();
   try {
-    if (request.method === "GET" && parts.length === 2)
-      return json({ schedules: await agent.listSchedules() });
-    const id = parts[2];
-    if (request.method === "GET" && parts.length === 3 && id)
-      return json(await agent.getSchedule(id));
+    if (request.method === "GET" && parts.length === 2) {
+      const kind = context.url.searchParams.get("kind");
+      if (kind !== null && kind !== "recipe")
+        return invalidBody("Unknown schedule kind");
+      // Older clients decode a required goal string on every schedule.
+      return json({
+        schedules: (await agent.listSchedules()).filter(
+          (row) => row.kind === (kind ?? undefined)
+        ),
+      });
+    }
+    const rawId = parts[2];
+    if (request.method === "GET" && parts.length === 3 && rawId) {
+      const decodedId = decodeSegment(rawId, "schedule id");
+      if (!decodedId.ok) return decodedId.response;
+      if (!decodedId.value) return undefined;
+      return json(await agent.getSchedule(decodedId.value));
+    }
     const blocked = quiescedWrite(context);
     if (blocked) return blocked;
     if (request.method === "POST" && parts.length === 2)
       return json(
-        await agent.createSchedule(
-          (await readJson(request)) as GoalScheduleInput
-        ),
+        await agent.createSchedule((await readJson(request)) as ScheduleInput),
         201
       );
+    if (!rawId) return undefined;
+    const isScheduleAction =
+      parts.length === 3 ||
+      (request.method === "POST" && parts.length === 4 && parts[3] === "run");
+    if (!isScheduleAction) return undefined;
+    const decodedId = decodeSegment(rawId, "schedule id");
+    if (!decodedId.ok) return decodedId.response;
+    const id = decodedId.value;
     if (!id) return undefined;
     if (request.method === "PUT" && parts.length === 3)
       return json(
         await agent.updateSchedule(
           id,
-          (await readJson(request)) as GoalScheduleInput
+          (await readJson(request)) as ScheduleInput
         )
       );
     if (request.method === "PATCH" && parts.length === 3) {

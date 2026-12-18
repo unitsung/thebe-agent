@@ -213,6 +213,16 @@ describe("Storage product HTTP", () => {
       expect(await json(await request(app, path))).toMatchObject({
         backends: [{ id: "first" }],
       });
+
+      await app.agent.quiesce();
+      const blocked = await request(app, path, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          backends: [{ id: "blocked", type: "local", roots: [dir] }],
+        }),
+      });
+      expect(blocked.status).toBe(503);
     });
   });
 });

@@ -16,7 +16,7 @@ Thebe 的用户配置文件默认位于：
 ~/.thebe/notification-config.json
 ```
 
-默认的 DeepSeek Harness（DSH）运行时为每个 Core Session 使用独立的 DSH home，位于：
+手动启用的 DeepSeek Harness（DSH）运行时为每个 Core Session 使用独立的 DSH home，位于：
 
 ```text
 ~/.thebe/agent/dsh-sessions/auth.json
@@ -25,7 +25,7 @@ Thebe 的用户配置文件默认位于：
 
 通过 TUI 或 `/v1/auth` 设置的 DSH API key 保存在 owner-only 的 `auth.json` 中；环境变量中的 key 优先使用。
 
-设置 `THEBE_RUNTIME=pi` 时，Pi 兼容 Adapter 使用的 agent 文件位于：
+设置 `THEBE_RUNTIME=pi` 时，Pi Adapter 使用的 agent 文件位于：
 
 ```text
 ~/.thebe/agent/
@@ -135,14 +135,14 @@ export EDITOR=vim
 ```bash
 export THEBE_CONFIG_DIR=/path/to/thebe-config
 export THEBE_AGENT_DIR=/path/to/pi-agent
-export THEBE_RUNTIME=dsh
-export DEEPSEEK_API_KEY=...
+export THEBE_RUNTIME=pi
+export OPENAI_API_KEY=...
 export THEBE_AGENT_STORE_DIR=/path/to/thebe-session-metadata
 export THEBE_WORKSPACE_DIR=/path/to/project
 export THEBE_OUTPUT_DIR=/path/to/project/.thebe/outputs
 ```
 
-- `THEBE_RUNTIME` 默认 `dsh`，通过官方 DeepSeek Harness SDK profile 运行。设为 `pi` 使用内嵌 Pi 兼容运行时。其它值会使启动失败。`~/.thebe/config.json` 的 `runtime` 字段可以持久化同一选择；环境变量优先，二者都未设置时使用 `dsh`。客户端可在线切换并持久化运行时，无需重启 Core；`THEBE_RUNTIME` 固定运行时后，需修改环境变量并重启。
+- `THEBE_RUNTIME` 默认 `pi`。手动设为 `dsh` 可启用实验性的 DeepSeek Harness。其它值会使启动失败。`~/.thebe/config.json` 的 `runtime` 字段可以持久化同一选择；环境变量优先，二者都未设置时使用 `pi`。客户端可在线切换并持久化运行时，无需重启 Core；`THEBE_RUNTIME` 固定运行时后，需修改环境变量并重启。
 - `DEEPSEEK_API_KEY` 是默认 `deepseek-official` DSH provider 使用的 API key。
 - `THEBE_DSH_PROVIDER` / `THEBE_DSH_MODEL` 设置 DSH provider 和初始模型，默认分别为 `deepseek-official` 与 `deepseek-flash`。
 - `THEBE_DSH_MODELS` 是逗号分隔的 DSH 模型列表；未设置 `THEBE_DSH_MODEL` 时第一项为默认值。
@@ -155,11 +155,13 @@ export THEBE_OUTPUT_DIR=/path/to/project/.thebe/outputs
 - `THEBE_TOOL_RESULT_COMPACTION` 可选，默认关闭。设为 `on` 时，每次调用模型前把模型已经据以回答过的工具结果缩短（本轮约 3000 字符，更早的轮次约 1200 字符，更早轮次的图片会被去掉）；模型最后一条消息之后新到的结果保持完整，会话记录不变。它减小输入，但会改写服务商已经见过的文本，从改写处起丢失提示缓存命中，所以只在输入体积比缓存复用更重要时开启。
 - `THEBE_OUTPUT_DIR` 设置用户明确要求保存生成文档时的默认目录；配置文件中的 `outputDirectory` 优先级更高。
 - 只设置 `THEBE_CONFIG_DIR` 时，运行时数据目录默认为 `$THEBE_CONFIG_DIR/agent`。
-- `THEBE_SESSION_DIR` 设置 Pi 兼容运行时保存会话 transcript 的目录，默认 `~/.thebe/sessions`。容器镜像里它位于 `HOME`（`/data/home`）之下，随 `/data` 卷保留。
+- `THEBE_SESSION_DIR` 设置 Pi 运行时保存会话 transcript 的目录，默认 `~/.thebe/sessions`。容器镜像里它位于 `HOME`（`/data/home`）之下，随 `/data` 卷保留。
 - Eval 的 `auto` 不是环境变量，是策略里的接单模式：默认 `observe`，只记录「本来会做什么」，不动手；选了 `auto` 才行动。规则就是授权，没有名单：规则判断「值得」，Core 就生成一张工单（Ticket），交给执行器（能用 Core 的全部家庭运维工具，不带 shell 和文件编辑，怎么做自己规划；它的 reviewer 只拿不改东西的工具）。工单的范围（Mandate）从事件涉及的资源推出，不是模型说了算。写操作逐次判断：落在范围内的服务上、且不是不可逆（`DELETE`、`deleteFiles` 之类，用网关同一个分类器）就直接执行，否则立刻被拒、工单转给你，不会挂起等审批。能改策略的只有 App 和你自己的令牌，`/mcp` 令牌够不到。
 - `auto` 有三道保险，用来防止无人值守时失控，不是调优参数，数字也没有实测依据：同一条线程 1 小时内最多接单 3 次（第 4 次只在「观察」页记「本来会接单」，原因 `thread_limit`）；Eval 每小时最多问模型 60 次，超过后每个事件仍记一条 Decision，原因 `assessment_limit`，`THEBE_EVAL_MAX_PER_HOUR` 可改，`0` 不限；重启后只评估 24 小时内的事件。模型不可用、回复无法解析或达到小时上限时，Decision 记为 `unavailable`；同一次故障只推送一次，直到之后有一次成功的 Assessment 才重新允许提示。
 - 后台模型工作还有每日预算：输入、输出和 cache-write 计入，cache-read 单独展示但不扣预算；用户自己的聊天不计入。默认每天 1,000,000 tokens，可用 `THEBE_BACKGROUND_TOKEN_BUDGET` 或 `PUT /v1/usage/budget` 调整，`0` 会暂停后台模型工作。告警阈值默认为 50%、80%、90%、100%（`THEBE_BACKGROUND_TOKEN_BUDGET_THRESHOLDS` 可配，支持小数或百分数），达到 50%、80%、90% 时推送预警提醒，达到 100% 耗尽时自动暂停并推送一次，每个阈值每天去重一次；次日 UTC 零点恢复。`GET /v1/usage/summary` 返回当天用量、估算美元成本、阈值状态、暂停状态和最近 30 天；满 15 天后会给出一次「日 p95 的两倍」建议，接受前不会改预算。
-- `THEBE_SOURCES` 是 Core 在后台观察的来源（Source）清单，逗号分隔；**默认不设，即什么都不观察、不起任何定时器。** 按 `THEBE_SOURCE_INTERVAL_MS`（默认 30000，不小于 1000）轮询。`container-health` 在容器状态变化时记 `container.went_down`、`container.recovered`、`container.appeared`、`container.removed` 或 `container.state_changed`；运行中的容器从非 `unhealthy` 变为 `unhealthy` 时记 `container.unhealthy`，从 `unhealthy` 变回 `healthy` 时记 `container.recovered`。线程为 `resource:container:<容器名>`。健康状态优先读 Docker Arcane API 的 `Health` 字段，旧引擎则从 `Status` 文本读取。`download-completed` 需要先配置下载引擎；它从非 `completed` 进入 `completed` 时记 `download.completed`，线程为 `resource:download:<engine>:<hash>`。两种 Source 的第一次读取都只建立基线，读取位置会保存，重启不重放；已有旧游标首次升级时只建立健康状态基线，不会把当时已经存在的 `unhealthy` 当新事件；多引擎下载列表只要有一个引擎不可达，本次读取就不推进游标。`GET /v1/health` 会在启用 Source 时返回 `sources`，每个 Source 带 `state`（`starting`、`healthy`、`failing`）、`consecutiveFailures` 和最近的错误；成功读取后连续失败数清零。请求了 `download-completed` 却没有下载 provider 时也会显示为 `failing`，不会静默消失。
+- 在 `config.json` 中用 `sources.containerHealth` 和 `sources.downloadCompleted` 启用内置来源，用 `sources.intervalMs` 设置轮询间隔（毫秒）。非空的 `THEBE_SOURCES` 逗号分隔清单覆盖两个开关，`THEBE_SOURCE_INTERVAL_MS` 覆盖轮询间隔。改动后重启 Core，用 `GET /v1/settings/sources` 查看生效值。
+- `container-health` 在容器状态变化时记录事件，线程为 `resource:container:<容器名>`。运行中的容器进入 `unhealthy` 时记 `container.unhealthy`，恢复为 `healthy` 时记 `container.recovered`。`download-completed` 需要先配置下载引擎，下载进入 `completed` 时记 `download.completed`，线程为 `resource:download:<engine>:<hash>`。两种来源在首次读取时建立基线并持久化游标。升级旧容器游标时先建立健康基线。多引擎下载列表中任一引擎不可达时，下载游标保持原位。
+- 用 `GET /v1/health` 的 `sources` 数组检查各来源的状态、连续失败次数和最近错误。启用了 `download-completed` 但缺少下载 provider 时，该来源会显示为 `failing`。
 - GitHub 与飞书来源（Source）使用同一套轮询、游标持久化、静默、健康检查和 Trigger 去重机制；只有环境变量齐全时才启用，缺一项就不注册、不启定时器。
 
   ```bash
@@ -204,14 +206,28 @@ export THEBE_OPENLIST_TOKEN=your-openlist-token
 # magnets and .torrent links go to qBittorrent, other links to aria2, unless download_add names an engine.
 ```
 
-`download_pause` / `download_resume` 按 `hashes`（1–20 个下载 id：种子 info-hash，配了 aria2 时也可以是 aria2 的 id；没有"全部暂停"）暂停或恢复
-下载，不删除任务和文件，需要审批。qBittorrent 5 使用 `stop`/`start`，4.x 使用 `pause`/`resume`，
-Core 自动识别版本。未知 hash 会被拒绝，不会静默成功（qBittorrent 自身会忽略未知 hash）。下载器若不
-支持这两个操作，对应工具不会出现。
+[巡检容器与下载任务](CORE-PRODUCT-HTTP.md#read-only-inspections)时，给 `container_list` 或
+`download_list` 传入 `view: "summary"`，即可查看异常摘要。用 `view: "full"` 分页查看所有匹配项。
+通过 `page.nextOffset` 翻页，结合 `coverage.flags` 判断是否有离线来源、窗口限制或未读分页。
 
-`download_delete` 同样按 `hashes` 工作（1–20 个，没有"全部删除"），不可撤销，需要审批。`deleteFiles`
-必须明确给出 true 或 false：false 只移除任务并保留已下载文件，true 连同磁盘上的文件一起删除；缺省或
-非布尔值会被拒绝，不会默认删除。未知 hash 同样会被拒绝。下载器不支持时该工具不会出现。
+Core 会话中的 `download_list` 会给每条任务返回唯一的 `ref`，同名任务也能区分。在同一会话中将
+`ref` 原样传给 `download_status` 即可查询进度。引用在五分钟后、Core 重启或连接变更时失效。
+收到 `download_ref_invalid` 后重新调用 `download_list`。修改下载器连接配置后，请先重启 Core
+加载新连接。直连 `/v1/downloads` 接口和采集任务仍使用下载器原生 ID。
+
+`download_pause`、`download_resume` 和 `download_delete` 接收单个 `ref` 或包含 1–20 个引用的
+`refs` 数组。每次操作都需要用户单独审批，包括全权限会话。Core 在展示审批前和派发前检查实时任务和
+当前能力。暂停、恢复保留任务和文件。Core 自动识别 qBittorrent 版本，5 使用 `stop`/`start`，
+4.x 使用 `pause`/`resume`。
+
+删除必须明确指定布尔值 `deleteFiles`。`false` 只请求移除队列记录。停止未完成的 aria2 任务可能触发
+清理脚本删除文件，因此 Core 拒绝以 `false` 移除此类任务。`true` 请求不可撤销的
+文件删除，仅对具有 `remove_with_files` 能力的任务开放。队列回读只能验证移除任务，需另行核对磁盘。
+
+可用 `idempotencyKey` 标记同一会话中的一次操作。省略时按动作、引用和删除选项识别重复请求。
+在引用有效期内，重复请求返回原回执。`verified` 表示独立回读已确认结果。收到 `unverified` 或
+`unknown`（包括超时或响应丢失）时，先用 `download_list` 或 `download_status` 核对现状。
+Core 不会自动重试写入。
 
 采集任务可以从种子开始，也可以从网盘转存开始：`pipeline_acquire` 传 `kind: "cloud_transfer"` 和
 `transferSource` 时，先由 OpenList 的离线下载取回分享/直链，再走同样的 place → scan → verify。Core 会
@@ -456,12 +472,12 @@ refresh token，吊销 refresh token 后，相关 access token 在下一次 `/mc
 }
 ```
 
-- `exposure`：`codemode`（默认，工具只能在 `codemode` 脚本里调用，不占模型的工具声明）、`deferred`（`tool_search` 加载后才声明）、`direct`、`hidden`。
+- Pi 会话的 `exposure` 可选 `codemode`（默认）、`deferred`（通过 `tool_search` 加载）、`direct` 或 `hidden`。DSH 会跳过 `hidden` 服务器，其余工具通过会话桥接。DSH 的 `run_code` 由独立的 `dsh-ptc` 插件控制，默认关闭。
 - URL 服务器可带 `headers`（字符串键值），每个请求都会发送，用来接入需要令牌的服务商自带 MCP，例如 `"headers": { "X-Api-Key": "..." }` 或服务专用头 `{"sqmusic":"<JWT>"}`，Core 不用为它新增厂商适配器。有自带 MCP 的服务优先这样接：把 Core 指向它的 MCP，工具就有了。`headers` 保存在 `.thebe/mcp.json`（权限 `600`），不写日志，也只发给配置的 URL。
 - `permission`：`read` 以外的服务器每次调用都要审批；不写时，只有 `readTools` 列出的工具按读处理，其余一律审批。服务器自己的 `readOnlyHint` 不作为依据：失陷的服务器可以对写工具谎称只读。
 - `readTools`（可选，工具名数组，用服务器自己的原名）：你确认这些工具只读。列出的工具在会话里不再逐个审批，经 `/mcp` 调用时也不被 `THEBE_MCP_WRITES` 或 token 的 `mcp:write` 当作写操作。服务器级 `permission: "read"` 相当于把全部工具都列进来。
 - `irreversible`（可选，工具名 → 布尔）：经 `/mcp` 调用时，哪些工具的调用无法撤销。默认只看服务器自己的 `destructiveHint`；你的标注优先：`true` 要求 token 带 `mcp:irreversible`，`false` 把服务器标了 destructive 的工具当普通写。例：`"irreversible": { "delete_movie": true, "clear_cache": false }`。
-- 脚本在 Pi 的 QuickJS 沙箱里运行，只能通过工具访问外部；脚本里的每次 MCP 调用同样经过策略、审批、审计和脱敏。`codemode` 的 `models` 全局已关闭。
+- Pi 有可发现工具时默认启用 `nas-codemode`。Core 加载 QuickJS 扩展时传入 `models: true`。脚本里的每次 MCP 调用同样经过策略、审批、审计和脱敏。衡量模型用量时也要计入脚本发起的模型调用。
 - stdio 服务器只继承 `HOME`、`PATH` 等基本变量加自己的 `env`，不继承 Core 的环境变量。
 - 新添加的服务器默认禁用；启用、禁用、删除走 `/v1/extensions/mcp/servers`，会话在下次 reload 时生效。
 - 终端也可以：`thebe mcp add <name> --url <url> --header K=V`（`--header`/`--env`/`--arg` 可重复），再 `thebe mcp enable <name>`；`thebe mcp list`、`thebe mcp tools` 看清单，`thebe mcp remove <name>` 删除 Thebe 自己写入的服务器。
@@ -796,8 +812,8 @@ export THEBE_IMESSAGE_PASSWORD=...
 模型工具和 Core 进程不是同一层边界。沙箱由 `THEBE_RUNTIME` 选择。
 
 - **容器部署**（发布形态）：检测到 `/.dockerenv` 或 `/run/.containerenv` 就不启动嵌套的宿主沙箱。不要设置 `THEBE_SANDBOX`，也不要在容器里再套 bubblewrap 或虚拟机。DSH 仍通过 Core permission handler 逐次询问。
-- **Pi 兼容宿主运行时**：`THEBE_RUNTIME=pi` 使用钉死的 `@anthropic-ai/sandbox-runtime`（Seatbelt / bubblewrap）。TUI 设置和图形客户端可关闭宿主默认沙箱，关闭前会确认；`THEBE_SANDBOX=off` 和容器部署会强制关闭。完全访问同样会拿掉沙箱。
-- **默认 DSH 宿主运行时**：DeepSeek Harness 自己提供文件沙箱，通常为 `workspace-write`，Core 把 DSH 的审批请求交给 Core permission handler。DSH 当前的 sandbox 词汇只覆盖文件效果；Core 的宿主网络 allowlist 和 Seatbelt/bubblewrap wrapper 只覆盖 Pi，不覆盖 DSH 原生工具。DSH 宿主网络隔离仍是待补齐边界。
+- **Pi 宿主运行时**：`THEBE_RUNTIME=pi` 使用钉死的 `@anthropic-ai/sandbox-runtime`（Seatbelt / bubblewrap）。TUI 设置和图形客户端可关闭宿主默认沙箱，关闭前会确认；`THEBE_SANDBOX=off` 和容器部署会强制关闭。完全访问同样会拿掉沙箱。
+- **实验性 DSH 宿主运行时**：DeepSeek Harness 自己提供文件沙箱，通常为 `workspace-write`，Core 把 DSH 的审批请求交给 Core permission handler。DSH 当前的 sandbox 词汇只覆盖文件效果；Core 的宿主网络 allowlist 和 Seatbelt/bubblewrap wrapper 只覆盖 Pi，不覆盖 DSH 原生工具。DSH 宿主网络隔离仍是待补齐边界。
 - DSH 审批请求只带工具名，不带参数。Core 能等待人的批准，但参数级 `CommandRisk` 规则无法检查 DSH 原生 shell 命令。应保留 `manual` 并依赖 DSH 文件沙箱；带参数的审批已列为 SDK parity 缺口。
 
 `os`、`auto`、`vm`、`gondolin`、`bwrap`、`docker`、`seatbelt` 以及任何其它值都当作没设置：宿主仍用 OS 沙箱，容器里仍关闭。不再映射，也不再因此启动失败。

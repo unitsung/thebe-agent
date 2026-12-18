@@ -28,10 +28,8 @@ Ticket ID. Request SSE with `Accept: text/event-stream` or `?follow=true`.
 Pass the returned `next` value to `?after=` to read newer events. SSE resumes
 after the supplied `Last-Event-ID`. Core retains the most recent 50 events.
 
-For the App cutover, deploy the Core version with these Ticket endpoints
-first, then update the App. Existing task notification links resolve the
-original session ID through the Ticket catalogue. Retire the legacy Goal
-routes after deployed clients use the Ticket API.
+Existing task notification links resolve the original session ID through
+the Ticket catalogue.
 
 ### Acquisition placement approval
 
@@ -87,9 +85,8 @@ its configured quiet hours and notification rate limits.
 
 ## Runtime loading updates (2026-10-08)
 
-Service tools and MCP schemas are registered with deferred exposure. Sessions
-start with their configured workspace tools plus `tool_search`; matching schemas
-are activated by discovery and existing approvals still gate execution. Skills
+Sessions expose tools through the active runtime and its configured MCP
+integration. Existing approvals still gate execution. Skills
 remain metadata-first resources. This does not require an MCP server for built-in
 capabilities.
 
@@ -120,13 +117,15 @@ deletion does not delete or cancel the resulting Goal.
 Schedules persist atomically under `{agentStoreDir}/schedules/schedules.json`
 (maximum 200). Bootstrap provides a store directory; library embedders that
 omit it have an in-memory schedule store. The Agent owns the scheduler; HTTP
-never owns a timer or an execution loop. Each occurrence creates a fresh session
+never owns a timer or an execution loop. Each Goal occurrence creates a fresh session
 and goes through the existing Goal/subagent lifecycle, including approvals.
 Quiesce stops the scheduler. Core downtime dispatches at most one due occurrence
 and skips backlog; active or paused prior Goals prevent overlap. A reservation
 is persisted before dispatch. Interrupted reservations are surfaced for manual
 inspection and never replayed automatically. One Core process must own a given
-store directory. This does not add multi-process scheduling or remote push.
+store directory.
+
+For zero-token checks on the same timer, see [Deterministic inspections](#deterministic-inspections).
 
 qBittorrent is an additional native task source. Configure
 `THEBE_QBITTORRENT_URL`, `THEBE_QBITTORRENT_USERNAME` and
@@ -283,9 +282,9 @@ A worker or reviewer run that fails (provider, auth, runtime) ends the Ticket's 
 | Workers                     | `GET/POST /v1/subagents`, `GET /v1/subagents/profiles`, `GET /v1/subagents/{runId}`, `POST .../cancel`, `GET .../log`                                                                                                                                                                                                                                                               | Product object is `ProductWorker` mapped from `SubagentRun`. No parent transcript. The log route returns bounded JSON activity by default or sanitized `worker_update` SSE snapshots when `Accept: text/event-stream` is requested.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | Runtime pending permissions | `GET /v1/permissions`, `GET /v1/permissions/{id}`, `POST /v1/permissions/{id}/resolve`                                                                                                                                                                                                                                                                                              | Redacted tool input. Remember scopes: request/tool/conversation. **Not** Activity Approvals. Session `POST /v1/session/{id}/permission/{permissionId}` remains.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | Skills                      | `GET/POST /v1/skills`, `GET/PATCH/DELETE /v1/skills/{name}`, `GET/PUT /v1/skills/{name}/content`                                                                                                                                                                                                                                                                                    | List/get/enable/disable and import a new workspace skill from SKILL.md content. Imports start disabled, cannot overwrite an existing name, and are bounded to 1 MiB. `PUT .../content` rewrites an installed workspace or user SKILL.md in place; the frontmatter name cannot change, entries without a real skill file stay read-only, and an enabled skill's recorded version is refreshed before idle sessions reload. `DELETE` removes a skill only when its resolved file is under an allowed user skill root; it disables the resource, removes the file, and reloads idle sessions. Built-in resources, missing files, and symlinks resolving outside those roots cannot be removed.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| MCP inventory and lifecycle | `GET/POST /v1/extensions/mcp/servers`, `PATCH /v1/extensions/mcp/servers/{name}`, `DELETE /v1/extensions/mcp/servers/{name}`, `GET /v1/extensions/mcp/tools`                                                                                                                                                                                                                        | Add a new HTTP or executable server to the workspace config in a disabled state, then enable it explicitly. Names cannot overwrite existing servers; responses omit credentials. Server configuration and enable/disable state persist when the registry is recreated. `status` is the configured state only (`disabled` or `configured`); there is no probe or health record. Pi consumes this inventory through its MCP extension. DSH has Core connect enabled servers in-process, apply policy, approval, audit and result redaction, then expose the resulting tools through the authenticated session-scoped bridge. `DELETE` removes a server from the same workspace file that registration writes, drops its persisted enable state, and refreshes idle conversations (404 when unknown, 409 `mcp_server_not_removable` when the server is defined only in another config file such as the global one or `.mcp.json`, 503 while quiesced); editing an existing server's connection stays out of scope. Raw `/mcp` stays for integrations; advertised Core capabilities remain callable there through the Agent seam with the same typed-resource validation.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| MCP inventory and lifecycle | `GET/POST /v1/extensions/mcp/servers`, `PATCH /v1/extensions/mcp/servers/{name}`, `DELETE /v1/extensions/mcp/servers/{name}`, `GET /v1/extensions/mcp/tools`                                                                                                                                                                                                                        | Add a new HTTP or executable server to the workspace config in a disabled state, then enable it explicitly. Names cannot overwrite existing servers; responses omit credentials. Server configuration and enable/disable state persist when the registry is recreated. `status` is the configured state only (`disabled` or `configured`); probe results live separately under `/v1/machines/services`. Pi consumes this inventory through its MCP extension. DSH has Core connect enabled servers in-process, apply policy, approval, audit and result redaction, then expose the resulting tools through the authenticated session-scoped bridge. `DELETE` removes a server from the same workspace file that registration writes, drops its persisted enable state, and refreshes idle conversations (404 when unknown, 409 `mcp_server_not_removable` when the server is defined only in another config file such as the global one or `.mcp.json`, 503 while quiesced); editing an existing server's connection stays out of scope. Raw `/mcp` stays for integrations; advertised Core capabilities remain callable there through the Agent seam with the same typed-resource validation.                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | Enabled resources           | `GET /v1/resources/enabled`, `PUT/DELETE /v1/resources/enabled/{id}`, `POST /v1/resources/enabled/artifact`                                                                                                                                                                                                                                                                         | Agent context resources (`skill` / `extension` / `prompt`), not a client resource database. Selections persist through the Thebe config across Core recreation; the explicit POST captures a bounded `resource_list` Artifact.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| Permission mode             | `GET/PATCH /v1/settings/permissions`, `GET/PUT /v1/session/{id}/permissions`                                                                                                                                                                                                                                                                                                        | `ask` \| `read-only` \| `full-access`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| Permission mode             | `GET/PATCH /v1/settings/permissions`, `GET/PUT /v1/session/{id}/permissions`                                                                                                                                                                                                                                                                                                        | `plan` \| `manual` \| `acceptEdits` \| `bypassPermissions`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | Full-access gate            | `GET /v1/settings/full-access`, `POST /v1/session/{id}/full-access`                                                                                                                                                                                                                                                                                                                 | Always selectable, session-scoped. `THEBE_FULL_ACCESS` is ignored. Lifts the command guard, sandbox and approval for one conversation; not inherited by subagents, schedules, background goals, `/mcp`, or non-interactive turns. `GET /v1/session/{id}` carries `fullAccess` for a client indicator.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | Agent settings              | `GET/PATCH /v1/settings/agent`                                                                                                                                                                                                                                                                                                                                                      | Effective auto-compact/summary settings, bounded delay, permission mode, concurrency limits, and guarded paths. Mutable fields are auto-compact/summary/delay, `instructions`, `sandboxEnabled` and the sandbox host lists; a container or `THEBE_SANDBOX=off` refuses a sandbox change with `400`. Concurrency changes report `409 restart_required`. Each value includes a `sources` entry and the response reports `persistence.enabled`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | File storage settings       | `GET/PUT /v1/settings/storage`, `POST /v1/settings/storage/test`                                                                                                                                                                                                                                                                                                                    | The `storage` section of `~/.thebe/config.json`, available even when no agent is configured. `GET` returns the config path, source (`config`/`env`/`none`), default id, backends and issues; secrets are redacted to `hasToken`/`hasPassword`. `PUT {backends, default?}` replaces the list: an omitted secret keeps the stored one for the same id and type, `default: null` selects the first backend, and omitting `default` keeps the current one. `POST {id?}` lists `/` on one or every backend (404 for an unknown id). Every `files_*` tool call re-reads this section, so changes apply without restarting Core or reopening a session; OpenList acquisition and transfer providers still capture credentials at startup.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
@@ -306,6 +305,20 @@ A worker or reviewer run that fails (provider, auth, runtime) ends the Ticket's 
 
 OpenAPI named schemas (not generic objects) for the new product types: `HomelabCapability`, `CapabilityInvokeResult`, `CapabilityRun`, `CapabilityRunList`, `DiagnosisResult`, `ActivityItem`, `ActivityDiagnosisItem`, `ActivityRunItem`, `ActivityWorkerItem`, `ActivityBackgroundTaskItem`, `ActivityList`, `ProductGoal`, `ProductGoalRun`, `GoalWatchdog`, `Ticket`, `TicketTask`, `TicketDelegation`, `TicketDelegateRequest`, `TicketReplyRequest`, `TicketNoteRequest`, `ProductWorker`, `ProductBackgroundTask`, `ProductBackgroundTaskResource`, `PendingPermission`, `PermissionResolution`, `Skill`, `McpServer`, `McpTool`, `EnabledResource`, `AgentArtifact`, `ArtifactList`, `ArtifactContent`, `PermissionModeSettings`, `AgentSettings`, `AgentSettingsPatch`, `StorageBackend`, `StorageSettings`, `StorageSettingsWrite`, `StorageTestRequest`, `StorageTestResult`, `AuditRecord`, `AuditList`, `BackgroundUsageTokens`, `BackgroundBudgetSummary`, `BackgroundBudgetUpdate`, `BackgroundBudgetSuggestionDecision`, `Health`, `SourceHealth`, `PushOutboxStatus`, `NotificationCategory`, `NotificationPriority`, `NotificationTarget`, `NotificationSettings`, `NotificationSettingsInput`, `NotificationStatus`, `NotificationTestRequest`, `NotificationTestResult`, `NotificationSendRequest`, `NotificationSendResult`, `ImChat`, `ImCapabilities`, `ImPlatformInfo`, `ImPlatformList`, `ImChannel`, `ImChannels`, `ImChannelResult`, `ImAddChannelRequest`, `ImBinding`, `ImBindingResult`, `ImBindRequest`, `ImLoginStartRequest`, `ImLoginCodeRequest`, `ImLogin`, `ImLoginResult`, `ImStatus`, `ImConversationList`, `ImSendRequest`, `ImSendResult`, `ImRecallRequest`, `ImRecallResult`, `OAuthPairingCode`, `OAuthConnection`, `OAuthConnectionList`, `DeviceRegistration`, `DeviceRegistrationList`, `DeviceRegistrationRequest`.
 
+Core masks complete credential values in JSON tool results, tool details,
+approval and audit summaries, and newly saved Artifacts. A masked number,
+boolean, object, array or null becomes the string `***REDACTED***`. Fields
+such as `bypass` and `idempotencyKey` retain their values. Credential patterns
+in text, including 40-digit hexadecimal strings, are still masked in logs,
+errors and external MCP results, including values under `id` and `hash`.
+Core masks the full value of Authorization, Proxy-Authorization, Cookie and
+Set-Cookie header lines, including padded tokens and multiple cookies.
+Tool progress events omit partial output that could expose a fragment of a
+credential. Core masks complete tool results and errors in session events,
+history and local DSH transcripts.
+Pi exports use a simplified HTML transcript when a tool entry requires masking.
+Core does not rewrite existing files or control the upstream harness's own storage.
+
 Before sending an Activity approval push, Core checks that the approval is still
 pending and less than 30 minutes old. This check also runs for retries after
 restart and notices released by quiet hours. `GET /v1/health` includes skipped
@@ -322,6 +335,8 @@ until it passes. Other `429` responses follow the normal retry schedule.
 With `THEBE_PUSH_RELAY_URL` set, `GET /v1/push/identity` returns the relay URL
 and Core's raw Ed25519 public key as unpadded base64url. It includes
 `pairingRequired: true` when `THEBE_PUSH_RELAY_PAIRING=required`.
+`invitationsAvailable: true` advertises QR invitations with an HTTPS relay.
+`testPushAvailable: true` advertises test delivery for paired devices.
 In that mode, `POST /v1/push/pairing-proof` requires an authenticated
 full-access Core token and accepts `{challenge}` with exactly 32 bytes encoded
 as canonical unpadded base64url. It returns `{publicKey, signature}`, signing
@@ -337,7 +352,6 @@ These are **not** deferred accidentally. They are out of this slice:
 - **Goal identity rewrite** and `GET /v1/goals/{id}/runs`. The public Goal API is retired; a Goal is internal execution state behind a Ticket, not a second product object.
 - **Replacing raw `/mcp`**. The product server enable/disable seam is now available; raw JSON-RPC remains an integration compatibility surface.
 - **IM real-account acceptance.** Telegram, QQ, local `imsg`, and media/recall test seams are implemented. Weixin remains truthfully text-only because its checked protocol surface has no stable media payload. Live account delivery is an operator check, not a substitute for the deterministic transport tests.
-- **Skill file editing**.
 - **Chat-tool `/v1/approvals` collection.** Diagnose-restart Approval/Receipt stays on `GET /v1/activity`. Runtime tool confirmations are `/v1/permissions`. A separate `/v1/approvals` collection was rejected so it does not compete with Activity.
 - Workers HTTP uses plural `/v1/subagents` (plan examples also allowed `/v1/subagent`).
 - Session-scoped background-task HTTP is unchanged and is not a Worker product.
@@ -352,14 +366,76 @@ requests expire after ten minutes by default; set
 `THEBE_MCP_APPROVAL_TTL_MS` to change that. A request interrupted during a Core
 restart is reported as `unknown` and must be checked at the external service.
 
-| HTTP                                  | Behavior                                                                                   |
-| ------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `GET /v1/mcp-approvals`               | Lists held writes, newest first, with redacted arguments and confirmation preview.          |
-| `GET /v1/mcp-approvals/{id}`          | Reads one held write and its outcome.                                                       |
-| `POST /v1/mcp-approvals/{id}/resolve` | `{"response":"allow"}` or `{"response":"deny"}`; a second decision returns `409`.       |
+| HTTP                                  | Behavior                                                                           |
+| ------------------------------------- | ---------------------------------------------------------------------------------- |
+| `GET /v1/mcp-approvals`               | Lists held writes, newest first, with redacted arguments and confirmation preview. |
+| `GET /v1/mcp-approvals/{id}`          | Reads one held write and its outcome.                                              |
+| `POST /v1/mcp-approvals/{id}/resolve` | `{"response":"allow"}` or `{"response":"deny"}`; a second decision returns `409`.  |
 
 These routes require a full-access Core token. A token scoped to `/mcp` cannot
 read or decide the queue.
+
+## Batch write plans
+
+An interactive work session can propose one asynchronous approval with
+`write_plan_submit`. The model supplies a stable `idempotencyKey` and 1–20
+steps, each with its own session-issued download reference. For example,
+
+```json
+{
+  "idempotencyKey": "cleanup-1",
+  "steps": [
+    {
+      "id": "stop",
+      "action": "download_pause",
+      "ref": "dl_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "id": "remove",
+      "action": "download_delete",
+      "ref": "dl_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "deleteFiles": false,
+      "dependsOn": ["stop"]
+    }
+  ]
+}
+```
+
+Each target may appear once. Use real references from `download_list`.
+Only `download_pause`, `download_resume` and queue-only `download_delete`
+with explicit `deleteFiles:false` are supported. Unfinished aria2 tasks cannot
+be removed in a plan because a stop hook can delete files. A queue read cannot verify
+file removal. Container restarts and library scans retain their own workflows.
+Read-only, unattended, Main Session, subagent and direct MCP invocations
+cannot issue plans. The submission does a live dry run and returns
+`{id,status:"pending",expiresAt}` immediately, without waiting for review.
+
+Review requires an unscoped Core credential. For HTTP turns, use the same
+credential that started the session prompt. Other credentials cannot list
+or look up that plan. Plans from local Agent turns are visible to full-access
+operators. Review in the App or use these operator endpoints.
+
+| Request                             | Result                                                                                                                                                                                              |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/write-plans`               | `{plans:[...]}` with previews and receipts, newest first.                                                                                                                                           |
+| `GET /v1/write-plans/{id}`          | Current status, digest, expiry in Unix milliseconds, ordered steps and evidence.                                                                                                                    |
+| `POST /v1/write-plans/{id}/preview` | Send `{"digest":"…","selected":["stop"]}`. A valid change immediately consumes the old digest, removes dependents of excluded steps, rechecks selected targets and returns a fresh pending preview. |
+| `POST /v1/write-plans/{id}/resolve` | Send `{"digest":"…","response":"allow"}` or `"deny"`. The decision consumes the current preview once. Stale, concurrent and repeated decisions return 409.                                          |
+
+Core persists each decision before dispatch. It rechecks permission, reference,
+capability and live target, then verifies the result with an independent read.
+Approved controls recheck the connection and expiry before each provider write.
+A timeout stops later writes in the same control. qBittorrent can renew a session
+for a read, but never retries an approved write. An unrecognized task state
+cannot verify a change.
+Only a verified step releases dependents. Unrelated steps can still run.
+Each dispatched step records its idempotency key, timestamp and verification
+evidence. Plan status can be `partial`, `failed` or `unknown`. A lost response
+or interrupted write is unknown. Check the queue before taking further action.
+After losing the HTTP response, read the plan again. Core never repeats the write.
+The earliest reference expiry bounds review. Restart expires pending previews,
+preserves finished receipts, marks interrupted dispatches unknown and skips
+remaining work. The audit method `write_plan.resolve` links the plan ID and digest.
 
 ## Machine connection metadata
 
@@ -374,6 +450,251 @@ and are not presented as Web administration screens.
 | `GET /v1/machines/services`             | List configured connections, machine names and the latest check. No connector probes. |
 | `PATCH /v1/machines/services/{id}`      | Assign a name with `{"machine":"Home NAS"}`. Send an empty string to clear it.        |
 | `POST /v1/machines/services/{id}/check` | Check one configured service using its existing connection.                           |
+
+## Service instance directory
+
+`GET /v1/instances` requires a full-access Core token. It returns an `instances`
+array for the active container connector, storage backends, media providers,
+download engines, configured integrations, OpenAPI connections and MCP servers.
+An empty array means no services are configured. Older Core versions return
+`404` for this route. The existing machine and health responses are unchanged.
+
+Each row has `instanceId`, `connectionRevision`, `serviceType`, `displayName`,
+`machine` (nullable), `source` (`config`, `env` or `unknown`), `status`,
+`checkedAt` (nullable ISO timestamp) and `capabilities` (Agent tool IDs).
+Use the instance ID to distinguish repeated names and compare the opaque revision
+before using a saved target. Neither value grants permission to execute a tool.
+Service URLs, credentials, resource listings and raw probe errors are omitted.
+
+Read-only checks run concurrently with a five-second response budget per
+service. A failed check leaves the row visible as `offline`, `unauthorized` or
+`error`. A successful check reports `online`. A disabled MCP server reports
+`disabled`. A connection without an active check reports `unknown` with no
+timestamp. HTTP-only integrations can have an empty capability list.
+
+Core supports one native slot per download engine (`qbittorrent` and `aria2`).
+After a connection edit, restart Core to activate its updated Agent adapter.
+While the running adapter differs from the configured target, the directory
+reports `unknown` with no download tools. Settings changes rotate the relevant
+`downloadGenerations` entry in `config.json` so restoring a previous credential
+cannot revalidate old references.
+
+### Selected download in a prompt
+
+An active download instance that supports a targeted read advertises
+`promptContexts: ["download"]` alongside its `download_status` capability.
+Clients should verify the saved binding, online status, exact instance and revision
+again before sending. Older directories can lack this marker.
+
+`POST /v1/main-session/messages` and `POST /v1/session/{id}/prompt` accept
+the following optional context in ordinary prompt mode.
+
+```json
+{
+  "text": "Why has this download stopped?",
+  "context": {
+    "download": {
+      "instanceId": "ins_example",
+      "connectionRevision": "rev_example",
+      "engine": "aria2",
+      "nativeId": "0123456789abcdef",
+      "errorCode": "13"
+    }
+  }
+}
+```
+
+The native ID is a 16-digit hexadecimal aria2 gid or a 40- or 64-digit hexadecimal
+qBittorrent hash. The optional App code is `no_progress`, `error`, qBittorrent
+`missing_files` or one to three decimal digits for aria2. Omit the entire context
+when the person removes it. Unknown fields and queued modes fail with `400`.
+
+Core checks the active connection and status capability before and after one
+targeted read. An absent task, unavailable provider or changed connection returns
+`409 download_unconfirmed` before a model turn. The runtime receives the user text,
+a short-lived Session reference, bounded status facts and any selected App code.
+The handoff excludes raw identifiers, names, paths, provider errors and credentials.
+It preserves the main Session's restricted tools and grants no write permission.
+
+Keep the owner-only `instance-identity.key` with Core's configuration backups.
+Core creates it in the configuration directory on first use. Losing the key
+changes all instance IDs and requires clients to bind again.
+
+### One-turn device diagnostics
+
+In ordinary prompt mode, the App can attach an explicitly reviewed device probe
+on either prompt route above. It can accompany a download of the same service
+type or stand alone. The service type describes the App selection and cannot
+resolve a Core instance or authorize any action.
+
+```json
+{
+  "text": "Why did playback fail?",
+  "context": {
+    "diagnostics": {
+      "service": "jellyfin",
+      "networkMode": "remote",
+      "reachability": "reachable",
+      "httpStatus": 503,
+      "rttMs": 152,
+      "playerError": -13
+    }
+  }
+}
+```
+
+The service is an App service type from the OpenAPI enum. Network mode is
+`local`, `remote`, or `remoteUsingLocal` when no remote address is set.
+An optional `playerError` is a recent libmpv code (−100 to −1) for the same
+Emby or Jellyfin connection. A reachable result requires a 100–599 HTTP status
+and 0–3000 ms for the App’s unauthenticated HEAD to the selected origin.
+An unreachable result carries only a URL loading error code (`connectionError`
+−1003, −1004, −1005, −1006, −1200 or −1202). Use `unknown` with no measurements
+when still pending or inconclusive, optionally with −1001 for timeout or −1009
+for offline. Omit `diagnostics` entirely when declined. Extra fields, invalid
+combinations or a mismatched download engine fail with 400 before a turn.
+
+Core labels these facts as App reports in the runtime transcript. An HTTP
+response establishes that an endpoint answered. A 5xx warrants an independent
+read of the service or proxy. A connection failure points first to the client
+route. Neither outcome establishes NAS health or justifies a restart.
+
+## Read-only inspections
+
+Core conversations use `container_list` and `download_list` with `{"view":"summary"}` for inspections.
+Core counts normal rows and shows the exceptions first, before applying the model output budget.
+Use `{"view":"full"}` to page through normal rows too. Internal Agent sessions
+default to summary for unqualified lists. The main Session's direct inspection
+tools also default to summary. Older HTTP clients using ordinary sessions without
+listing card support keep the legacy list format. An explicit download limit without
+a view or filter still requests the bounded list in internal sessions.
+Repeated container IDs or repeated download IDs within an engine fail inspection,
+so they cannot satisfy a recipe's minimum coverage.
+Direct `/v1/downloads` and acquisition jobs keep their existing limits and native IDs.
+
+| Tool             | Exceptions                                         | Useful filters                                                                        | Follow-up                                        |
+| ---------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| `container_list` | Unhealthy, starting, missing health or non-running | `anomalies`, `unhealthy`, `missing_health`, `non_running`, specific state or health   | Pass `id` to `container_inspect`                 |
+| `download_list`  | Error phase or `no_progress` badge                 | `anomalies`, `errored`, `no_progress`, `downloading`, `paused`, `completed`, `queued` | Pass the same-session `ref` to `download_status` |
+
+Use `filter` to select matching rows. An explicit state or health filter defaults to the full view.
+The `anomalies` filter defaults to the summary. `coverage.checked` counts observed rows before the
+state filter. `total`, `normal` and `anomalies` count the matches. `page.total` counts rows in
+the requested view. `page.offset` starts at zero and `page.count` gives the actual number returned.
+The default `limit` is 30, with a maximum of 100. If `page.hasMore` is true, pass
+`page.nextOffset` as `offset` with the same view and filters. Each page reads current data,
+ordered by exception priority and stable identity. Restart at zero if the inventory changes.
+
+Container `counts` cover all matching rows before pagination. `healthy` requires a
+running container with positive health evidence. `missing` includes stopped containers
+without a health result. `missingWhileRunning` counts only the running subset.
+Missing health has an unknown cause. An unreachable source returns an error without
+counts. An empty exceptions page can describe a nonempty, healthy inventory.
+An aria2 task without a filename has an empty model-facing name. Use its `ref` for details.
+
+`coverage.flags` can combine several facts.
+
+- `checked_empty` confirms zero matching rows across an exhaustive read.
+- `partial_offline` names failed sources in `unreachable`. If all engines fail, the tool returns an error.
+- `window_limited` describes bounds in `coverage.windows`. aria2 checks active tasks, the first 100
+  waiting and the most recent 100 stopped tasks. An empty page cannot establish a clean history.
+- `truncated_paginated` indicates that more matching rows remain in this view.
+
+### Deterministic inspections
+
+`GET /v1/schedules` keeps its existing list of session schedules.
+`GET /v1/schedules?kind=recipe` returns only read-only inspection schedules.
+Both kinds share the same store, limit, cadence and management routes.
+Editing a recipe with a future start keeps its first scheduled occurrence,
+including for one-shot inspections.
+Select one target from `GET /v1/instances` that advertises `container_list`
+or `download_list`. Copy its exact `instanceId` and `connectionRevision`
+into a `POST /v1/schedules` body, replacing the placeholders below.
+
+```json
+{
+  "kind": "recipe",
+  "title": "Check NAS containers",
+  "startAt": "2026-12-19T08:00:00+08:00",
+  "intervalMinutes": 5,
+  "recipe": {
+    "instanceId": "<instanceId>",
+    "connectionRevision": "<connectionRevision>",
+    "capability": "container_list",
+    "contract": "inspection.v1",
+    "assertion": "no_anomalies",
+    "minimumChecked": 1
+  }
+}
+```
+
+Only those two capabilities are accepted. Core rejects prompts, models, extra
+fields and credentials. For a download engine, set `capability` to
+`download_list` and use that engine's binding. Omit `minimumChecked` if an
+empty list is expected. A stale or incompatible binding returns
+`409 recipe_binding_changed` on create or edit. After changing connection
+settings, restart Core if required, refresh the directory and use
+`PUT /v1/schedules/{id}` with the updated body. A schedule's kind is fixed.
+
+The timer and `POST /v1/schedules/{id}/run` call the same inspection directly,
+even when the background token budget is exhausted. Neither starts a session,
+calls a model or spends tokens. Read `lastInspection` on the schedule and
+`GET /v1/audit?method=schedule.inspect` for history. Each result records the
+trigger, status, checked and abnormal counts, coverage flags and up to ten
+findings with hashed resource identifiers. Raw names, task IDs, provider
+messages and credentials stay out of the evidence.
+
+| Status                    | Meaning                                                                                                                              |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `passed`                  | Complete coverage, no anomalies and the requested minimum count met.                                                                 |
+| `anomaly`                 | Unhealthy, starting, non-running or missing-health containers, or errored or stalled downloads.                                      |
+| `assertion_failed`        | A complete listing contained fewer items than `minimumChecked`.                                                                      |
+| `window_limited`          | No anomaly in the aria2 window of active, first 100 waiting and latest 100 stopped tasks. Full-history assertions remain unverified. |
+| `binding_changed`         | The target, revision or capability is unavailable. Refresh the binding.                                                              |
+| `offline`, `unauthorized` | The read failed, exceeded 30 seconds or was denied. Check connectivity or access.                                                    |
+| `contract_drift`          | The provider returned an incompatible inspection response.                                                                           |
+
+An anomaly or failed assertion opens a Ticket and sends an attention notice
+through configured owner channels. Read `GET /v1/tickets/{incident.ticketId}`
+for the original trigger and evidence. Repeated failures share the same
+incident until a clean observation in the inspected range, even across restarts.
+No worker starts automatically. While escalation is pending, Core retries the
+same trigger after a minute without repeating the inspection.
+
+Two consecutive contract failures quarantine the recipe, clear the next run
+and open a maintenance Ticket. Transport failures and denied reads reset the
+drift count. While quarantined, running or enabling returns HTTP 409. After
+repairing the adapter or service, submit the validated recipe again with
+`PUT /v1/schedules/{id}`, then `PATCH` it with `{"enabled":true}` to resume.
+
+Older clients can keep using the default schedule list. Before downgrading
+Core to a version that only understands session schedules, export your recipe
+inputs and delete those recipes or restore the matching pre-upgrade store.
+
+### Native listing cards
+
+Send `X-Thebe-Listing-Cards: 1` on a Main Session message, session prompt or
+`/v1/messages` request to enable cards for that turn. Direct inspections use
+their own call ID. Expert inspections use the parent `subagent_ask` call ID.
+The default model result counts normal containers and downloads and includes
+exceptions and their references. Files report counts for the observed directory
+page. Use `view: full` only when the model needs individual rows or paths.
+Older clients retain plain lists in ordinary sessions.
+
+The session log SSE stream sends a `listing` event before the matching
+`tool_end`. Both replay together at the same cursor. The payload includes
+`sessionId`, `toolCallId`, `toolName`, `snapshotId`, `expiresAt` (Unix milliseconds),
+`total`, `coverage`, optional `unreachable`, `offset`, optional `nextOffset` and up
+to ten rows. See `contracts/listing-results.json` for columns and an example.
+Only the last 64 snapshots are retained in memory, each for five minutes
+and at most 500 rows. A limited provider page or snapshot sets `window_limited`.
+
+JSON prompt replies and paged session tool messages carry `listings` references
+for recovery. Read `GET /v1/session/{id}/listings/{snapshotId}?offset=0` with
+session access to restore the first page. Pass the returned `nextOffset` to
+continue. The route reads only the stored projection. A missing, evicted or
+cross-session snapshot returns 404. Expiration returns 410 `listing_expired`.
+Never resubmit a prompt or tool call to recover a missing card.
 
 ## Composable service APIs (2026-10-07)
 
@@ -416,10 +737,16 @@ remove refresh idle conversations immediately; busy conversations pick up the
 new resources before their next prompt. MCP server toggles use the same reload
 boundary. No new conversation is required.
 
-Enabled MCP tools are declared directly to the model, including their input
-schemas. There is no `tool_search` discovery call or empty-search result in the
-execution flow. Enabling or disabling a server updates this direct tool set at
-the existing session reload boundary; write approvals remain in effect.
+The public `/mcp` catalog and a chat session have different audiences. Check
+`tools/list` with the caller's token for the public inventory. Configuring the
+built-in download providers makes `download_list` available to a regular
+tool-enabled Core chat without adding it to the public catalog.
+
+DSH, when explicitly enabled, exposes session tools through its authenticated
+bridge. The optional `dsh-ptc` plugin switches the tool registry for new
+tool-enabled sessions. Pi supports `tool_search`, direct tools and `codemode`.
+The number of tool definitions in a model request depends on the runtime and
+configuration. Write approvals still apply after discovery.
 
 Permission preflight applies remembered decisions and the current permission
 mode before emitting approval events. Full-access and remembered approvals do
@@ -488,6 +815,10 @@ Session; invalid selections return `400`. Its id cannot be overridden. The
 first message labels it `kind: main` and `thebe.main: true`; later messages and
 Core recreation keep the same identity and runtime transcript.
 
+The main Session can call `container_list` directly. A configured downloader adds
+`download_list` and `download_status`. These tools share the main Session's
+short-lived download references. The read-only `diagnostics` expert can inspect
+containers and downloads for deeper investigations using its own references.
 The main Session has no shell, file, or edit tools and does not run a Goal
 directly. Its read-only `session_search` tool browses earlier person-facing Core
 Sessions, finds messages by exact keywords, and reads a bounded message window
@@ -626,7 +957,27 @@ fault: it answers `502` with `code` `provider_auth_failed` (the provider returne
 sentence without its JSON envelope. Unknown routes answer `404` `not_found`, a missing or wrong
 token `401` `unauthorized`.
 
+## Runtime and operations
+
+`GET /v1/runtime` reports the active and configured runtime. `PATCH /v1/runtime`
+accepts `runtime` set to `pi`, `dsh` or null. Pi is the default. Choose `dsh` to opt into experimental DeepSeek Harness. Clearing the preference with null restores Pi. An environment override takes precedence.
+`GET /v1/system/telemetry` returns host telemetry. `GET /v1/notifications/channels`
+lists notification channels. Both reads and writes of notification settings
+return `{ settings }`. Budget alert thresholds are greater than zero and at most one.
+
 ## Core API integrations, downloads, and personal services (2026-12-09)
+
+The native downloads routes keep using engine IDs. Conversation tools use a session's
+five-minute `ref` or `refs`. A pause, resume or deletion appears under `GET /v1/permissions`
+after a live target check. Only a fresh decision can authorize one dispatch, including in
+full-access mode. The approval lists the instance, engine, task name, phase and reference.
+`deleteFiles: true` carries a high-risk warning and requires `remove_with_files`.
+Core rejects `deleteFiles: false` for an unfinished aria2 task. Stopping one
+can run the operator's cleanup script even without an explicit deletion flag.
+Core logs the decision under `runtime.approval_resolved` and the outcome under the tool
+name in `GET /v1/audit`. The result links to an `operation_receipt` Artifact. A queue read
+can confirm task removal only. Check files separately. A timeout or failed read-back
+produces an `unknown` result. Inspect the queue before any further action.
 
 - **Service Integrations (`GET/PUT /v1/settings/integrations`, `POST /v1/settings/integrations/test`)**:
   Persists redacted configuration for `qbittorrent`, `aria2`, `prowlarr`, `cloudsaver`, `webSearch`,
@@ -654,7 +1005,7 @@ token `401` `unauthorized`.
 - **Core Restart (`POST /v1/system/restart`)**:
   Rejects scoped tokens (`403 token_scope`), returns `501` if host hook is absent, otherwise responds
   `202` `{ ok: true, status: "restarting", mode }` and drains connections before exiting or respawning.
-- **Plugins & Curated Office Skills (`GET /v1/plugins`, `GET /v1/plugins/search`, `PATCH /v1/plugins/builtin/{id}`, `PATCH /v1/plugins/codemode-mode`, `POST /v1/plugins/dsh/toggle`, `POST /v1/plugins/install`, `DELETE /v1/plugins/packages`, `POST /v1/plugins/update`)**:
+- **Plugins & Curated Office Skills (`GET /v1/plugins`, `GET /v1/plugins/search`, `GET /v1/plugins/repo-meta`, `PATCH /v1/plugins/builtin/{id}`, `PATCH /v1/plugins/codemode-mode`, `POST /v1/plugins/dsh/toggle`, `POST /v1/plugins/install`, `DELETE /v1/plugins/packages`, `POST /v1/plugins/update`)**:
   Manages runtime capability switches (`nas-codemode`, `dsh-ptc`, `dsh-office-kit`) persisted under `plugins` in `config.json`, exposes official/community Office `SKILL.md` recommendations (`TencentCloud/Octop` `office-documents`, `anthropics/skills` `pptx`/`docx`/`xlsx`/`pdf`) installable via `POST /v1/skills/directory/install`, toggles DSH official bundles (`@deepseek-ai/dsh-official-bundles`), switches Pi Code Mode between `on` and `only`, and queries/installs npm community packages.
 - **Octop Expert Library & Personas (`GET /v1/subagents/library`, `GET /v1/subagents/library/detail`, `POST /v1/subagents/library/install`, `GET /v1/subagents/personas`, `POST /v1/subagents/profiles`, `DELETE /v1/subagents/profiles/{name}`)**:
   Lists and previews Octop Market experts (79) and Octop Role Library profiles (272), installs selected experts as local `~/.thebe/agents/*.md` subagent profiles, creates/removes custom subagent `.md` profiles, and serves 16 MBTI personas plus NAS/Office prompt presets.

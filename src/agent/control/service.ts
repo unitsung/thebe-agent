@@ -15,11 +15,10 @@ import {
   type ServiceAPIOperation,
   type ServiceAPIProvider,
 } from "../capabilities/service-api.ts";
-import {
-  NAVIDROME_WRITE_TOOL_NAMES,
-  redactNavidromeQueueForStorage,
-} from "../capabilities/navidrome.ts";
+import { NAVIDROME_WRITE_TOOL_NAMES } from "../capabilities/navidrome.ts";
+import { PIPELINE_TOOL_NAMES } from "../capabilities/pipeline.ts";
 import { hashParameters } from "../../agent/security/audit/audit-log.ts";
+import { DEFAULT_MCP_APPROVAL_TTL_MS } from "./mcp-approvals.ts";
 import type {
   RuntimeExport,
   RuntimeModelRef,
@@ -53,27 +52,18 @@ import {
 import {
   CAPABILITY_INVOKE_MODE_BACKGROUND,
   CAPABILITY_INVOKE_MODE_DIRECT,
-  CAPABILITY_INVOKE_TYPE_RESULT,
-  CAPABILITY_INVOKE_TYPE_RUN,
-  CAPABILITY_RUN_STATUS_FAILED,
-  CAPABILITY_RUN_STATUS_RUNNING,
-  CAPABILITY_RUN_STATUS_SUCCEEDED,
-  parseCapabilityResult,
   type CapabilityInvokeInput,
   type CapabilityInvokeResult,
-  type CapabilityRun,
 } from "../capabilities/misc.ts";
-import {
-  MAX_PENDING_MCP_APPROVALS,
-  createMcpApprovalStore,
-  mcpArgsHash,
-  toMcpApprovalView,
-  type McpApprovalRecord,
-  type McpApprovalView,
-} from "./mcp-approvals.ts";
-import { createCapabilityRunStore } from "../capabilities/runs.ts";
+import { createMcpApprovalApi } from "./mcp-approval-service.ts";
+import { createCapabilityExecution } from "../capabilities/execution.ts";
 import type { ArtifactStore } from "../artifacts/store.ts";
-import { redactToolOutput } from "../security/redaction.ts";
+import {
+  REDACTED,
+  redactErrorMessage,
+  redactStructured,
+  redactToolOutput,
+} from "../security/redaction.ts";
 import { REMOTE_BASH_OUTPUT_LIMIT } from "../security/session-policies.ts";
 import {
   toProductBackgroundTask,
@@ -167,64 +157,15 @@ export function createControlApi(
       taskArtifactFlights.delete(key);
     }
   }
-  const capabilityRuns = new Map<string, CapabilityRun>();
-  const capabilityRunListeners = new Map<
-    string,
-    Set<(run: CapabilityRun) => void>
-  >();
-  const capabilityRunStore = createCapabilityRunStore({
-    dir: options.agentStoreDir
-      ? join(options.agentStoreDir, "capability-runs")
-      : undefined,
-    now,
-    ownerId: randomUUID(),
-  });
-  let capabilityRunsLoaded = false;
-  let capabilityRunsLoadPromise: Promise<void> | undefined;
-
-  async function ensureCapabilityRunsLoaded(): Promise<void> {
-    if (capabilityRunsLoaded) return;
-    capabilityRunsLoadPromise ??= (async () => {
-      for (const run of await capabilityRunStore.list()) {
-        capabilityRuns.set(run.runId, run);
-      }
-      capabilityRunsLoaded = true;
-    })();
-    await capabilityRunsLoadPromise;
-  }
-
-  async function updateCapabilityRun(
-    runId: string,
-    patch: Partial<
-      Pick<
-        CapabilityRun,
-        "status" | "finishedAt" | "result" | "error" | "artifactId"
-      >
-    >
-  ): Promise<void> {
-    const current = capabilityRuns.get(runId);
-    if (!current) return;
-    const updated: CapabilityRun = {
-      ...current,
-      ...patch,
-      updatedAt: now().toISOString(),
-    };
-    await capabilityRunStore.save(updated);
-    capabilityRuns.set(runId, updated);
-    notifyCapabilityRun(updated);
-  }
-
-  function notifyCapabilityRun(run: CapabilityRun): void {
-    const listeners = capabilityRunListeners.get(run.runId);
-    if (!listeners) return;
-    for (const listener of listeners) {
-      try {
-        listener({ ...run });
-      } catch {
-        // A disconnected product client must not affect run persistence.
-      }
-    }
-  }
+  const { startCapabilityRun, invokeCapabilityDirect, ...capabilityRuns } =
+    createCapabilityExecution({
+      dir: options.agentStoreDir
+        ? join(options.agentStoreDir, "capability-runs")
+        : undefined,
+      now,
+      artifactStore,
+      invokeTool,
+    });
 
   async function invokeTool(name: string, args: unknown): Promise<string> {
     return (await invokeToolDetailed(name, args)).text;
@@ -258,6 +199,13 @@ export function createControlApi(
     if (name === CONTAINER_RESTART_ACTION_ID) {
       throw httpError(403, RESTART_REQUIRES_ON_DEVICE_APPROVAL);
     }
+    // Control-plane invocations have no conversation to own references or approve writes.
+    if (
+      name.startsWith("download_") &&
+      (PIPELINE_TOOL_NAMES as readonly string[]).includes(name)
+    ) {
+      throw httpError(403, `${name} requires an agent conversation`);
+    }
     if (
       (NAVIDROME_WRITE_TOOL_NAMES as readonly string[]).includes(name) ||
       name === SERVICE_API_WRITE_TOOL_NAME
@@ -287,7 +235,11 @@ export function createControlApi(
           );
         }
       }
-      return ok(JSON.stringify(await options.strmRepairProvider.repair(input)));
+      return ok(
+        JSON.stringify(
+          redactStructured(await options.strmRepairProvider.repair(input))
+        )
+      );
     }
     const params = (args ?? {}) as Record<string, unknown>;
     if (name === SERVICE_API_CONFIRM_TOOL_NAME) {
@@ -297,7 +249,7 @@ export function createControlApi(
       return ok(JSON.stringify(await invokeServiceOperation(name, params)));
     }
     const external = await mcp.invokeTool(name, params);
-    if (external !== undefined) return ok(external);
+    if (external !== undefined) return ok(redactToolOutput(external));
     if (name in CORE_EVENT_TOOLS) {
       // Preserve the JSON control-plane contract. Conversation calls still go
       // through the untrusted-output wrapper and session policy.
@@ -313,19 +265,26 @@ export function createControlApi(
     name: string,
     args: unknown
   ): Promise<{ text: string; isError: boolean }> {
-    // A control-plane invocation is its own run: it has no session key, so without this the shared
-    // default budget would count every invocation since the last diagnosis.
-    policy.beginRun();
-    const tools = wrapCustomTools(baseTools(), { policy, audit });
-    const tool = tools.find((item) => item.name === name);
-    if (!tool) {
-      throw httpError(404, `unknown tool: ${name}`);
+    const runId = `mcp:${randomUUID()}`;
+    policy.beginRun(runId);
+    try {
+      const tools = wrapCustomTools(baseTools(), {
+        policy,
+        audit,
+        sessionId: () => runId,
+      });
+      const tool = tools.find((item) => item.name === name);
+      if (!tool) {
+        throw httpError(404, `unknown tool: ${name}`);
+      }
+      const result = await tool.execute("mcp", args ?? {});
+      return {
+        text: result.content.map((block) => block.text).join("\n"),
+        isError: result.isError === true,
+      };
+    } finally {
+      policy.endRun(runId);
     }
-    const result = await tool.execute("mcp", args ?? {});
-    return {
-      text: result.content.map((block) => block.text).join("\n"),
-      isError: result.isError === true,
-    };
   }
 
   /** Core's own capabilities, as the options of this Agent switch them on. */
@@ -436,7 +395,8 @@ export function createControlApi(
     const started = Date.now();
     const record = async (
       result: "ok" | "error" | "denied",
-      responseBytes: number
+      responseBytes: number,
+      redactionFired: boolean
     ) => {
       try {
         await audit?.append({
@@ -444,7 +404,7 @@ export function createControlApi(
           parameterHash: hashParameters(args),
           responseBytes,
           budgetConsumed: 0,
-          redactionFired: false,
+          redactionFired,
           source: "mcp",
           identity: caller.name ?? "anonymous",
           result,
@@ -459,16 +419,26 @@ export function createControlApi(
         throw httpError(403, caller.scopeError, "mcp_scope_required");
       }
       const done = await runMcpTool(name, args, caller);
-      await record(done.isError ? "error" : "ok", Buffer.byteLength(done.text));
+      await record(
+        done.isError ? "error" : "ok",
+        Buffer.byteLength(done.text),
+        done.text.includes(REDACTED)
+      );
       return done;
     } catch (error) {
-      const code = (error as { code?: unknown }).code;
+      const code = (error as { code?: unknown })?.code;
+      const message = redactErrorMessage(error);
       await record(
         typeof code === "string" && MCP_DENIAL_CODES.has(code)
           ? "denied"
           : "error",
-        0
+        0,
+        message.includes(REDACTED)
       );
+      if (message.includes(REDACTED)) {
+        const status = (error as { status?: unknown })?.status;
+        throw Object.assign(new Error(message), { code, status });
+      }
       throw error;
     }
   }
@@ -593,268 +563,23 @@ export function createControlApi(
     return invokeToolDetailed(name, args);
   }
 
-  const mcpApprovals = createMcpApprovalStore({
-    dir: options.agentStoreDir
-      ? join(options.agentStoreDir, "mcp-approvals")
-      : undefined,
-    now,
-    ttlMs: options.mcpApprovalTtlMs,
-  });
-
-  const approvalNote = (id: string, expiresAt: string) =>
-    `No change was made yet. A person must approve this write at /v1/mcp-approvals/${id} (until ${expiresAt}). Repeat the identical call later to read the outcome; do not assume it ran.`;
-
-  /** The state of a held write, as the requesting agent sees it. */
-  function approvalReply(record: McpApprovalRecord): {
-    text: string;
-    isError: boolean;
-  } {
-    const base = { approvalId: record.id, tool: record.tool };
-    if (record.status === "pending") {
-      return {
-        text: JSON.stringify({
-          ...base,
-          status: "pending_approval",
-          expiresAt: record.expiresAt,
-          note: approvalNote(record.id, record.expiresAt),
-        }),
-        isError: false,
-      };
+  const { requestMcpApproval, ...mcpApprovalManagement } = createMcpApprovalApi(
+    {
+      dir: options.agentStoreDir
+        ? join(options.agentStoreDir, "mcp-approvals")
+        : undefined,
+      now,
+      ttlMs: options.mcpApprovalTtlMs,
+      audit,
+      callerActive: options.mcpCallerActive,
+      isQuiesced: () => options.runtime.isQuiesced(),
+      writesRequireApproval: () =>
+        ctx.mcpWritesAllowed && ctx.mcpWritesApproval,
+      pendingServiceWrite: (token) => pendingWrites.get(token),
+      dispatch: (name, args, caller) =>
+        dispatchMcpWrite(name, args, caller, undefined),
     }
-    if (record.status === "executing") {
-      return {
-        text: JSON.stringify({
-          ...base,
-          status: "executing",
-          note: "Approved and running. Repeat the identical call to read the outcome; do not run it again.",
-        }),
-        isError: false,
-      };
-    }
-    if (record.status === "succeeded" || record.status === "failed") {
-      return (
-        record.result ?? {
-          text: JSON.stringify({ ...base, status: record.status }),
-          isError: record.status === "failed",
-        }
-      );
-    }
-    const messages: Record<string, string> = {
-      denied: "A person denied this write. Nothing was changed.",
-      expired:
-        "Nobody decided in time. Nothing was changed; make the call again to ask afresh.",
-      unknown:
-        "Core could not confirm whether this write took effect. Check the external service before retrying.",
-    };
-    return {
-      text: JSON.stringify({
-        ...base,
-        status: record.status,
-        note: record.error ?? messages[record.status],
-      }),
-      isError: true,
-    };
-  }
-
-  async function auditApproval(
-    method: string,
-    record: McpApprovalRecord,
-    identity: string,
-    result: "ok" | "error" | "denied"
-  ): Promise<void> {
-    try {
-      await audit?.append({
-        method,
-        parameterHash: record.argsHash,
-        responseBytes: 0,
-        budgetConsumed: 0,
-        redactionFired: false,
-        source: "mcp",
-        identity,
-        result,
-        durationMs: 0,
-      });
-    } catch {
-      // A full disk must not undo a decision.
-    }
-  }
-
-  async function requestMcpApproval(
-    name: string,
-    args: unknown,
-    caller: McpCaller
-  ): Promise<{ text: string; isError: boolean }> {
-    const hash = mcpArgsHash(name, args);
-    const existing = mcpApprovals.findOpen(caller, name, hash);
-    if (existing) {
-      // An identical repeat reads the held write; it never creates or dispatches a second one.
-      if (existing.status !== "pending" && existing.status !== "executing") {
-        mcpApprovals.update(existing.id, { delivered: true });
-      }
-      return approvalReply(existing);
-    }
-    if (mcpApprovals.pendingCount() >= MAX_PENDING_MCP_APPROVALS) {
-      throw httpError(
-        429,
-        "Too many /mcp writes are waiting for approval; ask a person to decide them first.",
-        "mcp_approval_queue_full"
-      );
-    }
-    const confirmToken =
-      name === SERVICE_API_CONFIRM_TOOL_NAME
-        ? (args as { token?: unknown } | undefined)?.token
-        : undefined;
-    const pendingConfirm =
-      typeof confirmToken === "string"
-        ? pendingWrites.get(confirmToken)
-        : undefined;
-    const record = mcpApprovals.create({
-      tool: name,
-      args,
-      ...(pendingConfirm
-        ? {
-            detail: {
-              service: pendingConfirm.service,
-              operation: pendingConfirm.operationId,
-              method: pendingConfirm.request.method,
-              path: pendingConfirm.request.path,
-              ...(pendingConfirm.request.body === undefined
-                ? {}
-                : { body: pendingConfirm.request.body }),
-            },
-          }
-        : {}),
-      caller: {
-        name: caller.name,
-        fingerprint: caller.fingerprint,
-        scopes: caller.scopes,
-        writes: caller.writes,
-        irreversible: caller.irreversible,
-      },
-    });
-    await auditApproval(
-      "mcp__approval__requested",
-      record,
-      caller.name ?? "anonymous",
-      "ok"
-    );
-    return approvalReply(record);
-  }
-
-  async function resolveMcpApproval(
-    id: string,
-    response: "allow" | "deny",
-    approver: string
-  ): Promise<McpApprovalView> {
-    const record = mcpApprovals.get(id);
-    if (!record) throw httpError(404, `unknown MCP approval: ${id}`);
-    if (record.status !== "pending") {
-      throw httpError(
-        409,
-        `This write is already ${record.status}; it cannot be decided again.`,
-        "mcp_approval_not_pending"
-      );
-    }
-    const decidedAt = now().toISOString();
-    if (response === "deny") {
-      const denied = mcpApprovals.update(id, {
-        status: "denied",
-        decidedAt,
-        decidedBy: approver,
-      });
-      await auditApproval("mcp__approval__resolve", denied, approver, "denied");
-      return toMcpApprovalView(denied);
-    }
-    // Claimed before any await, so a second concurrent allow sees `executing` and is refused.
-    try {
-      mcpApprovals.update(id, {
-        status: "executing",
-        decidedAt,
-        decidedBy: approver,
-      });
-    } catch {
-      throw httpError(
-        503,
-        "Core could not persist the approval decision; the write was not sent.",
-        "mcp_approval_persistence_failed"
-      );
-    }
-    const refuse = async (reason: string) => {
-      const refused = mcpApprovals.update(id, {
-        status: "failed",
-        error: reason,
-        result: {
-          text: JSON.stringify({
-            approvalId: id,
-            status: "failed",
-            error: reason,
-          }),
-          isError: true,
-        },
-      });
-      await auditApproval(
-        "mcp__approval__resolve",
-        refused,
-        approver,
-        "denied"
-      );
-      return toMcpApprovalView(refused);
-    };
-    if (!ctx.mcpWritesAllowed || !ctx.mcpWritesApproval) {
-      return refuse(
-        "The MCP approval policy changed; nothing was changed."
-      );
-    }
-    if (
-      record.caller.name !== undefined &&
-      options.mcpCallerActive &&
-      !(await options.mcpCallerActive(
-        record.caller.name,
-        record.caller.fingerprint,
-        record.caller.scopes
-      ))
-    ) {
-      return refuse(
-        `The token ${record.caller.name} was rotated, revoked, or its scopes changed; nothing was changed.`
-      );
-    }
-    if (options.runtime.isQuiesced()) {
-      return refuse("Core entered maintenance; nothing was changed.");
-    }
-    try {
-      const done = await dispatchMcpWrite(
-        record.tool,
-        record.args,
-        { ...record.caller },
-        undefined
-      );
-      const finished = mcpApprovals.update(id, {
-        status: done.isError ? "failed" : "succeeded",
-        result: done,
-      });
-      await auditApproval(
-        "mcp__approval__resolve",
-        finished,
-        approver,
-        done.isError ? "error" : "ok"
-      );
-      return toMcpApprovalView(finished);
-    } catch (error) {
-      const status = (error as { status?: unknown }).status;
-      // A 4xx was refused before anything was sent; anything else may have reached the service.
-      const refusedBeforeSend =
-        typeof status === "number" && status >= 400 && status < 500;
-      const message = error instanceof Error ? error.message : String(error);
-      const failed = mcpApprovals.update(id, {
-        status: refusedBeforeSend ? "failed" : "unknown",
-        error: refusedBeforeSend
-          ? message
-          : `${message} Core could not confirm whether the write took effect; check the external service before retrying.`,
-      });
-      await auditApproval("mcp__approval__resolve", failed, approver, "error");
-      return toMcpApprovalView(failed);
-    }
-  }
+  );
 
   async function invokeTicketTool(
     name: TicketToolName,
@@ -914,7 +639,7 @@ export function createControlApi(
   // Per-operation service writes are two-phase: the tool returns a preview and a
   // single-use confirm token, and only service_confirm executes it. Read
   // tools run directly. Writes and confirmations are audited.
-  const CONFIRM_TTL_MS = 5 * 60_000;
+  const confirmTtlMs = options.mcpApprovalTtlMs ?? DEFAULT_MCP_APPROVAL_TTL_MS;
   const MAX_PENDING_WRITES = 64;
   const pendingWrites = new Map<
     string,
@@ -969,7 +694,7 @@ export function createControlApi(
     if (operation.readOnly) {
       if (!serviceOperationExposable(operation))
         throw httpError(403, `${name}: ${RUNTIME_APPROVAL_REQUIRED}`);
-      return provider.request(request);
+      return redactStructured(await provider.request(request));
     }
     if (!serviceOperationWritable(operation))
       throw httpError(403, `${name}: ${RUNTIME_APPROVAL_REQUIRED}`);
@@ -984,7 +709,7 @@ export function createControlApi(
       operationId: operation.id,
       service: provider.id,
       irreversible: operation.irreversible,
-      expires: Date.now() + CONFIRM_TTL_MS,
+      expires: Date.now() + confirmTtlMs,
     });
     await audit?.append({
       method: "service__write__preview",
@@ -999,15 +724,15 @@ export function createControlApi(
       identity: `${provider.id}.${operation.id}`,
     });
     return {
-      preview: {
+      preview: redactStructured({
         service: provider.id,
         operation: operation.id,
         method: request.method,
         path: request.path,
         ...(request.body === undefined ? {} : { body: request.body }),
-      },
+      }),
       confirmToken: token,
-      expiresInSeconds: CONFIRM_TTL_MS / 1000,
+      expiresInSeconds: Math.round(confirmTtlMs / 1000),
       note: `No change was made. Review the preview, then call ${SERVICE_API_CONFIRM_TOOL_NAME} with {"token":"..."} to execute exactly this request.`,
     };
   }
@@ -1041,17 +766,12 @@ export function createControlApi(
       redactionFired: false,
       identity: `${entry.service}.${entry.operationId}`,
     });
-    return result;
+    return redactStructured(result);
   }
 
   return {
     invokeMcpTool,
-    listMcpApprovals: () => mcpApprovals.list().map(toMcpApprovalView),
-    getMcpApproval: (id: string) => {
-      const record = mcpApprovals.get(id);
-      return record ? toMcpApprovalView(record) : undefined;
-    },
-    resolveMcpApproval,
+    ...mcpApprovalManagement,
     permissionMode(): import("../runtime/interface.ts").PermissionMode {
       return ctx.permissionMode();
     },
@@ -1115,6 +835,7 @@ export function createControlApi(
     }> {
       const timeoutMs = query?.timeoutMs ?? DEFAULT_MODEL_TEST_TIMEOUT_MS;
       const session = await options.runtime.createSession({
+        inMemory: true,
         customTools: [],
         builtinTools: [],
         systemPrompt: "You are a connectivity probe. Reply briefly.",
@@ -1270,138 +991,19 @@ export function createControlApi(
             "invalid_body"
           );
         }
-        const runId = randomUUID();
-        const createdAt = now().toISOString();
-        const run: CapabilityRun = {
-          runId,
-          capabilityId: capability.id,
-          status: CAPABILITY_RUN_STATUS_RUNNING,
-          createdAt,
-          updatedAt: createdAt,
-          resource: input.resource,
-        };
-        await ensureCapabilityRunsLoaded();
-        capabilityRuns.set(runId, run);
-        try {
-          await capabilityRunStore.save(run);
-        } catch (error) {
-          capabilityRuns.delete(runId);
-          throw error;
-        }
-        notifyCapabilityRun(run);
-        void (async () => {
-          try {
-            const text = await invokeTool(capability.id, invocationArgs);
-            const result = parseCapabilityResult(text);
-            const artifact = artifactStore
-              ? await artifactStore.create({
-                  kind: "report",
-                  title: `Capability report: ${capability.id}`,
-                  runId,
-                  resource: resourceRef(input.resource),
-                  contentType: "application/json",
-                  content: JSON.stringify({
-                    version: 1,
-                    runId,
-                    capabilityId: capability.id,
-                    result,
-                  }),
-                })
-              : undefined;
-            await updateCapabilityRun(runId, {
-              status: CAPABILITY_RUN_STATUS_SUCCEEDED,
-              result,
-              artifactId: artifact?.artifactId,
-              finishedAt: now().toISOString(),
-            });
-          } catch (error) {
-            const errorMessage = redactToolOutput(
-              error instanceof Error ? error.message : String(error)
-            );
-            let artifactId: string | undefined;
-            try {
-              const artifact = artifactStore
-                ? await artifactStore.create({
-                    kind: "report",
-                    title: `Capability report: ${capability.id}`,
-                    runId,
-                    resource: resourceRef(input.resource),
-                    contentType: "application/json",
-                    content: JSON.stringify({
-                      version: 1,
-                      runId,
-                      capabilityId: capability.id,
-                      status: CAPABILITY_RUN_STATUS_FAILED,
-                      error: errorMessage,
-                    }),
-                  })
-                : undefined;
-              artifactId = artifact?.artifactId;
-            } catch {
-              // A report persistence failure must not hide the failed run.
-            }
-            await updateCapabilityRun(runId, {
-              status: CAPABILITY_RUN_STATUS_FAILED,
-              error: errorMessage,
-              artifactId,
-              finishedAt: now().toISOString(),
-            }).catch(() => {});
-          }
-        })();
-        return { type: CAPABILITY_INVOKE_TYPE_RUN, runId };
+        return startCapabilityRun(
+          capability.id,
+          invocationArgs,
+          input.resource
+        );
       }
-      const text = await invokeTool(capability.id, invocationArgs);
-      const result = parseCapabilityResult(text);
-      const artifactResult =
-        capability.id === "navidrome_queue"
-          ? redactNavidromeQueueForStorage(result)
-          : result;
-      const artifact = artifactStore
-        ? await artifactStore.create({
-            kind: "report",
-            title: `Capability report: ${capability.id}`,
-            resource: resourceRef(input.resource),
-            contentType: "application/json",
-            content: JSON.stringify({
-              version: 1,
-              capabilityId: capability.id,
-              result: artifactResult,
-            }),
-          })
-        : undefined;
-      return {
-        type: CAPABILITY_INVOKE_TYPE_RESULT,
-        result,
-        artifactId: artifact?.artifactId,
-      };
+      return invokeCapabilityDirect(
+        capability.id,
+        invocationArgs,
+        input.resource
+      );
     },
-    async getCapabilityRun(runId: string): Promise<CapabilityRun | undefined> {
-      await ensureCapabilityRunsLoaded();
-      const run = capabilityRuns.get(runId);
-      return run ? { ...run } : undefined;
-    },
-    async listCapabilityRuns(): Promise<CapabilityRun[]> {
-      await ensureCapabilityRunsLoaded();
-      return [...capabilityRuns.values()]
-        .sort((left, right) => {
-          const a = left.updatedAt ?? left.createdAt;
-          const b = right.updatedAt ?? right.createdAt;
-          return a < b ? 1 : a > b ? -1 : 0;
-        })
-        .map((run) => ({ ...run }));
-    },
-    subscribeCapabilityRun(
-      runId: string,
-      listener: (run: CapabilityRun) => void
-    ): () => void {
-      const listeners = capabilityRunListeners.get(runId) ?? new Set();
-      listeners.add(listener);
-      capabilityRunListeners.set(runId, listeners);
-      return () => {
-        listeners.delete(listener);
-        if (listeners.size === 0) capabilityRunListeners.delete(runId);
-      };
-    },
+    ...capabilityRuns,
     async getContext(thebeSessionId: string): Promise<ThebeSessionContext> {
       const opened = await openSession(thebeSessionId);
       return opened.session.getContextUsage();
@@ -1515,7 +1117,7 @@ export function createControlApi(
       thebeSessionId: string,
       command: string,
       onChunk?: (chunk: string) => void,
-      options?: { excludeFromContext?: boolean }
+      options?: { excludeFromContext?: boolean; signal?: AbortSignal }
     ): Promise<{ exitCode?: number; cancelled: boolean; output: string }> {
       const opened = await openSession(thebeSessionId);
       if (!opened.session.executeBash) {
@@ -1649,21 +1251,6 @@ function asTicketToolName(name: string): TicketToolName | undefined {
   return (TICKET_TOOL_NAMES as readonly string[]).includes(name)
     ? (name as TicketToolName)
     : undefined;
-}
-
-function resourceRef(
-  resource: Record<string, unknown> | undefined
-): { kind: string; id: string } | undefined {
-  if (
-    !resource ||
-    typeof resource.kind !== "string" ||
-    typeof resource.id !== "string" ||
-    !resource.kind.trim() ||
-    !resource.id.trim()
-  ) {
-    return undefined;
-  }
-  return { kind: resource.kind, id: resource.id };
 }
 
 /** A stand-in capability so per-operation ids share the one direct-invoke path. */

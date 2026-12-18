@@ -39,6 +39,7 @@ const {
   workspacePath,
   quiesce,
   disposeSandboxVms,
+  allowedHosts,
   oauth,
 } = await bootstrapThebe({
   fromDir: here,
@@ -58,7 +59,7 @@ if (isolation.sandbox.reason) {
   console.warn(`SECURITY: ${isolation.sandbox.reason}`);
 }
 
-const main = withAdminWeb(app, join(here, "web"), listen.allowedHosts);
+const main = withAdminWeb(app, join(here, "web"), allowedHosts);
 const { server, url, bind } = await listenThebeHttp(main, {
   host: listen.host,
   port: listen.port,
@@ -74,7 +75,7 @@ console.log(`THEBE_DOCS ${url}/docs`);
 console.log(`THEBE_WEB ${url}/web/`);
 const web = listen.webPort
   ? await listenThebeHttp(
-      withWebFrontDoor(app, join(here, "web"), listen.allowedHosts),
+      withWebFrontDoor(app, join(here, "web"), allowedHosts),
       { host: listen.host, port: listen.webPort }
     )
   : undefined;
@@ -115,10 +116,11 @@ const shutdown = (signal: string) => {
   console.error(`received ${signal}; draining`);
   const force = setTimeout(() => process.exit(1), 8_000);
   force.unref?.();
-  void drainThebeHttpServer(server, () => quiesce())
+  void drainThebeHttpServer(server, () => quiesce(), [
+    web?.server,
+    gateway?.server,
+  ])
     .catch(() => {})
-    .finally(() => web?.server.close())
-    .finally(() => gateway?.server.close())
     .finally(async () => {
       // Requests have drained. Close the OS-sandbox proxies so they do not
       // outlive Core.
@@ -137,12 +139,13 @@ restartCallback = async () => {
   const force = setTimeout(() => process.exit(1), 8_000);
   force.unref?.();
   try {
-    await drainThebeHttpServer(server, () => quiesce());
+    await drainThebeHttpServer(server, () => quiesce(), [
+      web?.server,
+      gateway?.server,
+    ]);
   } catch {
     // ignore drain error on restart
   }
-  web?.server.close();
-  gateway?.server.close();
   await disposeSandboxVms().catch(() => {});
   clearTimeout(force);
   if (restartMode === "respawn") {

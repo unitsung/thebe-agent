@@ -639,7 +639,7 @@ export function normalizeThresholds(value: unknown): number[] {
   if (!Array.isArray(value)) {
     throw httpError(
       400,
-      "thresholds must be an array of numbers strictly between 0 and 1",
+      "thresholds must be an array of numbers greater than 0 and at most 1",
       "invalid_body"
     );
   }
@@ -653,7 +653,7 @@ export function normalizeThresholds(value: unknown): number[] {
     ) {
       throw httpError(
         400,
-        "threshold items must be numbers strictly between 0 and 1",
+        "threshold items must be numbers greater than 0 and at most 1",
         "invalid_body"
       );
     }

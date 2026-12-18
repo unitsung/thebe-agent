@@ -9,7 +9,12 @@ import {
   type ThebeHttpContext,
 } from "../context.ts";
 import { json, readJson } from "../http-helpers.ts";
-import { agentError, invalidBody, notFound } from "../parsing/parsing.ts";
+import {
+  agentError,
+  decodeSegment,
+  invalidBody,
+  notFound,
+} from "../parsing/parsing.ts";
 import { PRODUCT_HTTP_PATH, PRODUCT_HTTP_SEGMENT } from "../http-helpers.ts";
 
 export async function handleMcpProductRoutes(
@@ -90,7 +95,9 @@ export async function handleMcpProductRoutes(
     ) {
       const blocked = quiescedWrite(context);
       if (blocked) return blocked;
-      const name = decodeURIComponent(parts[4] ?? "");
+      const decodedName = decodeSegment(parts[4], "MCP server name");
+      if (!decodedName.ok) return decodedName.response;
+      const name = decodedName.value;
       if (!name) return undefined;
       const body = await readJson(request);
       if (typeof body.enabled !== "boolean") {
@@ -107,7 +114,9 @@ export async function handleMcpProductRoutes(
     ) {
       const blocked = quiescedWrite(context);
       if (blocked) return blocked;
-      const name = decodeURIComponent(parts[4] ?? "");
+      const decodedName = decodeSegment(parts[4], "MCP server name");
+      if (!decodedName.ok) return decodedName.response;
+      const name = decodedName.value;
       if (!name) return undefined;
       if (!(await agent.removeMcpServer(name)))
         return notFound("MCP server not found");

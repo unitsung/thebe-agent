@@ -8,6 +8,8 @@
  * through curl, and `host-security.ts` supplies the policy.
  */
 
+import { normalizeDockerMountSource } from "./docker-command-guard.ts";
+
 export interface DockerApiValidationResult {
   allowed: boolean;
   statusCode?: number;
@@ -37,7 +39,9 @@ export function validateDockerApiRequest(
     blockVolumePrune: true,
   }
 ): DockerApiValidationResult {
-  const normPath = pathname.replace(/^\/v[0-9.]+/, "");
+  const basePath = pathname.split("?")[0] ?? pathname;
+  const normPath =
+    basePath.replace(/^\/v[0-9.]+/, "").replace(/\/+$/, "") || "/";
 
   // 1. Container creation security checks
   if (method === "POST" && normPath === "/containers/create") {
@@ -56,12 +60,26 @@ export function validateDockerApiRequest(
         };
       }
 
-      // Volume / bind mounts check
+      // Volume / bind mounts check (both HostConfig.Binds and HostConfig.Mounts)
       const binds = Array.isArray(hostConfig.Binds)
-        ? hostConfig.Binds.map(String)
+        ? hostConfig.Binds.map((bind) => ({
+            label: `HostConfig.Binds: ${String(bind)}`,
+            source: String(bind).split(":")[0]?.trim() ?? "",
+          }))
         : [];
-      for (const bind of binds) {
-        const hostSource = bind.split(":")[0]?.trim();
+      const mounts = Array.isArray(hostConfig.Mounts)
+        ? hostConfig.Mounts.flatMap((entry) => {
+            if (!entry || typeof entry !== "object") return [];
+            const source = (entry as { Source?: unknown }).Source;
+            if (typeof source !== "string") return [];
+            const trimmed = source.trim();
+            return [
+              { label: `HostConfig.Mounts: ${trimmed}`, source: trimmed },
+            ];
+          })
+        : [];
+      for (const { label, source } of [...binds, ...mounts]) {
+        const hostSource = normalizeDockerMountSource(source);
         if (
           policy.blockHostRootMounts &&
           (hostSource === "/" || hostSource === "/root")
@@ -70,7 +88,7 @@ export function validateDockerApiRequest(
             allowed: false,
             statusCode: 403,
             reason: `Forbidden by Thebe Docker Guard: Direct host root (${hostSource}) bind mount is blocked`,
-            violation: `HostConfig.Binds: ${bind}`,
+            violation: label,
           };
         }
         if (
@@ -83,7 +101,7 @@ export function validateDockerApiRequest(
             statusCode: 403,
             reason:
               "Forbidden by Thebe Docker Guard: Mounting docker.sock inside container is blocked",
-            violation: `HostConfig.Binds: ${bind}`,
+            violation: label,
           };
         }
       }

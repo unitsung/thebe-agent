@@ -74,6 +74,7 @@ export type GoalApiOptions = {
   revalidateMandate?: (goalId: string) => Promise<MandateRevalidation>;
   ticketInputs?: (goalId: string) => Promise<GoalCheckpointInput[]>;
   onSourceFollowUp?: Parameters<typeof executeGoal>[1]["onSourceFollowUp"];
+  onGoalPersisted?: (run: GoalRun) => Promise<void> | void;
   onNeedsPerson?: (notice: GoalNeedsPersonNotice) => Promise<void> | void;
   onCompleted?: (notice: GoalCompletedNotice) => Promise<void> | void;
 };
@@ -310,14 +311,15 @@ export function createGoalApi(
     events: StoredGoalEvent[] = []
   ): Promise<void> {
     try {
-      const meta = await ctx.lookup(thebeSessionId);
-      await ctx.persist(
+      await ctx.updateMeta(thebeSessionId, (meta) =>
         ctx.touchMeta({
           ...meta,
           goalRun: run,
           goalEvents: run ? events.slice(-MAX_GOAL_EVENTS) : undefined,
         })
       );
+      if (run)
+        void Promise.resolve(options.onGoalPersisted?.(run)).catch(() => {});
     } catch {
       // A persistence failure must not turn a completed Goal into a failure.
     }
@@ -382,6 +384,7 @@ export function createGoalApi(
       run.ticketInputSeq = persisted.ticketInputSeq;
     }
     run.iteration = persisted.iteration;
+    const pausedRecovery = interrupted && !persisted.stopRequested;
     if (persisted.stopRequested && interrupted) {
       // The person ended this run before the previous process could finish the stop. Finishing it
       // now is the only faithful recovery; resuming would undo their decision. A stop that raced
@@ -393,6 +396,10 @@ export function createGoalApi(
       run.summary = persisted.summary ?? "Goal stopped before Core restarted.";
     } else {
       run.status = interrupted ? "paused" : persisted.status;
+      run.finishedAt = persisted.finishedAt;
+      run.summary = interrupted
+        ? `Goal paused after ${run.iteration} checkpoint(s); resume it to continue.`
+        : persisted.summary;
     }
     run.createdAt = persisted.createdAt;
     run.updatedAt =
@@ -417,18 +424,14 @@ export function createGoalApi(
           remainingTasks: persisted.lastReview.remainingTasks?.slice(),
         }
       : undefined;
-    run.finishedAt = persisted.finishedAt;
     run.events = restoreEvents(persistedEvents, persisted.thebeSessionId);
-    run.summary = interrupted
-      ? `Goal paused after ${run.iteration} checkpoint(s); resume it to continue.`
-      : persisted.summary;
     run.finalReport = persisted.finalReport;
     run.artifactId = persisted.artifactId;
-    run.error = interrupted
+    run.error = pausedRecovery
       ? "The previous Goal process ended before its active checkpoint completed."
       : persisted.error;
     if (persisted.watchdog) run.watchdog = { ...persisted.watchdog };
-    if (interrupted) {
+    if (pausedRecovery) {
       const recoveredAt = ctx.now().toISOString();
       run.updatedAt = recoveredAt;
       run.events.push({
@@ -442,7 +445,7 @@ export function createGoalApi(
       });
     }
     runs.set(run.thebeSessionId, run);
-    if (interrupted && persisted.executor !== "ticket") {
+    if (pausedRecovery && persisted.executor !== "ticket") {
       // A Ticket Goal's interrupted state belongs to startup recovery: persisting the pause here
       // would race that pass and make it skip a run that should resume. Recovery, a person's
       // action, or a later restart records the real transition.

@@ -5,10 +5,10 @@ Last reviewed: 2026-11-25.
 Thebe has two runtime paths and two deployment shapes. They do not provide the
 same sandbox.
 
-| Runtime | Host | Release container |
-| --- | --- | --- |
-| DSH (default) | DSH-owned `workspace-write` file sandbox; approvals forwarded to Core | No nested host sandbox; the container is the boundary; approvals remain `ask` |
-| Pi compatibility | `@anthropic-ai/sandbox-runtime` with Seatbelt on macOS and bubblewrap on Linux | No nested host sandbox; the container is the boundary |
+| Runtime      | Host                                                                           | Release container                                                             |
+| ------------ | ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- |
+| DSH (opt-in) | DSH-owned `workspace-write` file sandbox; approvals forwarded to Core          | No nested host sandbox; the container is the boundary; approvals remain `ask` |
+| Pi (default) | `@anthropic-ai/sandbox-runtime` with Seatbelt on macOS and bubblewrap on Linux | No nested host sandbox; the container is the boundary                         |
 
 ## Implemented
 

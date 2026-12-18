@@ -1,7 +1,7 @@
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { ContainerInfoProvider } from "../../agent/capabilities/containers.ts";
 import { createThebeApp } from "../../app/create.ts";
 import { createFakeRuntime } from "../../testing/runtime/index.ts";
@@ -1342,5 +1342,31 @@ describe("GET /v1/metrics/summary", () => {
       })
     );
     expect(wrong.status).toBe(405);
+  });
+
+  it("blocks POST /v1/activity/:id/deny with 503 while quiesced", async () => {
+    const fake = createFakeRuntime();
+    fake.queueTurns([
+      { kind: "tools", calls: [{ name: "bash", args: { command: "ls" } }] },
+      { kind: "text", text: "after" },
+    ]);
+    const app = createThebeApp({ runtime: fake.runtime, provider: provider() });
+    const session = await app.agent.createSession();
+    const run = app.agent.prompt("run", {
+      thebeSessionId: session.thebeSessionId,
+    });
+    run.catch(() => {});
+    await vi.waitFor(() => {
+      expect(app.agent.pendingPermissionIds().length).toBe(1);
+    });
+    const permissionId = app.agent.pendingPermissionIds()[0]!;
+    await app.agent.quiesce();
+    const denied = await app.handler.handle(
+      new Request(`http://127.0.0.1:8787/v1/activity/${permissionId}/deny`, {
+        method: "POST",
+      })
+    );
+    expect(denied.status).toBe(503);
+    expect(app.agent.pendingPermissionIds()).toHaveLength(1);
   });
 });

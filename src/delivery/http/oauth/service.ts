@@ -101,6 +101,20 @@ export async function createThebeOAuth(options: {
       now,
     })
   );
+  provider.use(async (ctx, next) => {
+    await next();
+    if (
+      PROVIDER_PATHS.has(ctx.path) &&
+      ctx.body &&
+      typeof ctx.body === "object" &&
+      !Array.isArray(ctx.body)
+    ) {
+      ctx.body = {
+        ...ctx.body,
+        scopes_supported: [...OAUTH_SUPPORTED_SCOPES],
+      };
+    }
+  });
   const callback = provider.callback();
   const tokenLimiter = createRateLimiter({
     limit: 120,
@@ -446,7 +460,7 @@ function providerConfiguration(options: {
     },
     discovery: {
       resource_indicators_supported: true,
-      scopes_supported: providerScopes,
+      scopes_supported: [...OAUTH_SUPPORTED_SCOPES],
     },
     renderError(ctx, _out, error) {
       const status =
@@ -595,6 +609,23 @@ async function handleInteractionRequest(
 
   const selected = selectedScopes(form, requestedScopes);
   const needsLogin = interactionNeedsLogin(details);
+  if (!selected.some((scope) => scope.startsWith("mcp:"))) {
+    setCsrfCookie(res, uid, csrf, options.config.issuer);
+    sendHtml(
+      res,
+      400,
+      renderAuthorizationPage({
+        uid,
+        csrf,
+        clientName,
+        scopes: requestedScopes,
+        selectedScopes: selected,
+        requireCode: needsLogin,
+        error: "Select at least one MCP permission.",
+      })
+    );
+    return;
+  }
   if (needsLogin && !options.pairing.consume(form.get("code") ?? "")) {
     setCsrfCookie(res, uid, csrf, options.config.issuer);
     sendHtml(
@@ -608,23 +639,6 @@ async function handleInteractionRequest(
         selectedScopes: selected,
         requireCode: true,
         error: "The pairing code is invalid or has expired.",
-      })
-    );
-    return;
-  }
-  if (!selected.some((scope) => scope.startsWith("mcp:"))) {
-    setCsrfCookie(res, uid, csrf, options.config.issuer);
-    sendHtml(
-      res,
-      400,
-      renderAuthorizationPage({
-        uid,
-        csrf,
-        clientName,
-        scopes: requestedScopes,
-        selectedScopes: selected,
-        requireCode: false,
-        error: "Select at least one MCP permission.",
       })
     );
     return;

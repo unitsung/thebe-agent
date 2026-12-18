@@ -19,14 +19,14 @@ Notification channel credentials live in:
 ~/.thebe/notification-config.json
 ```
 
-When `THEBE_RUNTIME=pi`, files managed by the Pi compatibility adapter
+When `THEBE_RUNTIME=pi`, files managed by the Pi adapter
 (`models.json`, `auth.json`, and so on) live in:
 
 ```text
 ~/.thebe/agent/
 ```
 
-The default DSH runtime gives every Core Session its own DSH home under:
+The experimental DSH runtime gives every Core Session its own DSH home under:
 
 ```text
 ~/.thebe/agent/dsh-sessions/auth.json
@@ -44,14 +44,14 @@ Override the defaults with environment variables:
 ```bash
 export THEBE_CONFIG_DIR=/path/to/thebe-config
 export THEBE_AGENT_DIR=/path/to/pi-agent
-export THEBE_RUNTIME=dsh
-export DEEPSEEK_API_KEY=...
+export THEBE_RUNTIME=pi
+export OPENAI_API_KEY=...
 export THEBE_AGENT_STORE_DIR=/path/to/thebe-session-metadata
 export THEBE_WORKSPACE_DIR=/path/to/project
 export THEBE_OUTPUT_DIR=/path/to/project/.thebe/outputs
 ```
 
-- `THEBE_RUNTIME`: `dsh` by default, backed by the official DeepSeek Harness SDK profile. Set `pi` to use the embedded Pi compatibility runtime. Any other value fails startup. The `runtime` field in `~/.thebe/config.json` persists the same choice; the environment variable wins, and `dsh` applies when neither is set. A client can switch the runtime in place and persist the choice without a Core restart. When `THEBE_RUNTIME` pins the runtime, unset or change it in the environment and restart instead.
+- `THEBE_RUNTIME`: `pi` by default. Explicitly select `dsh` to try experimental DeepSeek Harness. Any other value fails startup. The `runtime` field in `~/.thebe/config.json` persists the same choice; the environment variable wins, and `pi` applies when neither is set. A client can switch the runtime in place and persist the choice without a Core restart. When `THEBE_RUNTIME` pins the runtime, unset or change it in the environment and restart instead.
 - `DEEPSEEK_API_KEY`: API key used by the default `deepseek-official` DSH provider.
 - `THEBE_DSH_PROVIDER` / `THEBE_DSH_MODEL`: DSH provider and initial model. Defaults are `deepseek-official` and `deepseek-flash`.
 - `THEBE_DSH_MODELS`: optional comma-separated model ids exposed by the DSH runtime. The first is the default when `THEBE_DSH_MODEL` is unset.
@@ -62,7 +62,7 @@ export THEBE_OUTPUT_DIR=/path/to/project/.thebe/outputs
 - `THEBE_AGENT_STORE_DIR`: session, goal, and subagent metadata. Pi transcripts are not stored here.
 - `THEBE_WORKSPACE_DIR`: the workspace for file tools and the TUI when `workspacePath` is not set in the config file. If neither is set, Core refuses to start; it never falls back to the process working directory.
 - `THEBE_OUTPUT_DIR`: the default directory for generated documents the user explicitly asks to save. `outputDirectory` in the config file takes precedence.
-- `THEBE_SESSION_DIR`: where the Pi compatibility runtime keeps session transcripts. Defaults to `~/.thebe/sessions`. The container image keeps it under `HOME` (`/data/home`), so it survives with the `/data` volume.
+- `THEBE_SESSION_DIR`: where the Pi runtime keeps session transcripts. Defaults to `~/.thebe/sessions`. The container image keeps it under `HOME` (`/data/home`), so it survives with the `/data` volume.
 - `THEBE_MCP_WRITES`: whether an agent connected over `/mcp` may call write tools: `container_restart`, the Navidrome playlist writes, a provider MCP server's write tools, and the preview-and-confirm calls of a configured service API. **On by default.** Set `off` (or `deny`/`false`/`0`/`no`) to make `/mcp` read-only; a client cannot change this for itself. Set `approval` (or `ask`/`review`) to require a person to decide each external write. The call returns `pending_approval` without a side effect; an operator with a full-access token lists it at `GET /v1/mcp-approvals` and allows or denies it at `POST /v1/mcp-approvals/{id}/resolve`. Tokens scoped to `/mcp` cannot access the approval API. Before an allow, Core rechecks that writes remain enabled and the requesting credential and grants are still valid, then dispatches once. Requests expire after ten minutes by default; `THEBE_MCP_APPROVAL_TTL_MS` changes the timeout. A write interrupted by a Core restart is marked `unknown` and must be checked at the external service. Ticket tools and service API previews are not held; the executing `service_confirm` is. Service API preview tokens still expire after five minutes or a Core restart. After expiry, preview and submit the write again. In the default mode, the calling agent and its client decide whether to ask. Each tool carries `readOnlyHint` and `destructiveHint`, and asking the user is up to the calling agent and its client. A provider MCP server's tool counts as a write unless its permission is `read`, which Core takes from the `readTools` you list for that server in `.thebe/mcp.json` or from a server-level `permission: "read"` — not from the server's own `readOnlyHint`. A restart leaves a normal receipt whose approval source is `mcp_client`, and every write is written to the audit log.
 - `THEBE_AUDIT_PATH`: the append-only audit log (JSON lines: method, parameter hash, result, duration; no arguments or output). Defaults to `audit.jsonl` in the agent store directory. `GET /v1/audit` reads it back.
 - `THEBE_TOOL_RESULT_COMPACTION` (optional, off by default): set `on` to shorten, before each model call, tool results the model has already answered from (to about 3000 characters in the same turn, about 1200 from earlier turns; images from earlier turns are dropped). Results that arrived after the model's last message stay whole and the session record is unchanged. It lowers input size but rewrites text the provider has already seen, which forfeits prompt-cache hits from that point, so enable it only when input size matters more than cache reuse.
@@ -138,7 +138,7 @@ file contents.
 
 ## Event sources and Eval
 
-- `THEBE_SOURCES` is a comma-separated list of Sources Core watches in the background. It is unset by default, so Core starts no Source timer and reads nothing. `THEBE_SOURCE_INTERVAL_MS` sets the poll interval (default 30000, at least 1000).
+- Enable built-in Sources in `config.json` under `sources.containerHealth` and `sources.downloadCompleted`, and set the polling interval in milliseconds under `sources.intervalMs`. A non-empty comma-separated `THEBE_SOURCES` list overrides the two switches. `THEBE_SOURCE_INTERVAL_MS` overrides the interval. Restart Core after changing these settings and check `GET /v1/settings/sources` for the effective values.
 - `container-health` records `container.went_down`, `container.recovered`, `container.appeared`, `container.removed`, and `container.state_changed` on `resource:container:<name>`. A running container moving from any other health state to `unhealthy` records `container.unhealthy`; moving from `unhealthy` back to `healthy` records `container.recovered`. Health comes from the Docker or Arcane `Health` field when available, with Docker status text as the fallback for older engines.
 - `download-completed` requires a configured download provider. It records `download.completed` when a download moves from any non-completed phase into `completed`, on `resource:download:<engine>:<hash>`. If any engine in a multi-engine listing is unreachable, the read fails without advancing the cursor.
 - Both Sources establish a baseline on the first read, persist their cursor, and do not replay after a restart. The first read after upgrading a cursor written before health tracking seeds the health baseline without announcing an already-unhealthy container. When Sources are enabled, `GET /v1/health` includes `sources`; each entry has `state` (`starting`, `healthy`, or `failing`), `consecutiveFailures`, and the latest error. A successful read clears the failure count. A requested `download-completed` Source with no download provider stays visible as `failing`.
@@ -278,12 +278,12 @@ export THEBE_IMESSAGE_PASSWORD=...
 
 ## Model providers and sign-in
 
-The default DSH runtime exposes the `deepseek-official` provider. Set
+The experimental DSH runtime exposes the `deepseek-official` provider. Set
 `DEEPSEEK_API_KEY` in the service environment or write the key through the
 runtime auth API. DSH itself is a developer preview; the current Core adapter
 does not expose DSH account OAuth through `/v1/provider`.
 
-With `THEBE_RUNTIME=pi`, model providers are managed by the Pi compatibility
+With `THEBE_RUNTIME=pi`, model providers are managed by the Pi
 adapter. List and configure them from the TUI settings or through
 `GET /v1/provider`; credentials are kept in the agent directory, never in
 `config.json`. `POST /v1/provider/{id}/test` checks a provider with a real probe.
@@ -603,11 +603,21 @@ OpenList MCP server enabled with `THEBE_OPENLIST_MCP=on` still reads
 `THEBE_ARIA2_URL` (and `THEBE_ARIA2_SECRET`, aria2's `rpc-secret`, when it has one) adds aria2 as a second
 download engine behind the same `download_*` tools. `download_add` sends magnets and `.torrent` links to
 qBittorrent and every other link to aria2 unless `engine` names one; `download_list` merges both and names an
-engine that did not answer in `unreachable`. Every download carries `engine`, `id`, `phase` (`queued`,
+engine that did not answer in `unreachable`. Every download carries `engine`, `phase` (`queued`,
 `downloading`, `paused`, `error`, `completed`), `badges` and `capabilities`, the same vocabulary clients
 use (`contracts/download-states.json`). aria2's RPC cannot delete files: an unfinished
 aria2 download offers `remove_with_files` because removing it makes the owner's own `on-download-stop` script
 clean up; a finished one cannot have its files deleted through aria2 and offers only `remove`.
+
+For [container and download inspections](CORE-PRODUCT-HTTP.md#read-only-inspections), use
+`view: "summary"` on `container_list` or `download_list`. Use `view: "full"` for all matching rows.
+Follow `page.nextOffset` and check `coverage.flags` before drawing conclusions about empty results.
+
+In a Core conversation, `download_list` gives each task a unique `ref`. Pass it unchanged to
+`download_status` in the same conversation. The reference expires after five minutes, a Core restart
+or a connection change. On `download_ref_invalid`, call `download_list` again. If the engine's
+settings changed, restart Core to load the new connection. The direct `/v1/downloads` API and
+acquisition jobs continue to use the engine's native IDs.
 
 An acquisition job can start from a torrent or from a network-drive transfer:
 `pipeline_acquire` with `kind: "cloud_transfer"` and a `transferSource` fetches
@@ -618,8 +628,20 @@ so an import finishes while the phone is asleep. A job restored after a Core
 restart is not auto-resumed — call `pipeline_advance` to continue it — and a
 failed job is never retried automatically.
 
-- `download_pause` and `download_resume` take `hashes` (1 to 20 download ids: torrent info-hashes, or aria2 ids when aria2 is configured; there is no "pause all"), keep the task and files, and need approval. qBittorrent 5 uses `stop`/`start` and 4.x uses `pause`/`resume`; Core detects the version. Unknown hashes are rejected rather than silently ignored. If the downloader lacks the operation, the tool does not appear.
-- `download_delete` also takes `hashes` (1 to 20), is irreversible, and needs approval. `deleteFiles` must be explicitly `true` or `false`: `false` removes only the task, `true` also deletes files on disk. A missing or non-boolean value is rejected; nothing is deleted by default.
+Pass one `ref` or an array of 1–20 `refs` to `download_pause`, `download_resume` or
+`download_delete`. Core checks current capabilities before approval and dispatch. Even a
+full-access conversation requires a fresh confirmation. Pause and resume preserve files.
+Core detects the qBittorrent version and uses `stop`/`start` for version 5 or `pause`/`resume` for 4.x.
+Deletion requires an explicit boolean `deleteFiles`. Use `false` for queue removal alone.
+Core rejects that choice for unfinished aria2 tasks because a stop hook can delete files.
+Use `true` only for irreversible deletion on a task with `remove_with_files`. Core can verify removal
+from the queue. Check disk separately for file deletion.
+
+An optional `idempotencyKey` identifies one request in this conversation. Without one, Core
+uses the action, references and deletion flag. While the references are valid, duplicate
+requests return the original receipt. A status of `verified` means an independent read
+confirmed the change. For `unverified` or `unknown` (including timeout or a lost response),
+check `download_list` or `download_status` first. Core never automatically retries a write.
 
 qBittorrent also supplies native download tasks to the Activity feed and, for
 completed tasks, bounded `task_output` Artifacts (Web API v4 and v5).
@@ -767,11 +789,11 @@ both runtimes are `mcp__<server>__<tool>`.
 }
 ```
 
-- `exposure`: `codemode` (default; tools can only be called from `codemode` scripts and take no space in the model's tool list), `deferred` (declared after `tool_search` loads them), `direct`, or `hidden`.
+- Pi sessions support `exposure` values of `codemode` (default), `deferred` (loaded via `tool_search`), `direct` and `hidden`. DSH skips `hidden` servers and bridges the remaining tools into the session. The separate `dsh-ptc` plugin enables `run_code` on DSH and is off by default.
 - URL servers accept a `headers` map (string values) sent on every request, so a provider's own MCP that needs a token — for example `"headers": { "X-Api-Key": "..." }` or a service-specific header such as `{"sqmusic":"<JWT>"}` — is attached without Core growing a vendor adapter. Prefer this over hard-coding the service: point Core at the provider's MCP and it gets those tools instead. `headers` are stored in `.thebe/mcp.json` (mode `600`), never logged, and never sent anywhere but the configured URL.
 - `permission`: servers other than `read` need approval on every call. If omitted, only the tools named in `readTools` run as reads and every other tool asks first. The server's own `readOnlyHint` is not the operator's confirmation: a compromised server could claim it on a write.
 - `readTools` (optional list of tool names as the server declares them): tools you confirm only read. A listed tool no longer asks per call, and over `/mcp` it is not held as a write by `THEBE_MCP_WRITES` or a token's `mcp:write`. A server-level `permission: "read"` covers all of its tools.
-- Scripts run in Pi's QuickJS sandbox and reach the outside only through tools. Every MCP call from a script still goes through policy, approval, audit, and redaction. The `models` global in `codemode` is disabled.
+- Pi enables `nas-codemode` by default in sessions with tool discovery. Core loads the QuickJS extension with `models: true`. Each MCP call from a script still goes through policy, approval, audit and redaction. Include any model calls made by scripts when measuring usage.
 - stdio servers inherit only basic variables such as `HOME` and `PATH`, plus their own `env`, never Core's environment.
 - Newly added servers are disabled. Enable, disable, or delete them with `/v1/extensions/mcp/servers`; sessions pick up the change on the next reload.
 - From the terminal: `thebe mcp add <name> --url <url> --header K=V` (repeat `--header`, `--env`, `--arg`), then `thebe mcp enable <name>`; `thebe mcp list` and `thebe mcp tools` show the inventory, and `thebe mcp remove <name>` deletes a server Thebe wrote.
@@ -850,8 +872,8 @@ Model tools and the Core process are different boundaries. Sandbox ownership
 depends on `THEBE_RUNTIME`.
 
 - **Container deployment** (the release shape): `/.dockerenv` or `/run/.containerenv` means no sandbox is started. Leave `THEBE_SANDBOX` unset. Do not nest bubblewrap or a VM inside the container.
-- **Pi compatibility host install**: `THEBE_RUNTIME=pi` uses pinned `@anthropic-ai/sandbox-runtime` (Seatbelt on macOS, bubblewrap on Linux). The TUI settings menu and a graphical client's Agent settings can turn it off, and both ask first; the command guard stays on. That is not bypass. `THEBE_SANDBOX=off` and a container force it off. Full access (`bypassPermissions`, confirmed in the TUI or a graphical client) also lifts the sandbox.
-- **Default DSH host install**: DeepSeek Harness owns its file sandbox, normally `workspace-write`, and Core forwards its approval requests to the Core permission handler. DSH's sandbox vocabulary covers file effects only. The Core host network allowlist and Seatbelt/bubblewrap wrapper apply to the Pi runtime, not to DSH's native tools. Treat DSH-host network enforcement as an open boundary until a DSH network provider is installed.
+- **Pi host install**: `THEBE_RUNTIME=pi` uses pinned `@anthropic-ai/sandbox-runtime` (Seatbelt on macOS, bubblewrap on Linux). The TUI settings menu and a graphical client's Agent settings can turn it off, and both ask first; the command guard stays on. That is not bypass. `THEBE_SANDBOX=off` and a container force it off. Full access (`bypassPermissions`, confirmed in the TUI or a graphical client) also lifts the sandbox.
+- **Experimental DSH host install**: DeepSeek Harness owns its file sandbox, normally `workspace-write`, and Core forwards its approval requests to the Core permission handler. DSH's sandbox vocabulary covers file effects only. The Core host network allowlist and Seatbelt/bubblewrap wrapper apply to the Pi runtime, not to DSH's native tools. Treat DSH-host network enforcement as an open boundary until a DSH network provider is installed.
 - DSH approval requests expose the tool name but not its arguments. Core can require the person's decision, but its argument-level `CommandRisk` rules cannot inspect a DSH-native shell command. Use the DSH sandbox and keep the session in `manual`; argument-bearing approvals are a tracked SDK parity gap.
 - **Container**: DSH runs without a nested host sandbox. The container mounts and Docker hardening are the process boundary, while DSH approval remains `ask`.
 
