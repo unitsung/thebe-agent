@@ -279,7 +279,8 @@ export function createWritePlans(options: Options) {
           provider,
           refs,
           op,
-          step.fingerprint
+          step.fingerprint,
+          { expired: () => plan.expiresAt <= now().getTime() }
         );
         const target = "targets" in result ? result.targets[0] : undefined;
         step.status = result.verified

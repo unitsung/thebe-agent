@@ -3,6 +3,7 @@ import {
   ARIA2_INSPECTION_WINDOW,
   type DownloadItem,
   type DownloadProvider,
+  type DownloadWriteGuard,
 } from "../../agent/capabilities/pipeline.ts";
 import { DIRECT_ENGINE, DIRECT_ID } from "./download-engines.ts";
 import { describeDirect } from "./download-phase.ts";
@@ -20,6 +21,7 @@ const KEYS = [
   "bittorrent",
 ];
 const STOPPED = new Set(["complete", "error", "removed"]);
+const KNOWN = new Set([...STOPPED, "active", "paused", "waiting"]);
 
 type Row = Record<string, unknown>;
 
@@ -106,7 +108,10 @@ export class Aria2DownloadProvider implements DownloadProvider {
   }
 
   /** aria2 reports an unknown gid as an error, so check first rather than report a false success. */
-  private async knownGids(ids: string[]): Promise<Map<string, string>> {
+  private async knownGids(
+    ids: string[],
+    guard?: DownloadWriteGuard
+  ): Promise<Map<string, string>> {
     const unique = [...new Set(ids.map((id) => id.trim().toLowerCase()))];
     if (unique.length === 0 || unique.length > 20)
       throw new ProviderError("UNKNOWN", "Provide between 1 and 20 aria2 ids");
@@ -114,12 +119,14 @@ export class Aria2DownloadProvider implements DownloadProvider {
       throw new ProviderError("UNKNOWN", "Invalid aria2 id");
     const statuses = new Map<string, string>();
     for (const gid of unique) {
-      const row = await this.status(gid, ["gid", "status"]);
+      guard?.();
+      const row = await this.status(gid, guard ? KEYS : ["gid", "status"]);
       if (!row)
         throw new ProviderError(
           "UNKNOWN",
           `Unknown download: ${gid.slice(0, 8)}`
         );
+      guard?.([toItem(row)!]);
       statuses.set(gid, String(row.status));
     }
     return statuses;
@@ -133,7 +140,8 @@ export class Aria2DownloadProvider implements DownloadProvider {
       if (
         typeof row?.gid !== "string" ||
         row.gid.toLowerCase() !== gid ||
-        typeof row.status !== "string"
+        typeof row.status !== "string" ||
+        !KNOWN.has(row.status)
       )
         throw new ProviderError(
           "UNKNOWN",
@@ -152,14 +160,31 @@ export class Aria2DownloadProvider implements DownloadProvider {
     }
   }
 
-  async pause(ids: string[]): Promise<void> {
-    for (const gid of await this.knownGids(ids).then((map) => map.keys()))
-      await this.rpc("aria2.pause", [gid]);
+  private async control(
+    ids: string[],
+    method: string,
+    guard?: DownloadWriteGuard
+  ) {
+    const known = await this.knownGids(ids, guard);
+    for (const gid of known.keys()) {
+      if (guard && known.size > 1) await this.checkTarget(gid, guard);
+      guard?.();
+      await this.rpc(method, [gid]);
+    }
   }
 
-  async resume(ids: string[]): Promise<void> {
-    for (const gid of await this.knownGids(ids).then((map) => map.keys()))
-      await this.rpc("aria2.unpause", [gid]);
+  private async checkTarget(gid: string, guard: DownloadWriteGuard) {
+    const item = await this.get(gid);
+    if (!item) throw new ProviderError("UNKNOWN", "Unknown download");
+    guard([item]);
+  }
+
+  pause(ids: string[], guard?: DownloadWriteGuard): Promise<void> {
+    return this.control(ids, "aria2.pause", guard);
+  }
+
+  resume(ids: string[], guard?: DownloadWriteGuard): Promise<void> {
+    return this.control(ids, "aria2.unpause", guard);
   }
 
   /**
@@ -167,8 +192,12 @@ export class Aria2DownloadProvider implements DownloadProvider {
    * script clean its files up, so `deleteFiles` only chooses whether that is asked for: a finished task has no
    * such script run, and its files cannot be deleted through aria2 at all.
    */
-  async remove(ids: string[], deleteFiles: boolean): Promise<void> {
-    const known = await this.knownGids(ids);
+  async remove(
+    ids: string[],
+    deleteFiles: boolean,
+    guard?: DownloadWriteGuard
+  ): Promise<void> {
+    const known = await this.knownGids(ids, guard);
     if (deleteFiles) {
       const finished = [...known].filter(([, status]) => STOPPED.has(status));
       if (finished.length > 0)
@@ -178,8 +207,13 @@ export class Aria2DownloadProvider implements DownloadProvider {
         );
     }
     for (const [gid, status] of known) {
-      if (!STOPPED.has(status)) await this.rpc("aria2.forceRemove", [gid]);
+      if (guard && known.size > 1) await this.checkTarget(gid, guard);
+      if (!STOPPED.has(status) && (!guard || deleteFiles)) {
+        guard?.();
+        await this.rpc("aria2.forceRemove", [gid]);
+      }
       // A running download becomes "removed" in the stopped list; forget that record as well.
+      guard?.();
       await this.rpc("aria2.removeDownloadResult", [gid]);
     }
   }
@@ -221,14 +255,7 @@ export class Aria2DownloadProvider implements DownloadProvider {
       }
       for (const row of page) {
         const item = row && typeof row === "object" ? toItem(row) : undefined;
-        if (
-          input.inspection &&
-          (!item ||
-            !(
-              STOPPED.has(row.status) ||
-              ["active", "paused", "waiting"].includes(row.status)
-            ))
-        )
+        if (input.inspection && (!item || !KNOWN.has(row.status)))
           throw new ProviderError(
             "CONTRACT_DRIFT",
             "aria2 returned an invalid task"

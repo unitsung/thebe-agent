@@ -188,14 +188,21 @@ describe("one-shot write plans", () => {
         { status: "verified", receipt: { present: false, verified: true } },
       ],
     });
-    expect(pause.mock.calls).toEqual([[[tasks[0]!.id]], [[tasks[1]!.id]]]);
+    expect(pause.mock.calls.map(([ids]) => ids)).toEqual([
+      [tasks[0]!.id],
+      [tasks[1]!.id],
+    ]);
     expect(pause).toHaveBeenCalledBefore(remove);
     expect(
       get.mock.calls.filter(([id]) => id === tasks[0]!.id).length
     ).toBeGreaterThanOrEqual(3);
     expect((await approve()).status).toBe(409);
     expect((await submit()).text).toContain("succeeded");
-    expect(remove).toHaveBeenCalledExactlyOnceWith(["2".repeat(40)], false);
+    expect(remove).toHaveBeenCalledExactlyOnceWith(
+      ["2".repeat(40)],
+      false,
+      expect.any(Function)
+    );
   });
   it("consumes the old preview before refreshing a new selection and excludes descendants until a new confirmation", async () => {
     const { submit, list, request, pause, remove, get, tasks } = await setup();
@@ -245,7 +252,10 @@ describe("one-shot write plans", () => {
     expect((await resolve(digest)).status).toBe(409);
     expect(pause).not.toHaveBeenCalled();
     expect((await resolve(next.digest)).status).toBe(200);
-    expect(pause).toHaveBeenCalledExactlyOnceWith([tasks[2]!.id]);
+    expect(pause).toHaveBeenCalledExactlyOnceWith(
+      [tasks[2]!.id],
+      expect.any(Function)
+    );
     expect(remove).not.toHaveBeenCalled();
   });
   it.each(["expired", "denied"])(

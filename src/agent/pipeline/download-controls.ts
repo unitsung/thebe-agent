@@ -158,7 +158,7 @@ export function createDownloadControls(
         refs,
         operation,
         approved.target,
-        signal
+        { signal }
       )
         .catch((error) => {
           if (submissions.get(key)?.result === result) submissions.delete(key);

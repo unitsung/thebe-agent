@@ -6,7 +6,9 @@ import type {
   DownloadItem,
   DownloadProvider,
 } from "../agent/capabilities/pipeline.ts";
-import { createThebeApp } from "./create.ts";
+import { createThebeAgent } from "../agent/index.ts";
+import { createThebeHttpHandler } from "../delivery/http/handler.ts";
+import { createDownloadHub } from "../adapters/pipeline/download-hub.ts";
 import { QBittorrentDownloadProvider } from "../adapters/pipeline/qbittorrent-downloads.ts";
 import { Aria2DownloadProvider } from "../adapters/pipeline/aria2-downloads.ts";
 import { createFakeRuntime } from "../testing/runtime/index.ts";
@@ -32,7 +34,10 @@ afterEach(async () => {
     await rm(dir, { recursive: true, force: true });
 });
 
-async function conversation() {
+async function conversation(
+  engines?: DownloadProvider[],
+  toolWatchdogMs?: number
+) {
   const dir = await mkdtemp(join(tmpdir(), "thebe-control-"));
   dirs.push(dir);
   const fake = createFakeRuntime();
@@ -66,8 +71,10 @@ async function conversation() {
       }
     },
   };
-  const { agent, handler } = createThebeApp({
+  if (engines) Object.assign(provider, createDownloadHub(engines));
+  const agent = createThebeAgent({
     runtime: fake.runtime,
+    toolWatchdogMs,
     provider: {
       listContainers: async () => [],
       inspectContainer: vi.fn(),
@@ -79,6 +86,7 @@ async function conversation() {
     agentStoreDir: dir,
     now: () => new Date(clock.time),
   });
+  const handler = createThebeHttpHandler({ agent, version: "test" });
   async function http(path: string, body?: unknown) {
     const response = await handler.handle(
       new Request(
@@ -139,6 +147,124 @@ async function conversation() {
 }
 
 describe("download controls in a Core conversation", () => {
+  it("stops serial writes after the watchdog interrupts the first aria2 removal", async () => {
+    const tasks = ["a", "b"].map((id) => ({
+      gid: id.repeat(16),
+      status: "active",
+    }));
+    const writes: string[] = [];
+    let release!: () => void;
+    const delayed = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const aria = new Aria2DownloadProvider({
+      baseUrl: "https://aria.example",
+      fetch: async (_, init) => {
+        const { method, params } = JSON.parse(String(init?.body));
+        if (method === "aria2.tellStatus")
+          return Response.json({
+            result: tasks.find((task) => task.gid === params[0]),
+          });
+        if (method.startsWith("aria2.tell"))
+          return Response.json({
+            result: method === "aria2.tellActive" ? tasks : [],
+          });
+        writes.push(method);
+        await delayed;
+        return Response.json({ result: "OK" });
+      },
+    });
+    const { call, rows, permission, resolve } = await conversation([aria], 150);
+    const pending = call("download_delete", {
+      refs: rows.map((row: { ref: string }) => row.ref),
+      deleteFiles: true,
+    });
+    await resolve((await permission()).id, "allow");
+    expect((await pending).text).toContain('"status":"unknown"');
+    release();
+    await new Promise((done) => setImmediate(done));
+    expect(writes).toEqual(["aria2.forceRemove"]);
+  });
+  it.each([
+    "401",
+    "403",
+    "expiry",
+    "revision",
+    "malformed",
+    "missing",
+    "drift",
+  ])("guards qBittorrent dispatch and readback on %s", async (scenario) => {
+    const hash = torrent(1).hash;
+    const writes: string[] = [];
+    let reads = 0;
+    const qb = new QBittorrentDownloadProvider({
+      baseUrl: "https://qb.example",
+      username: "u",
+      password: "p",
+      fetch: async (input) => {
+        const url = String(input);
+        if (url.endsWith("auth/login"))
+          return new Response("Ok.", {
+            headers: { "set-cookie": "SID=test;" },
+          });
+        if (url.endsWith("app/version")) return new Response("v5");
+        if (url.includes("torrents/info")) {
+          if (url.includes("hashes=") && ++reads === 3) {
+            if (scenario === "expiry") clock.time += 300_000;
+            if (scenario === "revision") connection.connectionRevision = "2";
+            if (scenario === "drift")
+              return Response.json([{ hash, state: "unknown" }]);
+          }
+          const state = !writes.length
+            ? "pausedDL"
+            : scenario === "missing"
+              ? undefined
+              : "unknown";
+          return Response.json([{ hash, state }]);
+        }
+        writes.push(url);
+        return new Response("", { status: Number(scenario) || 200 });
+      },
+    });
+    const { call, rows, permission, resolve, clock, connection } =
+      await conversation([qb]);
+    const pending = call("download_resume", { ref: rows[0].ref });
+    await resolve((await permission()).id, "allow");
+    expect(await pending).toMatchObject({ isError: true });
+    expect(writes).toHaveLength(
+      ["expiry", "revision", "drift"].includes(scenario) ? 0 : 1
+    );
+  });
+  it("never stops a finished aria2 task that became active during queue-only removal", async () => {
+    const gid = "0123456789abcdef";
+    const writes: string[] = [];
+    let reads = 0;
+    const aria = new Aria2DownloadProvider({
+      baseUrl: "https://aria.example",
+      fetch: async (_, init) => {
+        const { method } = JSON.parse(String(init?.body));
+        const row = { gid, status: "complete" };
+        if (method === "aria2.tellStatus")
+          return Response.json({
+            result: ++reads < 3 ? row : { ...row, status: "active" },
+          });
+        if (method.startsWith("aria2.tell"))
+          return Response.json({
+            result: method === "aria2.tellStopped" ? [row] : [],
+          });
+        writes.push(method);
+        return Response.json({ result: "OK" });
+      },
+    });
+    const { call, rows, permission, resolve } = await conversation([aria]);
+    const pending = call("download_delete", {
+      ref: rows[0].ref,
+      deleteFiles: false,
+    });
+    await resolve((await permission()).id, "allow");
+    expect((await pending).isError).toBe(true);
+    expect(writes).toEqual([]);
+  });
   it("previews the live target, pauses the approved same-name task and records a checked receipt", async () => {
     const { call, rows, items, writes, permission, resolve, http } =
       await conversation();

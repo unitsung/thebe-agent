@@ -3,6 +3,7 @@ import type {
   SessionDownloadReferences,
 } from "../pipeline/download-references.ts";
 import { httpError } from "../types.ts";
+import { DOWNLOAD_PHASES, DOWNLOAD_BADGES } from "../capabilities/pipeline.ts";
 
 export const diagnosticServices = [
   "portainer",
@@ -215,23 +216,12 @@ async function downloadEvidence(
     } = await refs.selected(download);
     // The main Session has no general downloader access. Supply this one read without
     // interpolating arbitrary task names, tracker responses or paths into a user turn.
-    if (
-      !["queued", "downloading", "paused", "error", "completed"].includes(phase)
-    )
-      throw new Error();
+    if (!DOWNLOAD_PHASES.includes(phase)) throw new Error();
     const status = {
       ref,
       engine,
       phase,
-      badges: badges.filter((v) =>
-        [
-          "no_progress",
-          "seeding",
-          "retrying",
-          "cancelling",
-          "cancelled",
-        ].includes(v)
-      ),
+      badges: badges.filter((v) => DOWNLOAD_BADGES.includes(v)),
       progress: Number.isFinite(progress) ? progress : undefined,
       downloadSpeedBytes: Number.isFinite(downloadSpeedBytes)
         ? downloadSpeedBytes
