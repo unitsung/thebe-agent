@@ -169,15 +169,38 @@ describe("App listing cards", () => {
     expect(list).toHaveBeenCalledTimes(1);
   });
   it("recovers the original read from the transcript and enforces session, TTL and pagination", async () => {
-    const { fake, listContainers, agent, request, expire } = setup();
+    const mkdir = vi.fn(async () => {});
+    const { fake, listContainers, agent, request, expire } = setup({
+      files: {
+        service: "openlist",
+        list: vi.fn(),
+        mkdir,
+        copy: vi.fn(),
+        move: vi.fn(),
+      },
+    });
     const id = (await agent.createSession()).thebeSessionId;
     const other = (await agent.createSession()).thebeSessionId;
-    fake.queueTurns([inspect]);
+    await agent.setSessionFullAccess(id, true);
+    fake.queueTurns([
+      {
+        kind: "tools",
+        calls: [
+          ...inspect.calls,
+          {
+            name: "files_mkdir",
+            id: "write",
+            args: { path: "/media/fixtures" },
+          },
+        ],
+      },
+    ]);
     const reply = await request(`session/${id}/prompt`, "owner", {
       text: "inspect",
     });
     const { listings } = (await reply.json()) as { listings: ListingRef[] };
     expect(listings).toMatchObject([{ sessionId: id, toolCallId: "check" }]);
+    expect(mkdir).toHaveBeenCalledTimes(1);
     const history = (await (await request(`session/${id}/message`)).json()) as {
       messages: { role: string; listings?: ListingRef[] }[];
     };
@@ -204,6 +227,7 @@ describe("App listing cards", () => {
     expect(expired.status).toBe(410);
     expect(await expired.json()).toMatchObject({ code: "listing_expired" });
     expect(listContainers).toHaveBeenCalledTimes(1);
+    expect(mkdir).toHaveBeenCalledTimes(1);
   });
   it("delivers a read-only expert's listing with the parent Main Session call", async () => {
     const { fake, request, listContainers, agent } = setup();
