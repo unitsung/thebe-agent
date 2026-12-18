@@ -1,6 +1,11 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
+import { z } from "zod";
+import {
+  recipeInput,
+  recipeSchedule,
+} from "../../agent/schedules/recipe-schema.ts";
 import { HOMELAB_CAPABILITY_CATEGORIES } from "../../agent/extensions/mcp.ts";
 import { diagnosticServices } from "../../agent/conversations/prompt-context.ts";
 import { PRODUCT_HTTP_PATH, PRODUCT_HTTP_SEGMENT } from "./http-helpers.ts";
@@ -640,37 +645,39 @@ const operations: Operation[] = [
   {
     method: "get",
     path: "/v1/schedules",
-    summary: "List durable Goal schedules",
+    summary:
+      "List Goal schedules by default or deterministic inspections with kind=recipe",
+    parameters: [queryParameter("kind", { type: "string", enum: ["recipe"] })],
     tag: "goal",
-    responseSchema: "GoalScheduleList",
+    responseSchema: "ScheduleList",
   },
   {
     method: "post",
     path: "/v1/schedules",
-    summary: "Create a durable Goal schedule",
+    summary: "Create a Goal or deterministic inspection schedule",
     tag: "goal",
     response: 201,
     requestBody: { required: true },
-    requestSchema: "GoalScheduleInput",
-    responseSchema: "GoalSchedule",
+    requestSchema: "ScheduleInput",
+    responseSchema: "Schedule",
   },
   {
     method: "get",
     path: "/v1/schedules/{id}",
-    summary: "Read a Goal schedule",
+    summary: "Read a schedule",
     tag: "goal",
     parameters: [idParameter()],
-    responseSchema: "GoalSchedule",
+    responseSchema: "Schedule",
   },
   {
     method: "put",
     path: "/v1/schedules/{id}",
-    summary: "Edit a Goal schedule",
+    summary: "Edit a schedule or revise a quarantined recipe",
     tag: "goal",
     parameters: [idParameter()],
     requestBody: { required: true },
-    requestSchema: "GoalScheduleInput",
-    responseSchema: "GoalSchedule",
+    requestSchema: "ScheduleInput",
+    responseSchema: "Schedule",
   },
   {
     method: "patch",
@@ -680,7 +687,7 @@ const operations: Operation[] = [
     parameters: [idParameter()],
     requestBody: { required: true },
     requestSchema: "GoalScheduleEnabled",
-    responseSchema: "GoalSchedule",
+    responseSchema: "Schedule",
   },
   {
     method: "delete",
@@ -693,10 +700,11 @@ const operations: Operation[] = [
   {
     method: "post",
     path: "/v1/schedules/{id}/run",
-    summary: "Run now through the normal Goal lifecycle",
+    summary:
+      "Run a Goal or read-only inspection now without changing its cadence",
     tag: "goal",
     parameters: [idParameter()],
-    responseSchema: "GoalSchedule",
+    responseSchema: "Schedule",
   },
   {
     method: "get",
@@ -5262,6 +5270,40 @@ export function createOpenApiDocument(version: string): OpenApiDocument {
             createdAt: { type: "string" },
             updatedAt: { type: "string" },
           },
+        },
+        RecipeScheduleInput: z.toJSONSchema(recipeInput, {
+          target: "openapi-3.0",
+          io: "input",
+        }),
+        RecipeSchedule: z.toJSONSchema(recipeSchedule, {
+          target: "openapi-3.0",
+        }),
+        ScheduleInput: {
+          oneOf: [
+            { $ref: "#/components/schemas/GoalScheduleInput" },
+            { $ref: "#/components/schemas/RecipeScheduleInput" },
+          ],
+        },
+        Schedule: {
+          oneOf: [
+            { $ref: "#/components/schemas/GoalSchedule" },
+            { $ref: "#/components/schemas/RecipeSchedule" },
+          ],
+        },
+        ScheduleList: {
+          anyOf: [
+            { $ref: "#/components/schemas/GoalScheduleList" },
+            {
+              type: "object",
+              required: ["schedules"],
+              properties: {
+                schedules: {
+                  type: "array",
+                  items: { $ref: "#/components/schemas/RecipeSchedule" },
+                },
+              },
+            },
+          ],
         },
         GoalScheduleInput: {
           type: "object",

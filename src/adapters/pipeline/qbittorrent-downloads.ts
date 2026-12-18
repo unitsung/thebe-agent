@@ -7,6 +7,32 @@ import type {
 import { TORRENT_ENGINE, TORRENT_ID } from "./download-engines.ts";
 import { describeTorrent } from "./download-phase.ts";
 
+// The legacy list infers a phase from progress for unfamiliar states. An
+// inspection must not infer a healthy task from an unknown state.
+const INSPECTION_STATES = new Set([
+  "downloading",
+  "uploading",
+  "forcedup",
+  "forceddl",
+  "metadl",
+  "forcedmetadl",
+  "checkingdl",
+  "checkingup",
+  "checkingresumedata",
+  "allocating",
+  "moving",
+  "stalleddl",
+  "stalledup",
+  "queueddl",
+  "queuedup",
+  "pauseddl",
+  "pausedup",
+  "stoppeddl",
+  "stoppedup",
+  "error",
+  "missingfiles",
+]);
+
 /** qBittorrent Web API v2 as a DownloadProvider. Credentials never leave this class. */
 export class QBittorrentDownloadProvider implements DownloadProvider {
   readonly service = TORRENT_ENGINE;
@@ -45,6 +71,8 @@ export class QBittorrentDownloadProvider implements DownloadProvider {
       .get("set-cookie")
       ?.match(/(?:^|[,;]\s*)(SID=[^;\s,]+)/)?.[1];
     if (!response.ok || (await response.text()).trim() !== "Ok." || !cookie) {
+      if (response.status >= 500 || response.status === 429)
+        throw new ProviderError("UNREACHABLE", "qBittorrent login unavailable");
       throw new ProviderError("UNAUTHORIZED", "qBittorrent login failed");
     }
     this.cookie = cookie;
@@ -75,7 +103,9 @@ export class QBittorrentDownloadProvider implements DownloadProvider {
     }
     if (!response.ok)
       throw new ProviderError(
-        "UNKNOWN",
+        response.status === 401 || response.status === 403
+          ? "UNAUTHORIZED"
+          : "UNKNOWN",
         `qBittorrent request failed (${response.status})`
       );
     return response;
@@ -200,22 +230,30 @@ export class QBittorrentDownloadProvider implements DownloadProvider {
     )[input.filter ?? ""];
     if (filter) query.set("filter", filter);
     if (input.category) query.set("category", input.category);
-    const data: unknown = await (
-      await this.request(`torrents/info?${query}`)
-    ).json();
+    const response = await this.request(`torrents/info?${query}`);
+    const data: unknown = await response.json().catch((error) => {
+      if (input.inspection && error instanceof SyntaxError)
+        throw new ProviderError(
+          "CONTRACT_DRIFT",
+          "qBittorrent returned invalid JSON"
+        );
+      throw error;
+    });
     if (!Array.isArray(data))
       throw new ProviderError(
-        "UNKNOWN",
+        input.inspection ? "CONTRACT_DRIFT" : "UNKNOWN",
         "qBittorrent returned invalid torrents"
       );
     return data.flatMap((row) => {
       const item = toItem(row);
       if (
         input.inspection &&
-        (!item || typeof row?.state !== "string" || !row.state)
+        (!item ||
+          typeof row?.state !== "string" ||
+          !INSPECTION_STATES.has(row.state.toLowerCase()))
       )
         throw new ProviderError(
-          "UNKNOWN",
+          "CONTRACT_DRIFT",
           "qBittorrent returned an invalid torrent"
         );
       return item ? [item] : [];

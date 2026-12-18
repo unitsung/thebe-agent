@@ -1,6 +1,9 @@
-import type {
-  CONTAINER_FILTERS,
-  ContainerSummary,
+import {
+  CONTAINER_STATES,
+  CONTAINER_HEALTH,
+  ProviderError,
+  type CONTAINER_FILTERS,
+  type ContainerSummary,
 } from "../capabilities/containers.ts";
 import {
   evidenceText,
@@ -20,6 +23,20 @@ export function inspectContainers(
   containers: ContainerSummary[],
   filter?: (typeof CONTAINER_FILTERS)[number]
 ): Inspection<ContainerSummary> {
+  if (
+    !Array.isArray(containers) ||
+    containers.some(
+      (item) =>
+        typeof item?.id !== "string" ||
+        !item.id.trim() ||
+        !CONTAINER_STATES.includes(item.state) ||
+        (item.health !== undefined && !CONTAINER_HEALTH.includes(item.health))
+    )
+  )
+    throw new ProviderError(
+      "CONTRACT_DRIFT",
+      "Invalid container inspection response"
+    );
   const rows = containers.filter((item) => {
     switch (filter) {
       case undefined:

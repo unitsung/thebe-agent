@@ -47,6 +47,7 @@ import { createSubagentApi } from "./subagents/api.ts";
 import { createGoalReportInbox } from "./goals/report.ts";
 import { createArtifactStore } from "./artifacts/store.ts";
 import { createScheduleApi } from "./schedules/service.ts";
+import { createRecipeRunner } from "./schedules/recipes.ts";
 import { canRunPipelineJobs } from "./tools/pipeline-tools.ts";
 import { createMainSessionApi } from "./main-session/service.ts";
 import { createResidentMainSession } from "./main-session/resident.ts";
@@ -238,6 +239,15 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
       : undefined,
     now: ctx.now,
     goals: { ...sessions, ...goals },
+    recipes: createRecipeRunner({
+      provider: options.provider,
+      containerBinding: options.containerBinding,
+      downloads: options.pipeline?.downloads,
+      audit: ctx.audit,
+      tickets: ticketStore,
+      now: ctx.now,
+      onRecipeIncident: options.onRecipeIncident,
+    }),
     onGoalStarted: (run) => recordScheduledGoal?.(run),
     checkWritable: ctx.checkNotQuiesced,
     isQuiesced: () => options.runtime.isQuiesced(),

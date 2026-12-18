@@ -42,6 +42,50 @@ import {
 } from "./instances.ts";
 
 export type ContainerConnection = "arcane" | "docker_proxy";
+
+function containerTarget(via: ContainerConnection, env: NodeJS.ProcessEnv) {
+  return {
+    id: `containers:${via}`,
+    source: "env" as const,
+    connection:
+      via === "arcane"
+        ? [
+            env.ARCANE_BASE_URL,
+            env.ARCANE_API_KEY,
+            env.ARCANE_ENVIRONMENT_ID,
+            env.THEBE_ARCANE_ENVIRONMENT_ID,
+          ]
+        : [
+            env.THEBE_DOCKER_PROXY_URL,
+            env.DOCKER_PROXY_URL,
+            env.THEBE_DOCKER_API_VERSION,
+            env.DOCKER_API_VERSION,
+          ],
+  };
+}
+
+/** The container adapter is a startup snapshot. Never bind it to credentials changed since launch. */
+export function containerBinding(options: {
+  configDir: string;
+  env?: NodeJS.ProcessEnv;
+  containerConnection?: ContainerConnection;
+}) {
+  const via = options.containerConnection;
+  if (!via) return undefined;
+  const env = options.env ?? process.env;
+  const target = containerTarget(via, env);
+  const identity = createInstanceIdentity(options.configDir);
+  return () => {
+    const current = containerTarget(via, env);
+    if (
+      target.connection.some(
+        (value, index) => value !== current.connection[index]
+      )
+    )
+      return undefined;
+    return identity(target);
+  };
+}
 type ServiceKind = "containers" | "mcp" | "openapi" | "storage";
 type ServiceCheck =
   | {
@@ -113,32 +157,20 @@ export function createMachineServices(options: {
     const rows: Service[] = [];
     if (options.containers) {
       const { via, provider } = options.containers;
+      const target = containerTarget(via, env);
       const capabilities = [
         ...CONTAINER_TOOL_NAMES,
         ...(provider.restartContainer ? [CONTAINER_RESTART_ACTION_ID] : []),
       ];
       rows.push({
-        id: `containers:${via}`,
+        id: target.id,
         integrationId: via,
         kind: "containers",
         binding: {
           serviceType: via,
           displayName: via === "arcane" ? "Arcane" : "Docker",
           capabilities,
-          connection:
-            via === "arcane"
-              ? [
-                  env.ARCANE_BASE_URL,
-                  env.ARCANE_API_KEY,
-                  env.ARCANE_ENVIRONMENT_ID,
-                  env.THEBE_ARCANE_ENVIRONMENT_ID,
-                ]
-              : [
-                  env.THEBE_DOCKER_PROXY_URL,
-                  env.DOCKER_PROXY_URL,
-                  env.THEBE_DOCKER_API_VERSION,
-                  env.DOCKER_API_VERSION,
-                ],
+          connection: target.connection,
         },
         via,
         source: "env",

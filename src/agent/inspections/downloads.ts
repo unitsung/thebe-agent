@@ -1,4 +1,8 @@
+import { ProviderError } from "../capabilities/containers.ts";
 import {
+  DOWNLOAD_BADGES,
+  DOWNLOAD_PHASES,
+  DOWNLOAD_ENGINES,
   ARIA2_INSPECTION_WINDOW,
   type DOWNLOAD_FILTERS,
   type DownloadItem,
@@ -28,9 +32,29 @@ export async function inspectDownloads(
 ): Promise<Inspection<DownloadItem>> {
   const { engine, category, filter } = input;
   const request = { inspection: true as const, engine, category };
-  const { downloads, unreachable } = provider.listWithProblems
+  const result = provider.listWithProblems
     ? await provider.listWithProblems(request)
     : { downloads: await provider.list(request), unreachable: [] };
+  if (
+    !Array.isArray(result?.downloads) ||
+    !Array.isArray(result.unreachable) ||
+    result.unreachable.some((message) => typeof message !== "string") ||
+    result.downloads.some(
+      (item) =>
+        typeof item?.id !== "string" ||
+        !item.id.trim() ||
+        !DOWNLOAD_ENGINES.includes(item.engine) ||
+        (engine && engine !== item.engine) ||
+        !DOWNLOAD_PHASES.includes(item.phase) ||
+        !Array.isArray(item.badges) ||
+        item.badges.some((badge) => !DOWNLOAD_BADGES.includes(badge))
+    )
+  )
+    throw new ProviderError(
+      "CONTRACT_DRIFT",
+      "Invalid download inspection response"
+    );
+  const { downloads, unreachable } = result;
   const rows = downloads.filter((item) => {
     if (category && item.category !== category) return false;
     switch (filter) {

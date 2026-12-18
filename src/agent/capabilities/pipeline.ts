@@ -22,22 +22,26 @@ export const DOWNLOAD_ENGINES = ["qbittorrent", "aria2"] as const;
 export type DownloadEngine = (typeof DOWNLOAD_ENGINES)[number];
 
 /** Where a download stands, in one vocabulary for every engine (clients use the same one). */
-export type DownloadPhase =
-  | "queued"
-  | "downloading"
-  | "paused"
-  | "error"
-  | "completed";
+export const DOWNLOAD_PHASES = [
+  "queued",
+  "downloading",
+  "paused",
+  "error",
+  "completed",
+] as const;
+export type DownloadPhase = (typeof DOWNLOAD_PHASES)[number];
 /**
  * How a phase is qualified: a stalled download is still downloading, a seeding one is completed.
  * `retrying` and `cancelling` are part of the shared vocabulary; no engine here reports them yet.
  */
-export type DownloadBadge =
-  | "no_progress"
-  | "seeding"
-  | "retrying"
-  | "cancelling"
-  | "cancelled";
+export const DOWNLOAD_BADGES = [
+  "no_progress",
+  "seeding",
+  "retrying",
+  "cancelling",
+  "cancelled",
+] as const;
+export type DownloadBadge = (typeof DOWNLOAD_BADGES)[number];
 /**
  * What the engine really supports for this one download; a tool that cannot work is not offered.
  * `retry` and `cancel` are part of the shared vocabulary; no engine here offers them yet.

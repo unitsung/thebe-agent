@@ -58,9 +58,12 @@ export class Aria2DownloadProvider implements DownloadProvider {
         params: [...(secret ? [`token:${secret}`] : []), ...params],
       }),
     });
-    const payload = (await response.json().catch(() => undefined)) as
-      | { result?: unknown; error?: { message?: unknown } }
-      | undefined;
+    if (response.status === 401 || response.status === 403)
+      throw new ProviderError("UNAUTHORIZED", "aria2 denied access");
+    const payload = (await response.json().catch((error) => {
+      if (error instanceof SyntaxError) return undefined;
+      throw error;
+    })) as { result?: unknown; error?: { message?: unknown } } | undefined;
     if (payload?.error) {
       const message = String(payload.error.message ?? "request failed");
       throw new ProviderError(
@@ -70,7 +73,9 @@ export class Aria2DownloadProvider implements DownloadProvider {
     }
     if (!response.ok || payload?.result == null)
       throw new ProviderError(
-        "UNKNOWN",
+        response.ok && method.startsWith("aria2.tell")
+          ? "CONTRACT_DRIFT"
+          : "UNKNOWN",
         `aria2 request failed (${response.status})`
       );
     return payload.result;
@@ -209,7 +214,7 @@ export class Aria2DownloadProvider implements DownloadProvider {
       if (!Array.isArray(page)) {
         if (input.inspection)
           throw new ProviderError(
-            "UNKNOWN",
+            "CONTRACT_DRIFT",
             "aria2 returned an invalid task list"
           );
         continue;
@@ -218,9 +223,16 @@ export class Aria2DownloadProvider implements DownloadProvider {
         const item = row && typeof row === "object" ? toItem(row) : undefined;
         if (
           input.inspection &&
-          (!item || typeof row.status !== "string" || !row.status)
+          (!item ||
+            !(
+              STOPPED.has(row.status) ||
+              ["active", "paused", "waiting"].includes(row.status)
+            ))
         )
-          throw new ProviderError("UNKNOWN", "aria2 returned an invalid task");
+          throw new ProviderError(
+            "CONTRACT_DRIFT",
+            "aria2 returned an invalid task"
+          );
         if (item && (!wanted || item.phase === wanted)) items.push(item);
       }
     }

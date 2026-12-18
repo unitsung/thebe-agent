@@ -34,6 +34,7 @@ export interface ContainerInfoProvider {
 }
 
 export type ProviderErrorCode =
+  | "CONTRACT_DRIFT"
   | "UNREACHABLE"
   | "NOT_FOUND"
   | "UNAUTHORIZED"
@@ -50,15 +51,17 @@ export class ProviderError extends Error {
   }
 }
 
-export type ContainerState =
-  | "running"
-  | "exited"
-  | "paused"
-  | "dead"
-  | "created"
-  | "restarting";
-
-export type ContainerHealth = "starting" | "healthy" | "unhealthy";
+export const CONTAINER_STATES = [
+  "running",
+  "exited",
+  "paused",
+  "dead",
+  "created",
+  "restarting",
+] as const;
+export type ContainerState = (typeof CONTAINER_STATES)[number];
+export const CONTAINER_HEALTH = ["starting", "healthy", "unhealthy"] as const;
+export type ContainerHealth = (typeof CONTAINER_HEALTH)[number];
 
 export type ContainerSummary = {
   id: string;
