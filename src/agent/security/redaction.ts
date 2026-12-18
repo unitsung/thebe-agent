@@ -21,7 +21,14 @@ function isCredentialKey(
     .split(/[^a-z0-9]+/)
     .filter(Boolean);
   if (source === "env") {
-    return words.some((word) => word === "key" || CREDENTIAL_WORD.test(word));
+    return words.some(
+      (word) =>
+        word === "key" ||
+        CREDENTIAL_WORD.test(word) ||
+        /(?:password|passwd|passphrase|tokens?|secrets?|credentials?|cookies?|apikey|privatekey)$/.test(
+          word
+        )
+    );
   }
   const last = words.at(-1);
   if (last === "key") {
@@ -137,16 +144,25 @@ export function summarizeArgs(args: unknown, maxChars = 500): string {
 // Errors and log lines can contain fragments of JSON or shell assignments.
 // A space or comma alone is not a reliable end of a password.
 function redactAssignments(text: string): string {
-  const assignment = /(?<![\w-])([\w-]+)["']?\s*[:=]\s*/g;
+  // Header credentials may include base64 padding or multiple cookie assignments.
+  const assignment =
+    /(?<![\w-])(?:(?<header>(?:proxy-)?authorization|(?:set-)?cookie)[ \t]*[:=][ \t]*|(?<key>[\w-]+)["']?\s*[:=]\s*)/gi;
   let output = "";
   let offset = 0;
   let match: RegExpExecArray | null;
   while ((match = assignment.exec(text))) {
-    if (!isCredentialKey(match[1]!)) continue;
+    const { header, key } = match.groups!;
+    if (!header && !isCredentialKey(key!)) continue;
     const start = assignment.lastIndex;
     const marker = match[0].includes('"') ? JSON.stringify(REDACTED) : REDACTED;
     output += text.slice(offset, start) + marker;
-    offset = credentialEnd(text, start, match[1]!);
+    if (header) {
+      const lineEnd = /[\r\n]/g;
+      lineEnd.lastIndex = start;
+      offset = lineEnd.exec(text)?.index ?? text.length;
+    } else {
+      offset = credentialEnd(text, start, key!);
+    }
     assignment.lastIndex = offset;
   }
   return output + text.slice(offset);

@@ -131,6 +131,8 @@ describe("ArtifactStore", () => {
       contentType: "application/json",
       content: JSON.stringify({
         apiToken: secret,
+        headers:
+          "Proxy-Authorization: Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ==\nSet-Cookie: session=test; key2=tail\nOK",
         summary: "safe",
         bypass: true,
         idempotencyKey: "operation-7",
@@ -154,6 +156,8 @@ describe("ArtifactStore", () => {
     expect(artifact.title).not.toContain("artifactTail");
     expect(JSON.parse(onDisk)).toEqual({
       apiToken: "***REDACTED***",
+      headers:
+        "Proxy-Authorization: ***REDACTED***\nSet-Cookie: ***REDACTED***\nOK",
       summary: "safe",
       bypass: true,
       idempotencyKey: "operation-7",

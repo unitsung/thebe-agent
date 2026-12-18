@@ -311,6 +311,8 @@ boolean, object, array or null becomes the string `***REDACTED***`. Fields
 such as `bypass` and `idempotencyKey` retain their values. Credential patterns
 in text, including 40-digit hexadecimal strings, are still masked in logs,
 errors and external MCP results, including values under `id` and `hash`.
+Core masks the full value of Authorization, Proxy-Authorization, Cookie and
+Set-Cookie header lines, including padded tokens and multiple cookies.
 
 Before sending an Activity approval push, Core checks that the approval is still
 pending and less than 30 minutes old. This check also runs for retries after

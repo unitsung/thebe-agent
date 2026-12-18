@@ -71,7 +71,7 @@ describe("wrapped custom tools", () => {
           bypass: false,
           idempotencyKey: "write-7",
           accessToken: { nested: ["detailsTail"] },
-          note: "Authorization: Bearer detailsTail",
+          note: "Authorization: Bearer detailsTail==\r\nCookie: session=test; token2=detailsTail\nOK",
         },
       ],
     };
@@ -100,6 +100,7 @@ describe("wrapped custom tools", () => {
           bypass: false,
           idempotencyKey: "write-7",
           accessToken: "***REDACTED***",
+          note: "Authorization: ***REDACTED***\r\nCookie: ***REDACTED***\nOK",
         },
       ],
     });
