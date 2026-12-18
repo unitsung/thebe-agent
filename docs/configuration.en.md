@@ -603,11 +603,17 @@ OpenList MCP server enabled with `THEBE_OPENLIST_MCP=on` still reads
 `THEBE_ARIA2_URL` (and `THEBE_ARIA2_SECRET`, aria2's `rpc-secret`, when it has one) adds aria2 as a second
 download engine behind the same `download_*` tools. `download_add` sends magnets and `.torrent` links to
 qBittorrent and every other link to aria2 unless `engine` names one; `download_list` merges both and names an
-engine that did not answer in `unreachable`. Every download carries `engine`, `id`, `phase` (`queued`,
+engine that did not answer in `unreachable`. Every download carries `engine`, `phase` (`queued`,
 `downloading`, `paused`, `error`, `completed`), `badges` and `capabilities`, the same vocabulary clients
 use (`contracts/download-states.json`). aria2's RPC cannot delete files: an unfinished
 aria2 download offers `remove_with_files` because removing it makes the owner's own `on-download-stop` script
 clean up; a finished one cannot have its files deleted through aria2 and offers only `remove`.
+
+In a Core conversation, `download_list` gives each task a unique `ref`. Pass it unchanged to
+`download_status` in the same conversation. The reference expires after five minutes, a Core restart
+or a connection change. On `download_ref_invalid`, call `download_list` again. If the engine's
+settings changed, restart Core to load the new connection. The direct `/v1/downloads` API and
+acquisition jobs continue to use the engine's native IDs.
 
 An acquisition job can start from a torrent or from a network-drive transfer:
 `pipeline_acquire` with `kind: "cloud_transfer"` and a `transferSource` fetches

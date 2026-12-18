@@ -24,6 +24,10 @@ import {
   type PlacementContext,
 } from "../pipeline/job-runner.ts";
 import type { CustomToolDefinition } from "../runtime/index.ts";
+import {
+  DownloadReferenceError,
+  type SessionDownloadReferences,
+} from "../pipeline/download-references.ts";
 import { httpError } from "../types.ts";
 import type { createPolicyEngine } from "../security/policy/policy-engine.ts";
 import {
@@ -278,6 +282,7 @@ export function createPipelineTools(
   options: {
     policy: Policy;
     callerId: string;
+    downloadReferences?: SessionDownloadReferences;
     /** Shared book so the background advancer and the tools step one job set. */
     book?: JobBook;
     placementContext?: () => Promise<PlacementContext | undefined> | undefined;
@@ -397,7 +402,20 @@ export function createPipelineTools(
         const decision = options.policy.allow(name, options.callerId);
         if (!decision.ok) throw new Error(decision.reason);
         const args = asObject(params);
-        return textResult(await run(name, args, providers));
+        try {
+          return textResult(
+            await run(name, args, providers, options.downloadReferences)
+          );
+        } catch (error) {
+          if (!(error instanceof DownloadReferenceError)) throw error;
+          return {
+            ...textResult({
+              code: error.code,
+              message: error.message,
+            }),
+            isError: true,
+          };
+        }
       },
     })),
   ];
@@ -446,7 +464,8 @@ async function requireCapability(
 async function run(
   name: PipelineToolName,
   args: Record<string, unknown>,
-  providers: PipelineProviders
+  providers: PipelineProviders,
+  references?: SessionDownloadReferences
 ): Promise<unknown> {
   switch (name) {
     case "download_add": {
@@ -499,18 +518,24 @@ async function run(
         engine: optionalString(args.engine),
       };
       const provider = providers.downloads!;
-      if (!provider.listWithProblems)
-        return { downloads: await provider.list(input) };
-      const { downloads, unreachable } = await provider.listWithProblems(input);
-      return unreachable.length > 0
-        ? { downloads, unreachable }
-        : { downloads };
+      const issue = references?.startList(input.engine);
+      const { downloads, unreachable } = provider.listWithProblems
+        ? await provider.listWithProblems(input)
+        : { downloads: await provider.list(input), unreachable: [] };
+      return {
+        downloads: issue ? issue(downloads) : downloads,
+        ...(unreachable.length ? { unreachable } : {}),
+      };
     }
-    case "download_status":
-      return (
-        (await providers.downloads!.get(requiredString(args.hash, "hash"))) ??
-        null
+    case "download_status": {
+      // Older session handles may still send the field name "hash".
+      if ("ref" in args && "hash" in args) throw new DownloadReferenceError();
+      const item = await references?.status(
+        "ref" in args ? args.ref : args.hash
       );
+      if (!item) throw new DownloadReferenceError();
+      return item;
+    }
     case "files_list": {
       const files = pickFiles(providers, args.provider);
       const listing = await files.list({

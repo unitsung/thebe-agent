@@ -218,7 +218,10 @@ Agent-owned Immich capability in the same module. `immich_search` is semantic se
 _Avoid_: treating semantic search as a filename filter, or hiding an unavailable search as an empty library
 
 **Download**:
-One task on a download engine, in the shape `download_list` returns: `engine`, `id` (a torrent info-hash or an aria2 id), `phase` (`queued`, `downloading`, `paused`, `error`, `completed`), `badges`, `capabilities`, progress, size, speed and ETA. `src/adapters/pipeline/download-hub.ts` puts qBittorrent and aria2 behind the one `DownloadProvider`: links go to the engine that suits them unless one is named, and an id belongs to the engine its shape says. The engine-state → phase table is `contracts/download-states.json`, which a client can run through its own readers. A Download is not an AcquisitionJob: a job is the durable download → place → scan → verify state machine that uses one.
+Core conversations receive a short-lived `ref` in each `download_list` row and pass it to
+`download_status`. The in-memory map binds the reference to one Session, instance, connection revision
+and engine for five minutes. The direct HTTP API and acquisition jobs keep using native ids.
+Each provider task includes `engine`, `id` (a torrent info-hash or an aria2 id), `phase` (`queued`, `downloading`, `paused`, `error`, `completed`), `badges`, `capabilities`, progress, size, speed and ETA. `src/adapters/pipeline/download-hub.ts` puts qBittorrent and aria2 behind one `DownloadProvider`. Links go to the engine that suits them unless one is named, and an id belongs to the engine its shape says. The engine-state → phase table is `contracts/download-states.json`, which a client can run through its own readers. An AcquisitionJob uses a Download as one step in a durable download → place → scan → verify state machine.
 _Avoid_: a second vocabulary of states per engine in the tools, or offering an action the engine does not support for that download (`capabilities` is what it allows)
 
 **AcquisitionJob**:

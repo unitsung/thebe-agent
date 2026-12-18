@@ -1,7 +1,15 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { ContainerInfoProvider } from "./capabilities/containers.ts";
-import type { DownloadProvider } from "./capabilities/pipeline.ts";
+import type {
+  DownloadItem,
+  DownloadProvider,
+} from "./capabilities/pipeline.ts";
 import { createThebeAgent } from "./index.ts";
+import { createDownloadHub } from "../adapters/pipeline/download-hub.ts";
+import { downloadItem } from "../testing/download-item.ts";
 import { createFakeRuntime } from "../testing/runtime/index.ts";
 
 const containerProvider = (): ContainerInfoProvider => ({
@@ -46,6 +54,322 @@ const downloads = (extra: Partial<DownloadProvider>): DownloadProvider => ({
   list: vi.fn(),
   get: vi.fn(),
   ...extra,
+});
+
+function torrent(index: number): DownloadItem {
+  const id = index.toString(16).padStart(40, "a");
+  return {
+    id,
+    hash: id,
+    engine: "qbittorrent",
+    name: "Same title",
+    state: "downloading",
+    phase: "downloading",
+    progress: index / 100,
+    badges: ["no_progress"],
+    capabilities: ["pause", "remove", "remove_with_files"],
+  };
+}
+
+function conversations(
+  provider: DownloadProvider,
+  options: { now?: () => Date; auditPath?: string } = {}
+) {
+  const fake = createFakeRuntime();
+  const agent = createThebeAgent({
+    runtime: fake.runtime,
+    provider: containerProvider(),
+    pipeline: { downloads: provider },
+    ...options,
+  });
+  async function call(name: string, args: unknown, thebeSessionId?: string) {
+    fake.queueTurns([{ kind: "tools", calls: [{ name, args }] }]);
+    await agent.prompt("Check the queue", { thebeSessionId });
+    const result = fake.inboundToolResults().at(-1)!;
+    expect(result.toolName).toBe(name);
+    return {
+      ...result,
+      value: JSON.parse(result.text.split("\n").slice(1, -1).join("\n")),
+    };
+  }
+  return { agent, call };
+}
+
+describe("download references in a conversation", () => {
+  it("closes the sessionless invocation path to native download IDs", async () => {
+    const gid = "0123456789abcdef";
+    const provider = downloads({
+      service: "aria2",
+      list: async () => [
+        downloadItem({
+          engine: "aria2",
+          hash: gid,
+          name: gid,
+          state: "paused",
+          progress: 0.3,
+        }),
+      ],
+      pause: vi.fn(),
+      resume: vi.fn(),
+      remove: vi.fn(),
+    });
+    const { agent } = conversations(provider);
+    for (const name of [
+      "download_list",
+      "download_status",
+      "download_add",
+      "download_pause",
+      "download_resume",
+      "download_delete",
+    ]) {
+      await expect(
+        agent.invokeTool(name, { hash: gid, hashes: [gid] })
+      ).rejects.toMatchObject({
+        status: 403,
+        message: expect.not.stringContaining(gid),
+      });
+    }
+    expect(agent.pendingPermissionIds()).toEqual([]);
+  });
+
+  it("advertises the reference input and never interprets the former hash field as a native id", async () => {
+    const item = torrent(14);
+    const { runtime, creates } = recordingRuntime();
+    const agent = createThebeAgent({
+      runtime,
+      provider: containerProvider(),
+      pipeline: {
+        downloads: downloads({
+          list: async () => [item],
+          get: async (id) => (id === item.id ? item : undefined),
+        }),
+      },
+    });
+    await agent.createSession();
+    const tools = creates[0]!.customTools;
+    const status = tools.find((tool) => tool.name === "download_status")!;
+    expect(status.parameters).toMatchObject({
+      properties: { ref: { type: "string" } },
+      required: ["ref"],
+    });
+    const result = await tools
+      .find((tool) => tool.name === "download_list")!
+      .execute("list", {});
+    const { ref } = JSON.parse(result.content[0]!.text.split("\n")[1]!)
+      .downloads[0];
+    expect(
+      (await status.execute("status", { hash: ref })).content[0]!.text
+    ).toContain(ref);
+    expect(
+      (await status.execute("status", { hash: item.hash, ref })).isError
+    ).toBe(true);
+  });
+
+  it("round trips 40 same-name torrents through the model using only opaque references", async () => {
+    const items = Array.from({ length: 40 }, (_, index) => torrent(index));
+    const { call } = conversations(
+      downloads({
+        list: async ({ limit }) => items.slice(0, limit),
+        get: async (id) => items.find((item) => item.id === id),
+      })
+    );
+    const listed = await call("download_list", { limit: 40 });
+    const refs = listed.value.downloads.map((row: { ref: string }) => row.ref);
+    expect(new Set(refs).size).toBe(40);
+    for (const [index, { id, hash: _hash, ...item }] of items.entries()) {
+      const ref = refs[index];
+      expect(listed.text).not.toContain(id);
+      expect(listed.value.downloads[index]).toEqual({ ...item, ref });
+      const status = await call("download_status", { ref });
+      expect(status.isError).toBe(false);
+      expect(status.value).toEqual({ ...item, ref });
+    }
+  });
+
+  it("rejects foreign, forged, expired and native references before lookup without echoing them", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thebe-download-"));
+    try {
+      const item = torrent(27);
+      let time = Date.now();
+      const reads: string[] = [];
+      const { agent, call } = conversations(
+        downloads({
+          list: async () => [item],
+          get: async (id) => {
+            reads.push(id);
+            return item;
+          },
+        }),
+        { now: () => new Date(time), auditPath: join(dir, "audit.jsonl") }
+      );
+      const listed = await call("download_list", {});
+      const { ref } = listed.value.downloads[0];
+      const owner = agent.lastThebeSessionId()!;
+      const other = await agent.createSession();
+      const rejected = {
+        isError: true,
+        value: {
+          code: "download_ref_invalid",
+          message: expect.stringContaining("download_list"),
+        },
+      };
+      expect(
+        await call("download_status", { ref }, other.thebeSessionId)
+      ).toMatchObject(rejected);
+      const credential = "private,gateway credential!";
+      for (const input of [
+        { ref: item.hash },
+        { hash: item.hash },
+        { ref: credential },
+        { hash: credential },
+        { ref: ref + "x" },
+      ]) {
+        const result = await call("download_status", input, owner);
+        expect(result).toMatchObject(rejected);
+        expect(result.text).not.toContain(credential);
+      }
+      time += 5 * 60_000;
+      expect(await call("download_status", { ref }, owner)).toMatchObject(
+        rejected
+      );
+      expect(reads).toEqual([]);
+      const audit = await agent.listAudit({ method: "download_status" });
+      expect(audit.entries).toHaveLength(7);
+      expect(JSON.stringify(audit)).not.toContain(credential);
+      const next = (await call("download_list", {}, owner)).value.downloads[0];
+      expect(
+        (await call("download_status", { ref: next.ref }, owner)).value
+      ).toEqual(next);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("routes each reference to its own engine, keeping partial results and rejecting changed targets", async () => {
+    const torrentItem = torrent(1);
+    const gid = "0123456789abcdef";
+    const direct = downloadItem({
+      engine: "aria2",
+      hash: gid,
+      name: gid,
+      message: `Stopped ${gid}`,
+      state: "paused",
+      progress: 0.6,
+      capabilities: ["remove", "remove_with_files", "resume"],
+    });
+    let online = true;
+    let unavailable = false;
+    let current: DownloadItem | undefined = direct;
+    const hub = createDownloadHub([
+      downloads({
+        list: async () => {
+          if (!online) throw new Error("offline");
+          return [torrentItem];
+        },
+        get: async (id) => (id === torrentItem.id ? torrentItem : undefined),
+      }),
+      downloads({
+        service: "aria2",
+        list: async () => [direct],
+        get: async (id) => {
+          if (unavailable) throw new Error(`Timeout while reading ${id}`);
+          return id === gid ? current : undefined;
+        },
+      }),
+    ])!;
+    const { call } = conversations(hub);
+    const listed = await call("download_list", {});
+    expect(listed.text).not.toContain(gid);
+    const [qb, aria] = listed.value.downloads;
+    expect(aria.message).toBe(`Stopped ${aria.ref}`);
+    expect((await call("download_status", { ref: qb.ref })).value).toEqual(qb);
+    current = {
+      ...direct,
+      progress: 1,
+      state: "completed",
+      phase: "completed",
+      capabilities: ["remove"],
+    };
+    const status = await call("download_status", { ref: aria.ref });
+    expect(status.text).not.toContain(gid);
+    expect(status.value).toMatchObject({
+      engine: "aria2",
+      ref: aria.ref,
+      state: "completed",
+      phase: "completed",
+      badges: [],
+      progress: 1,
+      capabilities: ["remove"],
+    });
+    online = false;
+    expect((await call("download_list", {})).value).toMatchObject({
+      downloads: [{ engine: "aria2" }],
+      unreachable: ["qbittorrent: offline"],
+    });
+    unavailable = true;
+    const offline = await call("download_status", { ref: aria.ref });
+    expect(offline).toMatchObject({
+      isError: true,
+      value: { code: "download_unavailable" },
+    });
+    expect(offline.text).not.toContain(gid);
+    unavailable = false;
+    for (current of [
+      { ...direct, engine: "qbittorrent" as const },
+      { ...direct, id: "1111111111111111", hash: "1111111111111111" },
+      undefined,
+    ]) {
+      expect(await call("download_status", { ref: aria.ref })).toMatchObject({
+        isError: true,
+        value: { code: "download_ref_invalid" },
+      });
+    }
+  });
+
+  it("rejects an instance or revision change before lookup and during an in-flight read", async () => {
+    const item = torrent(9);
+    const original = { instanceId: "nas-a", connectionRevision: "v1" };
+    let binding: typeof original | undefined = original;
+    let drift = false;
+    let reads = 0;
+    const provider = {
+      ...downloads({
+        list: async () => {
+          if (drift) binding = undefined;
+          return [item];
+        },
+        get: async () => {
+          ++reads;
+          if (drift) binding = undefined;
+          return item;
+        },
+      }),
+      connection: () => binding,
+    };
+    const { call } = conversations(provider);
+    const rejected = {
+      isError: true,
+      value: { message: expect.stringContaining("download_list") },
+    };
+    for (const changed of [
+      { ...original, instanceId: "nas-b" },
+      { ...original, connectionRevision: "v2" },
+      undefined,
+    ]) {
+      binding = original;
+      const { ref } = (await call("download_list", {})).value.downloads[0];
+      binding = changed;
+      expect(await call("download_status", { ref })).toMatchObject(rejected);
+      binding = original;
+      expect(await call("download_status", { ref })).toMatchObject(rejected);
+    }
+    expect(reads).toBe(0);
+    const { ref } = (await call("download_list", {})).value.downloads[0];
+    drift = true;
+    expect(await call("download_status", { ref })).toMatchObject(rejected);
+    binding = original;
+    expect(await call("download_list", {})).toMatchObject(rejected);
+  });
 });
 
 describe("download pause and resume in a session", () => {
