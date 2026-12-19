@@ -175,14 +175,21 @@ describe("download controls in a Core conversation", () => {
       },
     });
     const { call, rows, permission, resolve } = await conversation([aria], 150);
-    const pending = call("download_delete", {
+    const args = {
       refs: rows.map((row: { ref: string }) => row.ref),
       deleteFiles: true,
-    });
+      idempotencyKey: "interrupted-removal",
+    };
+    const pending = call("download_delete", args);
     await resolve((await permission()).id, "allow");
     expect((await pending).text).toContain('"status":"unknown"');
     release();
-    await new Promise((done) => setImmediate(done));
+    // The watchdog returns before the interrupted operation finishes saving its receipt.
+    expect((await call("download_delete", args)).value).toMatchObject({
+      status: "unknown",
+      verified: false,
+      artifactId: expect.any(String),
+    });
     expect(writes).toEqual(["aria2.forceRemove"]);
   });
   it.each([
