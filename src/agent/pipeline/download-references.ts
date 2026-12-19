@@ -51,6 +51,15 @@ function matches(
   );
 }
 
+export function downloadDisplayName(
+  item: Pick<DownloadItem, "id" | "engine" | "name">
+) {
+  return item.engine === "aria2" &&
+    item.name.toLowerCase() === item.id.toLowerCase()
+    ? ""
+    : item.name;
+}
+
 export function modelItem(
   { id, hash: _hash, ...item }: DownloadItem,
   ref: string
@@ -60,10 +69,7 @@ export function modelItem(
   return {
     ...item,
     // aria2 falls back to the GID before a filename exists. A rotating ref is not a filename.
-    name:
-      item.engine === "aria2" && item.name.toLowerCase() === id.toLowerCase()
-        ? ""
-        : item.name.replaceAll(nativeId, ref),
+    name: downloadDisplayName({ ...item, id }).replaceAll(nativeId, ref),
     message: item.message?.replaceAll(nativeId, ref),
     category: item.category?.replaceAll(nativeId, ref),
     savePath: item.savePath?.replaceAll(nativeId, ref),
@@ -122,7 +128,8 @@ export function createDownloadReferences(
         bindings.set(name, binding);
       }
       if (!bindings.size) throw new DownloadReferenceError();
-      return (items: DownloadItem[]) => {
+      const refs: string[] = [];
+      const issuePage = (items: DownloadItem[]) => {
         for (const [name, binding] of bindings) {
           if (!matches(binding, connection(name)))
             throw new DownloadReferenceError();
@@ -130,8 +137,25 @@ export function createDownloadReferences(
         return items.map((item) => {
           const binding = bindings.get(item.engine);
           if (!binding) throw new DownloadReferenceError();
-          return issue(item, binding);
+          const model = issue(item, binding);
+          refs.push(model.ref);
+          return model;
         });
+      };
+      return {
+        issue: issuePage,
+        bindings: [...bindings].map(
+          ([name, { instanceId, connectionRevision, capabilities }]) => [
+            name,
+            instanceId,
+            connectionRevision,
+            capabilities,
+          ]
+        ),
+        valid() {
+          const time = now().getTime();
+          return refs.every((ref) => (entries.get(ref)?.expiresAt ?? 0) > time);
+        },
       };
     }
 

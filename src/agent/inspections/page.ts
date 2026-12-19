@@ -1,6 +1,6 @@
 import { redactStructured, redactToolOutput } from "../security/redaction.ts";
 import { MODEL_RESULT_CHAR_LIMIT } from "../tools/tool-support.ts";
-import type { ARIA2_INSPECTION_WINDOW } from "../capabilities/pipeline.ts";
+import type { DownloadInspectionWindow } from "../capabilities/pipeline.ts";
 import type { InspectionFlag } from "../capabilities/inspections.ts";
 
 export function inspectionQuery<F extends string>(
@@ -44,7 +44,7 @@ export type Inspection<T> = {
   anomalies: number;
   checked: number;
   unreachable?: string[];
-  windows?: (typeof ARIA2_INSPECTION_WINDOW)[];
+  windows?: DownloadInspectionWindow[];
 };
 
 export function inspectionCoverage(

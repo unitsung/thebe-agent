@@ -2,6 +2,7 @@ import { ProviderError } from "../../agent/capabilities/containers.ts";
 import {
   ARIA2_INSPECTION_WINDOW,
   type DownloadItem,
+  type DownloadListInput,
   type DownloadProvider,
   type DownloadWriteGuard,
 } from "../../agent/capabilities/pipeline.ts";
@@ -218,12 +219,7 @@ export class Aria2DownloadProvider implements DownloadProvider {
     }
   }
 
-  async list(input: {
-    filter?: string;
-    category?: string;
-    limit?: number;
-    inspection?: true;
-  }): Promise<DownloadItem[]> {
+  async list(input: DownloadListInput): Promise<DownloadItem[]> {
     const limit = Math.min(Math.max(input.limit ?? 30, 1), 100);
     const pages = await Promise.all([
       this.rpc("aria2.tellActive", [KEYS]),
@@ -262,6 +258,22 @@ export class Aria2DownloadProvider implements DownloadProvider {
           );
         if (item && (!wanted || item.phase === wanted)) items.push(item);
       }
+    }
+    if (input.inspection && input.onInspectionWindow) {
+      const [active, waiting, recentStopped] = pages;
+      if (
+        Array.isArray(active) &&
+        Array.isArray(waiting) &&
+        Array.isArray(recentStopped)
+      )
+        input.onInspectionWindow({
+          ...ARIA2_INSPECTION_WINDOW,
+          observed: {
+            active: active.length,
+            waiting: waiting.length,
+            recentStopped: recentStopped.length,
+          },
+        });
     }
     return input.inspection ? items : items.slice(0, limit);
   }

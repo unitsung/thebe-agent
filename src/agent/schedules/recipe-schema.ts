@@ -45,6 +45,13 @@ const inspection = z.strictObject({
         active: z.literal(ARIA2_INSPECTION_WINDOW.active),
         waiting: z.literal(ARIA2_INSPECTION_WINDOW.waiting),
         recentStopped: z.literal(ARIA2_INSPECTION_WINDOW.recentStopped),
+        observed: z
+          .strictObject({
+            active: z.int().nonnegative(),
+            waiting: z.int().nonnegative(),
+            recentStopped: z.int().nonnegative(),
+          })
+          .optional(),
       })
     )
     .optional(),

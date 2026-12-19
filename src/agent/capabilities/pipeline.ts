@@ -106,6 +106,10 @@ export const ARIA2_INSPECTION_WINDOW = {
   recentStopped: 100,
 } as const;
 
+export type DownloadInspectionWindow = typeof ARIA2_INSPECTION_WINDOW & {
+  observed?: { active: number; waiting: number; recentStopped: number };
+};
+
 export type DownloadListInput = {
   filter?: "all" | "downloading" | "completed" | "paused" | "errored";
   category?: string;
@@ -114,6 +118,7 @@ export type DownloadListInput = {
   engine?: string;
   /** Scan the available source before applying the caller's page limit. */
   inspection?: true;
+  onInspectionWindow?: (window: DownloadInspectionWindow) => void;
 };
 
 /** For approved writes, check the final provider read and recheck authority before each mutation. */
@@ -559,7 +564,7 @@ export const PIPELINE_TOOL_DESCRIPTIONS: Record<PipelineToolName, string> = {
   download_resume:
     "Resume downloads by ref or refs after approval. A finished torrent resumes as seeding. Check download_status if the change is unverified. Never retry an unknown result.",
   download_list:
-    "List downloads. Use view=summary for errors and no_progress stalls. Other tasks may be paused. Use view=full or a filter for individual rows. Follow page.nextOffset and report coverage limits. An empty name is unknown. Use ref only for same-session follow-up such as download_status.",
+    "List downloads. Summary shows errors and no_progress stalls. Normal includes paused tasks. Use counts.downloading for active downloads and windows[].observed for actual reads. Use view=full or a filter for individual rows. Follow page.nextOffset and report coverage limits. An empty name is unknown. Use ref only for same-session follow-up such as download_status.",
   download_status:
     "Read one download's current phase, progress, save path and content path using its ref. Refresh expired references with download_list.",
   files_list:
