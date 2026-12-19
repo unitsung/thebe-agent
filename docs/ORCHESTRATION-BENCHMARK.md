@@ -23,7 +23,9 @@ copy of the same fixture. The model chooses sources and returns JSON.
 | `codemode` | Pi's `CodemodeSandbox` runs the paging program in QuickJS.                                                                         |
 
 Both paths call the same read tools and keep status evidence from
-every page. The model selects instance IDs from a fixed inventory. The
+every page. The fixed Code Mode program combines pages by instance, keeps
+all findings and merges coverage flags. It clears `truncated_paginated`
+only once it has exhausted the returned offsets. The model selects instance IDs from a fixed inventory. The
 host compiles a reviewed program using only inventory constants. Neither
 path accepts executable model text. The benchmark excludes experimental
 DSH support and does not load its PTC worker. Full production session startup,
@@ -62,13 +64,28 @@ Final JSON submissions are limited to 32,768 characters.
 
 ## Optional live sampling
 
-Live sampling sends synthetic task data to OpenAI and can incur provider
+Live sampling sends synthetic task data to the selected provider and can incur
 charges. Supply `THEBE_BENCHMARK_API_KEY` through the operator environment.
 Select one OpenAI chat model in the installed Pi catalog for the entire run.
 
 ```sh
 npm run --silent benchmark:orchestration -- --live "$MODEL" > .build/verification/orchestration/live.json
 ```
+
+For a Chat Completions gateway, use a key issued for that endpoint and a
+base URL ending at the API root (for example `http://127.0.0.1:3425/v1`).
+The CLI accepts HTTPS or loopback HTTP and rejects URL credentials, query
+strings and fragments. The compatible path has no catalog price. Cache reads
+come from `prompt_tokens_details.cached_tokens` or `prompt_cache_hit_tokens`.
+
+```sh
+npm run --silent benchmark:orchestration -- --live-completions "$MODEL" "$BASE_URL" > .build/verification/orchestration/gateway.json
+```
+
+Protocol version 2 makes the stopping rule, single lookup and JSON format
+explicit. Pair samples from the same protocol version and deadline. Check
+`stopReason` and `failure` separately. An `output_limit` means Pi reported
+a truncated answer. The sample still fails even when all pages were read.
 
 The report contains only fixed labels, counts and measurements. Each
 sample records the requested model, fixture and path, verdict, missing
