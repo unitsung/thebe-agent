@@ -814,6 +814,7 @@ describe("pipeline tools", () => {
     };
     expect(availablePipelineTools({ files: base })).toEqual([
       "files_list",
+      "files_largest",
       "files_mkdir",
       "files_copy",
       "files_move",
@@ -833,6 +834,49 @@ describe("pipeline tools", () => {
     expect(PIPELINE_WRITE_TOOL_NAMES).toEqual(
       expect.arrayContaining(["files_rename", "files_remove", "files_upload"])
     );
+  });
+
+  it("returns a bounded directory summary and per-root capacity with no mutations", async () => {
+    const files = {
+      service: "local",
+      list: vi.fn(async () => ({
+        entries: [
+          { path: "private", name: "film", isDirectory: false, sizeBytes: 120 },
+          { path: "private", name: "unknown", isDirectory: false },
+        ],
+        total: 110,
+      })),
+      inspectionRoots: () => [
+        {
+          name: "media",
+          path: "private",
+          space: async () => ({ totalBytes: 800, availableBytes: 300 }),
+        },
+      ],
+      mkdir: vi.fn(),
+      copy: vi.fn(),
+      move: vi.fn(),
+    };
+    const tools = createPipelineTools(
+      { files },
+      { policy: allow, callerId: "c" }
+    );
+    const run = async (name: string, args: object) => {
+      const tool = tools.find((t) => t.name === name)!;
+      const result = await tool.execute("read", args);
+      return JSON.stringify(result.content);
+    };
+    const summary = await run("files_largest", { path: "/media" });
+    expect(summary).toContain("film");
+    expect(summary).not.toContain("private");
+    expect(files.list).toHaveBeenCalledWith({
+      path: "/media",
+      page: 1,
+      perPage: 100,
+      refresh: true,
+    });
+    expect(await run("storage_space", {})).toContain("availableBytes");
+    expect(files.mkdir).not.toHaveBeenCalled();
   });
 
   it("needs a provider choice when several file managers exist and routes to the chosen one", async () => {

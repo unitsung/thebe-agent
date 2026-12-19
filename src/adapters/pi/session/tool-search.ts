@@ -77,6 +77,8 @@ export function rankTools(
   tools: readonly SearchableTool[],
   limit: number
 ): ToolMatch[] {
+  const exact = tools.find((tool) => tool.name === query.trim());
+  if (exact && limit > 0) return [{ name: exact.name, score: 1, matched: 1 }];
   const queryTerms = [...new Set(tokenize(query))];
   if (queryTerms.length === 0 || tools.length === 0 || limit <= 0) return [];
   const counts = tools.map((tool) => {
@@ -162,12 +164,59 @@ Searches deferred tools and makes the best matches available from your next call
 Some tools, such as those of MCP servers, are not provided upfront; use this tool (\`tool_search\`) to find the ones the task needs. Chat, advice, writing, translation and questions you can answer yourself need no tool.`;
 
 /** The Pi extension factory: registers `tool_search` in place of Pi's own. */
-export function createRelevantToolSearchExtension() {
-  return (pi: ToolsApi & { registerTool(definition: unknown): unknown }) => {
+export function createRelevantToolSearchExtension(
+  turnHints?: (prompt: string) => readonly string[],
+  recallMethods?: (prompt: string) => string
+) {
+  return (
+    pi: ToolsApi & {
+      registerTool(definition: unknown): unknown;
+      on(
+        event: "before_agent_start",
+        handler: (event: {
+          prompt: string;
+          systemPrompt: string;
+          messageType?: string;
+        }) => { systemPrompt: string } | undefined
+      ): void;
+    }
+  ) => {
+    const defaultLimit = turnHints ? 2 : DEFAULT_LIMIT;
+    if (turnHints) {
+      pi.on("before_agent_start", ({ prompt, systemPrompt, messageType }) => {
+        // Retain direct tools and extension-owned controls. Clear the last request's
+        // discoveries once per user prompt, never between model calls in a tool loop.
+        const deferred = new Set(
+          pi
+            .getAllTools()
+            .filter((tool) => tool.exposure === "deferred")
+            .map((tool) => tool.name)
+        );
+        const previous = pi.getActiveTools();
+        const active = previous.filter((name) => !deferred.has(name));
+        const hints = new Set(turnHints(prompt));
+        for (const name of deferred) {
+          if (hints.has(name)) active.push(name);
+        }
+        if (
+          active.length !== previous.length ||
+          active.some((name, i) => name !== previous[i])
+        ) {
+          pi.setActiveTools(active);
+        }
+        const context =
+          messageType !== "custom" && prompt && recallMethods?.(prompt);
+        return context
+          ? { systemPrompt: systemPrompt + "\n\n" + context }
+          : undefined;
+      });
+    }
     pi.registerTool({
       name: "tool_search",
       label: "tool_search",
-      description: DESCRIPTION,
+      description: turnHints
+        ? "Load a missing tool by exact name or short English keywords for this request. Call it after search. Do not search for tools already listed."
+        : DESCRIPTION,
       promptSnippet:
         "Search for tools that are not loaded yet and load the matches",
       parameters: {
@@ -179,7 +228,7 @@ export function createRelevantToolSearchExtension() {
           },
           limit: {
             type: "number",
-            description: `Maximum number of tools to return. Defaults to ${DEFAULT_LIMIT}.`,
+            description: `Maximum number of tools to return. Defaults to ${defaultLimit}.`,
           },
         },
         required: ["query"],
@@ -193,7 +242,7 @@ export function createRelevantToolSearchExtension() {
       ) {
         if (typeof query !== "string" || query.trim() === "")
           throw new Error("query must not be empty");
-        const max = limit ?? DEFAULT_LIMIT;
+        const max = limit ?? defaultLimit;
         if (!Number.isInteger(max) || max <= 0)
           throw new Error("limit must be a positive integer");
         const loaded = searchAndLoad(pi, query, max);

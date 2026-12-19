@@ -209,6 +209,7 @@ async function downloadEvidence(
       ref,
       engine,
       phase,
+      message,
       badges,
       progress,
       downloadSpeedBytes,
@@ -228,9 +229,18 @@ async function downloadEvidence(
         : undefined,
       etaSeconds: Number.isFinite(etaSeconds) ? etaSeconds : undefined,
       errorCode: download.errorCode,
+      failure:
+        engine === "aria2" &&
+        phase === "error" &&
+        message === "Failed to establish connection, cause: Connection refused"
+          ? "connection_refused"
+          : undefined,
     };
     return (
-      "Selected download (read-only, errorCode from App, reference valid only in this session): " +
+      "Selected download (fresh targeted read, errorCode from App, reference valid only in this session). " +
+      "Answer from this snapshot only. Do not list the queue, call tools or expose the reference. " +
+      "An aria2 code of 1 alone is generic. Distinguish the reported symptom from its unknown cause. " +
+      "A progress fraction does not establish bytes written or disk health. " +
       JSON.stringify(status)
     );
   } catch {

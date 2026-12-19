@@ -6,6 +6,7 @@ import {
   ARIA2_INSPECTION_WINDOW,
   type DOWNLOAD_FILTERS,
   type DownloadItem,
+  type DownloadEngine,
   type DownloadInspectionWindow,
   type DownloadProvider,
 } from "../capabilities/pipeline.ts";
@@ -30,7 +31,7 @@ export async function inspectDownloads(
     category?: string;
     filter?: (typeof DOWNLOAD_FILTERS)[number];
   }
-): Promise<Inspection<DownloadItem>> {
+): Promise<DownloadInspection> {
   const { engine, category, filter } = input;
   let window: DownloadInspectionWindow = ARIA2_INSPECTION_WINDOW;
   const request = {
@@ -94,6 +95,11 @@ export async function inspectDownloads(
     !unreachable.some((problem) => problem.split(":")[0] === "aria2");
   return {
     rows,
+    observedEngines: DOWNLOAD_ENGINES.filter(
+      (name) =>
+        engines.includes(name) &&
+        !unreachable.some((issue) => issue.split(":")[0] === name)
+    ),
     anomalies: rows.filter((item) => priority(item) < 2).length,
     checked: downloads.length,
     unreachable: unreachable.map(evidenceText),
@@ -101,8 +107,78 @@ export async function inspectDownloads(
   };
 }
 
+type DownloadInspection = Inspection<DownloadItem> & {
+  observedEngines: DownloadEngine[];
+};
+
+function downloadCounts(rows: readonly DownloadItem[]) {
+  const counts = {
+    queued: 0,
+    downloading: 0,
+    paused: 0,
+    error: 0,
+    completed: 0,
+    noProgress: 0,
+  };
+  for (const row of rows) {
+    counts[row.phase]++;
+    if (row.badges.includes("no_progress")) counts.noProgress++;
+  }
+  return counts;
+}
+
+export async function downloadInspectionSummaries(provider: DownloadProvider) {
+  const source = await inspectDownloads(provider, {});
+  const unreachable = (source.unreachable ?? []).map(
+    (message) =>
+      DOWNLOAD_ENGINES.find((engine) => message.startsWith(engine + ":")) ??
+      "unknown"
+  );
+  if (
+    !source.observedEngines.length ||
+    unreachable.includes("unknown") ||
+    source.rows.some((item) => !source.observedEngines.includes(item.engine))
+  ) {
+    throw new ProviderError("CONTRACT_DRIFT", "Incomplete download inspection");
+  }
+  const summaries = source.observedEngines.map((engine) => {
+    const rows = source.rows.filter((item) => item.engine === engine);
+    const counts = downloadCounts(rows);
+    const examples = (match: (item: DownloadItem) => boolean) =>
+      rows
+        .filter(
+          (item) =>
+            match(item) &&
+            item.name &&
+            item.name !== item.id &&
+            item.name !== item.hash
+        )
+        .slice(0, 3)
+        .map((item) => evidenceText(item.name));
+    return {
+      engine,
+      total: rows.length,
+      failed: counts.error,
+      queued: counts.queued,
+      completed: rows.filter(
+        (row) => row.phase === "completed" && !row.badges.includes("cancelled")
+      ).length,
+      cancelled: rows.filter(
+        (row) => row.phase === "completed" && row.badges.includes("cancelled")
+      ).length,
+      paused: counts.paused,
+      downloading: counts.downloading,
+      noProgress: counts.noProgress,
+      failedNames: examples((row) => row.phase === "error"),
+      pausedNames: examples((row) => row.phase === "paused"),
+      noProgressNames: examples((row) => row.badges.includes("no_progress")),
+    };
+  });
+  return { summaries, unreachable, windows: source.windows };
+}
+
 export function downloadPage(
-  source: Inspection<DownloadItem>,
+  source: DownloadInspection,
   query: InspectionQuery,
   issue: ReturnType<SessionDownloadReferences["startList"]>["issue"],
   modelResultLimit?: number
@@ -132,11 +208,13 @@ export function downloadPage(
       })),
     modelResultLimit,
     {
-      counts: {
-        downloading: source.rows.filter((item) => item.phase === "downloading")
-          .length,
-        paused: source.rows.filter((item) => item.phase === "paused").length,
-      },
+      counts: downloadCounts(source.rows),
+      byEngine: Object.fromEntries(
+        source.observedEngines.map((engine) => [
+          engine,
+          downloadCounts(source.rows.filter((row) => row.engine === engine)),
+        ])
+      ),
     }
   );
 }

@@ -35,6 +35,7 @@ import {
   type SessionDownloadReferences,
 } from "../pipeline/download-references.ts";
 import { httpError } from "../types.ts";
+import { folderSummary } from "../inspections/files.ts";
 import { downloadPage, inspectDownloads } from "../inspections/downloads.ts";
 import { inspectionQuery } from "../inspections/page.ts";
 import type { InspectionTurn } from "../inspections/turn.ts";
@@ -171,7 +172,15 @@ export function availablePipelineTools(
   if (providers.downloads?.remove) names.push("download_delete");
   const { list: files, dynamic } = fileState(providers);
   if (files.length || dynamic) {
-    names.push("files_list", "files_mkdir", "files_copy", "files_move");
+    names.push(
+      "files_list",
+      "files_largest",
+      "files_mkdir",
+      "files_copy",
+      "files_move"
+    );
+    if (dynamic || files.some((provider) => provider.inspectionRoots))
+      names.push("storage_space");
     // With a live registry every built-in backend supports these, and the tool
     // must already be present when a backend is added to a running session.
     if (dynamic || files.some((provider) => provider.rename))
@@ -588,6 +597,31 @@ async function run(
       );
       if (!item) throw new DownloadReferenceError();
       return item;
+    }
+    case "storage_space": {
+      const files = pickFiles(providers, args.provider);
+      const roots = files.inspectionRoots?.();
+      if (!roots?.length) return { provider: files.service, unavailable: true };
+      const volumes = await Promise.all(
+        roots.map(async (root) => {
+          try {
+            return { name: root.name, ...(await root.space()) };
+          } catch {
+            return { name: root.name, unavailable: true };
+          }
+        })
+      );
+      return { provider: files.service, volumes };
+    }
+    case "files_largest": {
+      const files = pickFiles(providers, args.provider);
+      const listing = await files.list({
+        path: requiredString(args.path, "path"),
+        page: 1,
+        perPage: 100,
+        refresh: true,
+      });
+      return { provider: files.service, ...folderSummary(listing) };
     }
     case "files_list": {
       const files = pickFiles(providers, args.provider);

@@ -513,12 +513,19 @@ Core checks the active connection and status capability before and after one
 targeted read. An absent task, unavailable provider or changed connection returns
 `409 download_unconfirmed` before a model turn. The runtime receives the user text,
 a short-lived Session reference, bounded status facts and any selected App code.
+An exact aria2 connection refusal on the current failed task adds the fixed
+category `failure: connection_refused`. The generic code 1 alone cannot do this.
 The handoff excludes raw identifiers, names, paths, provider errors and credentials.
 It preserves the main Session's restricted tools and grants no write permission.
 
 Keep the owner-only `instance-identity.key` with Core's configuration backups.
 Core creates it in the configuration directory on first use. Losing the key
 changes all instance IDs and requires clients to bind again.
+
+If Pi reports that its output was truncated, the prompt fails with HTTP 502
+and `code: "model_output_limit"`. The client should explain the output limit
+and let the person change the model settings. Replaying the last stored answer
+can present an earlier turn as the current reply.
 
 ### One-turn device diagnostics
 
@@ -572,6 +579,68 @@ Repeated container IDs or repeated download IDs within an engine fail inspection
 so they cannot satisfy a recipe's minimum coverage.
 Direct `/v1/downloads` and acquisition jobs keep their existing limits and native IDs.
 
+App checks can request `GET /v1/homelab/containers?view=inspection` or
+`GET /v1/downloads?view=inspection` under the same product authorization.
+These reads run without a model, agent session or write. Container inspection
+requires a verified inventory and returns only name, state and optional health.
+Download inspection returns name, engine and phase, using the agent's inspection
+window in place of the ordinary list limit. It covers the matching qBittorrent
+queue and aria2 active plus up to 100 waiting and 100 recently stopped records.
+Successful inspections include `inspection: true`. An older server may ignore
+the parameter, so clients must label results without that marker as limited.
+An unavailable download source appears by engine name in `unreachable`.
+Failure of the entire inspection returns HTTP 502. An unconfigured download
+service still returns `configured: false`.
+
+For native checks, append `&format=summary` to `view=inspection` on either
+route. The compact response replaces the row array. A client must accept
+the original inspection response when an older server ignores the format.
+The default list and agent tool contracts stay unchanged.
+
+- Container `summary` counts `total`, `stopped` (exited or dead), running
+  `unhealthy`, running `unknown` (no health result), running `starting` and
+  `other` (paused, restarting or created). A stopped container's last health
+  result does not count toward running health. The three arrays `stoppedNames`,
+  `unhealthyNames` and `otherNames` each contain up to three examples.
+- Downloads use an unfiltered inspection. `summaries` has one record per
+  successfully checked engine, including an empty queue. Each carries
+  `engine`, `total`, `failed`, `paused`, `downloading`, `queued`, `completed`,
+  `cancelled`, `noProgress` and
+  at most three examples in each of `failedNames`, `pausedNames` and
+  `noProgressNames`. The no-progress badge can overlap a phase. Failed
+  engines appear only in `unreachable`. `windows` describes the aria2
+  bounds and, when known, the actual number of RPC rows observed.
+  A failed inspection returns no invented counts. The completed count excludes
+  cancelled tasks. aria2 metadata records are skipped after handoff.
+
+`GET /v1/homelab/inspection?scope=dns` returns `checks` for configured Pi-hole
+and AdGuard Home providers. Each record includes `service` and either
+`enabled` or `unavailable: true`. A switch cannot confirm DNS resolution.
+The same route accepts `scope=beszel` for the first 100 hosts by update time
+and `scope=proxmox` for QEMU and LXC guests excluding templates. These checks
+return `total`, `active`, `inactive`, `other`, `limited` and up to three inactive
+names in `examples`. Beszel counts up and down. Proxmox counts running and
+stopped. An unknown state counts as other. A missing provider produces no
+record. An unreachable provider returns `unavailable: true` without counts.
+Scope `disks` returns Beszel host names and reported disk percentages.
+Offline hosts and missing samples have a null percentage. Scope `media`
+reads the visible libraries and recent additions for each configured Emby
+or Jellyfin account independently. Each result contains `service`, the count
+`libraries` and up to five titles in `recent`. A failed field is null. An empty
+list means the service returned no recent titles. Only the requested scope
+is read. Other scope values return HTTP 400.
+
+`GET /v1/files/inspection?scope=files` summarizes the first 100 entries at
+each configured storage root. It excludes the internal outputs directory
+and does not read file bodies or descend into folders. Each record reports
+file and folder counts, known bytes, unknown sizes, the three largest known
+files and whether the page is limited. Scope `space` returns the mounted
+filesystem's total and available bytes per local root. Remote providers
+without capacity data return `unavailable: true`. Roots can share a volume.
+Neither response contains absolute paths or credentials. `issues` counts
+storage configuration problems. These reads do not create Agent sessions.
+Each file root and media read has an eight-second response budget.
+
 | Tool             | Exceptions                                         | Useful filters                                                                        | Follow-up                                        |
 | ---------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------ |
 | `container_list` | Unhealthy, starting, missing health or non-running | `anomalies`, `unhealthy`, `missing_health`, `non_running`, specific state or health   | Pass `id` to `container_inspect`                 |
@@ -592,12 +661,17 @@ a separate read. Pass `refresh: true` for a live recheck. A new prompt, permissi
 failed or partial read, or intervening action invalidates reuse. Approval verification always
 reads the target independently.
 
-Container `counts` cover all matching rows before pagination. `healthy` requires a
+The result echoes an explicit `filter`. Container `counts` cover all matching rows
+before pagination. State totals distinguish `running`, `paused`, `exited`, `dead`,
+`created` and `restarting`. `nonRunning` sums the last five. `healthy` requires a
 running container with positive health evidence. `missing` includes stopped containers
 without a health result. `missingWhileRunning` counts only the running subset.
 Missing health has an unknown cause. An unreachable source returns an error without
 counts. An empty exceptions page can describe a nonempty, healthy inventory.
-Download `counts.paused` and `counts.downloading` cover matching rows before pagination.
+Download `counts` and each `byEngine` entry cover matching rows before pagination.
+The phases `queued`, `downloading`, `paused`, `error` and `completed` are exclusive.
+The `noProgress` badge count can overlap any phase. An unreachable engine has
+no entry. A reachable engine with zero matches has zero counts.
 A paused task can count as normal while making no progress. An aria2 task without a filename
 has an empty name in the model result and listing card. Use its `ref` for details.
 
@@ -827,6 +901,18 @@ Session; invalid selections return `400`. Its id cannot be overridden. The
 first message labels it `kind: main` and `thebe.main: true`; later messages and
 Core recreation keep the same identity and runtime transcript.
 
+The main Session keeps custom instructions and memory but omits the worker's
+workspace, coding, acquisition and file output instructions. Its tool permissions
+and approval policy are unchanged.
+
+Pi keeps Ticket and Decision reads, `session_search`, `recall`, App settings reads
+and configured inventory reads available across prompts. Other main Session tools
+are registered for discovery. A matching user request can preload a tool, such
+as `ticket_note`. Otherwise `tool_search` loads the exact tool name or up to two
+keyword matches by default. The schema stays available for follow-up calls within
+that prompt. The next prompt starts with the regular reads and its own matches.
+Loading a schema grants no permission and performs no operation.
+
 The main Session can call `container_list` directly. A configured downloader adds
 `download_list` and `download_status`. These tools share the main Session's
 short-lived download references. The read-only `diagnostics` expert can inspect
@@ -932,7 +1018,9 @@ speaks both protocol eras:
 `instructions` on `GET/PATCH /v1/settings/agent` is the owner's standing instruction text, the counterpart of the global `AGENTS.md` / `CLAUDE.md` that Codex, dsh and Claude Code load. Core adds it to the system prompt after its built-in rules, inside an `<owner_instructions>` block that says it cannot relax approval, workspace, sandbox or safety rules.
 
 - **Limit**: 4 096 UTF-8 bytes (about 1 000–1 400 tokens, 4–5% of the 28 672-token input budget a client assumes when a model's window is unknown). Over the limit is `400` with the size in the message; nothing is cut off silently. Line endings are normalized to `\n` and surrounding space is trimmed. Empty text clears them. A stored file edited by hand beyond the limit is cut to fit on load.
-- **When it applies**: the prompt is read when a session is opened. A change reaches sessions opened afterwards; a session that is already open keeps the prompt it started with, so its provider cache stays valid. A session reopened after a restart is built again, so a change made in between rebuilds its cache once.
+- **When it applies**: ordinary notes and user preferences are included when opening a session and remain stable in that session.
+- **Saved methods**: notes beginning with `[method:` stay out of the stable prompt. For each interactive Pi main-session question the current store supplies at most two matching methods, one latest entry per recognized topic. Supported tags use `[method:topic] text` with intake, review, playback, downloads, containers, storage, network, library or files as the topic. Other tags, resident background turns and unrelated questions add no method text. Saving or deleting a method applies to the next question. These notes are background data and cannot authorize actions.
+- **Main session storage**: `files_list`, `files_largest` and `storage_space` are discoverable when backed by a configured provider. Explicit directory, large-file or capacity questions activate relevant reads for that turn. File mutations remain outside the main session's inspection tools.
 - **Cache**: with no instructions set, the prompt is byte-for-byte the one Core sent before this setting existed. With them set, they are appended after the built-in prompt, so the leading bytes are unchanged. Changing other settings never touches the prompt. Tests: `src/agent/settings/instructions.test.ts`.
 - **Audit**: each change records `settings.instructions` with the hash and byte size only, never the text.
 - Subagents use their own profile prompts and do not receive the owner instructions.

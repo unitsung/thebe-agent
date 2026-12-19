@@ -463,6 +463,7 @@ export async function bootstrapThebe(
   const homelabService = createHomelabService({
     containers: () => provider,
     homelab: resolveHomelab,
+    media: { ...(emby ? { emby } : {}), ...(jellyfin ? { jellyfin } : {}) },
   });
   const pluginsService = createPluginsService({
     configPath: configFilePath,

@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { ContainerInfoProvider } from "../../agent/capabilities/containers.ts";
+import { createFilesProvider } from "../../app/storage-config.ts";
 import { createThebeApp } from "../../app/create.ts";
 import { createFilesService } from "../../app/files-service.ts";
 import { createFakeRuntime } from "../../testing/runtime/index.ts";
@@ -25,6 +26,54 @@ function stubContainerProvider(): ContainerInfoProvider {
 }
 
 describe("Files HTTP & Artifact Preview", () => {
+  it("inspects configured roots independently without exposing paths, identifiers or file bodies", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thebe-roots-"));
+    const root = join(dir, "share");
+    await mkdir(join(root, "sub"), { recursive: true });
+    await writeFile(join(root, "item.txt"), "private");
+    await writeFile(join(root, "sub", "inside"), "nested");
+    const local = createFilesProvider({
+      type: "local",
+      id: "local",
+      roots: [root, join(dir, "missing")],
+    });
+    const files = createFilesService({
+      outputDirectory: dir,
+      storage: { snapshot: () => ({ providers: [local] }) },
+    });
+    const app = createThebeApp({
+      runtime: createFakeRuntime().runtime,
+      provider: stubContainerProvider(),
+      workspacePath: dir,
+      files,
+    });
+    const get = (scope: string) =>
+      app.handler.handle(
+        new Request("http://localhost/v1/files/inspection?scope=" + scope)
+      );
+    expect((await get("invalid")).status).toBe(400);
+    expect(await (await get("files")).json()).toEqual({
+      issues: 0,
+      checks: [
+        {
+          label: "local · share",
+          files: 1,
+          folders: 1,
+          bytes: 7,
+          unknown: 0,
+          limited: false,
+          largest: [{ name: "item.txt", size: 7 }],
+        },
+        { label: "local · missing", unavailable: true },
+      ],
+    });
+    expect(await (await get("space")).json()).toMatchObject({
+      checks: [
+        { totalBytes: expect.any(Number), availableBytes: expect.any(Number) },
+        { unavailable: true },
+      ],
+    });
+  });
   it("lists backends, creates dirs, reads HTML PPT artifacts, deletes files, and blocks traversal", async () => {
     const dir = await mkdtemp(join(tmpdir(), "thebe-files-test-"));
     const outputDirectory = join(dir, "outputs");

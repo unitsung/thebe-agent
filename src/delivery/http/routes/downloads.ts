@@ -1,3 +1,4 @@
+import { downloadInspectionSummaries } from "../../../agent/inspections/downloads.ts";
 import {
   resolveDownloadServices,
   type ResolveDownloadServicesOptions,
@@ -68,34 +69,51 @@ async function handleDownloadQueue(
         ? Math.min(200, Math.floor(rawLimit))
         : 100;
 
+    const inspecting = context.url.searchParams.get("view") === "inspection";
     try {
-      if (hub.listWithProblems) {
-        const result = await hub.listWithProblems({
-          filter,
-          engine: engineParam,
-          category,
-          limit,
-        });
+      if (inspecting && context.url.searchParams.get("format") === "summary") {
+        if (engineParam || category || filterParam !== "all")
+          return invalidBody("Summary requires an unfiltered queue");
         return json({
-          downloads: result.downloads,
-          engines,
-          unreachable: result.unreachable,
           configured: true,
+          inspection: true,
+          ...(await downloadInspectionSummaries(hub)),
         });
       }
-      const downloads = await hub.list({
+      const query = {
         filter,
         engine: engineParam,
         category,
-        limit,
-      });
+        ...(inspecting ? { inspection: true as const } : { limit }),
+      };
+      const { downloads, unreachable } = hub.listWithProblems
+        ? await hub.listWithProblems(query)
+        : { downloads: await hub.list(query), unreachable: [] };
       return json({
-        downloads,
+        ...(inspecting ? { inspection: true } : {}),
+        downloads: inspecting
+          ? downloads.map(({ name, engine, phase }) => ({
+              name,
+              engine,
+              phase,
+            }))
+          : downloads,
         engines,
-        unreachable: [],
+        unreachable: inspecting
+          ? unreachable.map(
+              (message) =>
+                engines.find((name) => message.startsWith(name + ":")) ??
+                "unknown"
+            )
+          : unreachable,
         configured: true,
       });
     } catch (error) {
+      if (inspecting)
+        return json(
+          { ok: false, error: "Download inspection unavailable" },
+          502
+        );
       return json(
         {
           ok: false,

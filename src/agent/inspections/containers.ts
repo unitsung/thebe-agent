@@ -63,6 +63,38 @@ export function inspectContainers(
   };
 }
 
+export function containerInspectionSummary(containers: ContainerSummary[]) {
+  const { rows } = inspectContainers(containers);
+  const stopped = rows.filter(
+    (row) => row.state === "exited" || row.state === "dead"
+  );
+  const unhealthy = rows.filter(
+    (row) => row.state === "running" && row.health === "unhealthy"
+  );
+  const other = rows.filter(
+    (row) =>
+      row.state === "paused" ||
+      row.state === "created" ||
+      row.state === "restarting"
+  );
+  const names = (items: ContainerSummary[]) =>
+    items.slice(0, 3).map((item) => evidenceText(item.name));
+  return {
+    total: rows.length,
+    stopped: stopped.length,
+    unhealthy: unhealthy.length,
+    unknown: rows.filter((row) => row.state === "running" && !row.health)
+      .length,
+    starting: rows.filter(
+      (row) => row.state === "running" && row.health === "starting"
+    ).length,
+    other: other.length,
+    stoppedNames: names(stopped),
+    unhealthyNames: names(unhealthy),
+    otherNames: names(other),
+  };
+}
+
 export function containerPage(
   source: Inspection<ContainerSummary>,
   query: InspectionQuery,
@@ -72,6 +104,11 @@ export function containerPage(
   const counts = {
     running: 0,
     nonRunning: 0,
+    exited: 0,
+    dead: 0,
+    paused: 0,
+    restarting: 0,
+    created: 0,
     healthy: 0,
     unhealthy: 0,
     starting: 0,
@@ -80,8 +117,8 @@ export function containerPage(
   };
   for (const row of source.rows) {
     const running = row.state === "running";
-    if (running) counts.running++;
-    else counts.nonRunning++;
+    counts[row.state]++;
+    if (!running) counts.nonRunning++;
     if (!row.health) {
       counts.missing++;
       if (running) counts.missingWhileRunning++;
