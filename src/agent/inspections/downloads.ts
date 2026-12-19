@@ -6,6 +6,7 @@ import {
   ARIA2_INSPECTION_WINDOW,
   type DOWNLOAD_FILTERS,
   type DownloadItem,
+  type DownloadInspectionWindow,
   type DownloadProvider,
 } from "../capabilities/pipeline.ts";
 import type { SessionDownloadReferences } from "../pipeline/download-references.ts";
@@ -31,7 +32,15 @@ export async function inspectDownloads(
   }
 ): Promise<Inspection<DownloadItem>> {
   const { engine, category, filter } = input;
-  const request = { inspection: true as const, engine, category };
+  let window: DownloadInspectionWindow = ARIA2_INSPECTION_WINDOW;
+  const request = {
+    inspection: true as const,
+    engine,
+    category,
+    onInspectionWindow: (observed: DownloadInspectionWindow) => {
+      window = observed;
+    },
+  };
   const result = provider.listWithProblems
     ? await provider.listWithProblems(request)
     : { downloads: await provider.list(request), unreachable: [] };
@@ -88,14 +97,14 @@ export async function inspectDownloads(
     anomalies: rows.filter((item) => priority(item) < 2).length,
     checked: downloads.length,
     unreachable: unreachable.map(evidenceText),
-    windows: includesAria ? [ARIA2_INSPECTION_WINDOW] : [],
+    windows: includesAria ? [window] : [],
   };
 }
 
 export function downloadPage(
   source: Inspection<DownloadItem>,
   query: InspectionQuery,
-  issue: ReturnType<SessionDownloadReferences["startList"]>,
+  issue: ReturnType<SessionDownloadReferences["startList"]>["issue"],
   modelResultLimit?: number
 ) {
   return inspectionPage(
@@ -121,6 +130,13 @@ export function downloadPage(
             }
           : {}),
       })),
-    modelResultLimit
+    modelResultLimit,
+    {
+      counts: {
+        downloading: source.rows.filter((item) => item.phase === "downloading")
+          .length,
+        paused: source.rows.filter((item) => item.phase === "paused").length,
+      },
+    }
   );
 }

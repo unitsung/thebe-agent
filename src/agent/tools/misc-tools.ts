@@ -20,6 +20,8 @@ import {
 } from "./tool-support.ts";
 import { containerPage, inspectContainers } from "../inspections/containers.ts";
 import { inspectionQuery } from "../inspections/page.ts";
+import type { InspectionTurn } from "../inspections/turn.ts";
+import type { CreateThebeAgentOptions } from "../interface.ts";
 import type { ListingPublisher } from "../inspections/listing-cards.ts";
 import {
   CORE_EVENT_TOOLS,
@@ -44,6 +46,8 @@ export function createContainerTools(
     modelResultLimit?: number;
     listing?: ListingPublisher;
     inspectByDefault?: () => boolean;
+    turn?: () => InspectionTurn | undefined;
+    containerBinding?: CreateThebeAgentOptions["containerBinding"];
   }
 ): CustomToolDefinition[] {
   const layer = createToolLayer(provider);
@@ -61,26 +65,40 @@ export function createContainerTools(
         name === "container_list" &&
         (publish ||
           options.inspectByDefault?.() ||
-          ["view", "filter", "limit", "offset"].some(
+          ["view", "filter", "limit", "offset", "refresh"].some(
             (key) => args[key] !== undefined
           ))
       ) {
         const query = inspectionQuery(args, CONTAINER_FILTERS);
-        const containers = await provider
-          .listContainers({ inspection: true })
-          .catch((error) => {
-            if (error instanceof ProviderError && error.code === "UNREACHABLE")
-              throw new ProviderError(
-                error.code,
-                "UNREACHABLE: container source unavailable. Health and counts unknown.",
-                error
-              );
-            throw error;
-          });
-        const source = inspectContainers(containers, query.filter);
-        const model = containerPage(source, query, options.modelResultLimit);
-        if (!signal?.aborted) publish?.({ toolName: name, inspection: source });
-        return textResult(model);
+        const turn = options.turn?.();
+        if (args.refresh === true) turn?.clear();
+        const binding = options.containerBinding?.();
+        const load = async () => {
+          const containers = await provider
+            .listContainers({ inspection: true })
+            .catch((error) => {
+              if (
+                error instanceof ProviderError &&
+                error.code === "UNREACHABLE"
+              )
+                throw new ProviderError(
+                  error.code,
+                  "UNREACHABLE: container source unavailable. Health and counts unknown.",
+                  error
+                );
+              throw error;
+            });
+          const source = inspectContainers(containers, query.filter);
+          const model = containerPage(source, query, options.modelResultLimit);
+          if (!signal?.aborted)
+            publish?.({ toolName: name, inspection: source });
+          return { value: model, reusable: () => !signal?.aborted };
+        };
+        if (!turn || (options.containerBinding && !binding))
+          return textResult((await load()).value);
+        return textResult(
+          await turn.read(JSON.stringify([name, binding, query]), load)
+        );
       }
       return textResult(await layer.invoke(name, args));
     };

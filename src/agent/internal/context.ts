@@ -109,6 +109,7 @@ import {
 } from "../app-control/client-tools.ts";
 export { DEFAULT_AUTO_SUMMARY_DELAY_MS } from "./auto-summary.ts";
 import { createEventLog } from "./event-log.ts";
+import { InspectionTurn } from "../inspections/turn.ts";
 import { redactErrorMessage } from "../security/redaction.ts";
 import {
   createListingCards,
@@ -496,6 +497,7 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
 
   const eventLog = createEventLog();
   const listingCards = createListingCards(now);
+  const inspectionTurns = new Map<string, InspectionTurn>();
   const legacyLists = new Set<string>();
   const clientToolBridge = createClientToolBridge({ now });
   const resourcesNeedingReload = new Set<string>();
@@ -820,6 +822,7 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
     value: import("../runtime/interface.ts").PermissionMode
   ): void {
     permissions.setPermissionMode(value);
+    for (const turn of inspectionTurns.values()) turn.clear();
     settingSources.permissionMode = "configured";
   }
 
@@ -848,6 +851,7 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
         fullAccess: undefined,
       })
     );
+    inspectionTurns.get(thebeSessionId)?.clear();
     return { thebeSessionId, mode: mode ?? permissions.permissionMode() };
   }
 
@@ -924,6 +928,8 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
     const inspectByDefault = () =>
       modelResults && !!scopeId && !legacyLists.has(scopeId);
     const tools = createContainerTools(options.provider, {
+      turn: () => (scopeId ? inspectionTurns.get(scopeId) : undefined),
+      containerBinding: options.containerBinding,
       inspectByDefault,
       listing,
       policy: toolPolicy,
@@ -1003,6 +1009,7 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
     if (options.pipeline)
       tools.push(
         ...createPipelineTools(options.pipeline, {
+          turn: () => (scopeId ? inspectionTurns.get(scopeId) : undefined),
           inspectByDefault,
           listing,
           policy: toolPolicy,
@@ -1110,6 +1117,8 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
     if (decoration?.directInspections && !isChatOnly) {
       // Build from the native providers only. Never expose extensions or download controls here.
       const readOptions = {
+        turn: () => inspectionTurns.get(eventSessionId),
+        containerBinding: options.containerBinding,
         policy: sessionPolicy,
         callerId: sessionCallerId,
         modelResultLimit: options.modelResultLimit,
@@ -1302,6 +1311,7 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
         return state.stamp(next);
       });
       if (queueOnly) {
+        inspectionTurns.delete(sid);
         if (mode === "steer") await opened.session.steer(body.text);
         else await opened.session.followUp(body.text);
         return promptResult(
@@ -1327,6 +1337,13 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
             .catch(() => {}),
       });
       const unsub = opened.session.subscribe((event) => {
+        if (
+          event.type === "tool_watchdog_timeout" ||
+          (event.type === "tool_end" && event.isError) ||
+          ((event.type === "tool_start" || event.type === "tool_end") &&
+            !["container_list", "download_list"].includes(event.toolName))
+        )
+          inspectionTurns.get(sid)?.clear();
         if (event.type === "tool_end") listingCards.complete(sid, event);
         eventLog.appendEvent(sid, event);
         if (
@@ -1345,6 +1362,7 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
           guard.notifyAgentEnd();
       });
       state.streaming.add(sid);
+      inspectionTurns.set(sid, new InspectionTurn());
       planOwners.set(sid, promptOptions.writePlanOwner);
       if (promptOptions.listingCards) listingCards.begin(sid);
       // HTTP callers without listing support render the legacy list directly.
@@ -1368,6 +1386,7 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
         throw new Error(message);
       } finally {
         state.streaming.delete(sid);
+        inspectionTurns.delete(sid);
         planOwners.delete(sid);
         listingCards.end(sid);
         legacyLists.delete(sid);

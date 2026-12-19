@@ -37,6 +37,7 @@ import {
 import { httpError } from "../types.ts";
 import { downloadPage, inspectDownloads } from "../inspections/downloads.ts";
 import { inspectionQuery } from "../inspections/page.ts";
+import type { InspectionTurn } from "../inspections/turn.ts";
 import {
   listingCoverage,
   type ListingPublisher,
@@ -299,6 +300,7 @@ export function createPipelineTools(
     modelResultLimit?: number;
     listing?: ListingPublisher;
     inspectByDefault?: () => boolean;
+    turn?: () => InspectionTurn | undefined;
     /** Shared book so the background advancer and the tools step one job set. */
     book?: JobBook;
     placementContext?: () => Promise<PlacementContext | undefined> | undefined;
@@ -449,7 +451,8 @@ export function createPipelineTools(
               options.downloadReferences,
               options.modelResultLimit,
               options.listing?.(toolCallId),
-              signal
+              signal,
+              options.turn?.()
             )
           );
         } catch (error) {
@@ -502,7 +505,8 @@ async function run(
   references?: SessionDownloadReferences,
   modelResultLimit?: number,
   publish?: ReturnType<ListingPublisher>,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  turn?: InspectionTurn
 ): Promise<unknown> {
   switch (name) {
     case "download_add": {
@@ -519,6 +523,7 @@ async function run(
       };
     }
     case "download_list": {
+      if (args.refresh === true) turn?.clear();
       const input: Parameters<DownloadProvider["list"]>[0] = {
         filter: filter(args.filter),
         category: optionalString(args.category),
@@ -526,29 +531,52 @@ async function run(
         engine: optionalString(args.engine),
       };
       const provider = providers.downloads!;
-      const issue = references?.startList(input.engine);
+      const page = references?.startList(input.engine);
       if (
-        issue &&
+        page &&
         (publish ||
           args.view !== undefined ||
           args.filter !== undefined ||
           args.offset !== undefined)
       ) {
         const query = inspectionQuery(args, DOWNLOAD_FILTERS);
-        const source = await inspectDownloads(provider, {
-          engine: input.engine,
-          category: input.category,
-          filter: query.filter,
-        });
-        const model = downloadPage(source, query, issue, modelResultLimit);
-        if (!signal?.aborted) publish?.({ toolName: name, inspection: source });
-        return model;
+        const load = async () => {
+          const source = await inspectDownloads(provider, {
+            engine: input.engine,
+            category: input.category,
+            filter: query.filter,
+          });
+          const value = downloadPage(
+            source,
+            query,
+            page.issue,
+            modelResultLimit
+          );
+          const complete = !source.unreachable?.length;
+          if (!signal?.aborted)
+            publish?.({ toolName: name, inspection: source });
+          return {
+            value,
+            reusable: () => complete && !signal?.aborted && page.valid(),
+          };
+        };
+        if (!turn) return (await load()).value;
+        return turn.read(
+          JSON.stringify([
+            name,
+            page.bindings,
+            input.engine,
+            input.category,
+            query,
+          ]),
+          load
+        );
       }
       const { downloads, unreachable } = provider.listWithProblems
         ? await provider.listWithProblems(input)
         : { downloads: await provider.list(input), unreachable: [] };
       return {
-        downloads: issue ? issue(downloads) : downloads,
+        downloads: page ? page.issue(downloads) : downloads,
         ...(unreachable.length ? { unreachable } : {}),
       };
     }

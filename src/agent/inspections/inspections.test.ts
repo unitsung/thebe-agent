@@ -62,6 +62,41 @@ function conversation(options: {
 }
 
 describe("Read-only inspections in a conversation", () => {
+  it("reports observed aria2 page sizes separately from limits and distinguishes paused from downloading", async () => {
+    const aria = new Aria2DownloadProvider({
+      baseUrl: "https://aria.example",
+      fetch: async (_, init) => {
+        const { method } = JSON.parse(String(init?.body));
+        const result =
+          method === "aria2.tellWaiting"
+            ? [{ gid: "a".repeat(16), status: "paused" }]
+            : method === "aria2.tellStopped"
+              ? [{ gid: "b".repeat(16), status: "complete" }]
+              : [];
+        return Response.json({ jsonrpc: "2.0", id: "thebe", result });
+      },
+    });
+    const call = conversation({ downloads: createDownloadHub([aria]) });
+    const { value } = await call("download_list", {});
+    expect(value).toMatchObject({
+      total: 2,
+      anomalies: 0,
+      counts: { paused: 1, downloading: 0 },
+      coverage: {
+        checked: 2,
+        flags: ["window_limited"],
+        windows: [
+          {
+            source: "aria2",
+            waiting: 100,
+            recentStopped: 100,
+            observed: { active: 0, waiting: 1, recentStopped: 1 },
+          },
+        ],
+      },
+    });
+  });
+
   it("counts status across pages without treating missing health as failure or success", async () => {
     const call = conversation({
       containers: [

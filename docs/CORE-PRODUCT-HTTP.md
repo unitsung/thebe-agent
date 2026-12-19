@@ -582,22 +582,34 @@ The `anomalies` filter defaults to the summary. `coverage.checked` counts observ
 state filter. `total`, `normal` and `anomalies` count the matches. `page.total` counts rows in
 the requested view. `page.offset` starts at zero and `page.count` gives the actual number returned.
 The default `limit` is 30, with a maximum of 100. If `page.hasMore` is true, pass
-`page.nextOffset` as `offset` with the same view and filters. Each page reads current data,
-ordered by exception priority and stable identity. Restart at zero if the inventory changes.
+`page.nextOffset` as `offset` with the same view and filters. Rows are ordered by exception
+priority and stable identity. Restart at zero if the inventory changes.
+
+Within one prompt, repeating an equivalent inspection page can reuse its result, including
+download references, without publishing a second listing card. Each call still passes the
+permission checks. Changing the source, connection revision, view, filter or page requires
+a separate read. Pass `refresh: true` for a live recheck. A new prompt, permission change,
+failed or partial read, or intervening action invalidates reuse. Approval verification always
+reads the target independently.
 
 Container `counts` cover all matching rows before pagination. `healthy` requires a
 running container with positive health evidence. `missing` includes stopped containers
 without a health result. `missingWhileRunning` counts only the running subset.
 Missing health has an unknown cause. An unreachable source returns an error without
 counts. An empty exceptions page can describe a nonempty, healthy inventory.
-An aria2 task without a filename has an empty model-facing name. Use its `ref` for details.
+Download `counts.paused` and `counts.downloading` cover matching rows before pagination.
+A paused task can count as normal while making no progress. An aria2 task without a filename
+has an empty name in the model result and listing card. Use its `ref` for details.
 
 `coverage.flags` can combine several facts.
 
 - `checked_empty` confirms zero matching rows across an exhaustive read.
 - `partial_offline` names failed sources in `unreachable`. If all engines fail, the tool returns an error.
 - `window_limited` describes bounds in `coverage.windows`. aria2 checks active tasks, the first 100
-  waiting and the most recent 100 stopped tasks. An empty page cannot establish a clean history.
+  waiting and the most recent 100 stopped tasks. The numeric `waiting` and `recentStopped`
+  fields are limits. The native adapter reports actual RPC row counts in the window's
+  `observed.active`, `observed.waiting` and `observed.recentStopped` before filtering.
+  Missing observations mean the count is unknown. An empty page cannot establish a clean history.
 - `truncated_paginated` indicates that more matching rows remain in this view.
 
 ### Deterministic inspections

@@ -10,6 +10,7 @@ import {
 } from "../../agent/capabilities/listing-contract.ts";
 import type { PipelineProviders } from "../../agent/tools/pipeline-tools.ts";
 import { createFakeRuntime } from "../../testing/runtime/index.ts";
+import { downloadItem } from "../../testing/download-item.ts";
 import { createThebeHttpHandler } from "./handler.ts";
 
 function setup(pipeline?: PipelineProviders) {
@@ -72,6 +73,185 @@ const inspect = {
 };
 
 describe("App listing cards", () => {
+  it("reads again after losing access, changing credentials or expiring a reference in one prompt", async () => {
+    let revision = "a";
+    const list = vi.fn(async () => DOWNLOAD_LIST_EXAMPLE.downloads);
+    const { agent, fake, request, expire } = setup({
+      downloads: {
+        service: "qbittorrent",
+        list,
+        get: vi.fn(),
+        add: vi.fn(),
+        connection: () =>
+          revision
+            ? { instanceId: "torrent", connectionRevision: revision }
+            : undefined,
+      },
+    });
+    const ids = ["initial", "lost", "restored", "rotated", "expired"];
+    const unsubscribe = agent.subscribeLog("thebe-main", (event) => {
+      if (event.type !== "tool_start") return;
+      if (event.toolCallId === "lost") revision = "";
+      if (event.toolCallId === "restored") revision = "a";
+      if (event.toolCallId === "rotated") revision = "b";
+      if (event.toolCallId === "expired") expire();
+    });
+    fake.queueTurns([
+      ...ids.map((id) => ({
+        kind: "tools" as const,
+        calls: [{ name: "download_list", id, args: { view: "full" } }],
+      })),
+      { kind: "text", text: "Checked." },
+    ]);
+    await request("main-session/messages", "owner", {
+      text: "Check downloads",
+    });
+    unsubscribe();
+    const results = fake.inboundToolResults();
+    expect(results.map((r) => r.isError)).toEqual([
+      false,
+      true,
+      false,
+      false,
+      false,
+    ]);
+    expect(list).toHaveBeenCalledTimes(4);
+    expect(JSON.stringify([results, agent.events("thebe-main")])).not.toContain(
+      DOWNLOAD_LIST_EXAMPLE.downloads[0]!.hash
+    );
+  });
+
+  it("drops earlier download evidence after a partial outage and retries the failed source", async () => {
+    const ready = {
+      downloads: DOWNLOAD_LIST_EXAMPLE.downloads,
+      unreachable: [] as string[],
+    };
+    const listWithProblems = vi
+      .fn(async () => ready)
+      .mockResolvedValueOnce(ready)
+      .mockResolvedValueOnce({ ...ready, unreachable: ["aria2: offline"] });
+    const { fake, request } = setup({
+      downloads: {
+        service: "qbittorrent+aria2",
+        listWithProblems,
+        list: vi.fn(),
+        get: vi.fn(),
+        add: vi.fn(),
+      },
+    });
+    fake.queueTurns([
+      ...["summary", "full", "summary", "full"].map((view, i) => ({
+        kind: "tools" as const,
+        calls: [{ name: "download_list", id: "read-" + i, args: { view } }],
+      })),
+      { kind: "text", text: "Checked." },
+    ]);
+    await request("main-session/messages", "owner", {
+      text: "Check downloads",
+    });
+    expect(fake.inboundToolResults()[1]?.text).toContain("partial_offline");
+    expect(listWithProblems).toHaveBeenCalledTimes(4);
+  });
+
+  it("keeps an unnamed aria2 task anonymous in a recovered listing", async () => {
+    const gid = "b".repeat(16);
+    const item = downloadItem({
+      engine: "aria2",
+      hash: gid,
+      name: gid,
+      state: "error",
+      progress: 0,
+    });
+    const { fake, request } = setup({
+      downloads: {
+        service: "aria2",
+        list: async () => [item],
+        get: vi.fn(),
+        add: vi.fn(),
+      },
+    });
+    fake.queueTurns([
+      { kind: "tools", calls: [{ name: "download_list", args: {} }] },
+      { kind: "text", text: "Checked." },
+    ]);
+    const reply = await request("main-session/messages", "owner", {
+      text: "Check downloads",
+    });
+    const { listings } = (await reply.json()) as { listings: ListingRef[] };
+    const page = await request(
+      "session/thebe-main/listings/" + listings[0]!.snapshotId
+    );
+    expect(await page.json()).toMatchObject({ rows: [{ name: "" }] });
+  });
+
+  it("separates container views, pages and filters, with fresh evidence after a refresh", async () => {
+    const { fake, request, listContainers } = setup();
+    const queries = [
+      {},
+      { view: "summary" },
+      { view: "full" },
+      { view: "full", offset: 1 },
+      { filter: "unhealthy" },
+      { refresh: true },
+      {},
+    ];
+    fake.queueTurns([
+      ...queries.map((args, i) => ({
+        kind: "tools" as const,
+        calls: [{ name: "container_list", id: "read-" + i, args }],
+      })),
+      { kind: "text", text: "Checked." },
+    ]);
+    const reply = await request("main-session/messages", "owner", {
+      text: "Check and refresh containers",
+    });
+    expect(listContainers).toHaveBeenCalledTimes(5);
+    expect(await reply.json()).toMatchObject({
+      listings: ["read-0", "read-2", "read-3", "read-4", "read-5"].map(
+        (toolCallId) => ({ toolCallId })
+      ),
+    });
+  });
+
+  it("reuses an equivalent download page and its references once per person turn", async () => {
+    const list = vi.fn(async () => DOWNLOAD_LIST_EXAMPLE.downloads);
+    const { fake, request } = setup({
+      downloads: { service: "qbittorrent", list, get: vi.fn(), add: vi.fn() },
+    });
+    for (const turn of [1, 2]) {
+      const name = "download_list";
+      fake.queueTurns([
+        {
+          kind: "tools",
+          calls: [
+            { name, id: "first-" + turn, args: { view: "full", limit: 1 } },
+          ],
+        },
+        {
+          kind: "tools",
+          calls: [
+            {
+              name,
+              id: "repeat-" + turn,
+              args: { view: "full", limit: 1, offset: 0 },
+            },
+          ],
+        },
+        { kind: "text", text: "Checked." },
+      ]);
+      const reply = await request("main-session/messages", "owner", {
+        text: "Show the first download",
+      });
+      const [first, repeat] = fake.inboundToolResults().slice(-2);
+      expect(first?.text).toMatch(/dl_[a-f0-9]{32}/);
+      expect(list).toHaveBeenCalledTimes(turn);
+      expect(repeat?.text).toBe(first?.text);
+      expect(await reply.json()).toMatchObject({
+        listings: [{ toolCallId: "first-" + turn }],
+      });
+    }
+  });
+
   it("publishes the main Session's direct list from a single read", async () => {
     const { fake, request, listContainers } = setup();
     fake.queueTurns([inspect, { kind: "text", text: "One unhealthy." }]);
