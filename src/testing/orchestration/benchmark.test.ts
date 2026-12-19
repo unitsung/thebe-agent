@@ -80,6 +80,89 @@ describe("Inspection benchmark", () => {
     expect(sample.estimatedUsd).toBeGreaterThan(0);
     expect(JSON.stringify(sample)).not.toContain("sensitive-canary");
   });
+  it("counts reported Chat Completions cache hits without inventing a price", async () => {
+    const requests: string[] = [];
+    const sample = await runSample({
+      scenario: "status",
+      runtime: "direct",
+      live: {
+        model: "fixture-chat",
+        apiKey: "sensitive-canary",
+        completionsBaseUrl: "http://127.0.0.1:9999/v1",
+        fetch: async (input) => {
+          requests.push(input instanceof Request ? input.url : String(input));
+          const first = requests.length === 1;
+          const delta = first
+            ? {
+                role: "assistant",
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: "call_1",
+                    type: "function",
+                    function: {
+                      name: "container_inspect",
+                      arguments: JSON.stringify({ instanceId: "a-containers" }),
+                    },
+                  },
+                ],
+              }
+            : {
+                role: "assistant",
+                content: JSON.stringify([
+                  {
+                    instanceId: "a-containers",
+                    status: "online",
+                    findings: [{ id: "web", state: "healthy" }],
+                  },
+                ]),
+              };
+          const event = {
+            id: "chatcmpl-test",
+            object: "chat.completion.chunk",
+            created: 1,
+            model: "fixture-chat",
+            choices: [
+              { index: 0, delta, finish_reason: first ? "tool_calls" : "stop" },
+            ],
+            usage: {
+              prompt_tokens: 100,
+              completion_tokens: 10,
+              ...(first
+                ? {
+                    prompt_tokens_details: {
+                      cached_tokens: 12,
+                      cache_write_tokens: 3,
+                    },
+                  }
+                : {
+                    prompt_cache_hit_tokens: 12,
+                    prompt_cache_write_tokens: 0,
+                  }),
+            },
+          };
+          return new Response(
+            "data: " + JSON.stringify(event) + "\n\ndata: [DONE]\n\n",
+            { headers: { "Content-Type": "text/event-stream" } }
+          );
+        },
+      },
+    });
+    expect(requests).toEqual(
+      Array(2).fill("http://127.0.0.1:9999/v1/chat/completions")
+    );
+    expect(sample).toMatchObject({
+      passed: true,
+      modelRounds: 2,
+      inputTokens: 200,
+      outputTokens: 20,
+      cacheReadTokens: 24,
+      cacheWriteTokens: 3,
+      stopReason: "stop",
+      estimatedUsd: null,
+    });
+    expect(JSON.stringify(sample)).not.toContain("sensitive-canary");
+  });
   it("keeps credentials, shell, filesystem writes and direct network access outside code execution", async () => {
     const signal = AbortSignal.timeout(5000);
     expect(
@@ -101,6 +184,47 @@ describe("Inspection benchmark", () => {
     });
     expect(denied).toMatchObject({ passed: false, toolCalls: 0 });
     expect(JSON.stringify(denied)).not.toContain("sensitive-canary");
+  });
+
+  it("returns one complete observation per selected source after following offsets", async () => {
+    const instanceIds = [
+      "a-containers",
+      "b-containers",
+      "a-downloads",
+      "b-downloads",
+    ];
+    const evidence: string[] = [];
+    const sample = await runSample({
+      scenario: "paginated",
+      runtime: "codemode",
+      scriptedReply: (observations) => {
+        if (!observations.length)
+          return [{ name: "codemode", args: { instanceIds } }];
+        evidence.push(...observations);
+        return "[]";
+      },
+    });
+    expect(sample.toolCalls).toBe(7);
+    expect(evidence).toHaveLength(1);
+    const results = JSON.parse(evidence[0]!);
+    expect(results).toHaveLength(4);
+    expect(results).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          instanceId: "a-containers",
+          containers: expect.arrayContaining([
+            expect.objectContaining({ id: "web" }),
+            expect.objectContaining({ id: "db" }),
+            expect.objectContaining({ id: "proxy" }),
+          ]),
+        }),
+        expect.objectContaining({
+          instanceId: "b-downloads",
+          downloads: expect.any(Array),
+        }),
+      ])
+    );
+    expect(evidence[0]).not.toContain("truncated_paginated");
   });
 
   it("stops nested and direct reads at the call budget or deadline", async () => {

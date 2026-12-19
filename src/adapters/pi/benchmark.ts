@@ -1,10 +1,12 @@
 import { Agent, type AgentTool } from "@earendil-works/pi-agent-core";
 import { CodemodeSandbox } from "@earendil-works/pi-codemode";
 import {
+  type Model,
   fauxProvider,
   fauxAssistantMessage,
   fauxToolCall,
 } from "@earendil-works/pi-ai";
+import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
 import { z } from "zod";
 
@@ -12,6 +14,8 @@ export type LiveSample = {
   model: string;
   apiKey: string;
   fetch?: typeof fetch;
+  /** Explicit OpenAI-compatible Chat Completions endpoint instead of the OpenAI catalog. */
+  completionsBaseUrl?: string;
 };
 const tokenCount = z.number().int().nonnegative().optional();
 const terminalEvent = z.object({
@@ -26,6 +30,36 @@ const terminalEvent = z.object({
     }),
   }),
 });
+
+const usageChunk = z.object({
+  usage: z.object({
+    prompt_tokens: tokenCount,
+    completion_tokens: tokenCount,
+    prompt_tokens_details: z
+      .object({ cached_tokens: tokenCount, cache_write_tokens: tokenCount })
+      .optional(),
+    prompt_cache_hit_tokens: tokenCount,
+    prompt_cache_write_tokens: tokenCount,
+  }),
+});
+
+function completionsModel(
+  id: string,
+  baseUrl: string
+): Model<"openai-completions"> {
+  return {
+    id,
+    name: id,
+    baseUrl,
+    api: "openai-completions",
+    provider: "benchmark",
+    input: ["text"],
+    reasoning: false,
+    contextWindow: 65536,
+    maxTokens: 2048,
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+  };
+}
 
 export type BenchmarkTool = {
   name: string;
@@ -68,9 +102,13 @@ export async function promptBenchmark(options: {
   const maxRounds = 8;
   const faux = options.live ? undefined : fauxProvider();
   const provider = faux?.provider ?? openaiProvider();
-  const model =
-    faux?.getModel() ??
-    provider.getModels().find((item) => item.id === options.live?.model);
+  const completions = options.live?.completionsBaseUrl
+    ? openAICompletionsApi()
+    : undefined;
+  const model = options.live?.completionsBaseUrl
+    ? completionsModel(options.live.model, options.live.completionsBaseUrl)
+    : (faux?.getModel() ??
+      provider.getModels().find((item) => item.id === options.live?.model));
   if (!model || (options.live && !options.live.apiKey.trim()))
     throw new Error("Missing benchmark key or unknown model");
   faux?.setResponses(
@@ -104,12 +142,18 @@ export async function promptBenchmark(options: {
   let modelRounds = 0;
   const usage: z.infer<typeof terminalEvent>["response"]["usage"][] = [];
   const agent = new Agent({
-    initialState: { model, tools, thinkingLevel: "off" },
+    initialState: {
+      model,
+      tools,
+      thinkingLevel: "off",
+      systemPrompt:
+        "You are a read-only NAS inspection client. Collect the requested pages, then immediately return the JSON array without markdown or commentary. Include every instance. Empty findings alone say nothing about connectivity or inventory size.",
+    },
     streamFn: (model, context, params) => {
       if (modelRounds >= maxRounds) options.exhaust();
       options.signal.throwIfAborted();
       modelRounds++;
-      return provider.streamSimple(model, context, {
+      return (completions ?? provider).streamSimple(model, context, {
         ...params,
         cacheRetention: "none",
         maxRetries: 0,
@@ -118,6 +162,25 @@ export async function promptBenchmark(options: {
         fetch: options.live?.fetch,
         transport: "sse",
         onProviderStreamEvent(event) {
+          if (completions) {
+            const parsed = usageChunk.safeParse(event);
+            if (parsed.success) {
+              const chunk = parsed.data.usage;
+              usage.push({
+                input_tokens: chunk.prompt_tokens,
+                output_tokens: chunk.completion_tokens,
+                input_tokens_details: {
+                  cached_tokens:
+                    chunk.prompt_tokens_details?.cached_tokens ??
+                    chunk.prompt_cache_hit_tokens,
+                  cache_write_tokens:
+                    chunk.prompt_tokens_details?.cache_write_tokens ??
+                    chunk.prompt_cache_write_tokens,
+                },
+              });
+            }
+            return;
+          }
           const parsed = terminalEvent.safeParse(event);
           if (parsed.success) usage.push(parsed.data.response.usage);
         },
@@ -160,6 +223,7 @@ export async function promptBenchmark(options: {
   const cost = total(costs);
   return {
     model: model.id,
+    stopReason: last?.role === "assistant" ? last.stopReason : null,
     modelRounds,
     modelToolCalls,
     answer,
