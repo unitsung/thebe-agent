@@ -74,7 +74,14 @@ export function wrapSession(
   ).fromWire;
   let revertedLeaf: string | undefined;
   let lastCompactedAt: string | undefined;
-  function terminalModelError(): string | undefined {
+  let outputTruncated = false;
+  function terminalModelError(): Error | undefined {
+    if (outputTruncated)
+      return httpError(
+        502,
+        "The model reached its output limit. Increase the output limit or lower reasoning effort.",
+        "model_output_limit"
+      );
     for (let i = session.messages.length - 1; i >= 0; i--) {
       const message = session.messages[i] as {
         role?: string;
@@ -83,7 +90,7 @@ export function wrapSession(
       };
       if (message.role === "assistant") {
         return message.stopReason === "error"
-          ? message.errorMessage || "Model request failed"
+          ? new Error(message.errorMessage || "Model request failed")
           : undefined;
       }
       if (message.role === "user") return undefined;
@@ -92,9 +99,13 @@ export function wrapSession(
   }
   let disposed = false;
   const unsubscribeSession = session.subscribe((event) => {
+    // Pi can drop a truncated answer from session.messages before agent_settled.
+    const turn = event as { type?: string; message?: { stopReason?: string } };
+    if (turn.type === "turn_end")
+      outputTruncated = turn.message?.stopReason === "length";
     // Pi's agent_end is a turn boundary; automatic retries can follow it.
     // Only agent_settled marks the completed request in the current SDK.
-    if ((event as { type?: string }).type === "agent_end") return;
+    if (turn.type === "agent_end") return;
     const mapped = mapPiEvent(
       event as Parameters<typeof mapPiEvent>[0],
       fromWire
@@ -168,9 +179,10 @@ export function wrapSession(
     const text = [prompt.text, inlined, references, lines, otherFiles]
       .filter((part) => part.length > 0)
       .join("\n");
+    outputTruncated = false;
     await session.prompt(text, images.length > 0 ? { images } : undefined);
     const failure = terminalModelError();
-    if (failure) throw new Error(failure);
+    if (failure) throw failure;
   }
 
   let releaseLive: (() => void) | undefined;

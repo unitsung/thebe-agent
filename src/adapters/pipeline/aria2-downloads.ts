@@ -20,6 +20,7 @@ const KEYS = [
   "dir",
   "files",
   "bittorrent",
+  "followedBy",
 ];
 const STOPPED = new Set(["complete", "error", "removed"]);
 const KNOWN = new Set([...STOPPED, "active", "paused", "waiting"]);
@@ -256,6 +257,14 @@ export class Aria2DownloadProvider implements DownloadProvider {
             "CONTRACT_DRIFT",
             "aria2 returned an invalid task"
           );
+        // A completed magnet metadata transfer points at the actual download.
+        if (
+          input.inspection &&
+          row.status === "complete" &&
+          Array.isArray(row.followedBy) &&
+          row.followedBy.length
+        )
+          continue;
         if (item && (!wanted || item.phase === wanted)) items.push(item);
       }
     }

@@ -68,6 +68,7 @@ export function inspectionPage<T, R>(
   modelResultLimit?: number,
   summary?: {
     counts: Record<string, number>;
+    byEngine?: Record<string, Record<string, number>>;
     missingHealthReason?: "unknown";
   }
 ) {
@@ -88,6 +89,7 @@ export function inspectionPage<T, R>(
     const hasMore = offset + count < total;
     const result = {
       view,
+      ...(query.filter ? { filter: query.filter } : {}),
       total: rows.length,
       normal: rows.length - anomalies,
       anomalies,
@@ -105,6 +107,16 @@ export function inspectionPage<T, R>(
     };
     if (JSON.stringify(redactStructured(result)).length <= budget)
       return result;
+    // A per-engine breakdown is optional. Preserve the item ref and coverage
+    // even when a small response budget cannot fit all the aggregate counts.
+    if (count <= 1 && summary?.byEngine) {
+      const compact = { ...result, byEngine: undefined };
+      if (JSON.stringify(redactStructured(compact)).length <= budget)
+        return compact;
+      const minimal = { ...compact, counts: undefined };
+      if (JSON.stringify(redactStructured(minimal)).length <= budget)
+        return minimal;
+    }
     if (count <= 1)
       throw new Error("Inspection exceeds the result limit for a single row");
     count = Math.floor(count / 2);

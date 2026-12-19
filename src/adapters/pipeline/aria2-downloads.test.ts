@@ -154,6 +154,29 @@ describe("aria2 downloads", () => {
     ).toEqual([-1, 10, expect.arrayContaining(["gid", "status"])]);
   });
 
+  it("counts RPC rows but excludes completed metadata handoffs from inspections", async () => {
+    const { provider, calls } = aria({
+      "aria2.tellStopped": [
+        row({ status: "complete", followedBy: ["bbbbbbbbbbbbbbbb"] }),
+        row({ gid: "bbbbbbbbbbbbbbbb", status: "complete" }),
+      ],
+    });
+    const observed = vi.fn();
+    const tasks = await provider.list({
+      inspection: true,
+      onInspectionWindow: observed,
+    });
+    expect(tasks.map((t) => t.id)).toEqual(["bbbbbbbbbbbbbbbb"]);
+    expect(observed).toHaveBeenCalledWith(
+      expect.objectContaining({
+        observed: { active: 0, waiting: 0, recentStopped: 2 },
+      })
+    );
+    expect(calls.find((c) => c.method === "aria2.tellStopped")?.params).toEqual(
+      [-1, 100, expect.arrayContaining(["followedBy"])]
+    );
+  });
+
   it("filters by phase and names a torrent by its own name", async () => {
     const { provider } = aria({
       "aria2.tellActive": [

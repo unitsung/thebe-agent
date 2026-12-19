@@ -158,6 +158,66 @@ function mcpFixture(
 }
 
 describe("PiCodingAgentRuntime sessions", () => {
+  it("limits hinted and searched schemas to one prompt without bypassing a write denial", async () => {
+    const { faux, runtime } = await piWithFaux();
+    const request = vi.fn(async () => "deny" as const);
+    const execute = vi.fn(async () => ({ content: [] }));
+    const seen: string[][] = [];
+    const record =
+      (answer: ReturnType<typeof fauxAssistantMessage>) =>
+      (context: { messages: Parameters<typeof getCurrentTools>[0] }) => {
+        seen.push(getCurrentTools(context.messages).map((tool) => tool.name));
+        return answer;
+      };
+    faux.setResponses([
+      record(
+        fauxAssistantMessage([
+          fauxToolCall("tool_search", { query: "work_note" }),
+        ])
+      ),
+      record(fauxAssistantMessage([fauxToolCall("work_note", {})])),
+      record(fauxAssistantMessage("Denied.")),
+      record(fauxAssistantMessage("OK.")),
+    ]);
+    const session = await runtime.createSession({
+      customTools: ["work.list", "work.note", "work.notes", "work.get"].map(
+        (name) => ({
+          name,
+          label: name,
+          description: "Work notes",
+          parameters: { type: "object", properties: {} },
+          exposure: name === "work.list" ? ("direct" as const) : undefined,
+          execute,
+        })
+      ),
+      builtinTools: [],
+      turnToolHints: (prompt) =>
+        prompt.includes("inspect") ? ["work.get", "unknown"] : [],
+      toolsRequiringApproval: ["work.note"],
+      permissionHandler: { request },
+    });
+    try {
+      await session.prompt("inspect");
+      await session.prompt("hello");
+      expect(
+        seen.map((names) =>
+          names.filter((name) => name.startsWith("work_")).sort()
+        )
+      ).toEqual([
+        ["work_get", "work_list"],
+        ["work_get", "work_list", "work_note"],
+        ["work_get", "work_list", "work_note"],
+        ["work_list"],
+      ]);
+      expect(request).toHaveBeenCalledWith(
+        expect.objectContaining({ toolName: "work.note" })
+      );
+      expect(execute).not.toHaveBeenCalled();
+    } finally {
+      session.dispose();
+    }
+  });
+
   it("connects MCP servers through the runtime's own client and loads schemas only after discovery", async () => {
     const { faux, runtime } = await piWithFaux();
     const mcp = mcpFixture();
@@ -589,6 +649,33 @@ describe("PiCodingAgentRuntime sessions", () => {
         model: { providerId: "nowhere", modelId: "nothing" },
       })
     ).rejects.toMatchObject({ status: 404, code: "model_not_found" });
+  });
+
+  it("rejects truncated turns without replaying a previous answer and recovers on the next prompt", async () => {
+    const { faux, runtime } = await piWithFaux();
+    const agent = createThebeAgent({ runtime, provider: emptyProvider() });
+    const { thebeSessionId } = await agent.createSession();
+    faux.setResponses([fauxAssistantMessage("previous answer")]);
+    await agent.prompt("first", { thebeSessionId });
+    faux.setResponses([
+      fauxAssistantMessage([fauxThinking("working")], { stopReason: "length" }),
+    ]);
+    await expect(
+      agent.prompt("why?", { thebeSessionId })
+    ).rejects.toMatchObject({
+      status: 502,
+      code: "model_output_limit",
+    });
+    faux.setResponses([
+      fauxAssistantMessage("First step", { stopReason: "length" }),
+    ]);
+    await expect(agent.prompt("again", { thebeSessionId })).rejects.toThrow(
+      "output limit"
+    );
+    faux.setResponses([fauxAssistantMessage("recovered")]);
+    expect((await agent.prompt("next", { thebeSessionId })).text).toBe(
+      "recovered"
+    );
   });
 
   it("rejects a terminal model failure and allows the next turn to recover", async () => {

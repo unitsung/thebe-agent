@@ -314,6 +314,7 @@ export async function openPiSession(
   ];
   const hasMcp = Boolean(create.mcp);
   const hasDiscovery = hasMcp || create.customTools.length > 0;
+  const { turnToolHints } = create;
   const userConfig = loadThebeUserConfig() as Record<string, unknown>;
   const pluginsCfg =
     userConfig.plugins && typeof userConfig.plugins === "object"
@@ -459,7 +460,11 @@ export async function openPiSession(
     if (hasDiscovery) {
       permissionExtension.push(
         await sdk.loadExtensionFromFactory(
-          createRelevantToolSearchExtension() as never,
+          createRelevantToolSearchExtension(
+            turnToolHints &&
+              ((prompt) => turnToolHints(prompt).map(toolNames.toWire)),
+            create.recallMethods
+          ) as never,
           create.cwd ?? cwd,
           sdk.createEventBus(),
           extensionRuntime,

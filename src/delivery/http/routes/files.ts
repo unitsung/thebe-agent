@@ -17,6 +17,16 @@ export async function handleFileRoutes(
     return json({ ok: false, error: "files service unavailable" }, 503);
   }
 
+  if (
+    context.path === `${base}/inspection` &&
+    context.request.method === "GET"
+  ) {
+    const scope = context.url.searchParams.get("scope");
+    if (scope !== "files" && scope !== "space")
+      return badRequest("Invalid scope");
+    return json(await service.inspect(scope));
+  }
+
   if (context.path === `${base}/backends` && context.request.method === "GET") {
     return json({ ok: true, ...service.listBackends() });
   }

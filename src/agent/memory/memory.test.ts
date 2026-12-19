@@ -5,6 +5,7 @@ import {
   memoryBytes,
   MEMORY_LIMIT_BYTES,
   renderMemoryEntries,
+  recallMethods,
   withMemory,
 } from "./memory.ts";
 
@@ -146,6 +147,29 @@ describe("what memory refuses to hold", () => {
 });
 
 describe("memory in the system prompt", () => {
+  it("keeps preferences stable and limits recall to the newest note for up to two matching topics", () => {
+    const snapshot = {
+      user: ["中文"],
+      notes: [
+        "ordinary",
+        "[method:storage] old",
+        "[method:storage] new",
+        "[method:network] network",
+        "[method:intake] import",
+        "[method:unknown] skip",
+      ],
+    };
+    const base = withMemory("base", snapshot);
+    expect(base).toContain("中文");
+    expect(base).toContain("ordinary");
+    expect(base).not.toContain("[method:");
+    expect(recallMethods(snapshot, "hello")).toBe("");
+    const context = recallMethods(snapshot, "下载没入库，磁盘空间和网络连接");
+    expect(context).toContain("[method:intake] import");
+    expect(context).toContain("[method:storage] new");
+    expect(context).not.toMatch(/old|network|skip|ordinary/);
+    expect(recallMethods(snapshot, "DISK usage")).toContain("new");
+  });
   it("adds nothing while memory is empty", () => {
     expect(withMemory("base", emptyMemory())).toBe("base");
   });

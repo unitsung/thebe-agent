@@ -1,3 +1,4 @@
+import { inspectionRead } from "./inspection-read.ts";
 import type {
   ContainerImageSummary,
   ContainerInfoProvider,
@@ -32,8 +33,141 @@ export type HomelabOverviewResponse = {
   errors: Record<string, string>;
 };
 
+type CheckScope = "dns" | "proxmox" | "beszel" | "disks" | "media";
+type MediaSources = Partial<
+  Record<
+    "emby" | "jellyfin",
+    Pick<
+      import("../agent/capabilities/media.ts").MediaLibraryProvider,
+      "listLibraries" | "listRecent"
+    >
+  >
+>;
+type ServiceCheck =
+  | {
+      service: "emby" | "jellyfin";
+      libraries: number | null;
+      recent: string[] | null;
+    }
+  | {
+      service: "disks";
+      limited: boolean;
+      hosts: { name: string; percent: number | null }[];
+    }
+  | { service: "pihole" | "adguard"; enabled: boolean }
+  | {
+      service: "proxmox" | "beszel";
+      total: number;
+      active: number;
+      inactive: number;
+      other: number;
+      limited: boolean;
+      examples: string[];
+    }
+  | {
+      service: Exclude<CheckScope, "dns"> | "pihole" | "adguard";
+      unavailable: true;
+    };
+
+async function inspectServices(
+  services: HomelabProviders,
+  scope: CheckScope,
+  media: MediaSources
+): Promise<ServiceCheck[]> {
+  if (scope === "media") {
+    return Promise.all(
+      (["emby", "jellyfin"] as const)
+        .filter((name) => media[name])
+        .map(async (service) => {
+          const provider = media[service]!;
+          const [libraries, recent] = await Promise.all([
+            inspectionRead(() => provider.listLibraries())
+              .then((list) => list.length)
+              .catch(() => null),
+            inspectionRead(() => provider.listRecent())
+              .then((list) =>
+                list.slice(0, 5).map((item) => item.title.slice(0, 100))
+              )
+              .catch(() => null),
+          ]);
+          return { service, libraries, recent };
+        })
+    );
+  }
+  if (scope === "disks") {
+    if (!services.beszel) return [];
+    try {
+      const { items, limited } = await inspectionRead(() =>
+        services.beszel!.inspectSystems()
+      );
+      return [
+        {
+          service: "disks",
+          limited,
+          hosts: items.map((row) => ({
+            name: row.name.slice(0, 80),
+            percent: row.status === "up" ? (row.diskPercent ?? null) : null,
+          })),
+        },
+      ];
+    } catch {
+      return [{ service: "disks", unavailable: true }];
+    }
+  }
+  if (scope === "dns") {
+    const checks = (["pihole", "adguard"] as const).filter(
+      (service) => services[service]
+    );
+    return Promise.all(
+      checks.map(async (service): Promise<ServiceCheck> => {
+        try {
+          const { enabled } = await inspectionRead(() =>
+            services[service]!.status()
+          );
+          if (typeof enabled === "boolean") return { service, enabled };
+        } catch {
+          /* Keep the other DNS provider's answer. */
+        }
+        return { service, unavailable: true };
+      })
+    );
+  }
+  if (!services[scope]) return [];
+  try {
+    const hosts = scope === "beszel";
+    const { items: rows, limited } = hosts
+      ? await services.beszel!.inspectSystems()
+      : {
+          items: (await services.proxmox!.overview({ inspection: true }))
+            .guests,
+          limited: false,
+        };
+    const active = rows.filter(
+      (row) => row.status === (hosts ? "up" : "running")
+    ).length;
+    const inactive = rows.filter(
+      (row) => row.status === (hosts ? "down" : "stopped")
+    );
+    return [
+      {
+        service: scope,
+        total: rows.length,
+        active,
+        inactive: inactive.length,
+        other: rows.length - active - inactive.length,
+        limited,
+        examples: inactive.slice(0, 3).map((row) => row.name.slice(0, 60)),
+      },
+    ];
+  } catch {
+    return [{ service: scope, unavailable: true }];
+  }
+}
+
 export interface HomelabService {
+  inspectServices(scope: CheckScope): Promise<ServiceCheck[]>;
   overview(): Promise<HomelabOverviewResponse>;
+  inspectContainers(): Promise<ContainerSummary[]>;
   listContainers(): Promise<{
     containers: ContainerSummary[];
     summary: HostStatusSummary;
@@ -67,8 +201,12 @@ export interface HomelabService {
 export function createHomelabService(options: {
   containers: () => ContainerInfoProvider;
   homelab: () => HomelabProviders;
+  media?: MediaSources;
 }): HomelabService {
   return {
+    inspectServices(scope) {
+      return inspectServices(options.homelab(), scope, options.media ?? {});
+    },
     async overview() {
       const hl = options.homelab();
       const errors: Record<string, string> = {};
@@ -119,6 +257,9 @@ export function createHomelabService(options: {
         ...(adguard ? { adguard } : {}),
         errors,
       };
+    },
+    inspectContainers() {
+      return options.containers().listContainers({ inspection: true });
     },
     async listContainers() {
       const c = options.containers();

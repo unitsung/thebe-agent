@@ -341,6 +341,21 @@ const operations: Operation[] = [
   },
   {
     method: "get",
+    path: "/v1/files/inspection",
+    tag: "resources",
+    summary: "Inspect configured folders or storage capacity",
+    parameters: [
+      {
+        ...queryParameter("scope", {
+          type: "string",
+          enum: ["files", "space"],
+        }),
+        required: true,
+      },
+    ],
+  },
+  {
+    method: "get",
     path: "/v1/files/list",
     tag: "resources",
     summary: "List directory entries",
@@ -591,6 +606,21 @@ const operations: Operation[] = [
     path: "/v1/homelab/overview",
     tag: "capabilities",
     summary: "Read infrastructure status",
+  },
+  {
+    method: "get",
+    path: "/v1/homelab/inspection",
+    tag: "capabilities",
+    summary: "Inspect configured services without starting an agent",
+    parameters: [
+      {
+        ...queryParameter("scope", {
+          type: "string",
+          enum: ["dns", "beszel", "proxmox", "media", "disks"],
+        }),
+        required: true,
+      },
+    ],
   },
   {
     method: "get",
