@@ -126,9 +126,12 @@ describe("Thebe TUI (@earendil-works/pi-tui chat-simple)", () => {
 
     expect(await agent.listSessions()).toHaveLength(0);
     editor.onSubmit?.("first prompt");
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(await agent.listSessions()).toHaveLength(1);
-    expect(tui.children.some((child) => child instanceof Markdown)).toBe(true);
+    await vi.waitFor(async () => {
+      expect(await agent.listSessions()).toHaveLength(1);
+      expect(tui.children.some((child) => child instanceof Markdown)).toBe(
+        true
+      );
+    });
   });
 
   it("splices the reply before the Editor, like chat-simple", async () => {
