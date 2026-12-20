@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { createThebeAgent } from "../../src/agent/index.ts";
-import { parseCapabilityResult } from "../../src/agent/capabilities/misc.ts";
+import { parseCapabilityResult } from "../../src/agent/capabilities/invoke.ts";
 import type { ContainerInfoProvider } from "../../src/agent/capabilities/containers.ts";
 import type { Source } from "../../src/agent/events/sources/types.ts";
 import type {

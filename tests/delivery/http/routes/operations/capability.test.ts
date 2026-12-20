@@ -6,7 +6,7 @@ import type { ContainerInfoProvider } from "../../../../../src/agent/capabilitie
 import { createCapabilityRunStore } from "../../../../../src/agent/capabilities/runs.ts";
 import { createThebeApp } from "../../../../../src/app/create.ts";
 import { createFakeRuntime } from "../../../../support/runtime/index.ts";
-import type { StrmRepairProvider } from "../../../../../src/agent/capabilities/misc.ts";
+import type { StrmRepairProvider } from "../../../../../src/agent/capabilities/strm.ts";
 import { resetCapabilityRunLogStreamsForTests } from "../../../../../src/delivery/http/protocol/sse.ts";
 
 function provider(): ContainerInfoProvider {

@@ -2,7 +2,7 @@ import {
   redactStructured,
   redactToolOutput,
 } from "../../security/redaction.ts";
-import { MODEL_RESULT_CHAR_LIMIT } from "../../tools/tool-support.ts";
+import { MODEL_RESULT_CHAR_LIMIT } from "../../tools/model-output-limit.ts";
 import type { DownloadInspectionWindow } from "../pipeline.ts";
 import type { InspectionFlag } from "../inspections.ts";
 

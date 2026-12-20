@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   createResearchBudget,
   RESEARCH_LIMITS,
-} from "../../../src/agent/tools/tool-support.ts";
+} from "../../../src/agent/tools/research-budget.ts";
 
 describe("research budget", () => {
   it("lets the allowed number of different web searches run and skips the next", () => {

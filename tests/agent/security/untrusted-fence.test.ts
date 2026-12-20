@@ -3,7 +3,7 @@ import {
   fenceToolOutput,
   neutralizeFenceTags,
 } from "../../../src/agent/security/session-policies.ts";
-import { parseCapabilityResult } from "../../../src/agent/capabilities/misc.ts";
+import { parseCapabilityResult } from "../../../src/agent/capabilities/invoke.ts";
 
 describe("untrusted data fence", () => {
   it("wraps data in exactly one fence", () => {

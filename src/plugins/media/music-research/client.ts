@@ -1,7 +1,7 @@
 import type {
   MusicResearchProvider,
   MusicResearchQuery,
-} from "../../../agent/capabilities/misc.ts";
+} from "../../../agent/capabilities/music-research.ts";
 export function createMusicResearchProvider(
   request: typeof fetch = fetch
 ): MusicResearchProvider {

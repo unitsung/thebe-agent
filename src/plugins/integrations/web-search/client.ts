@@ -1,4 +1,4 @@
-import type { WebSearchProvider } from "../../../agent/capabilities/misc.ts";
+import type { WebSearchProvider } from "../../../agent/capabilities/web-search.ts";
 
 function text(raw: string): string {
   return raw

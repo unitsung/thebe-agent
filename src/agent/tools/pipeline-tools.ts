@@ -53,7 +53,7 @@ import {
   optionalString,
   requiredString,
   textResult,
-} from "./tool-support.ts";
+} from "./tool-args.ts";
 
 type Policy = ReturnType<typeof createPolicyEngine>;
 

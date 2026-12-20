@@ -49,13 +49,13 @@ import {
 import {
   STRM_REPAIR_CAPABILITY_ID,
   type StrmRepairRequest,
-} from "../capabilities/misc.ts";
+} from "../capabilities/strm.ts";
 import {
   CAPABILITY_INVOKE_MODE_BACKGROUND,
   CAPABILITY_INVOKE_MODE_DIRECT,
   type CapabilityInvokeInput,
   type CapabilityInvokeResult,
-} from "../capabilities/misc.ts";
+} from "../capabilities/invoke.ts";
 import { createMcpApprovalApi } from "./mcp-approval-service.ts";
 import { createCapabilityExecution } from "../capabilities/execution.ts";
 import type { ArtifactStore } from "../activity/artifacts/store.ts";

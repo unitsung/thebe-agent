@@ -2,7 +2,7 @@ import type {
   ProductGoal,
   ProductGoalStatus,
 } from "../orchestration/executors/product.ts";
-import type { CapabilityRun } from "../capabilities/misc.ts";
+import type { CapabilityRun } from "../capabilities/invoke.ts";
 import type { ProductWorker } from "../orchestration/subagents/product.ts";
 import {
   backgroundTaskActivityId,

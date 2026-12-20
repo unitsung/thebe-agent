@@ -10,7 +10,7 @@ import {
   parseCapabilityResult,
   type CapabilityInvokeResult,
   type CapabilityRun,
-} from "./misc.ts";
+} from "./invoke.ts";
 import { redactNavidromeQueueForStorage } from "./navidrome.ts";
 import { createCapabilityRunStore } from "./runs.ts";
 

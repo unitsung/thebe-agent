@@ -1,23 +1,17 @@
 import type { createPolicyEngine } from "../security/policy-engine.ts";
 import {
   type ContainerInfoProvider,
+  type ContainerDetail,
+  type ContainerSummary,
+  type HostStatusSummary,
   ProviderError,
   CONTAINER_FILTERS,
   CONTAINER_TOOL_DESCRIPTIONS,
   CONTAINER_TOOL_NAMES,
   CONTAINER_TOOL_SCHEMAS,
 } from "../capabilities/containers.ts";
-import type {
-  CustomToolDefinition,
-  NormalizedEvent,
-} from "../runtime/interface.ts";
-import {
-  asObject,
-  createToolLayer,
-  skippedResearch,
-  type ResearchBudget,
-  textResult,
-} from "./tool-support.ts";
+import type { CustomToolDefinition } from "../runtime/interface.ts";
+import { asObject, textResult } from "./tool-args.ts";
 import {
   containerPage,
   inspectContainers,
@@ -26,18 +20,40 @@ import { inspectionQuery } from "../capabilities/inspections/page.ts";
 import type { InspectionTurn } from "../capabilities/inspections/turn.ts";
 import type { CreateThebeAgentOptions } from "../interface.ts";
 import type { ListingPublisher } from "../capabilities/inspections/listing-cards.ts";
-import {
-  CORE_EVENT_TOOLS,
-  DIAGNOSE_FROM_EVENTS_TOOL,
-  LIST_CORE_EVENTS_TOOL,
-} from "../extensions/mcp.ts";
-import {
-  WEB_SEARCH_DESCRIPTION,
-  WEB_SEARCH_SCHEMA,
-  type WebSearchProvider,
-} from "../capabilities/misc.ts";
+import { redactEnv, redactLogs } from "../security/redaction.ts";
 
-// --- container-tools.ts ---
+export function createToolLayer(provider: ContainerInfoProvider) {
+  return {
+    async invoke(
+      name: string,
+      args: { id?: string; tail?: number } = {}
+    ): Promise<
+      ContainerSummary[] | ContainerDetail | HostStatusSummary | string
+    > {
+      if (name === "container_list") {
+        return provider.listContainers();
+      }
+      if (name === "container_inspect") {
+        const detail = await provider.inspectContainer(args.id ?? "");
+        return {
+          ...detail,
+          config: {
+            ...detail.config,
+            env: detail.config.env ? redactEnv(detail.config.env) : undefined,
+          },
+        };
+      }
+      if (name === "container_logs") {
+        const raw = await provider.getContainerLogs(args.id ?? "", args.tail);
+        return redactLogs(raw, args.tail);
+      }
+      if (name === "container_status_summary") {
+        return provider.getStatusSummary();
+      }
+      throw new Error(`unknown tool: ${name}`);
+    },
+  };
+}
 
 type Policy = ReturnType<typeof createPolicyEngine>;
 
@@ -134,82 +150,6 @@ export function createContainerTools(
       description: CONTAINER_TOOL_DESCRIPTIONS["container_status_summary"],
       parameters: CONTAINER_TOOL_SCHEMAS["container_status_summary"],
       execute: run("container_status_summary"),
-    },
-  ];
-}
-
-// --- core-event-tools.ts ---
-
-export function createCoreEventTools(
-  read: (sessionId?: string) => readonly NormalizedEvent[]
-): CustomToolDefinition[] {
-  return Object.entries(CORE_EVENT_TOOLS).map(([name, metadata]) => ({
-    name,
-    label: name,
-    description: metadata.description,
-    parameters: metadata.schema,
-    async execute(_id, input) {
-      const params =
-        input && typeof input === "object"
-          ? (input as Record<string, unknown>)
-          : {};
-      const events = read(
-        typeof params.sessionId === "string" ? params.sessionId : undefined
-      );
-      let value: unknown;
-      if (name === LIST_CORE_EVENTS_TOOL) {
-        const limit =
-          typeof params.limit === "number" && Number.isFinite(params.limit)
-            ? Math.min(500, Math.max(1, Math.floor(params.limit)))
-            : 50;
-        value = events.slice(-limit);
-      } else if (name === DIAGNOSE_FROM_EVENTS_TOOL) {
-        const errors = events.filter(
-          (event) => event.type === "error" || event.type === "interrupted"
-        );
-        value = {
-          category: params.category ?? "all",
-          totalEvents: events.length,
-          errors: errors.length,
-          lastError: errors.at(-1) ?? null,
-        };
-      }
-      return {
-        content: [{ type: "text", text: JSON.stringify(value) }],
-        details: {},
-      };
-    },
-  }));
-}
-
-// --- web-search-tools.ts ---
-
-export function createWebSearchTools(
-  provider: WebSearchProvider,
-  policy: ReturnType<typeof createPolicyEngine>,
-  callerId: string,
-  budget?: ResearchBudget
-): CustomToolDefinition[] {
-  return [
-    {
-      name: "web_search",
-      label: "Web search",
-      description: WEB_SEARCH_DESCRIPTION,
-      parameters: WEB_SEARCH_SCHEMA,
-      async execute(_id, input) {
-        const decision = policy.allow("web_search", callerId);
-        if (!decision.ok) throw new Error(decision.reason);
-        const query = (input as Record<string, unknown> | null)?.query;
-        if (typeof query !== "string" || !query.trim() || query.length > 500)
-          throw new Error("query must contain 1–500 characters");
-        const skipped = budget?.admit("web_search", query);
-        if (skipped) return skippedResearch(skipped);
-        const result = await provider.search(query.trim());
-        return {
-          content: [{ type: "text", text: JSON.stringify(result) }],
-          details: {},
-        };
-      },
     },
   ];
 }

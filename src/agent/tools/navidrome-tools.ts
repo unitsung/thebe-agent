@@ -16,7 +16,7 @@ import {
   integerOptional,
   optionalString,
   requiredString,
-} from "./tool-support.ts";
+} from "./tool-args.ts";
 
 // --- navidrome-model-result.ts ---
 

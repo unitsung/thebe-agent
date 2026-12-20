@@ -15,7 +15,7 @@ import type {
 } from "../../runtime/interface.ts";
 import { hashParameters } from "../../security/audit-log.ts";
 import { summarizeArgs } from "../../security/redaction.ts";
-import { asObject, textResult } from "../../tools/tool-support.ts";
+import { asObject, textResult } from "../../tools/tool-args.ts";
 import {
   DownloadReferenceError,
   type createDownloadReferences,

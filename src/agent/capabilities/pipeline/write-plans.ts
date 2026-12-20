@@ -21,7 +21,7 @@ import {
   type createAuditLog,
 } from "../../security/audit-log.ts";
 import { redactToolOutput, summarizeArgs } from "../../security/redaction.ts";
-import { textResult } from "../../tools/tool-support.ts";
+import { textResult } from "../../tools/tool-args.ts";
 import { httpError } from "../../types.ts";
 import {
   downloadOperation,

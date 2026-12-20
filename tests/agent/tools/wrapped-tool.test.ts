@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { wrapCustomTools } from "../../../src/agent/tools/wrapped-tool.ts";
-import { parseCapabilityResult } from "../../../src/agent/capabilities/misc.ts";
+import { parseCapabilityResult } from "../../../src/agent/capabilities/invoke.ts";
 import { createPolicyEngine } from "../../../src/agent/security/policy-engine.ts";
 import type { CustomToolDefinition } from "../../../src/agent/runtime/index.ts";
 
