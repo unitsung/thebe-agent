@@ -100,7 +100,7 @@ Verified live for this stack: the real Radarr (`Radarr.Api.V3/openapi.json`,
 hundreds of operations through the bridge, and a real public OpenAPI service is
 read end to end. So for an OpenAPI-backed service there is nothing to write — only
 the spec URL and the read allow-list to configure. See
-`../src/adapters/service-api/live.test.ts` (`THEBE_SERVICE_API_LIVE=1`), and
+`../tests/plugins/integrations/service-api/live.test.ts` (`THEBE_SERVICE_API_LIVE=1`), and
 `../scripts/accept-service-api.mjs` for an HTTP acceptance you can point at your
 own instance.
 
@@ -117,8 +117,8 @@ and then as a preview + `service_confirm` pair — never a one-call mutation.
 
 ## How this was verified
 
-- **Client, against real servers** — `src/adapters/mcp/live.test.ts`, opt-in:
-  `THEBE_MCP_LIVE=1 npx vitest run src/adapters/mcp/live.test.ts`. It connects
+- **Client, against real servers** — `tests/plugins/integrations/mcp/live.test.ts`, opt-in:
+  `THEBE_MCP_LIVE=1 npx vitest run tests/plugins/integrations/mcp/live.test.ts`. It connects
   through Core's own `McpConnection` to (1) the official reference stdio server
   `@modelcontextprotocol/server-everything` (`tools/list` + a tool call), (2) the
   public remote MCP `https://docs.mcp.cloudflare.com/mcp` over Streamable HTTP

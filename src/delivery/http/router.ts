@@ -1,73 +1,66 @@
-import { json } from "./http-helpers.ts";
-import { createDeviceRegistry, type DeviceRegistry } from "./devices.ts";
-import { createThebeHttpContext, type ThebeHttpContext } from "./context.ts";
-import { handleHealthEventsCompatibility } from "./routes/health.ts";
-import { handleMcp } from "./routes/mcp.ts";
-import { handleAgentRoutes } from "./routes/agent-api.ts";
-import { handleActionRoutes } from "./routes/action.ts";
-import { handleActivityRoutes } from "./routes/activity.ts";
-import { handleArtifactRoutes } from "./routes/artifacts.ts";
-import { handleAuditRoutes } from "./routes/audit.ts";
-import { handleCapabilityRoutes } from "./routes/capability.ts";
-import { handleDiagnosisRoutes } from "./routes/diagnosis.ts";
-import { handleTicketRoutes } from "./routes/tickets.ts";
-import { handleMainSessionRoutes } from "./routes/main-session.ts";
-import { handleEvalRoutes } from "./routes/eval.ts";
-import { handleScheduleRoutes } from "./routes/schedules.ts";
-import { handleMcpProductRoutes } from "./routes/mcp-product.ts";
-import { handlePermissionRoutes } from "./routes/permission.ts";
-import { handleMcpApprovalRoutes } from "./routes/mcp-approvals.ts";
-import { handleWritePlans } from "./routes/write-plans.ts";
-import { handleResourceRoutes } from "./routes/resources.ts";
-import { handleMemoryRoutes } from "./routes/memory.ts";
-import { handleNotificationRoutes } from "./routes/notifications.ts";
-import { handleImRoutes } from "./routes/im.ts";
-import { handleSettingsRoutes } from "./routes/settings.ts";
-import { handleRuntimeRoutes } from "./routes/runtime.ts";
-import { handleStorageRoutes } from "./routes/storage.ts";
-import { handleIntegrationsRoutes } from "./routes/integrations.ts";
-import { handleDownloadsRoutes } from "./routes/downloads.ts";
-import { handlePersonalRoutes } from "./routes/personal.ts";
-import { handleHomelabRoutes } from "./routes/homelab.ts";
-import { handlePluginRoutes } from "./routes/plugins.ts";
-import { handleFileRoutes } from "./routes/files.ts";
-import { handleSkillRoutes } from "./routes/skills.ts";
-import { handleSubagentRoutes } from "./routes/subagent.ts";
-import { handleSystemRoutes } from "./routes/system.ts";
-import { handleMetricsRoutes } from "./routes/metrics.ts";
-import { handleUsageRoutes } from "./routes/usage.ts";
+import { createDeviceRegistry } from "./access/devices.ts";
+import {
+  createThebeHttpContext,
+  type ThebeHttpContext,
+  type ThebeHttpRoute,
+  type HttpContextOptions,
+} from "./context.ts";
+import { handleHealthEventsCompatibility } from "./routes/system/health.ts";
+import { handleMcp } from "./routes/extensions/mcp.ts";
+import { handleAgentRoutes } from "./routes/sessions/agent-api.ts";
+import { handleActionRoutes } from "./routes/operations/action.ts";
+import { handleActivityRoutes } from "./routes/operations/activity.ts";
+import { handleArtifactRoutes } from "./routes/operations/artifacts.ts";
+import { handleAuditRoutes } from "./routes/operations/audit.ts";
+import { handleCapabilityRoutes } from "./routes/operations/capability.ts";
+import { handleDiagnosisRoutes } from "./routes/operations/diagnosis.ts";
+import { handleTicketRoutes } from "./routes/work/tickets.ts";
+import { handleMainSessionRoutes } from "./routes/sessions/main-session.ts";
+import { handleEvalRoutes } from "./routes/work/eval.ts";
+import { handleScheduleRoutes } from "./routes/work/schedules.ts";
+import { handleMcpProductRoutes } from "./routes/extensions/mcp-product.ts";
+import { handlePermissionRoutes } from "./routes/operations/permission.ts";
+import { handleMcpApprovalRoutes } from "./routes/extensions/mcp-approvals.ts";
+import { handleWritePlans } from "./routes/operations/write-plans.ts";
+import { handleResourceRoutes } from "./routes/services/resources.ts";
+import { handleMemoryRoutes } from "./routes/sessions/memory.ts";
+import { handleNotificationRoutes } from "./routes/settings/notifications.ts";
+import { handleImRoutes } from "./routes/settings/im.ts";
+import { handleSettingsRoutes } from "./routes/settings/settings.ts";
+import { handleRuntimeRoutes } from "./routes/settings/runtime.ts";
+import { handleStorageRoutes } from "./routes/settings/storage.ts";
+import { handleIntegrationsRoutes } from "./routes/services/integrations.ts";
+import { handleDownloadsRoutes } from "./routes/services/downloads.ts";
+import { handlePersonalRoutes } from "./routes/services/personal.ts";
+import { handleHomelabRoutes } from "./routes/services/homelab.ts";
+import { handlePluginRoutes } from "./routes/extensions/plugins.ts";
+import { handleFileRoutes } from "./routes/services/files.ts";
+import { handleSkillRoutes } from "./routes/extensions/skills.ts";
+import { handleSubagentRoutes } from "./routes/sessions/subagent.ts";
+import { handleSystemRoutes } from "./routes/system/system.ts";
+import { handleMetricsRoutes } from "./routes/system/metrics.ts";
+import { handleUsageRoutes } from "./routes/system/usage.ts";
 import {
   createOpenApiDocument,
   swaggerUiAsset,
   swaggerUiHtml,
 } from "./openapi.ts";
-import { createRateLimiter, mcpRateLimitFromEnv } from "./http-helpers.ts";
-import type { TokenCaller } from "./token-store.ts";
+import {
+  json,
+  createRateLimiter,
+  mcpRateLimitFromEnv,
+} from "./http-helpers.ts";
+import type { TokenCaller } from "./access/token-store.ts";
 import type { OAuthHttpIntegration } from "./oauth/service.ts";
-import { handleOAuthRoutes } from "./routes/oauth.ts";
-import { handleMachineRoutes } from "./routes/machines.ts";
-import type { MachineServices } from "../../app/machines.ts";
+import { handleOAuthRoutes } from "./routes/extensions/oauth.ts";
+import { handleMachineRoutes } from "./routes/services/machines.ts";
+import type { MachineServices } from "../../app/instances/machines.ts";
 
-export type ThebeHttpRouterOptions = {
-  version: string;
-  agent?: ThebeHttpContext["agent"];
+export type ThebeHttpRouterOptions = Omit<
+  HttpContextOptions,
+  "caller" | "path" | "mcpOAuth"
+> & {
   deviceStoreDir?: string;
-  deviceRegistry?: DeviceRegistry;
-  pushIdentity?: ThebeHttpContext["pushIdentity"];
-  pushOutbox?: ThebeHttpContext["pushOutbox"];
-  quietHours?: ThebeHttpContext["quietHours"];
-  notifications?: ThebeHttpContext["notifications"];
-  notificationConfig?: ThebeHttpContext["notificationConfig"];
-  im?: ThebeHttpContext["im"];
-  workspacePath?: string;
-  allowedHosts?: string[];
-  tokenConfigured?: boolean;
-  runtimeSettings?: ThebeHttpContext["runtimeSettings"];
-  onRestart?: ThebeHttpContext["onRestart"];
-  restartMode?: ThebeHttpContext["restartMode"];
-  plugins?: ThebeHttpContext["plugins"];
-  files?: ThebeHttpContext["files"];
-  homelab?: ThebeHttpContext["homelab"];
   machines?: MachineServices;
   /** Calls a minute an external agent (a scoped token) may make over `/mcp`; 0 is no limit. */
   mcpRateLimit?: number;
@@ -81,6 +74,44 @@ export function createThebeHttpRouter(options: ThebeHttpRouterOptions) {
   const mcpLimiter = createRateLimiter({
     limit: options.mcpRateLimit ?? mcpRateLimitFromEnv(),
   });
+  // The first matching handler owns the response, including compatibility routes.
+  const routes: ThebeHttpRoute[] = [
+    handleHealthEventsCompatibility,
+    (context) => handleOAuthRoutes(context, options.oauth),
+    handleSystemRoutes,
+    handleMetricsRoutes,
+    handleUsageRoutes,
+    handleDiagnosisRoutes,
+    handleActionRoutes,
+    handleArtifactRoutes,
+    handleActivityRoutes,
+    handleAuditRoutes,
+    handleCapabilityRoutes,
+    handleSubagentRoutes,
+    handlePermissionRoutes,
+    handleWritePlans,
+    handleMcpApprovalRoutes,
+    handleSkillRoutes,
+    handleMcpProductRoutes,
+    handleResourceRoutes,
+    handleNotificationRoutes,
+    handleImRoutes,
+    handleStorageRoutes,
+    handleIntegrationsRoutes,
+    handleDownloadsRoutes,
+    handlePersonalRoutes,
+    handleHomelabRoutes,
+    handlePluginRoutes,
+    handleFileRoutes,
+    (context) => handleMachineRoutes(context, options.machines),
+    handleRuntimeRoutes,
+    handleSettingsRoutes,
+    handleMemoryRoutes,
+    handleEvalRoutes,
+    handleTicketRoutes,
+    handleMainSessionRoutes,
+    handleScheduleRoutes,
+  ];
   return {
     async handle(request: Request, caller?: TokenCaller): Promise<Response> {
       const context = createThebeHttpContext(request, {
@@ -116,118 +147,10 @@ export function createThebeHttpRouter(options: ThebeHttpRouterOptions) {
         });
       }
 
-      const healthResponse = await handleHealthEventsCompatibility(context);
-      if (healthResponse) {
-        return healthResponse;
+      for (const route of routes) {
+        const response = await route(context);
+        if (response) return response;
       }
-      const oauthResponse = await handleOAuthRoutes(context, options.oauth);
-      if (oauthResponse) return oauthResponse;
-      const systemResponse = await handleSystemRoutes(context);
-      if (systemResponse) {
-        return systemResponse;
-      }
-      const metricsResponse = await handleMetricsRoutes(context);
-      if (metricsResponse) {
-        return metricsResponse;
-      }
-      const usageResponse = await handleUsageRoutes(context);
-      if (usageResponse) {
-        return usageResponse;
-      }
-
-      const diagnosisResponse = await handleDiagnosisRoutes(context);
-      if (diagnosisResponse) {
-        return diagnosisResponse;
-      }
-      const actionResponse = await handleActionRoutes(context);
-      if (actionResponse) {
-        return actionResponse;
-      }
-      const artifactResponse = await handleArtifactRoutes(context);
-      if (artifactResponse) {
-        return artifactResponse;
-      }
-      const activityResponse = await handleActivityRoutes(context);
-      if (activityResponse) {
-        return activityResponse;
-      }
-      const auditResponse = await handleAuditRoutes(context);
-      if (auditResponse) {
-        return auditResponse;
-      }
-      const capabilityResponse = await handleCapabilityRoutes(context);
-      if (capabilityResponse) {
-        return capabilityResponse;
-      }
-      const subagentResponse = await handleSubagentRoutes(context);
-      if (subagentResponse) {
-        return subagentResponse;
-      }
-      const permissionResponse = await handlePermissionRoutes(context);
-      if (permissionResponse) {
-        return permissionResponse;
-      }
-      const writePlanResponse = await handleWritePlans(context);
-      if (writePlanResponse) return writePlanResponse;
-      const mcpApprovalResponse = await handleMcpApprovalRoutes(context);
-      if (mcpApprovalResponse) {
-        return mcpApprovalResponse;
-      }
-      const skillResponse = await handleSkillRoutes(context);
-      if (skillResponse) {
-        return skillResponse;
-      }
-      const mcpProductResponse = await handleMcpProductRoutes(context);
-      if (mcpProductResponse) {
-        return mcpProductResponse;
-      }
-      const resourceResponse = await handleResourceRoutes(context);
-      if (resourceResponse) {
-        return resourceResponse;
-      }
-      const notificationResponse = await handleNotificationRoutes(context);
-      if (notificationResponse) {
-        return notificationResponse;
-      }
-      const imResponse = await handleImRoutes(context);
-      if (imResponse) return imResponse;
-      const storageResponse = await handleStorageRoutes(context);
-      if (storageResponse) return storageResponse;
-      const integrationsResponse = await handleIntegrationsRoutes(context);
-      if (integrationsResponse) return integrationsResponse;
-      const downloadsResponse = await handleDownloadsRoutes(context);
-      if (downloadsResponse) return downloadsResponse;
-      const personalResponse = await handlePersonalRoutes(context);
-      if (personalResponse) return personalResponse;
-      const homelabResponse = await handleHomelabRoutes(context);
-      if (homelabResponse) return homelabResponse;
-      const pluginResponse = await handlePluginRoutes(context);
-      if (pluginResponse) return pluginResponse;
-      const fileResponse = await handleFileRoutes(context);
-      if (fileResponse) return fileResponse;
-      const machinesResponse = await handleMachineRoutes(
-        context,
-        options.machines
-      );
-      if (machinesResponse) return machinesResponse;
-      const runtimeResponse = await handleRuntimeRoutes(context);
-      if (runtimeResponse) return runtimeResponse;
-      const settingsResponse = await handleSettingsRoutes(context);
-      if (settingsResponse) {
-        return settingsResponse;
-      }
-      const memoryResponse = await handleMemoryRoutes(context);
-      if (memoryResponse) {
-        return memoryResponse;
-      }
-      const evalResponse = await handleEvalRoutes(context);
-      if (evalResponse) return evalResponse;
-      const ticketResponse = await handleTicketRoutes(context);
-      if (ticketResponse) return ticketResponse;
-      const mainSessionResponse = await handleMainSessionRoutes(context);
-      if (mainSessionResponse) return mainSessionResponse;
-      const scheduleResponse = await handleScheduleRoutes(context);
-      if (scheduleResponse) return scheduleResponse;
       if (isAgentRoute(context.path)) {
         return (await handleAgentRoutes(context)) ?? routeNotFound(context);
       }

@@ -21,6 +21,21 @@ cp .env.example .env
 `THEBE_WORKSPACE_DIR` is required to start the Core process; it never falls back
 to the process working directory.
 
+## Finding the right module
+
+- Start in `src/app/create.ts` for dependency wiring. Configuration, service
+  setup, instance management, channels and runtime helpers have their own directories.
+- Runtime adapters live in `src/adapters/`. Put bundled integrations
+  under `src/plugins/` by domain. Keep their configuration and wiring
+  in `src/app/`.
+- Mirror source paths under `tests/` for Vitest suites. Shared test helpers
+  live under `tests/support/` and Web suites under `web/tests/`.
+- Trace HTTP requests from `src/delivery/http/handler.ts` through `router.ts`
+  to the appropriate feature under `routes/`. Mirror route tests under `tests/delivery/http/routes/`.
+  Update the matching operations and schemas under `openapi/` when a contract changes.
+- Start in `web/admin/main.tsx` for navigation. Place feature code in its
+  directory under `web/admin/pages/` and shared client code under `web/admin/shared/`.
+
 ## Checks
 
 Run the narrowest check that covers your change while iterating, then the full

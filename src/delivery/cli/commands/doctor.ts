@@ -5,7 +5,7 @@ import {
   DSH_RUNTIME_ID,
   PI_RUNTIME_ID,
 } from "../../../agent/runtime/interface.ts";
-import { selectRuntimeName } from "../../../app/runtime-registry.ts";
+import { selectRuntimeName } from "../../../app/runtime/runtime-registry.ts";
 
 /**
  * `thebe doctor` — report the effective isolation posture without starting the

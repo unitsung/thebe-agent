@@ -7,7 +7,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import type { DeviceRegistry } from "../../delivery/http/devices.ts";
+import type { DeviceRegistry } from "../../delivery/http/access/devices.ts";
 import type { PushOutboxStatus } from "../../delivery/http/http-helpers.ts";
 import { pushEventMessage, type PushIdentity } from "./identity.ts";
 import type { NotificationDeliveryRecord } from "../../agent/notifications/types.ts";

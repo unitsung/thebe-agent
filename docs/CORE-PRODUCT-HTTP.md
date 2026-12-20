@@ -822,7 +822,7 @@ The session log SSE stream sends a `listing` event before the matching
 `tool_end`. Both replay together at the same cursor. The payload includes
 `sessionId`, `toolCallId`, `toolName`, `snapshotId`, `expiresAt` (Unix milliseconds),
 `total`, `coverage`, optional `unreachable`, `offset`, optional `nextOffset` and up
-to ten rows. See `contracts/listing-results.json` for columns and an example.
+to ten rows. See `src/agent/capabilities/contracts/listing-results.json` for columns and an example.
 Only the last 64 snapshots are retained in memory, each for five minutes
 and at most 500 rows. A limited provider page or snapshot sets `window_limited`.
 
@@ -1077,7 +1077,7 @@ speaks both protocol eras:
 - **When it applies**: ordinary notes and user preferences are included when opening a session and remain stable in that session.
 - **Saved methods**: notes beginning with `[method:` stay out of the stable prompt. For each interactive Pi main-session question the current store supplies at most two matching methods, one latest entry per recognized topic. Supported tags use `[method:topic] text` with intake, review, playback, downloads, containers, storage, network, library or files as the topic. Other tags, resident background turns and unrelated questions add no method text. Saving or deleting a method applies to the next question. These notes are background data and cannot authorize actions.
 - **Main session storage**: `files_list`, `files_largest` and `storage_space` are discoverable when backed by a configured provider. Explicit directory, large-file or capacity questions activate relevant reads for that turn. File mutations remain outside the main session's inspection tools.
-- **Cache**: with no instructions set, the prompt is byte-for-byte the one Core sent before this setting existed. With them set, they are appended after the built-in prompt, so the leading bytes are unchanged. Changing other settings never touches the prompt. Tests: `src/agent/settings/instructions.test.ts`.
+- **Cache**: with no instructions set, the prompt is byte-for-byte the one Core sent before this setting existed. With them set, they are appended after the built-in prompt, so the leading bytes are unchanged. Changing other settings never touches the prompt. Tests: `tests/agent/settings/instructions.test.ts`.
 - **Audit**: each change records `settings.instructions` with the hash and byte size only, never the text.
 - Subagents use their own profile prompts and do not receive the owner instructions.
 
@@ -1089,7 +1089,7 @@ Short durable facts the model saves with the `memory` tool and the owner can rea
 - **The tool**: `memory {target, operations:[{action: add|patch|remove, content?, old_text?}]}`. A batch applies atomically and the limit is checked on its final result, so one call can drop stale entries and add new ones. `old_text` picks an entry (an exact entry wins, otherwise the one entry containing it; unclear picks are refused). It **requires approval** like `bash`/`write`/`edit`. The description tells the model when to save and, as much, when not to.
 - **What is refused**: invisible/bidirectional characters, prompt-injection and exfiltration phrasing (Hermes' "all" and "strict" patterns, trimmed), forged `<memory>` / `<owner_instructions>` / `<tool_output>` tags, and anything the output redactor would redact (credentials). The prompt also labels memory as background data that cannot relax approval or safety rules.
 - **When it applies**: the memory is read when a session is opened and appended after the built-in prompt and the owner instructions. A write during a session is saved at once and reaches the **next** session; the open session keeps the prefix its provider cache holds.
-- **Cache**: with no memory store configured nothing changes (no tool, no section). With an empty memory the system prompt is byte-for-byte what it was; the only change is that `memory` is one more tool in the tool list, the same in every session whether memory is empty or full. Tests: `src/agent/memory/memory.session.test.ts`.
+- **Cache**: with no memory store configured nothing changes (no tool, no section). With an empty memory the system prompt is byte-for-byte what it was; the only change is that `memory` is one more tool in the tool list, the same in every session whether memory is empty or full. Tests: `tests/agent/memory/memory.session.test.ts`.
 - **Routes**: `GET /v1/memory` returns `{enabled, memory:{user,notes}}` with each store's `entries`, `usedBytes`, `limitBytes`. `POST /v1/memory/operations {target, operations}` is the owner's edit: same operations, no approval, `400` with the reason when refused, `404` when memory is not enabled.
 - **Storage and audit**: `memory.json` beside `config.json`, written through a rename; writes are serialized. Each change records `memory.tool` or `memory.edit` with a hash of the operations and the result, never the text.
 - Subagents get no memory tool and no memory section.

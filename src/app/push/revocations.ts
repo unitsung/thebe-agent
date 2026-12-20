@@ -1,4 +1,4 @@
-import type { DeviceRegistry } from "../../delivery/http/devices.ts";
+import type { DeviceRegistry } from "../../delivery/http/access/devices.ts";
 import type { PushIdentity } from "./identity.ts";
 
 export function createPushRevocations(options: {

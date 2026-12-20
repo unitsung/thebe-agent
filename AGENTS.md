@@ -25,11 +25,12 @@ Always use Context7 when library/API documentation, code generation, setup, or c
 - `src/agent/` is the core Module: conversations, sessions, goals, subagents, runtime Interface, security, tools, capabilities, and extension seams.
 - `src/agent/extensions/` owns Skills and MCP extension Interfaces; `src/agent/capabilities/` owns homelab capability contracts.
 - `src/delivery/` contains `cli`, `http`, and `tui`; these call the Agent Interface and never recreate the agent loop.
-- `src/adapters/` contains concrete Pi, MCP, and Arcane Adapters.
+- `src/adapters/` contains only the Pi and DSH runtime adapters.
+- `src/plugins/` groups bundled service integrations by domain. Wire them in `src/app/` through Agent interfaces.
 - `src/app/` is the composition root and configuration loader. It is the only production layer that wires concrete Adapters into the Agent.
-- `src/testing/` contains test-only Adapters.
+- `tests/support/` contains test-only Adapters.
 
-Keep entry points thin. Put related implementation and its test in the same feature folder. Prefer moving dead or duplicated code into one authoritative module over adding a compatibility layer with no callers.
+Keep entry points thin. Mirror each source feature under `tests/` for its tests. Keep production folders free of test files. Prefer moving dead or duplicated code into one authoritative module over adding a compatibility layer with no callers.
 
 ## Let the code express intent
 
@@ -60,7 +61,7 @@ usable touch controls when changing an admin workflow.
 Keep the Lite Admin shell in `web/admin/main.tsx`, feature pages in
 `web/admin/pages/`, and shared API, locale, and types in `web/admin/shared/`.
 Put Lite Admin unit tests in `web/tests/`. Keep HTTP serving and client
-contract tests with the HTTP delivery code.
+contract tests in `tests/delivery/http/`.
 
 Use `dev` for day-to-day development. Maintainers can push tested, signed-off
 commits directly, and CI runs after the push. Merge changes into `main` through

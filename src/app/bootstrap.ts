@@ -1,61 +1,61 @@
 import { parsePermissionMode } from "../agent/runtime/interface.ts";
-import { shellParserReady } from "../agent/security/shell-parse.ts";
+import { shellParserReady } from "../agent/security/commands/shell-parse.ts";
 import { createHash } from "node:crypto";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { ArcaneAdapter } from "../adapters/arcane/adapter.ts";
-import { createDockerEngineProviderFromEnv } from "../adapters/docker/adapter.ts";
-import { createNavidromeProviderFromEnv } from "../adapters/navidrome/index.ts";
-import { createMusicResearchProvider } from "../adapters/music-research/client.ts";
-import { createMusicSourcesFromEnv } from "../adapters/music-sources/index.ts";
-import { createWebSearchProvider } from "../adapters/web-search/client.ts";
-import { createServiceAPIProvidersFromEnv } from "../adapters/service-api/client.ts";
-import { createQBittorrentDownloadProviderFromEnv } from "../adapters/pipeline/qbittorrent-downloads.ts";
-import { createAria2DownloadProviderFromEnv } from "../adapters/pipeline/aria2-downloads.ts";
-import { createAgentDownloadHub } from "./downloads-service.ts";
-import { loadStorageConfig, StorageRegistry } from "./storage-config.ts";
+import { ArcaneAdapter } from "../plugins/infrastructure/arcane/adapter.ts";
+import { createDockerEngineProviderFromEnv } from "../plugins/infrastructure/docker/adapter.ts";
+import { createNavidromeProviderFromEnv } from "../plugins/media/navidrome/index.ts";
+import { createMusicResearchProvider } from "../plugins/media/music-research/client.ts";
+import { createMusicSourcesFromEnv } from "../plugins/media/music-sources/index.ts";
+import { createWebSearchProvider } from "../plugins/integrations/web-search/client.ts";
+import { createServiceAPIProvidersFromEnv } from "../plugins/integrations/service-api/client.ts";
+import { createQBittorrentDownloadProviderFromEnv } from "../plugins/storage/pipeline/qbittorrent-downloads.ts";
+import { createAria2DownloadProviderFromEnv } from "../plugins/storage/pipeline/aria2-downloads.ts";
+import { createAgentDownloadHub } from "./services/downloads-service.ts";
+import { loadStorageConfig, StorageRegistry } from "./config/storage-config.ts";
 import { resolveActiveDshBundlePatches } from "../adapters/dsh/bundles.ts";
-import { createFilesService } from "./files-service.ts";
-import { createHomelabService } from "./homelab-service.ts";
-import { createHomelabProvidersFromEnv } from "../adapters/homelab/infra.ts";
-import { createPluginsService } from "./plugins-service.ts";
-import { loadSourcesConfig } from "./sources-config.ts";
+import { createFilesService } from "./services/files-service.ts";
+import { createHomelabService } from "./services/homelab-service.ts";
+import { createHomelabProvidersFromEnv } from "../plugins/infrastructure/homelab/infra.ts";
+import { createPluginsService } from "./services/plugins-service.ts";
+import { loadSourcesConfig } from "./config/sources-config.ts";
 import {
   buildEffectiveIntegrationsEnv,
   loadIntegrationsConfig,
-} from "./integrations-config.ts";
-import { createOpenListTransferProvider } from "../adapters/pipeline/openlist-transfer.ts";
+} from "./config/integrations-config.ts";
+import { createOpenListTransferProvider } from "../plugins/storage/pipeline/openlist-transfer.ts";
 import { createFileJobStore } from "../agent/pipeline/job-store.ts";
-import { createProwlarrSearchProviderFromEnv } from "../adapters/pipeline/prowlarr-search.ts";
-import { createLibraryRefreshProvidersFromEnv } from "../adapters/pipeline/library-refresh.ts";
-import { createMediaBrowserProviderFromEnv } from "../adapters/media-browser/env.ts";
-import { createImmichProviderFromEnv } from "../adapters/immich/env.ts";
-import { createGithubFromEnv } from "../adapters/sources/github.ts";
-import { createFeishuFromEnv } from "../adapters/sources/feishu.ts";
+import { createProwlarrSearchProviderFromEnv } from "../plugins/storage/pipeline/prowlarr-search.ts";
+import { createLibraryRefreshProvidersFromEnv } from "../plugins/storage/pipeline/library-refresh.ts";
+import { createMediaBrowserProviderFromEnv } from "../plugins/media/media-browser/env.ts";
+import { createImmichProviderFromEnv } from "../plugins/media/immich/env.ts";
+import { createGithubFromEnv } from "../plugins/integrations/sources/github.ts";
+import { createFeishuFromEnv } from "../plugins/integrations/sources/feishu.ts";
 import {
   arcaneEnvironmentIdFromEnv,
   createArcaneBackgroundTaskProviderFromEnv,
-} from "../adapters/arcane/tasks.ts";
+} from "../plugins/infrastructure/arcane/tasks.ts";
 import { applyThebeApiKey } from "./auth.ts";
 import { envLocalCandidates, loadEnvLocal } from "./config/env.ts";
-import { resolveThebeToken } from "../delivery/http/bind.ts";
+import { resolveThebeToken } from "../delivery/http/server/bind.ts";
 import {
   createTokenVerifier,
   fileTokenSource,
   parseTokenScope,
   readDeviceTokens,
   tokenFilePath,
-} from "../delivery/http/token-store.ts";
+} from "../delivery/http/access/token-store.ts";
 import { createThebeApp } from "./create.ts";
-import { createForeignSessionReader } from "./foreign-sessions.ts";
+import { createForeignSessionReader } from "./runtime/foreign-sessions.ts";
 import {
   createRuntimeSettings,
   RuntimeSwitchError,
   type RuntimeSettings,
   type RuntimeSettingsView,
-} from "./runtime-settings.ts";
-import { createNotificationAdapters } from "./notifications.ts";
+} from "./runtime/runtime-settings.ts";
+import { createNotificationAdapters } from "./channels/notifications.ts";
 import { loadNotificationChannelConfig } from "../agent/notifications/channel-config.ts";
 import type { ThebeAgent } from "../agent/interface.ts";
 import type { ContainerInfoProvider } from "../agent/capabilities/containers.ts";
@@ -70,14 +70,14 @@ import {
   DEFAULT_RUNTIME,
   selectRuntimeName,
   type AgentRuntimeName,
-} from "./runtime-registry.ts";
-import { startInternalMcpBridge } from "./internal-mcp.ts";
+} from "./runtime/runtime-registry.ts";
+import { startInternalMcpBridge } from "./runtime/internal-mcp.ts";
 import {
   createOpenListBackgroundTaskProvider,
   createOpenListStrmRepairProvider,
   openListCredentialsFromEnv,
-} from "../adapters/openlist/index.ts";
-import { createQBittorrentBackgroundTaskProviderFromEnv } from "../adapters/qbittorrent/tasks.ts";
+} from "../plugins/storage/openlist/index.ts";
+import { createQBittorrentBackgroundTaskProviderFromEnv } from "../plugins/storage/qbittorrent/tasks.ts";
 import { createJsonAgentSettingsStore } from "../agent/settings/store.ts";
 import { createJsonMemoryStore } from "../agent/memory/store.ts";
 import { disposeOsSandbox } from "../agent/security/os-sandbox.ts";

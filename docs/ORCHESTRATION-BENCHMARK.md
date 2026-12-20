@@ -114,7 +114,7 @@ Run from the Core checkout with a fresh output path.
 
 ```sh
 placement_report=$(mktemp /tmp/thebe-placement.XXXXXX)
-THEBE_PLACEMENT_BENCHMARK="$placement_report" npm test -- src/delivery/http/tickets.test.ts -t 'keeps placement intent'
+THEBE_PLACEMENT_BENCHMARK="$placement_report" npm test -- tests/delivery/http/routes/work/tickets.test.ts -t 'keeps placement intent'
 cat "$placement_report"
 ```
 

@@ -90,7 +90,7 @@ Agent-owned runtime Interface in `src/agent/runtime`. Delivery code imports the 
 _Avoid_: a top-level runtime grab bag, AgentAdapter, raw `Agent`/`AgentHarness`, Pi session objects in Agent or delivery code
 
 **CommandRisk**:
-Homelab/NAS command heuristics in `src/agent/security/command-risk.ts`: `assessCommand`/`assessToolCall` grade a tool call `safe`/`caution`/`dangerous`/`critical` (storage systems, NAS volumes, disk writes, container breakouts, workspace escape) and the agent's permission preflight denies `critical`, asks for `dangerous`. Container commands get their own guard (`docker-command-guard.ts`), and Docker Engine API calls issued straight at `docker.sock` (curl/podman) go through `docker-api-guard.ts`. The layer is always on; only `bypassPermissions` lifts it, for one session.
+Homelab/NAS command heuristics in `src/agent/security/commands/command-risk.ts`: `assessCommand`/`assessToolCall` grade a tool call `safe`/`caution`/`dangerous`/`critical` (storage systems, NAS volumes, disk writes, container breakouts, workspace escape) and the agent's permission preflight denies `critical`, asks for `dangerous`. Container commands get their own guard (`docker-command-guard.ts`), and Docker Engine API calls issued straight at `docker.sock` (curl/podman) go through `docker-api-guard.ts`. The layer is always on; only `bypassPermissions` lifts it, for one session.
 _Avoid_: blocking inside the adapter instead of the preflight
 
 **PermissionMode**:
@@ -114,7 +114,7 @@ _Avoid_: depending on Pi types outside `src/adapters/pi`, wrapping the Pi CLI
 _Avoid_: bumping one Pi package alone, importing pi-ai outside `src/adapters/pi`, reading `context.systemPrompt` in a provider
 
 **MCP Integration**:
-External MCP servers (command- or URL-based) are configured in `.thebe/mcp.json`. On Pi a model session connects them through Pi's built-in MCP extension and `codemode`, with Core supplying policy, approval, audit and redaction hooks (`src/adapters/pi/session/mcp-extension.ts`). On DSH the adapter mounts Core's same-process `/mcp` endpoint as the `thebe` server through a private profile patch. `src/adapters/mcp` is the product inventory outside a session (configured servers, tool lists, capability calls). The Agent owns the stable MCP extension Interface in `src/agent/extensions/mcp`, and HTTP/TUI expose it through `src/delivery`.
+External MCP servers (command- or URL-based) are configured in `.thebe/mcp.json`. On Pi a model session connects them through Pi's built-in MCP extension and `codemode`, with Core supplying policy, approval, audit and redaction hooks (`src/adapters/pi/session/mcp-extension.ts`). On DSH the adapter mounts Core's same-process `/mcp` endpoint as the `thebe` server through a private profile patch. `src/plugins/integrations/mcp` is the product inventory outside a session (configured servers, tool lists, capability calls). The Agent owns the stable MCP extension Interface in `src/agent/extensions/mcp`, and HTTP/TUI expose it through `src/delivery`.
 _Avoid_: putting Agent runtime, HTTP routes, TUI commands, or homelab business state inside the MCP Adapter; treating server names as the product API
 
 **MCP stdio server**:
@@ -158,7 +158,8 @@ _Avoid_: one main Session per client, inheriting executor tools, letting the mai
 
 **TUI**:
 `@earendil-works/pi-tui` (`TuiMainScreen`, `Editor`, `Markdown`, `Text`). Start with `node dist/tui.js`. Prompt is the agent turn; this package is the terminal.
-_Avoid_: a homegrown renderer, a Thebe-written web chat
+The [Web client](docs/CORE-WEB-TUI.md) also uses the Main Session. Keep terminal rendering in the TUI and browser rendering in the Web client.
+_Avoid_: a homegrown terminal renderer or a separate conversation per client
 
 **Serve**:
 Thin HTTP listener. Session API is `/v1/session` (create, prompt, messages, log SSE, interrupt, permission), with the one durable main Session at `/v1/main-session` (lazy read, message, interrupt). Product work API is `/v1/tickets` (create, list, get, execution, log JSON/SSE, reply/note, pause/resume/stop/retry); the public Goal API is retired. Eval APIs include `/v1/policy` and `/v1/decisions` with candidate accept/attach/dismiss. Capability API is `GET /v1/capabilities` and `POST /v1/capabilities/{id}/invoke` (Agent-mediated; `container_restart` stays on `POST /v1/action`). Worker API is `/v1/subagents`. Runtime pending permissions are `/v1/permissions` (not Activity Approvals). Skills `/v1/skills`, MCP inventory `/v1/extensions/mcp/*`, enabled resources `/v1/resources/enabled`, Artifacts `/v1/artifacts`, permission mode `/v1/settings/permissions`. Client compatibility: `/v1/health`, `/v1/event(s)`, `/v1/devices`, `/v1/messages` (JSON auto-denies approvals; SSE with `Accept: text/event-stream`), `/mcp`, and the optional OAuth gateway endpoints. Default bind `127.0.0.1:8787`; logs print both the local URL and `bind=host:port`. Host allowlist always includes loopback; `THEBE_HOST=0.0.0.0` still requires `THEBE_ALLOWED_HOSTS` for LAN Host headers. `NODE_ENV=production` requires `THEBE_TOKEN` (sent as `X-Thebe-Token` or `Authorization: Bearer`). `POST /v1/system/quiesce` is admin-equivalent (token is the only gate) and blocks mutating writes except interrupt/permission. Credential PUT/POST is plaintext HTTP; production should sit behind Tailscale or an HTTPS reverse proxy. SIGTERM/SIGINT drain via `agent.quiesce()` then `server.close`. HTTP body cap 10MB. Default session idle reap is 30 minutes (`THEBE_SESSION_IDLE_TIMEOUT_MS=0` disables).
@@ -202,7 +203,7 @@ Runtime-owned `ls`, `find`, `grep`, `read`, `edit`, `write`, `bash` enabled on t
 _Avoid_: reimplementing filesystem/bash tools in Thebe
 
 **ContainerInfoProvider**:
-The Agent-owned capability declaration in `src/agent/capabilities/containers.ts` for read-only container observation plus the approved `restartContainer` write. Tool Layer and PolicyEngine speak only this Interface; Arcane implements it as an Adapter, and `DockerEngineAdapter` (`src/adapters/docker/adapter.ts`) implements it against the Docker Engine API through a restricted `docker-socket-proxy` (`THEBE_DOCKER_PROXY_URL`) when Arcane is not configured.
+The Agent-owned capability declaration in `src/agent/capabilities/containers.ts` for read-only container observation plus the approved `restartContainer` write. Tool Layer and PolicyEngine speak only this Interface; Arcane implements it as an Adapter, and `DockerEngineAdapter` (`src/plugins/infrastructure/docker/adapter.ts`) implements it against the Docker Engine API through a restricted `docker-socket-proxy` (`THEBE_DOCKER_PROXY_URL`) when Arcane is not configured.
 _Avoid_: tool code importing a panel SDK, a Docker client, or an HTTP client directly
 
 **Arcane**:
@@ -232,7 +233,7 @@ approval and dispatch, then records a read-back receipt. An unknown outcome prev
 replay. Queue removal cannot verify file deletion.
 The in-memory map binds the reference to one Session, instance, connection revision
 and engine for five minutes. The direct HTTP API and acquisition jobs keep using native ids.
-Each provider task includes `engine`, `id` (a torrent info-hash or an aria2 id), `phase` (`queued`, `downloading`, `paused`, `error`, `completed`), `badges`, `capabilities`, progress, size, speed and ETA. `src/adapters/pipeline/download-hub.ts` puts qBittorrent and aria2 behind one `DownloadProvider`. Links go to the engine that suits them unless one is named, and an id belongs to the engine its shape says. The engine-state → phase table is `contracts/download-states.json`, which a client can run through its own readers. An AcquisitionJob uses a Download as one step in a durable download → place → scan → verify state machine.
+Each provider task includes `engine`, `id` (a torrent info-hash or an aria2 id), `phase` (`queued`, `downloading`, `paused`, `error`, `completed`), `badges`, `capabilities`, progress, size, speed and ETA. `src/plugins/storage/pipeline/download-hub.ts` puts qBittorrent and aria2 behind one `DownloadProvider`. Links go to the engine that suits them unless one is named, and an id belongs to the engine its shape says. The engine-state → phase table is `src/agent/capabilities/contracts/download-states.json`, which a client can run through its own readers. An AcquisitionJob uses a Download as one step in a durable download → place → scan → verify state machine.
 _Avoid_: a second vocabulary of states per engine in the tools, or offering an action the engine does not support for that download (`capabilities` is what it allows)
 
 **AcquisitionJob**:
