@@ -1,10 +1,10 @@
 import { Markdown, type MarkdownTheme } from "../rendering/adapter.ts";
 import { highlightCode } from "../rendering/adapter.ts";
-import { stashMarkdownSource } from "../display/display.ts";
-import { normalizeMarkdownForTui } from "../display/markdown/markdown.ts";
+import { stashMarkdownSource } from "../display/index.ts";
+import { normalizeMarkdownForTui } from "../display/markdown.ts";
 import { Loader, truncateToWidth, type TUI } from "../rendering/adapter.ts";
 import { chalk } from "../theme.ts";
-import { activityGlyph } from "../display/display.ts";
+import { activityGlyph } from "../display/index.ts";
 
 // --- reply.ts ---
 

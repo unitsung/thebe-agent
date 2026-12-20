@@ -32,7 +32,7 @@ if (
 } else {
   const { runBenchmark } = await createJiti(import.meta.url, {
     fsCache: false,
-  }).import("../src/testing/orchestration/benchmark.ts");
+  }).import("../tests/support/orchestration/benchmark.ts");
   const live = args.length
     ? {
         model: args[1],

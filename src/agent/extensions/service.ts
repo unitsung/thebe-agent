@@ -2,9 +2,9 @@ import { randomUUID } from "node:crypto";
 import { rename, realpath, unlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join, sep } from "node:path";
-import { hashParameters } from "../security/audit/audit-log.ts";
+import { hashParameters } from "../security/audit-log.ts";
 import type { EnabledResource } from "../runtime/index.ts";
-import type { AgentContext } from "../internal/context.ts";
+import type { AgentContext } from "../context.ts";
 import {
   CORE_CAPABILITY_SERVER,
   CORE_CAPABILITY_SOURCE,
@@ -34,8 +34,8 @@ import {
   skillContentHash,
   type SkillInfo,
 } from "./skills.ts";
-import type { AgentArtifact } from "../artifacts/types.ts";
-import type { ArtifactStore } from "../artifacts/store.ts";
+import type { AgentArtifact } from "../activity/artifacts/types.ts";
+import type { ArtifactStore } from "../activity/artifacts/store.ts";
 import { httpError } from "../types.ts";
 
 /** Skills and MCP extensions exposed through the stable Agent Interface. */

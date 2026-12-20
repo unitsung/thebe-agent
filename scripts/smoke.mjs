@@ -413,10 +413,7 @@ export async function main(argv = process.argv.slice(2)) {
       await readChecks(run, {
         baseUrl: first.baseUrl,
         token,
-        expectedRuntimeId:
-          process.env.THEBE_RUNTIME?.trim().toLowerCase() === "dsh"
-            ? "deepseek-harness"
-            : "pi-coding-agent",
+        expectedRuntimeId: "pi-coding-agent",
       });
       await run("packaged Agent Web shell and bundle are served", async () => {
         const shell = await request(first.baseUrl, { path: "/web/" });

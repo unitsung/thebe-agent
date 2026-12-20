@@ -18,14 +18,12 @@ possible for development, but the container is the supported release shape.
 ```bash
 cd deploy
 cp .env.example .env
-# .env is optional; edit it only to pin THEBE_TOKEN or point THEBE_WORKSPACE elsewhere
 docker compose up -d --build
-docker compose ps                                   # health: starting → healthy
-TOKEN=$(sed -n 's/^THEBE_TOKEN=//p' .env)           # empty if Core generated one; see the logs
-curl -s -H "X-Thebe-Token: $TOKEN" http://127.0.0.1:8787/v1/health
+docker compose ps  # wait for the health check to report healthy
 ```
 
-The container publishes `127.0.0.1:8787` only, and mounts:
+Open `http://127.0.0.1:8787/web/` on the host. For the first login, see the
+[Web account instructions](CORE-WEB-TUI.md). The default mounts are
 
 ```text
 deploy/data      → /data      config.json, runtime data, session metadata, outputs
@@ -37,7 +35,7 @@ operate on that one directory.
 
 ### 1.1 Development builds
 
-Image publishing is paused during development. Build from the checked-out
+Release images are published manually. Build from the checked-out
 branch with `docker compose up -d --build`. Leave `THEBE_IMAGE` unset in
 `deploy/.env` to use the default local image name.
 
@@ -66,32 +64,25 @@ branch with `docker compose up -d --build`. Leave `THEBE_IMAGE` unset in
 | Node    | `^24.22.3` or `>=26.13.1` (package `engines`); the Dockerfile pins `node:24.22.3-bookworm-slim` plus its manifest-list digest |
 | Install | `npm ci`; runtime images add `--omit=dev`                                                                                     |
 
-Keep `install-links=true` for both `npm ci` and `npm prune`. It installs
-`compat/dsh-tar` inside `node_modules` so the runtime image contains the reader.
-DSH's upstream skill installer expects the tar 7 streaming API. The reader
-adapts that call to tar 8. Verify the installed version with
-`npm ls tar tar-v8`.
-
 To move a build between development hosts, run `npm run pack:core` from an
 installed checkout. It writes `build/thebe-core-<version>.tar.gz` with the
-server, Lite Admin, lockfile and archive reader. Run `npm run check:pack` to
-build and test a fresh production install, including DSH startup, the smoke
-checks and `npm audit --omit=dev`. The audit uses `registry.npmjs.org` because
+server, Lite Admin and lockfile. Run `npm run check:pack` to verify a fresh
+production install with smoke checks and `npm audit --omit=dev`. The audit uses `registry.npmjs.org` because
 some registry mirrors lack an audit endpoint.
 
 Extract the archive into a clean directory on the target host. Install there
 so npm applies Core's overrides and selects the native packages for that host.
-For example, with version 0.1.0, run
+For example, for the 0.1.2 archive, run
 
 ```bash
-tar -xzf thebe-core-0.1.0.tar.gz
+tar -xzf thebe-core-0.1.2.tar.gz
 cd thebe-core/app
 npm ci --omit=dev
 npm start
 ```
 
 The archive starts the prebuilt server. Installing Core as a dependency
-would ignore its overrides and allow tar 7. The checkout blocks `npm pack`
+would ignore its root overrides. The checkout blocks `npm pack`
 for this reason.
 
 Run the release check from the checkout.
@@ -146,8 +137,7 @@ enable it by default. This never pushes.
 | ---------------------------------------------------------------------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `NODE_ENV=production`                                                              | yes                      | Enables the production token check and hardens defaults                                                                                                                                                             |
 | `THEBE_TOKEN`                                                                      | no                       | Shared secret; clients send it as `X-Thebe-Token` or `Authorization: Bearer`. Generated and persisted on first start when unset, then printed once                                                                  |
-| `THEBE_RUNTIME`                                                                    | no (`pi`)                | Pi is the default. Set `dsh` to opt into experimental DeepSeek Harness. Any other value fails startup.                                                                                                              |
-| `DEEPSEEK_API_KEY` / `THEBE_DSH_PROVIDER` / `THEBE_DSH_MODEL`                      | DSH model use            | DSH credential, provider route, and initial model. Defaults are `deepseek-official` and `deepseek-flash`.                                                                                                           |
+| `THEBE_RUNTIME`                                                                    | no                       | Only `pi` is supported. Remove any obsolete runtime setting before upgrading.                                                                                                                                       |
 | `THEBE_HOST`                                                                       | container: `0.0.0.0`     | Bind address; default `127.0.0.1`                                                                                                                                                                                   |
 | `THEBE_MCP_PORT` / `THEBE_MCP_HOST`                                                | no (off)                 | A second listener for `/mcp` and, when OAuth is enabled, its public protocol endpoints (`/v1`, `/openapi.json`, `/docs` answer `404`). Expose this one, not `THEBE_PORT`; `THEBE_MCP_HOST` defaults to `THEBE_HOST` |
 | `THEBE_PORT`                                                                       | no (8787)                | Bind port                                                                                                                                                                                                           |
@@ -564,21 +554,11 @@ container is the supported release boundary:
   container, OS account, approvals and the runtime sandbox.
 - Leave `THEBE_SANDBOX` unset in the container. Core sees `/.dockerenv` or
   `/run/.containerenv` and does not start a second sandbox. The Pi
-  runtime uses `@anthropic-ai/sandbox-runtime` by default on a host. DSH owns a
-  file-only host sandbox and remains approval-gated, but the current DSH SDK
-  adapter has no Core-equivalent network allowlist. See
+  runtime uses `@anthropic-ai/sandbox-runtime` by default on a host. See
   `docs/configuration.en.md`.
 - `THEBE_FULL_ACCESS` is ignored. It does not start Core in bypass. Turn
   bypass on in the TUI or a graphical client; both ask first. That choice is the host
   default when saved from settings, so schedules and subagents follow it.
-- In DSH mode Core starts a loopback-only internal HTTP face. Its
-  session-scoped bridge exposes the current Session's custom tools and enabled
-  external MCP tools. Core owns external connections and applies policy,
-  approval, audit and result redaction before forwarding them. The face uses the
-  shared token, binds an ephemeral `127.0.0.1` port, and closes with the runtime.
-  The profile patch carries a DSH credential reference, not the token itself;
-  the token is passed in the child environment for per-request resolution and
-  scrubbed from shell subprocesses by DSH.
 - Choosing the host-service path instead means you provide the dedicated user
   (no login shell, no sudo) and the filesystem permissions yourself.
 
@@ -590,11 +570,10 @@ thebe doctor                              # the CLI prints the same report offli
 curl -s -H "X-Thebe-Token: $THEBE_TOKEN" http://127.0.0.1:8787/v1/system/isolation
 ```
 
-The report also shows `runtimeId` and `sandbox.mode` (`off`, `os` or `dsh`) and whether it is
+The report shows `runtimeId` and `sandbox.mode` (`off` or `os`) and whether it is
 **enforced**. Inside the container the mode stays `off` when the variable is
 unset. `os` is the Pi host sandbox and is enforced only when its dependencies
-are present. `dsh` is runtime-owned and is not probed by Core. `warnings` lists
-relaxed layers and, for DSH, the host network-coverage gap; Core prints each as
+are present. Core prints each warning about a relaxed layer as
 a `SECURITY:` line at startup. `thebe doctor` also exits non-zero when the
 workspace is missing or the selected Pi OS sandbox dependencies are absent. A
 leftover `THEBE_SANDBOX` value other than `off` is ignored.
@@ -615,6 +594,8 @@ docker compose logs --tail=50 thebe-core
 
 ## 7. Upgrade and rollback
 
+Run from `deploy/`. Before rebuilding, give the current image a separate rollback tag and set `PREVIOUS_IMAGE` to that tag.
+
 ```bash
 # 1. back up (§8) and note the running image tag
 docker compose images
@@ -624,11 +605,10 @@ docker compose build && docker compose up -d
 
 # 3. verify
 docker compose ps                                    # healthy
-node scripts/smoke.mjs --base-url http://127.0.0.1:8787 --token "$THEBE_TOKEN"
+node ../scripts/smoke.mjs --base-url http://127.0.0.1:8787 --token "$THEBE_TOKEN"
 
-# 4. rollback = previous image tag against the same /data
-docker compose down
-docker run ... thebe-core:<previous-tag>
+# 4. To roll back, use a previously saved image with the same Compose mounts.
+THEBE_IMAGE="${PREVIOUS_IMAGE:?Set the previous image tag or digest}" docker compose up -d --no-build
 ```
 
 Upgrades keep `/data`. The store is additive and readers ignore unknown fields
@@ -713,22 +693,3 @@ check.
 | OAuth startup says no pre-registered client              | Issuer is set without clients and DCR is off                              | Create `$THEBE_CONFIG_DIR/oauth-clients.json`, set `THEBE_OAUTH_CLIENTS`, or deliberately enable DCR                                      |
 | OAuth rejects the issuer or redirect URI                 | Public URLs need HTTPS, the issuer needs no path, redirects match exactly | Use the connector's exact callback and a stable HTTPS origin; HTTP is accepted only on loopback                                           |
 | Connector shows the authorization page but no code works | Pairing codes are one-time and expire                                     | Issue a new code from the main listener and enter it before `expiresAt`                                                                   |
-
-## 12. What has been verified on this checkout
-
-- Local gates pass on macOS with Node 24 and the `npm` install: `tsc --noEmit`,
-  `oxlint`, `npm run build` for Core and Lite Admin, the full Vitest suite,
-  and `scripts/smoke.mjs`, including SIGTERM exit `0` and a settings write
-  surviving a Core restart.
-- OAuth directional tests pass locally, including PKCE, scope narrowing, JWT
-  issuer/audience checks, restart persistence, and immediate invalidation after
-  refresh-token revocation. The owner confirmed real claude.ai and ChatGPT
-  connector acceptance on 2026-11-23; this checkout does not store the external
-  evidence.
-- The container builds and runs. The optimized image (490 MB on disk, 104 MB
-  compressed; ~30% smaller than a plain `npm ci --omit=dev` image) passes
-  `scripts/smoke.mjs` (9/9) inside the running container.
-- On 2026-11-23 the operator confirmed that Core has run on a real server.
-- The handwritten Seatbelt, bubblewrap, disposable-Docker and Gondolin checks
-  are gone. Host bash isolation is `@anthropic-ai/sandbox-runtime`.
-  The container still does not nest that sandbox.

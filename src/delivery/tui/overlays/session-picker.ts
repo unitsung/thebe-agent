@@ -9,7 +9,7 @@ import {
   type Focusable,
   type TUI,
 } from "../rendering/adapter.ts";
-import { formatSessionAge } from "../display/display.ts";
+import { formatSessionAge } from "../display/index.ts";
 import type { ThebeAgent } from "../../../agent/index.ts";
 import { insertOverlay } from "./index.ts";
 

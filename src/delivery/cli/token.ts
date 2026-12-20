@@ -14,7 +14,7 @@ import {
   tokenFilePath,
   tokenStatus,
   type TokenScope,
-} from "../http/token-store.ts";
+} from "../http/access/token-store.ts";
 
 const HELP = `thebe token <command>
 

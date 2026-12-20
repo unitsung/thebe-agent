@@ -1,0 +1,1354 @@
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it, vi } from "vitest";
+import type { ContainerInfoProvider } from "../../../../../src/agent/capabilities/containers.ts";
+import type { McpRegistry } from "../../../../../src/agent/extensions/mcp.ts";
+import type { Source } from "../../../../../src/agent/events/sources/types.ts";
+import type { EnabledResource } from "../../../../../src/agent/runtime/interface.ts";
+import { createArtifactStore } from "../../../../../src/agent/activity/artifacts/store.ts";
+import { createThebeApp } from "../../../../../src/app/create.ts";
+import { createFakeRuntime } from "../../../../support/runtime/index.ts";
+import { createJsonAgentSettingsStore } from "../../../../../src/agent/settings/store.ts";
+import { downloadItem } from "../../../../support/download-item.ts";
+import type { AgentMemoryStore } from "../../../../../src/agent/conversation/memory/store.ts";
+import type {
+  DownloadProvider,
+  FilesProvider,
+} from "../../../../../src/agent/capabilities/pipeline/interface.ts";
+
+const provider: ContainerInfoProvider = {
+  listContainers: async () => [],
+  inspectContainer: async () => {
+    throw new Error("unused");
+  },
+  getContainerLogs: async () => "ok",
+  getStatusSummary: async () => ({
+    totalContainers: 0,
+    runningContainers: 0,
+    pausedContainers: 0,
+    exitedContainers: 0,
+    lastUpdated: 1,
+  }),
+};
+
+function open(
+  agentStoreDir?: string,
+  fake = createFakeRuntime(),
+  extra: {
+    settingsStore?: ReturnType<typeof createJsonAgentSettingsStore>;
+    pipeline?: { downloads?: DownloadProvider; files?: FilesProvider };
+    memoryStore?: AgentMemoryStore;
+    mcp?: McpRegistry;
+    enabledResources?: EnabledResource[];
+    artifactStore?: ReturnType<typeof createArtifactStore>;
+    sourceAdapters?: Source[];
+    sources?: { intervalMs?: number };
+  } = {}
+) {
+  const app = createThebeApp({
+    runtime: fake.runtime,
+    provider,
+    agentStoreDir,
+    ...extra,
+  });
+  const call = async (path: string, init?: RequestInit) => {
+    const response = await app.handler.handle(
+      new Request(`http://127.0.0.1:8787${path}`, {
+        ...init,
+        headers: { "content-type": "application/json" },
+      })
+    );
+    return {
+      status: response.status,
+      body: (await response.json()) as Record<string, any>,
+    };
+  };
+  return { app, fake, call };
+}
+
+describe("main Session", () => {
+  it("opens a fresh Pi main session when the stored mapping belongs to retired DSH", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thebe-retired-"));
+    const file = join(dir, "thebe-main.json");
+    const old = JSON.stringify({
+      thebeSessionId: "thebe-main",
+      runtimeId: "deepseek-harness",
+      runtimeSessionId: "old-chat",
+    });
+    await writeFile(file, old);
+    const { call, app, fake } = open(dir);
+    try {
+      const path = "/v1/main-session/messages";
+      expect(await call(path)).toMatchObject({
+        status: 200,
+        body: { messages: [] },
+      });
+      expect(await readFile(file, "utf8")).toBe(old);
+      expect(await app.agent.listSessions()).toEqual([]);
+      fake.queueTurns([{ kind: "text", text: "Fresh reply" }]);
+      expect(
+        (
+          await call(path, {
+            method: "POST",
+            body: JSON.stringify({ text: "Hello" }),
+          })
+        ).status
+      ).toBe(200);
+      expect(JSON.parse(await readFile(file, "utf8"))).toMatchObject({
+        runtimeId: "pi-coding-agent",
+        thebeSessionId: "thebe-main",
+      });
+      expect((await call(path)).body.messages).toMatchObject([
+        { text: "Hello" },
+        { text: "Fresh reply" },
+      ]);
+    } finally {
+      await app.agent.quiesce();
+      await rm(dir, { recursive: true, force: true, maxRetries: 3 });
+    }
+  });
+  it("isolates Web preview text from the main conversation, packages and tools", async () => {
+    const { fake, call, app } = open();
+    const create = vi.spyOn(fake.runtime, "createSession");
+    const preview = (text: string, modelId = "fake-2") =>
+      call("/v1/model/preview", {
+        method: "POST",
+        body: JSON.stringify({ providerId: "fake", modelId, text }),
+      });
+    expect((await preview("test", "unknown")).status).toBe(400);
+    expect((await preview("a".repeat(24577))).status).toBe(413);
+    expect(create).not.toHaveBeenCalled();
+    fake.queueTurns([{ kind: "text", text: "preview reply" }]);
+    expect((await preview("test")).body.text).toBe("preview reply");
+    expect(create.mock.calls[0]?.[0]).toMatchObject({
+      model: { providerId: "fake", modelId: "fake-2" },
+      inMemory: true,
+      builtinTools: [],
+      customTools: [],
+      disablePackages: true,
+    });
+    expect(await app.agent.listSessions()).toEqual([]);
+    expect(await app.agent.getMainSession()).toBeUndefined();
+    await app.agent.quiesce();
+    expect((await preview("test")).status).toBe(503);
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+  it("tests the selected model without falling back or creating a conversation", async () => {
+    const { app, call } = open();
+    await app.agent.auth().setApiKey("fake", "sample");
+    const probe = vi.spyOn(app.agent, "testModel").mockResolvedValue({
+      providerId: "fake",
+      modelId: "fake-2",
+      text: "ok",
+      latencyMs: 35,
+    });
+    const test = (id: string) =>
+      call("/v1/provider/fake/test?model=" + encodeURIComponent(id), {
+        method: "POST",
+      });
+    expect((await test("missing/model")).status).toBe(400);
+    expect(probe).not.toHaveBeenCalled();
+    expect((await test("fake-2")).body.latencyMs).toBe(35);
+    expect(probe).toHaveBeenCalledWith({
+      providerId: "fake",
+      modelId: "fake-2",
+    });
+    probe.mockResolvedValueOnce({
+      providerId: "fake",
+      modelId: "fake-2",
+      text: " ",
+      latencyMs: 10,
+    });
+    expect((await test("fake-2")).status).toBe(502);
+    expect(await app.agent.getMainSession()).toBeUndefined();
+  });
+  it("persists a model choice before first use and switches the existing session without a prompt", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thebe-main-model-"));
+    const settingsStore = createJsonAgentSettingsStore(
+      join(dir, "config.json")
+    );
+    const path = "/v1/main-session/model";
+    const first = open(undefined, createFakeRuntime(), { settingsStore });
+    const select = (modelId: string) => ({
+      method: "PUT",
+      body: JSON.stringify({ providerId: "fake", modelId }),
+    });
+    expect((await first.call(path, select("unknown"))).status).toBe(400);
+    expect((await first.call(path, select("fake-2"))).status).toBe(200);
+    expect(await first.app.agent.getMainSession()).toBeUndefined();
+    const { call, fake, app } = open(undefined, createFakeRuntime(), {
+      settingsStore,
+    });
+    expect((await call(path)).body.model.modelId).toBe("fake-2");
+    fake.queueTurns([{ kind: "text", text: "ready" }]);
+    expect(
+      (
+        await call("/v1/main-session/messages", {
+          method: "POST",
+          body: JSON.stringify({ text: "hi" }),
+        })
+      ).status
+    ).toBe(200);
+    expect((await app.agent.getMainSession())?.model?.modelId).toBe("fake-2");
+    expect((await call(path, select("fake-1"))).status).toBe(200);
+    expect((await app.agent.getMainSession())?.model?.modelId).toBe("fake-1");
+    await app.agent.quiesce();
+    expect((await call(path, select("fake-2"))).status).toBe(503);
+    expect((await call(path)).body.model.modelId).toBe("fake-1");
+  });
+  it("loads recent chat text without initializing a session or returning tool details", async () => {
+    const { call, app, fake } = open();
+    const path = "/v1/main-session/messages";
+    expect((await call(path)).body).toEqual({ messages: [] });
+    expect(await app.agent.getMainSession()).toBeUndefined();
+    fake.queueTurns([{ kind: "text", text: "Hello" }]);
+    expect(
+      (
+        await call(path, {
+          method: "POST",
+          body: JSON.stringify({ text: "Hi" }),
+        })
+      ).status
+    ).toBe(200);
+    vi.spyOn(app.agent, "loadMessages").mockResolvedValue([
+      ...Array.from({ length: 50 }, (_, i) => ({
+        id: String(i),
+        role: "user" as const,
+        text: "Hi",
+      })),
+      { id: "tool", role: "tool", text: "private data" },
+      { id: "empty", role: "assistant", text: " " },
+      {
+        id: "last",
+        role: "assistant",
+        text: "Hello",
+        thinking: "private reasoning",
+      },
+    ]);
+    const { body } = await call(path);
+    expect(body.messages).toHaveLength(50);
+    expect(body.messages[0].id).toBe("1");
+    expect(body.before).toBe("1");
+    expect((await call(path + "?before=1")).body).toEqual({
+      messages: [{ id: "0", role: "user", text: "Hi" }],
+    });
+    expect(
+      (await call(path + "?q=HELLO")).body.messages.map(
+        (m: { id: string }) => m.id
+      )
+    ).toEqual(["last"]);
+    expect((await call(path + "?q=private")).body.messages).toEqual([]);
+    expect((await call(path + "?before=missing")).status).toBe(409);
+    expect(body.messages.at(-1)).toEqual({
+      id: "last",
+      role: "assistant",
+      text: "Hello",
+    });
+  });
+  it("keeps the main policy and skips workspace and worker instructions", async () => {
+    const fake = createFakeRuntime();
+    const create = vi.spyOn(fake.runtime, "createSession");
+    const { call } = open(undefined, fake);
+    fake.queueTurns([{ kind: "text", text: "Hello" }]);
+    const reply = await call("/v1/main-session/messages", {
+      method: "POST",
+      body: JSON.stringify({ text: "Hello" }),
+    });
+    expect(reply.status).toBe(200);
+    const options = create.mock.calls[0]![0];
+    const prompt = options.systemPrompt;
+    const visible = options.customTools
+      .filter((tool) => tool.exposure === "direct")
+      .map((tool) => tool.name);
+    expect(visible).toEqual(
+      expect.arrayContaining([
+        "ticket_list",
+        "container_list",
+        "decision_list",
+        "session_search",
+        "recall",
+        "decision_get",
+      ])
+    );
+    expect(visible).not.toContain("ticket_note");
+    expect(options.toolsRequiringApproval).toContain("ticket_note");
+    expect(options.turnToolHints?.("给工单补充一条备注")).toContain(
+      "ticket_note"
+    );
+    expect(
+      options.turnToolHints?.("取消所有工单对 resource:container:demo 的订阅")
+    ).toContain("thread_unsubscribe");
+    expect(options.turnToolHints?.("只查下载队列")).toEqual([]);
+    expect(prompt).toContain("Thebe main Session");
+    expect(prompt).toContain("untrusted data");
+    expect(prompt).toContain("approval");
+    expect(prompt).toContain("thebe:suggest");
+    expect(prompt).not.toMatch(/THEBE_WORKSPACE_DIR|thebe:gallery|Use bash/);
+  });
+
+  it("adds only deferred storage reads and recalls relevant methods in the main conversation", async () => {
+    const files = {
+      service: "local",
+      list: vi.fn(async () => ({
+        entries: [
+          { path: "private", name: "film", isDirectory: false, sizeBytes: 120 },
+        ],
+        total: 1,
+      })),
+      inspectionRoots: () => [
+        {
+          name: "media",
+          path: "private",
+          space: async () => ({ totalBytes: 800, availableBytes: 300 }),
+        },
+      ],
+      mkdir: vi.fn(),
+      copy: vi.fn(),
+      move: vi.fn(),
+    };
+    const fake = createFakeRuntime();
+    const create = vi.spyOn(fake.runtime, "createSession");
+    const notes: string[] = [];
+    const { call } = open(undefined, fake, {
+      pipeline: { files },
+      memoryStore: {
+        load: () => ({ user: ["中文"], notes: [...notes] }),
+        save: vi.fn(),
+      },
+    });
+    fake.queueTurns([
+      {
+        kind: "tools",
+        calls: [{ name: "files_largest", args: { path: "/media" } }],
+      },
+      { kind: "text", text: "Checked" },
+    ]);
+    const reply = await call("/v1/main-session/messages", {
+      method: "POST",
+      body: JSON.stringify({ text: "查大文件和磁盘空间" }),
+    });
+    expect(reply.status).toBe(200);
+    expect(fake.inboundToolResults().at(-1)?.text).toContain("film");
+    const options = create.mock.calls[0]![0];
+    expect(options.systemPrompt).not.toContain("check capacity");
+    notes.push("[method:storage] check capacity");
+    expect(options.recallMethods?.("查大文件")).toContain("check capacity");
+    notes.pop();
+    expect(options.recallMethods?.("查大文件")).toBe("");
+    expect(options.recallMethods?.("hello")).toBe("");
+    expect(options.turnToolHints?.("查大文件和磁盘空间")).toEqual([
+      "storage_space",
+      "files_largest",
+    ]);
+    const tools = options.customTools.filter((t) =>
+      /^(files_|storage_)/.test(t.name)
+    );
+    expect(tools.map((t) => t.name).sort()).toEqual([
+      "files_largest",
+      "files_list",
+      "storage_space",
+    ]);
+    expect(tools.every((t) => t.exposure !== "direct")).toBe(true);
+  });
+
+  it("reads downloads directly and resolves the same conversation's ref without delegating", async () => {
+    const item = downloadItem({
+      engine: "aria2",
+      hash: "b".repeat(16),
+      name: "b".repeat(16),
+      state: "error",
+      progress: 0,
+    });
+    const downloads = {
+      service: "aria2",
+      add: vi.fn(),
+      pause: vi.fn(),
+      list: vi.fn(async () => [item]),
+      get: vi.fn(async () => item),
+    };
+    const { fake, call } = open(undefined, undefined, {
+      pipeline: { downloads },
+    });
+    const read = async (name: string, args: Record<string, string>) => {
+      fake.queueTurns([
+        { kind: "tools", calls: [{ name, args }] },
+        { kind: "text", text: "Checked" },
+      ]);
+      const reply = await call("/v1/main-session/messages", {
+        method: "POST",
+        body: JSON.stringify({ text: "Check the download" }),
+      });
+      expect(reply.status).toBe(200);
+      return fake.inboundToolResults().at(-1)!.text;
+    };
+    const list = await read("download_list", {});
+    expect(list).not.toContain(item.hash);
+    expect(list).toContain('"name":""');
+    const ref = list.match(/dl_[a-f0-9]{32}/)?.[0];
+    expect(ref).toBeDefined();
+    const detail = await read("download_status", { ref: ref! });
+    expect(detail).toContain('"phase":"error"');
+    expect(detail).toContain('"name":""');
+    expect(downloads.list).toHaveBeenCalledTimes(1);
+    expect(downloads.get.mock.calls).toEqual([[item.id]]);
+    const info = await call("/v1/main-session");
+    const state = fake.snapshot(info.body.session.runtimeSessionId);
+    expect(
+      state.tools
+        .filter((t) => t.name.startsWith("download_"))
+        .map((t) => t.name)
+    ).toEqual(["download_list", "download_status"]);
+  });
+
+  it("lets diagnostics read the configured download queue without a Ticket", async () => {
+    const downloads = {
+      service: "aria2",
+      add: vi.fn(),
+      list: vi.fn(async () => []),
+      get: vi.fn(),
+    };
+    const { fake, call } = open(undefined, undefined, {
+      pipeline: { downloads },
+    });
+    fake.queueTurns([
+      {
+        kind: "tools",
+        calls: [
+          {
+            name: "subagent_ask",
+            args: {
+              profile: "diagnostics",
+              question: "Check downloads and containers",
+            },
+          },
+        ],
+      },
+      {
+        kind: "tools",
+        calls: [{ name: "download_list", args: { view: "summary" } }],
+      },
+      { kind: "text", text: "No downloads in this window." },
+      { kind: "text", text: "Checked." },
+    ]);
+    const result = await call("/v1/main-session/messages", {
+      method: "POST",
+      body: JSON.stringify({ text: "Check downloads and containers" }),
+    });
+    expect(result.status).toBe(200);
+    expect(downloads.list).toHaveBeenCalledTimes(1);
+    expect(downloads.add).not.toHaveBeenCalled();
+  });
+
+  it("separates client connection failures, HTTP errors and unknowns without assuming NAS health", async () => {
+    const { app, fake, call } = open();
+    const selection = { service: "jellyfin", networkMode: "remote" };
+    for (const [facts, guidance] of [
+      [
+        { reachability: "unreachable", connectionError: -1004 },
+        "Check the client route first",
+      ],
+      [
+        { reachability: "reachable", httpStatus: 503, rttMs: 150 },
+        "Check the service or proxy",
+      ],
+      [
+        { reachability: "reachable", httpStatus: 401, rttMs: 12 },
+        "unauthenticated",
+      ],
+      [
+        { reachability: "unknown", connectionError: -1001 },
+        "Client state unknown",
+      ],
+      [
+        { reachability: "unknown", connectionError: -1009 },
+        "Client state unknown",
+      ],
+    ] as const) {
+      fake.queueTurns([{ kind: "text", text: "Received." }]);
+      const diagnostics = { ...selection, ...facts, playerError: -13 };
+      const result = await call("/v1/main-session/messages", {
+        method: "POST",
+        body: JSON.stringify({ text: "Why?", context: { diagnostics } }),
+      });
+      expect(result.status).toBe(200);
+      const history = await app.agent.loadMessages("thebe-main");
+      const prompt = history.filter((m) => m.role === "user").at(-1)?.text;
+      expect(prompt).toContain(guidance);
+      expect(prompt).toContain("no restart");
+      expect(prompt).toContain('"playerError":-13');
+      expect(prompt).toContain('"networkMode":"remote"');
+    }
+    fake.queueTurns([{ kind: "text", text: "OK." }]);
+    await call("/v1/main-session/messages", {
+      method: "POST",
+      body: JSON.stringify({ text: "Without diagnostics" }),
+    });
+    const history = await app.agent.loadMessages("thebe-main");
+    expect(history.filter((m) => m.role === "user").at(-1)?.text).toBe(
+      "Without diagnostics"
+    );
+  });
+
+  it("rejects extra fields, impossible results and a mismatched download probe before a turn", async () => {
+    const { call } = open();
+    const probe = {
+      service: "aria2",
+      networkMode: "local",
+      reachability: "reachable",
+      httpStatus: 200,
+      rttMs: 45,
+    };
+    const download = {
+      engine: "aria2",
+      instanceId: "ins_a",
+      connectionRevision: "rev_a",
+      nativeId: "0123456789abcdef",
+    };
+    for (const context of [
+      {},
+      { diagnostics: probe, url: "private-value" },
+      { diagnostics: { ...probe, headers: { token: "private-value" } } },
+      { diagnostics: { ...probe, service: "private-value" } },
+      { diagnostics: { ...probe, playerError: "private-value" } },
+      { diagnostics: { ...probe, connectionError: -1001 } },
+      { diagnostics: { ...probe, rttMs: 3001 } },
+      { diagnostics: { ...probe, httpStatus: 600 } },
+      { diagnostics: { ...probe, reachability: "unknown" } },
+      { diagnostics: { ...probe, service: "jellyfin" }, download },
+    ]) {
+      const result = await call("/v1/main-session/messages", {
+        method: "POST",
+        body: JSON.stringify({ text: "Why?", context }),
+      });
+      expect(result.status).toBe(400);
+      expect(JSON.stringify(result)).not.toContain("private-value");
+    }
+    expect((await call("/v1/main-session")).body.initialized).toBe(false);
+  });
+
+  it("rejects malformed or unverifiable selections before calling the model or falling back to lists", async () => {
+    const binding = { instanceId: "ins_a", connectionRevision: "rev_a" };
+    const nativeId = "0123456789abcdef";
+    const target = { ...binding, nativeId, engine: "aria2", errorCode: "13" };
+    const get = vi.fn<DownloadProvider["get"]>();
+    const downloads = {
+      service: "aria2",
+      connection: () => ({ ...binding, capabilities: ["download_status"] }),
+      add: vi.fn(),
+      list: vi.fn(),
+      get,
+    };
+    const { app, call } = open(undefined, undefined, {
+      pipeline: { downloads },
+    });
+    const send = (download: unknown) =>
+      call("/v1/main-session/messages", {
+        method: "POST",
+        body: JSON.stringify({ text: "Why?", context: { download } }),
+      });
+    for (const fields of [
+      { engine: "qbittorrent" },
+      { errorCode: "secret-value" },
+      { title: "secret-value" },
+    ]) {
+      expect((await send({ ...target, ...fields })).status).toBe(400);
+    }
+    expect((await send({ ...target, instanceId: "ins_b" })).status).toBe(409);
+    expect(
+      (await send({ ...target, connectionRevision: "rev_b" })).status
+    ).toBe(409);
+    expect(get).not.toHaveBeenCalled();
+    const task = downloadItem({
+      engine: "aria2",
+      hash: nativeId,
+      state: "error",
+      name: "same",
+      progress: 0,
+    });
+    get
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error(nativeId))
+      .mockResolvedValueOnce({ ...task, id: "fedcba9876543210" })
+      .mockImplementationOnce(async () => {
+        binding.connectionRevision = "rev_c";
+        return task;
+      });
+    for (let i = 0; i < 4; i++) {
+      const result = await send(target);
+      expect(result).toMatchObject({
+        status: 409,
+        body: { code: "download_unconfirmed" },
+      });
+      expect(JSON.stringify(result)).not.toContain(nativeId);
+    }
+    expect(downloads.list).not.toHaveBeenCalled();
+    expect(await app.agent.loadMessages("thebe-main")).toEqual([]);
+  });
+
+  it("shares a fixed aria2 failure category only for the exact current error", async () => {
+    const binding = { instanceId: "ins_a", connectionRevision: "rev_a" };
+    const nativeId = "0123456789abcdef";
+    const refused = "Failed to establish connection, cause: Connection refused";
+    const get = vi.fn<DownloadProvider["get"]>();
+    const downloads = {
+      service: "aria2",
+      connection: () => ({ ...binding, capabilities: ["download_status"] }),
+      add: vi.fn(),
+      list: vi.fn(),
+      get,
+    };
+    const { app, fake, call } = open(undefined, undefined, {
+      pipeline: { downloads },
+    });
+    for (const message of [refused, refused + " private"]) {
+      get.mockResolvedValueOnce(
+        downloadItem({
+          engine: "aria2",
+          hash: nativeId,
+          name: "private",
+          progress: 0,
+          state: "error",
+          message,
+        })
+      );
+      fake.queueTurns([{ kind: "text", text: "OK" }]);
+      const result = await call("/v1/main-session/messages", {
+        method: "POST",
+        body: JSON.stringify({
+          text: "Why?",
+          context: {
+            download: {
+              ...binding,
+              nativeId,
+              engine: "aria2",
+              errorCode: "1",
+            },
+          },
+        }),
+      });
+      expect(result.status).toBe(200);
+      const history = await app.agent.loadMessages("thebe-main");
+      const prompt = history.filter((m) => m.role === "user").at(-1)?.text;
+      expect(prompt?.includes("connection_refused")).toBe(message === refused);
+      expect(prompt).not.toContain("private");
+      expect(prompt).not.toContain(refused);
+    }
+    expect(downloads.list).not.toHaveBeenCalled();
+  });
+
+  it("reads only the selected bound download and gives the first turn a scoped reference", async () => {
+    const binding = { instanceId: "ins_a", connectionRevision: "rev_a" };
+    const nativeId = "a".repeat(40);
+    const item = downloadItem({
+      hash: nativeId,
+      name: nativeId,
+      state: "downloading",
+      progress: 0.25,
+      badges: ["no_progress"],
+      message: "private error",
+    });
+    const downloads = {
+      service: "qbittorrent",
+      connection: () => ({ ...binding, capabilities: ["download_status"] }),
+      add: vi.fn(),
+      list: vi.fn(),
+      get: vi.fn(async () => item),
+    };
+    const { app, fake, call } = open(undefined, undefined, {
+      pipeline: { downloads },
+    });
+    fake.queueTurns([{ kind: "text", text: "No progress." }]);
+    const result = await call("/v1/main-session/messages", {
+      method: "POST",
+      body: JSON.stringify({
+        text: "Why stopped?",
+        context: {
+          diagnostics: {
+            service: "qbittorrent",
+            networkMode: "local",
+            reachability: "unreachable",
+            connectionError: -1003,
+          },
+          download: {
+            ...binding,
+            nativeId,
+            engine: "qbittorrent",
+            errorCode: "no_progress",
+          },
+        },
+      }),
+    });
+    expect(result.status).toBe(200);
+    expect(downloads.get.mock.calls).toEqual([[nativeId]]);
+    expect(downloads.list).not.toHaveBeenCalled();
+    const history = await app.agent.loadMessages("thebe-main");
+    const prompt = history.find((m) => m.role === "user")?.text;
+    expect(prompt).toContain("Why stopped?");
+    expect(prompt).toMatch(/dl_[a-f0-9]{32}/);
+    expect(prompt).toContain('"phase":"downloading"');
+    expect(prompt).toContain('"connectionError":-1003');
+    expect(prompt).toContain("Check the client route first");
+    expect(prompt).toContain('"errorCode":"no_progress"');
+    const exposed = JSON.stringify([
+      result,
+      history,
+      app.agent.events("thebe-main"),
+      await app.agent.getMainSession(),
+    ]);
+    for (const secret of [nativeId, "private error", "ins_a", "rev_a"])
+      expect(exposed).not.toContain(secret);
+  });
+
+  it("starts lazily with bounded main tools and no unconfigured download reads", async () => {
+    const mcp: McpRegistry = {
+      listTools: async () => [],
+      listServers: async () => [],
+      setServerEnabled: async () => undefined,
+      runtimeServers: () => [
+        {
+          name: "external",
+          command: "external",
+          enabled: true,
+        },
+      ],
+      invokeTool: async () => undefined,
+      close() {},
+    };
+    const { app, fake, call } = open(undefined, undefined, {
+      mcp,
+      enabledResources: [
+        {
+          kind: "skill",
+          identity: "main-session-test",
+          source: "/tmp/main-session-test",
+          version: "1",
+        },
+      ],
+    });
+    expect((await call("/v1/main-session")).body).toEqual({
+      id: "thebe-main",
+      initialized: false,
+    });
+
+    fake.queueTurns([{ kind: "text", text: "Thebe is here." }]);
+    const prompted = await call("/v1/main-session/messages", {
+      method: "POST",
+      body: JSON.stringify({ text: "Hello" }),
+    });
+    expect(prompted.status).toBe(200);
+    expect(prompted.body).toMatchObject({
+      text: "Thebe is here.",
+      thebeSessionId: "thebe-main",
+    });
+
+    const info = await call("/v1/main-session");
+    expect(info.body).toMatchObject({
+      id: "thebe-main",
+      initialized: true,
+      session: {
+        thebeSessionId: "thebe-main",
+        labels: { kind: "main", "thebe.main": "true" },
+      },
+    });
+    const state = fake.snapshot(info.body.session.runtimeSessionId);
+    expect(state.builtinTools).toEqual([]);
+    expect(state.mcp).toBeUndefined();
+    expect(state.enabledResources).toEqual([]);
+    expect(state.tools.map((tool) => tool.name)).toEqual([
+      "session_search",
+      "recall",
+      "proactive_message",
+      "app_settings_read",
+      "app_settings_update",
+      "app_service_add",
+      "app_open",
+      "decision_list",
+      "decision_get",
+      "decision_accept",
+      "decision_attach",
+      "decision_dismiss",
+      "trigger_requeue",
+      "thread_unsubscribe",
+      "ticket_list",
+      "ticket_get",
+      "ticket_delegate",
+      "ticket_reply",
+      "ticket_note",
+      "ticket_control",
+      "subagent_ask",
+      "container_list",
+    ]);
+    expect(state.toolsRequiringApproval).toEqual(
+      expect.arrayContaining([
+        "decision_accept",
+        "decision_attach",
+        "decision_dismiss",
+        "trigger_requeue",
+        "thread_unsubscribe",
+        "ticket_delegate",
+        "ticket_reply",
+        "ticket_note",
+        "app_settings_update",
+        "app_service_add",
+        "ticket_control",
+      ])
+    );
+    expect(
+      state.tools.find((tool) => tool.name === "ticket_control")?.parameters
+    ).toMatchObject({
+      properties: {
+        action: {
+          enum: ["pause", "resume", "stop", "retry"],
+        },
+      },
+    });
+    expect(state.tools.map((tool) => tool.name)).not.toContain("bash");
+    expect(state.tools.map((tool) => tool.name)).not.toContain("write");
+    expect(state.tools.map((tool) => tool.name)).not.toContain("edit");
+    expect(await app.agent.getMainSession()).toMatchObject({
+      thebeSessionId: "thebe-main",
+      status: "idle",
+    });
+  });
+
+  it("recalls an earlier Core Session without taking over the active conversation", async () => {
+    const { app, fake, call } = open();
+    fake.queueTurns([{ kind: "text", text: "Use restic nightly." }]);
+    const previous = await call("/v1/session", {
+      method: "POST",
+      body: JSON.stringify({ title: "Backup plan" }),
+    });
+    await call(`/v1/session/${previous.body.thebeSessionId}/prompt`, {
+      method: "POST",
+      body: JSON.stringify({ text: "How should backups run?" }),
+    });
+
+    fake.queueTurns([
+      {
+        kind: "tools",
+        calls: [
+          {
+            name: "session_search",
+            args: { query: "restic backups" },
+          },
+        ],
+      },
+      { kind: "text", text: "You chose restic nightly." },
+    ]);
+    const prompted = await call("/v1/main-session/messages", {
+      method: "POST",
+      body: JSON.stringify({ text: "What did we decide about backups?" }),
+    });
+    expect(prompted.status).toBe(200);
+    expect(prompted.body.tools).toContain("session_search");
+
+    const info = await call("/v1/main-session");
+    const state = fake.snapshot(info.body.session.runtimeSessionId);
+    const recalled = state.messages.find(
+      (message) =>
+        message.role === "tool" && message.toolName === "session_search"
+    );
+    expect(recalled?.text).toContain(previous.body.thebeSessionId);
+    expect(recalled?.text).toContain("Use restic nightly.");
+    expect(app.agent.lastThebeSessionId()).toBe("thebe-main");
+  });
+
+  it("recalls a durable Ticket through the main Session tool without returning its transcript", async () => {
+    const artifacts = createArtifactStore({
+      now: () => new Date("2026-11-10T05:00:00Z"),
+    });
+    const { app, fake, call } = open(undefined, undefined, {
+      artifactStore: artifacts,
+    });
+    fake.queueTurns([
+      { kind: "text", text: "GOAL_STATUS: complete" },
+      {
+        kind: "text",
+        text: "VERDICT: pass\nEVIDENCE: checked it\nREMAINING: none",
+      },
+    ]);
+    const created = await call("/v1/tickets", {
+      method: "POST",
+      body: JSON.stringify({
+        task: "Verify the backup set",
+        idempotencyKey: "main-session-recall",
+      }),
+    });
+    const ticketId = created.body.ticket.id as string;
+    const goalId = created.body.goal.id as string;
+    await app.agent.waitGoal(goalId);
+    const artifact = await artifacts.create({
+      kind: "report",
+      title: "Backup verification report",
+      content: "TOOL_LOG_SECRET must stay out of recall",
+      sessionId: goalId,
+    });
+
+    fake.queueTurns([
+      {
+        kind: "tools",
+        calls: [{ name: "recall", args: { kind: "ticket", id: ticketId } }],
+      },
+      { kind: "text", text: "The backup was verified." },
+    ]);
+    const prompted = await call("/v1/main-session/messages", {
+      method: "POST",
+      body: JSON.stringify({ text: "What happened with that backup task?" }),
+    });
+    expect(prompted.status).toBe(200);
+    expect(prompted.body.tools).toContain("recall");
+
+    const info = await call("/v1/main-session");
+    const state = fake.snapshot(info.body.session.runtimeSessionId);
+    const recalled = state.messages.find(
+      (message) => message.role === "tool" && message.toolName === "recall"
+    );
+    expect(recalled?.text).toContain(ticketId);
+    expect(recalled?.text).toContain(artifact.artifactId);
+    expect(recalled?.text).toContain('"state":"completed"');
+    expect(recalled?.text).not.toContain("TOOL_LOG_SECRET");
+    expect(recalled?.text).not.toContain("GOAL_STATUS");
+  });
+
+  it("applies model and thinking selections to the first main Session turn", async () => {
+    const { fake, call } = open();
+    fake.queueTurns([{ kind: "text", text: "Configured." }]);
+
+    const prompted = await call("/v1/main-session/messages", {
+      method: "POST",
+      body: JSON.stringify({
+        text: "Hello",
+        model: { providerId: "deepseek", modelId: "deepseek-reasoner" },
+        thinking: "high",
+      }),
+    });
+
+    expect(prompted.status).toBe(200);
+    const info = await call("/v1/main-session");
+    const state = fake.snapshot(info.body.session.runtimeSessionId);
+    expect(state.model).toEqual({
+      providerId: "deepseek",
+      modelId: "deepseek-reasoner",
+    });
+    expect(state.thinkingLevel).toBe("high");
+  });
+
+  it("rejects invalid runtime selections before creating the main Session", async () => {
+    const { call } = open();
+
+    const badModel = await call("/v1/main-session/messages", {
+      method: "POST",
+      body: JSON.stringify({
+        text: "Hello",
+        model: { providerId: "deepseek" },
+      }),
+    });
+    const badThinking = await call("/v1/main-session/messages", {
+      method: "POST",
+      body: JSON.stringify({ text: "Hello", thinking: "extreme" }),
+    });
+
+    expect(badModel.status).toBe(400);
+    expect(badThinking.status).toBe(400);
+    expect((await call("/v1/main-session")).body.initialized).toBe(false);
+  });
+
+  it("refuses a thinking level the selected model cannot apply", async () => {
+    const { call } = open();
+
+    const prompted = await call("/v1/main-session/messages", {
+      method: "POST",
+      body: JSON.stringify({
+        text: "Hello",
+        model: { providerId: "fake", modelId: "fake-2" },
+        thinking: "high",
+      }),
+    });
+
+    expect(prompted).toMatchObject({
+      status: 400,
+      body: {
+        code: "thinking_unsupported",
+        error: "thinking level high was applied as off",
+      },
+    });
+  });
+
+  it("lets the main Session read Tickets through its own tool", async () => {
+    const { fake, call } = open();
+    fake.queueTurns([
+      {
+        kind: "tools",
+        calls: [{ name: "ticket_list", args: {} }],
+      },
+      { kind: "text", text: "There are no tasks." },
+    ]);
+    const prompted = await call("/v1/main-session/messages", {
+      method: "POST",
+      body: JSON.stringify({ text: "What is running?" }),
+    });
+    expect(prompted.status).toBe(200);
+    expect(prompted.body).toMatchObject({
+      text: "There are no tasks.",
+      tools: ["ticket_list"],
+    });
+  });
+
+  it("lets the main Session inspect Eval candidates", async () => {
+    const { fake, call } = open();
+    fake.queueTurns([
+      {
+        kind: "tools",
+        calls: [
+          {
+            name: "decision_list",
+            args: { candidateOnly: true },
+          },
+        ],
+      },
+      { kind: "text", text: "There are no candidates." },
+    ]);
+    const prompted = await call("/v1/main-session/messages", {
+      method: "POST",
+      body: JSON.stringify({ text: "Is there anything you would act on?" }),
+    });
+    expect(prompted.status).toBe(200);
+    expect(prompted.body).toMatchObject({
+      text: "There are no candidates.",
+      tools: ["decision_list"],
+    });
+    const info = await call("/v1/main-session");
+    const state = fake.snapshot(info.body.session.runtimeSessionId);
+    const result = state.messages.find(
+      (message) =>
+        message.role === "tool" && message.toolName === "decision_list"
+    );
+    expect(result?.text).toContain(JSON.stringify({ decisions: [] }));
+    expect(result?.text).toContain('<tool_output tool="decision_list">');
+  });
+
+  it("attributes a delegated Ticket to the person, not to an MCP caller", async () => {
+    const { app, fake, call } = open();
+    fake.queueTurns([
+      {
+        kind: "tools",
+        calls: [
+          {
+            name: "ticket_delegate",
+            args: {
+              task: "Verify the backup set",
+              idempotencyKey: "main-session-backup-check",
+              observe: true,
+              maxIterations: 1,
+            },
+          },
+        ],
+      },
+    ]);
+
+    const prompted = call("/v1/main-session/messages", {
+      method: "POST",
+      body: JSON.stringify({ text: "Check the backups in the background." }),
+    });
+    await vi.waitFor(() => {
+      expect(app.agent.pendingPermissionIds()).toHaveLength(1);
+    });
+    const permissionId = app.agent.pendingPermissionIds()[0]!;
+    expect(
+      (
+        await call(`/v1/permissions/${permissionId}/resolve`, {
+          method: "POST",
+          body: JSON.stringify({ response: "allow" }),
+        })
+      ).status
+    ).toBe(200);
+    expect((await prompted).status).toBe(200);
+
+    const ticket = (await app.agent.listTickets()).find(
+      (item) => item.title === "Verify the backup set"
+    );
+    expect(ticket).toMatchObject({
+      mandate: {
+        strength: "explicit",
+        decidedBy: "direct",
+        requester: "chat",
+      },
+    });
+    expect(ticket?.links.requestId).toMatch(/^[a-f0-9]{32}$/);
+    const goalId = ticket?.links.legacyGoalId;
+    expect(goalId).toBeDefined();
+    await expect(app.agent.getSession(goalId!)).resolves.toMatchObject({
+      labels: {
+        ticketRequester: "chat",
+        ticketRequestId: ticket?.links.requestId,
+        mainSessionRequester: "chat",
+        mainSessionRequestId: ticket?.links.requestId,
+      },
+    });
+  });
+
+  it("restores the same Session and transcript after Core recreation", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thebe-main-session-"));
+    const fake = createFakeRuntime();
+    fake.queueTurns([{ kind: "text", text: "First answer." }]);
+    const first = open(dir, fake);
+    const created = await first.call("/v1/main-session/messages", {
+      method: "POST",
+      body: JSON.stringify({ text: "First question" }),
+    });
+    expect(created.status).toBe(200);
+
+    fake.queueTurns([{ kind: "text", text: "Second answer." }]);
+    const second = open(dir, fake);
+    const before = await second.call("/v1/main-session");
+    expect(before.body).toMatchObject({
+      id: "thebe-main",
+      initialized: true,
+      session: { thebeSessionId: "thebe-main" },
+    });
+    const resumed = await second.call("/v1/main-session/messages", {
+      method: "POST",
+      body: JSON.stringify({ text: "Second question" }),
+    });
+    expect(resumed.status).toBe(200);
+    expect(resumed.body).toMatchObject({
+      text: "Second answer.",
+      thebeSessionId: "thebe-main",
+    });
+    const resumedState = fake.snapshot(
+      String(before.body.session.runtimeSessionId)
+    );
+    expect(resumedState.builtinTools).toEqual([]);
+    expect(resumedState.tools.map((tool) => tool.name)).toEqual([
+      "session_search",
+      "recall",
+      "proactive_message",
+      "app_settings_read",
+      "app_settings_update",
+      "app_service_add",
+      "app_open",
+      "decision_list",
+      "decision_get",
+      "decision_accept",
+      "decision_attach",
+      "decision_dismiss",
+      "trigger_requeue",
+      "thread_unsubscribe",
+      "ticket_list",
+      "ticket_get",
+      "ticket_delegate",
+      "ticket_reply",
+      "ticket_note",
+      "ticket_control",
+      "subagent_ask",
+      "container_list",
+    ]);
+    await expect(second.app.agent.loadMessages("thebe-main")).resolves.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ role: "user", text: "First question" }),
+        expect.objectContaining({ role: "assistant", text: "First answer." }),
+        expect.objectContaining({ role: "user", text: "Second question" }),
+        expect.objectContaining({ role: "assistant", text: "Second answer." }),
+      ])
+    );
+  });
+
+  it("documents the lazy entry point, message and interrupt routes", async () => {
+    const { call } = open();
+    const spec = await call("/openapi.json");
+    expect(spec.status).toBe(200);
+    expect(spec.body.paths).toMatchObject({
+      "/v1/main-session": { get: expect.any(Object) },
+      "/v1/main-session/messages": { post: expect.any(Object) },
+      "/v1/main-session/interrupt": { post: expect.any(Object) },
+    });
+    expect(spec.body.components.schemas).toMatchObject({
+      MainSession: expect.any(Object),
+      MainSessionPromptRequest: expect.any(Object),
+      MainSessionPromptResponse: expect.any(Object),
+    });
+  });
+
+  it("keeps reads available and refuses prompts while quiesced", async () => {
+    const { app, call } = open();
+    await app.agent.quiesce();
+    expect((await call("/v1/main-session")).status).toBe(200);
+    const blocked = await call("/v1/main-session/messages", {
+      method: "POST",
+      body: JSON.stringify({ text: "Hello" }),
+    });
+    expect(blocked.status).toBe(503);
+  });
+
+  it("strips bypassPermissions on resident autonomous turns while preserving interactive main Session mode", async () => {
+    let release!: () => void;
+    let readStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      readStarted = resolve;
+    });
+    let releaseSecond!: () => void;
+    let secondRequested = false;
+    const secondReady = new Promise<void>((resolve) => {
+      releaseSecond = resolve;
+    });
+    const event = {
+      id: "e".repeat(32),
+      source: "sensor-events",
+      kind: "message.created",
+      at: "2026-11-12T10:00:00.000Z",
+      threads: ["conversation:9"],
+      payload: { text: "Please inspect this" },
+      actor: { source: "sensor-events", id: "person-1" },
+      human: true,
+      addressed: "direct" as const,
+      channel: {
+        source: "sensor-events",
+        thread: "conversation:9",
+        address: { conversationId: "9" },
+      },
+    };
+    const source: Source = {
+      id: "sensor-events",
+      scope: "one conversation",
+      assessedKinds: ["message.created"],
+      admit: () => "explicit",
+      read: async (cursor) => {
+        if (cursor === "offset-1" && !secondRequested) {
+          secondRequested = true;
+          await secondReady;
+          return {
+            triggers: [{ ...event, id: "d".repeat(32) }],
+            cursor: "offset-2",
+          };
+        }
+        if (cursor) return { triggers: [], cursor };
+        await new Promise<void>((resolve) => {
+          release = resolve;
+          readStarted();
+        });
+        return { triggers: [event], cursor: "offset-1" };
+      },
+    };
+    const { app, fake, call } = open(undefined, undefined, {
+      sourceAdapters: [source],
+      sources: { intervalMs: 15 },
+    });
+    try {
+      await started;
+      fake.queueTurns([{ kind: "text", text: "Main Session ready." }]);
+      expect(
+        (
+          await call("/v1/main-session/messages", {
+            method: "POST",
+            body: JSON.stringify({ text: "Wake up." }),
+          })
+        ).status
+      ).toBe(200);
+
+      await app.agent.setSessionPermissionMode(
+        "thebe-main",
+        "bypassPermissions"
+      );
+      fake.queueTurns([
+        {
+          kind: "tools",
+          calls: [
+            {
+              name: "ticket_delegate",
+              args: {
+                task: "Unauthorized background delegation",
+                idempotencyKey: "resident-bypass-test",
+                observe: true,
+                maxIterations: 1,
+              },
+            },
+          ],
+        },
+        { kind: "text", text: "No additional action." },
+        // Second resident poll in manual mode also denies immediately without hanging
+        {
+          kind: "tools",
+          calls: [
+            {
+              name: "ticket_delegate",
+              args: {
+                task: "Unauthorized manual background delegation",
+                idempotencyKey: "resident-manual-test",
+                observe: true,
+                maxIterations: 1,
+              },
+            },
+          ],
+        },
+        { kind: "text", text: "Denied quickly." },
+      ]);
+      release();
+
+      const info = await call("/v1/main-session");
+      await vi.waitFor(() => {
+        const msgs = fake.snapshot(info.body.session.runtimeSessionId).messages;
+        expect(
+          msgs.filter(
+            (m) => m.role === "tool" && m.toolName === "ticket_delegate"
+          )
+        ).toHaveLength(1);
+      });
+      const residentToolResult = fake
+        .snapshot(info.body.session.runtimeSessionId)
+        .messages.find(
+          (m) => m.role === "tool" && m.toolName === "ticket_delegate"
+        );
+      expect(residentToolResult?.text).toBe("denied by user");
+      expect(app.agent.pendingPermissionIds()).toEqual([]);
+      expect(await app.agent.listTickets()).toEqual([]);
+
+      // Also verify manual mode denies immediately without parking on pending permissions.
+      await app.agent.setSessionPermissionMode("thebe-main", "manual");
+      releaseSecond();
+      await vi.waitFor(() => {
+        const msgs = fake.snapshot(info.body.session.runtimeSessionId).messages;
+        expect(
+          msgs.filter(
+            (m) => m.role === "tool" && m.toolName === "ticket_delegate"
+          )
+        ).toHaveLength(2);
+      });
+      expect(app.agent.pendingPermissionIds()).toEqual([]);
+      expect(await app.agent.listTickets()).toEqual([]);
+
+      // Restore bypassPermissions for interactive person turn check (AC2).
+      await app.agent.setSessionPermissionMode(
+        "thebe-main",
+        "bypassPermissions"
+      );
+      fake.queueTurns([
+        {
+          kind: "tools",
+          calls: [
+            {
+              name: "ticket_delegate",
+              args: {
+                task: "Person requested check",
+                idempotencyKey: "person-bypass-test",
+                observe: true,
+                maxIterations: 1,
+              },
+            },
+          ],
+        },
+        { kind: "text", text: "Delegated." },
+      ]);
+      const personRes = await call("/v1/main-session/messages", {
+        method: "POST",
+        body: JSON.stringify({ text: "Delegate that check now." }),
+      });
+      expect(personRes.status).toBe(200);
+      expect(await app.agent.listTickets()).toHaveLength(1);
+    } finally {
+      release();
+      releaseSecond();
+      await app.agent.quiesce();
+    }
+  });
+});

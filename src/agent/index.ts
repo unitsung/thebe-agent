@@ -1,7 +1,7 @@
 export { createThebeAgent } from "./create.ts";
 export type { McpCaller, ThebeAgent } from "./interface.ts";
-export { MAIN_SESSION_ID } from "./main-session/service.ts";
-export type { MainSessionInfo } from "./main-session/service.ts";
+export { MAIN_SESSION_ID } from "./conversation/main-session/service.ts";
+export type { MainSessionInfo } from "./conversation/main-session/service.ts";
 export type {
   HomelabCapability,
   HomelabCapabilityCategory,
@@ -18,35 +18,35 @@ export type {
   CapabilityRun,
   CapabilityRunRecovery,
   CapabilityRunStatus,
-} from "./capabilities/misc.ts";
+} from "./capabilities/invoke.ts";
 export type { ProductPendingPermission } from "./security/permissions.ts";
 export type {
   AuditPage,
   AuditQuery,
   AuditRecord,
   AuditResult,
-} from "./security/audit/audit-log.ts";
+} from "./security/audit-log.ts";
 export type { ProductSkill } from "./extensions/product.ts";
 export { toProductSkill, toProductCapability } from "./extensions/product.ts";
 export type {
   ProductWorker,
   ProductSubagentProfile,
-} from "./subagents/product.ts";
+} from "./orchestration/subagents/product.ts";
 export {
   toProductWorker,
   toProductSubagentProfile,
-} from "./subagents/product.ts";
+} from "./orchestration/subagents/product.ts";
 export type {
   ProductBackgroundTask,
   ProductBackgroundTaskProvider,
   ProviderBackgroundTask,
-} from "./background-tasks/product.ts";
+} from "./orchestration/background-tasks/product.ts";
 export {
   backgroundTaskActivityId,
   providerBackgroundTaskSessionId,
   toProductBackgroundTask,
   toProductProviderBackgroundTask,
-} from "./background-tasks/product.ts";
+} from "./orchestration/background-tasks/product.ts";
 export type { CreateThebeAgentOptions } from "./interface.ts";
 export type {
   Source,
@@ -54,12 +54,12 @@ export type {
   ActorRef,
   ChannelRef,
   SourceAdmission,
-} from "./sources/types.ts";
+} from "./events/sources/types.ts";
 export type {
   ChannelAdapter,
   ChannelSendInput,
   TicketChannelNotice,
-} from "./channels/types.ts";
+} from "./communication/channels/types.ts";
 export type {
   Notification,
   NotificationAdapter,
@@ -70,10 +70,13 @@ export type {
   NotificationTarget,
   NoticeCategory,
   NoticePriority,
-} from "./notifications/types.ts";
-export { createNotificationService } from "./notifications/service.ts";
-export type { NotificationService } from "./notifications/service.ts";
-export { KNOWN_IM_PLATFORMS, isKnownImPlatform } from "./im/types.ts";
+} from "./communication/notifications/types.ts";
+export { createNotificationService } from "./communication/notifications/service.ts";
+export type { NotificationService } from "./communication/notifications/service.ts";
+export {
+  KNOWN_IM_PLATFORMS,
+  isKnownImPlatform,
+} from "./communication/im/types.ts";
 export type {
   ImAccount,
   ImAdapter,
@@ -103,20 +106,20 @@ export type {
   ImSender,
   ImStatus,
   KnownImPlatform,
-} from "./im/types.ts";
-export type { ImGateway } from "./im/gateway.ts";
+} from "./communication/im/types.ts";
+export type { ImGateway } from "./communication/im/gateway.ts";
 export type {
   Ticket,
   TicketInput,
   TicketMandate,
   TicketOrigin,
   TicketStrength,
-} from "./tickets/types.ts";
+} from "./orchestration/tickets/types.ts";
 export type {
   StrmRepairOutcome,
   StrmRepairProvider,
   StrmRepairRequest,
-} from "./capabilities/misc.ts";
+} from "./capabilities/strm.ts";
 export type {
   NavidromeAlbum,
   NavidromeArtist,
@@ -142,12 +145,12 @@ export type {
   DiagnosisResult,
   Observation,
   ResourceRef,
-} from "./diagnosis/types.ts";
+} from "./capabilities/diagnosis/types.ts";
 export type {
   ActionReceipt,
   ActionRequest,
   VerificationResult,
-} from "./action/types.ts";
+} from "./capabilities/action/types.ts";
 export type {
   AgentArtifact,
   ArtifactContent,
@@ -156,14 +159,14 @@ export type {
   ArtifactQuery,
   ArtifactResourceRef,
   ArtifactUpdateInput,
-} from "./artifacts/types.ts";
-export { ARTIFACT_KINDS } from "./artifacts/types.ts";
+} from "./activity/artifacts/types.ts";
+export { ARTIFACT_KINDS } from "./activity/artifacts/types.ts";
 export {
   DEFAULT_ARTIFACT_MAX_CONTENT_BYTES,
   DEFAULT_ARTIFACT_RETENTION,
   createArtifactStore,
-} from "./artifacts/store.ts";
-export type { ArtifactStore } from "./artifacts/store.ts";
+} from "./activity/artifacts/store.ts";
+export type { ArtifactStore } from "./activity/artifacts/store.ts";
 export type {
   ActivityGroup,
   ActivityRecord,
@@ -177,8 +180,8 @@ export type {
   ActivityFeedType,
 } from "./activity/feed.ts";
 export { ACTIVITY_FEED_TYPES, toActivityFeed } from "./activity/feed.ts";
-export { DEFAULT_AUTO_SUMMARY_DELAY_MS } from "./internal/auto-summary.ts";
-export { DEFAULT_SESSION_IDLE_TIMEOUT_MS } from "./internal/session-registry.ts";
+export { DEFAULT_AUTO_SUMMARY_DELAY_MS } from "./conversation/auto-summary.ts";
+export { DEFAULT_SESSION_IDLE_TIMEOUT_MS } from "./conversation/sessions/registry.ts";
 export {
   DEFAULT_MODEL_TEST_TIMEOUT_MS,
   httpError,
@@ -208,13 +211,16 @@ export type {
   ThinkingLevel,
 } from "./runtime/interface.ts";
 export type { PermissionMode } from "./runtime/interface.ts";
-export type { TokenUsageReport, TokenTotals } from "./usage/types.ts";
+export type {
+  TokenUsageReport,
+  TokenTotals,
+} from "./observability/usage/types.ts";
 export type {
   BackgroundBudgetNotice,
   BackgroundBudgetSuggestion,
   BackgroundBudgetSummary,
   BackgroundUsageTokens,
-} from "./usage/budget.ts";
+} from "./observability/usage/budget.ts";
 export type {
   AgentSettingKey,
   AgentSettingSource,
@@ -224,7 +230,7 @@ export type {
   AgentSettingsValues,
 } from "./settings/product.ts";
 export { createJsonAgentSettingsStore } from "./settings/store.ts";
-export type { GoalEvent } from "./goals/runner.ts";
+export type { GoalEvent } from "./orchestration/executors/runner.ts";
 export type {
   ProductError,
   ProductGoal,
@@ -232,11 +238,11 @@ export type {
   ProductGoalEvent,
   ProductGoalStatus,
   ProductRun,
-} from "./goals/product.ts";
+} from "./orchestration/executors/product.ts";
 export {
   goalControls,
   isTerminalGoalStatus,
   mapGoalStatus,
   toProductGoal,
   toProductGoalEvent,
-} from "./goals/product.ts";
+} from "./orchestration/executors/product.ts";

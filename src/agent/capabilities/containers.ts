@@ -1,4 +1,4 @@
-import { inspectionFields } from "./inspections.ts";
+import { inspectionFields } from "./inspections/fields.ts";
 
 export type ContainerStatsSummary = {
   cpuPercent?: number;

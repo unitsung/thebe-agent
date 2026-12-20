@@ -5,160 +5,56 @@ import {
   PIPELINE_TOOL_DESCRIPTIONS,
   PIPELINE_TOOL_SCHEMAS,
   PIPELINE_WRITE_TOOL_NAMES,
-  type CloudTransferProvider,
+  RESOURCE_SEARCH_TOOL_NAME,
   type DownloadProvider,
   type FilesProvider,
-  type FilesProviderRegistry,
   type LibraryRefreshProvider,
   type PipelineToolName,
-} from "../capabilities/pipeline.ts";
+} from "../capabilities/pipeline/interface.ts";
 import {
-  RESOURCE_SEARCH_TOOL_NAME,
-  type ReleaseSearchProvider,
-} from "../capabilities/pipeline.ts";
-import type { MediaLibraryProvider } from "../capabilities/media.ts";
-import {
-  createJobBook,
-  type JobBook,
-  type JobStore,
-  type PlacementContext,
-} from "../pipeline/job-runner.ts";
+  fileState,
+  fileProviders,
+  canRunPipelineJobs,
+  createPipelineBook,
+  type PipelineProviders,
+} from "../capabilities/pipeline/providers.ts";
+import type {
+  JobBook,
+  PlacementContext,
+} from "../capabilities/pipeline/job-runner.ts";
 import type { CustomToolDefinition } from "../runtime/index.ts";
-import type { SessionDownloadControls } from "../pipeline/download-controls.ts";
+import type { SessionDownloadControls } from "../capabilities/pipeline/download-controls.ts";
 import {
   DownloadControlError,
   isDownloadControl,
   unknownDownloadResult,
-} from "../pipeline/download-operations.ts";
+} from "../capabilities/pipeline/download-operations.ts";
 import {
   DownloadReferenceError,
   type SessionDownloadReferences,
-} from "../pipeline/download-references.ts";
+} from "../capabilities/pipeline/download-references.ts";
 import { httpError } from "../types.ts";
-import { folderSummary } from "../inspections/files.ts";
-import { downloadPage, inspectDownloads } from "../inspections/downloads.ts";
-import { inspectionQuery } from "../inspections/page.ts";
-import type { InspectionTurn } from "../inspections/turn.ts";
+import { folderSummary } from "../capabilities/inspections/files.ts";
+import {
+  downloadPage,
+  inspectDownloads,
+} from "../capabilities/inspections/downloads.ts";
+import { inspectionQuery } from "../capabilities/inspections/page.ts";
+import type { InspectionTurn } from "../capabilities/inspections/turn.ts";
 import {
   listingCoverage,
   type ListingPublisher,
-} from "../inspections/listing-cards.ts";
-import type { createPolicyEngine } from "../security/policy/policy-engine.ts";
+} from "../capabilities/inspections/listing-cards.ts";
+import type { createPolicyEngine } from "../security/policy-engine.ts";
 import {
   asObject,
   integerOptional,
   optionalString,
   requiredString,
   textResult,
-} from "./tool-support.ts";
+} from "./tool-args.ts";
 
 type Policy = ReturnType<typeof createPolicyEngine>;
-
-export type PipelineProviders = {
-  downloads?: DownloadProvider;
-  /** Network-drive transfer backend for `kind: "cloud_transfer"` acquisition jobs. */
-  transfer?: CloudTransferProvider;
-  /** Default file backend for jobs and for tool calls that omit `provider`. */
-  files?: FilesProvider;
-  /** Every configured file backend; defaults to `files` alone. */
-  fileProviders?: FilesProvider[];
-  /**
-   * Live storage configuration. Read on every tool call, so backends added,
-   * edited, or removed in config.json apply to already-open sessions.
-   */
-  storage?: FilesProviderRegistry;
-  /** Local roots that `files_upload` may read from. Empty hides the tool. */
-  uploadRoots?: string[];
-  libraries?: LibraryRefreshProvider[];
-  search?: ReleaseSearchProvider;
-  /** Media server lookups used to verify that a finished job really landed in the library. */
-  media?: Partial<Record<"emby" | "jellyfin", MediaLibraryProvider>>;
-  jobStore?: JobStore;
-};
-
-type FileState = {
-  list: FilesProvider[];
-  default?: FilesProvider;
-  dynamic: boolean;
-};
-
-/** One registry read per call, merged with any providers passed in explicitly. */
-function fileState(providers: PipelineProviders): FileState {
-  let fromStorage: FilesProvider[] = [];
-  let storageDefault: FilesProvider | undefined;
-  if (providers.storage) {
-    try {
-      const snapshot = providers.storage.snapshot();
-      fromStorage = snapshot.providers;
-      storageDefault = snapshot.defaultProvider;
-    } catch {
-      // A broken storage configuration must not take the whole session down.
-      fromStorage = [];
-    }
-  }
-  const all = [
-    ...(providers.fileProviders ?? []),
-    ...fromStorage,
-    ...(providers.files ? [providers.files] : []),
-  ];
-  const seen = new Set<string>();
-  const list = all.filter((provider) => {
-    if (seen.has(provider.service)) return false;
-    seen.add(provider.service);
-    return true;
-  });
-  return {
-    list,
-    default: providers.files ?? storageDefault ?? list[0],
-    dynamic: providers.storage !== undefined,
-  };
-}
-
-function fileProviders(providers: PipelineProviders): FilesProvider[] {
-  return fileState(providers).list;
-}
-
-function defaultFiles(providers: PipelineProviders): FilesProvider | undefined {
-  return fileState(providers).default;
-}
-
-function requireDefaultFiles(providers: PipelineProviders): FilesProvider {
-  const backend = defaultFiles(providers);
-  if (!backend) {
-    throw httpError(
-      503,
-      "No storage backend is configured; add one with `thebe storage add`",
-      "storage_unavailable"
-    );
-  }
-  return backend;
-}
-
-/**
- * Live FilesProvider view over PipelineProviders so acquisition jobs resolve
- * the current default StorageRegistry backend on each step without restarts.
- */
-export function resolvePipelineFiles(
-  providers: PipelineProviders
-): FilesProvider {
-  return {
-    get service() {
-      return requireDefaultFiles(providers).service;
-    },
-    list: (input) => requireDefaultFiles(providers).list(input),
-    mkdir: (path) => requireDefaultFiles(providers).mkdir(path),
-    copy: (input) => requireDefaultFiles(providers).copy(input),
-    move: (input) => requireDefaultFiles(providers).move(input),
-  };
-}
-
-const canRunJobs = (providers: PipelineProviders) =>
-  !!(defaultFiles(providers) && (providers.downloads || providers.transfer));
-
-/** Whether the configured providers can back the durable acquisition jobs. */
-export function canRunPipelineJobs(providers: PipelineProviders): boolean {
-  return canRunJobs(providers);
-}
 
 /** Names of the pipeline tools that the configured providers actually back. */
 export function availablePipelineTools(
@@ -205,7 +101,7 @@ export function allPipelineToolNames(providers: PipelineProviders): string[] {
   return [
     ...availablePipelineTools(providers),
     ...(providers.search ? [RESOURCE_SEARCH_TOOL_NAME] : []),
-    ...(canRunJobs(providers)
+    ...(canRunPipelineJobs(providers)
       ? ["pipeline_acquire", "pipeline_advance", "pipeline_status"]
       : []),
   ];
@@ -317,20 +213,7 @@ export function createPipelineTools(
     onAcquired?: (jobId: string) => void;
   }
 ): CustomToolDefinition[] {
-  const book =
-    options.book ??
-    (canRunJobs(providers)
-      ? createJobBook(
-          {
-            downloads: providers.downloads,
-            transfer: providers.transfer,
-            files: resolvePipelineFiles(providers),
-            libraries: providers.libraries,
-            media: providers.media,
-          },
-          providers.jobStore
-        )
-      : undefined);
+  const book = options.book ?? createPipelineBook(providers);
   const extra: CustomToolDefinition[] = [];
   const define = (
     name: string,
@@ -483,7 +366,7 @@ export function createPipelineTools(
   ];
 }
 
-function view(job: import("../pipeline/job-runner.ts").Job) {
+function view(job: import("../capabilities/pipeline/job-runner.ts").Job) {
   return {
     jobId: job.id,
     kind: job.kind,

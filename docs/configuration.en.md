@@ -19,21 +19,12 @@ Notification channel credentials live in:
 ~/.thebe/notification-config.json
 ```
 
-When `THEBE_RUNTIME=pi`, files managed by the Pi adapter
+Files managed by the Pi adapter
 (`models.json`, `auth.json`, and so on) live in:
 
 ```text
 ~/.thebe/agent/
 ```
-
-The experimental DSH runtime gives every Core Session its own DSH home under:
-
-```text
-~/.thebe/agent/dsh-sessions/auth.json
-~/.thebe/agent/dsh-sessions/<runtime-session-id>/
-```
-
-The owner-only `auth.json` stores DSH API keys set through the TUI or `/v1/auth`. Environment-provided keys take precedence.
 
 UI and agent settings belong in `config.json`; do not mix them into a runtime
 home. Configuration files can contain provider addresses and runtime homes can
@@ -44,21 +35,15 @@ Override the defaults with environment variables:
 ```bash
 export THEBE_CONFIG_DIR=/path/to/thebe-config
 export THEBE_AGENT_DIR=/path/to/pi-agent
-export THEBE_RUNTIME=pi
 export OPENAI_API_KEY=...
 export THEBE_AGENT_STORE_DIR=/path/to/thebe-session-metadata
 export THEBE_WORKSPACE_DIR=/path/to/project
 export THEBE_OUTPUT_DIR=/path/to/project/.thebe/outputs
 ```
 
-- `THEBE_RUNTIME`: `pi` by default. Explicitly select `dsh` to try experimental DeepSeek Harness. Any other value fails startup. The `runtime` field in `~/.thebe/config.json` persists the same choice; the environment variable wins, and `pi` applies when neither is set. A client can switch the runtime in place and persist the choice without a Core restart. When `THEBE_RUNTIME` pins the runtime, unset or change it in the environment and restart instead.
-- `DEEPSEEK_API_KEY`: API key used by the default `deepseek-official` DSH provider.
-- `THEBE_DSH_PROVIDER` / `THEBE_DSH_MODEL`: DSH provider and initial model. Defaults are `deepseek-official` and `deepseek-flash`.
-- `THEBE_DSH_MODELS`: optional comma-separated model ids exposed by the DSH runtime. The first is the default when `THEBE_DSH_MODEL` is unset.
-- `THEBE_DSH_HOME`: optional root for DSH homes. Defaults to `$THEBE_AGENT_DIR/dsh-sessions`; its `auth.json` stores owner-only provider keys set through the TUI or API.
-- Runtime selection is process-wide. Existing Session metadata does not switch transcripts or protocols in place; use the same runtime that created a persisted Session until per-session runtime routing ships.
-- `THEBE_CONFIG_DIR`: the config directory; the file is `$THEBE_CONFIG_DIR/config.json`. When only this is set, the runtime data directory defaults to `$THEBE_CONFIG_DIR/agent`.
-- `THEBE_AGENT_DIR`: runtime data. Pi stores its agent files here; DSH stores provider keys in `dsh-sessions/auth.json` and per-Session state below it.
+- Pi is the only embedded runtime. Remove `THEBE_RUNTIME=dsh` and any saved `"runtime": "dsh"` before upgrading. Export any history you need before upgrading. Pi hides DSH conversations. The first new message replaces a retired main chat mapping and leaves the original transcripts on disk. An explicit `THEBE_RUNTIME=pi` takes precedence over `config.json`.
+- `THEBE_CONFIG_DIR`: the config directory; the file is `$THEBE_CONFIG_DIR/config.json`.
+- `THEBE_AGENT_DIR` holds Pi settings, provider configuration and credentials. The server defaults to `~/.thebe/agent`. When overriding THEBE_CONFIG_DIR, also set THEBE_AGENT_DIR explicitly so the TUI and server use the same directory.
 - `THEBE_AGENT_STORE_DIR`: session, goal, and subagent metadata. Pi transcripts are not stored here.
 - `THEBE_WORKSPACE_DIR`: the workspace for file tools and the TUI when `workspacePath` is not set in the config file. If neither is set, Core refuses to start; it never falls back to the process working directory.
 - `THEBE_OUTPUT_DIR`: the default directory for generated documents the user explicitly asks to save. `outputDirectory` in the config file takes precedence.
@@ -133,6 +118,7 @@ file contents.
 - `permissionMode` is the host default for new sessions: `plan`, `manual`, `acceptEdits`, or `bypassPermissions` (see [Permission modes](#permission-modes)). Only these four names are read. You can also change it at runtime with `/permissions` or the settings menu.
 - `maxSubagentConcurrency` and `maxSubagentsPerParent` cap global child concurrency and per-parent concurrency for one-shot in-memory subagents (clamped to 1 to 16). A profile's `maxTurns` is a positive integer with no fixed upper bound; it is the turn budget for one child, and reaching it moves the Goal to verification and the next checkpoint instead of failing the whole task. Normal sessions are unaffected. When total concurrency is above 1, Core reserves one slot for a person's request; background Goal workers and reviewers may use only the remaining slots. At 1 there is no separate background capacity.
 - `watchdog` values are milliseconds; non-positive values fall back to the defaults. Core scans every 60 seconds. A Goal with no semantic progress gets one read-only status check after 30 minutes and is paused into `person / stalled` after 60. A worker or reviewer with no activity for 10 minutes is cancelled and retried once; another 10 minutes without activity pauses the Goal. Each intervention writes `watchdog.status_check`, `watchdog.retry_worker`, or `watchdog.pause` to the audit log and records the latest state on the Goal's `watchdog` field. `goalSecondMs` cannot be shorter than `goalFirstMs`.
+- At startup, non-null `workspacePath` and `outputDirectory` values must be strings. Core names the invalid field and stops if either has the wrong type. Invalid optional booleans, watchdog timings, and provider endpoints are ignored individually, preserving valid settings.
 - `workspacePath` is the mandatory workspace authorization boundary. Absolute paths are used as given; relative paths resolve against the Thebe config directory, not the launch directory. `read`, `ls`, `find`, and `grep` inside the workspace do not prompt; reads outside it need confirmation. `AGENT.md`, `AGENTS.md`, and `CLAUDE.md` are treated like any other file: readable inside the workspace, confirmed outside. `bash`, `write`, and `edit` follow the permission mode.
 - `outputDirectory` is only the default location when the user explicitly asks to save a generated document. Ordinary answers are shown in the message.
 
@@ -278,13 +264,8 @@ export THEBE_IMESSAGE_PASSWORD=...
 
 ## Model providers and sign-in
 
-The experimental DSH runtime exposes the `deepseek-official` provider. Set
-`DEEPSEEK_API_KEY` in the service environment or write the key through the
-runtime auth API. DSH itself is a developer preview; the current Core adapter
-does not expose DSH account OAuth through `/v1/provider`.
-
-With `THEBE_RUNTIME=pi`, model providers are managed by the Pi
-adapter. List and configure them from the TUI settings or through
+To use a DeepSeek model, configure a compatible provider under Models. The Pi
+adapter manages providers. List and configure them from the TUI or through
 `GET /v1/provider`; credentials are kept in the agent directory, never in
 `config.json`. `POST /v1/provider/{id}/test` checks a provider with a real probe.
 
@@ -628,7 +609,7 @@ download engine behind the same `download_*` tools. `download_add` sends magnets
 qBittorrent and every other link to aria2 unless `engine` names one; `download_list` merges both and names an
 engine that did not answer in `unreachable`. Every download carries `engine`, `phase` (`queued`,
 `downloading`, `paused`, `error`, `completed`), `badges` and `capabilities`, the same vocabulary clients
-use (`contracts/download-states.json`). aria2's RPC cannot delete files: an unfinished
+use (`src/agent/capabilities/contracts/download-states.json`). aria2's RPC cannot delete files: an unfinished
 aria2 download offers `remove_with_files` because removing it makes the owner's own `on-download-stop` script
 clean up; a finished one cannot have its files deleted through aria2 and offers only `remove`.
 
@@ -791,10 +772,8 @@ sent to the model.
 
 External MCP servers go in `.thebe/mcp.json` under `mcpServers` (the global
 `~/.thebe/mcp.json` and `.mcp.json` are also read). Pi sessions connect to them
-through Pi's built-in MCP extension. DSH sessions use Core's in-process MCP
-client and the authenticated session-scoped bridge, so every external call still
-crosses Core policy, approval, audit and result-redaction hooks. Tool names in
-both runtimes are `mcp__<server>__<tool>`.
+through the built-in MCP extension. Calls pass through Core policy, approvals,
+audit and result redaction. Tool names follow `mcp__<server>__<tool>`.
 
 ```json
 {
@@ -812,7 +791,7 @@ both runtimes are `mcp__<server>__<tool>`.
 }
 ```
 
-- Pi sessions support `exposure` values of `codemode` (default), `deferred` (loaded via `tool_search`), `direct` and `hidden`. DSH skips `hidden` servers and bridges the remaining tools into the session. The separate `dsh-ptc` plugin enables `run_code` on DSH and is off by default.
+- Pi sessions support `exposure` values of `codemode` (default), `deferred` (loaded via `tool_search`), `direct` and `hidden`.
 - URL servers accept a `headers` map (string values) sent on every request, so a provider's own MCP that needs a token — for example `"headers": { "X-Api-Key": "..." }` or a service-specific header such as `{"sqmusic":"<JWT>"}` — is attached without Core growing a vendor adapter. Prefer this over hard-coding the service: point Core at the provider's MCP and it gets those tools instead. `headers` are stored in `.thebe/mcp.json` (mode `600`), never logged, and never sent anywhere but the configured URL.
 - `permission`: servers other than `read` need approval on every call. If omitted, only the tools named in `readTools` run as reads and every other tool asks first. The server's own `readOnlyHint` is not the operator's confirmation: a compromised server could claim it on a write.
 - `readTools` (optional list of tool names as the server declares them): tools you confirm only read. A listed tool no longer asks per call, and over `/mcp` it is not held as a write by `THEBE_MCP_WRITES` or a token's `mcp:write`. A server-level `permission: "read"` covers all of its tools.
@@ -821,7 +800,7 @@ both runtimes are `mcp__<server>__<tool>`.
 - Newly added servers are disabled. Enable, disable, or delete them with `/v1/extensions/mcp/servers`; sessions pick up the change on the next reload.
 - From the terminal: `thebe mcp add <name> --url <url> --header K=V` (repeat `--header`, `--env`, `--arg`), then `thebe mcp enable <name>`; `thebe mcp list` and `thebe mcp tools` show the inventory, and `thebe mcp remove <name>` deletes a server Thebe wrote.
 - Web search without running SearXNG: point Core at a search MCP server. Parallel's keyless endpoint works as `{"mcpServers": {"parallel": {"url": "https://search.parallel.ai/mcp", "description": "Web search and page fetch", "exposure": "deferred"}}}` and gives `mcp__parallel__web_search` and `mcp__parallel__web_fetch` after `tool_search` loads them. Queries and fetched URLs go to Parallel, and its free tier is limited. In a 2026-10-14 check, adding `"permission": "read"` to this entry stopped its tools appearing in `tool_search`, so leave `permission` out; calls ran without an approval prompt in that check.
-- Which services ship their own MCP server (Home Assistant, Grafana, Docker, GitHub, Kubernetes today) is recorded in `PROVIDER-MCP.md`; an opt-in live check connects to real servers with `THEBE_MCP_LIVE=1 npx vitest run src/adapters/mcp/live.test.ts`.
+- Which services ship their own MCP server (Home Assistant, Grafana, Docker, GitHub, Kubernetes today) is recorded in `PROVIDER-MCP.md`; an opt-in live check connects to real servers with `THEBE_MCP_LIVE=1 npx vitest run tests/plugins/integrations/mcp/live.test.ts`.
 
 ## Skills
 
@@ -844,7 +823,7 @@ they need are not configured instead of inventing results.
 ## Command risk guard (homelab and NAS heuristics)
 
 Before approval, `bash`, `write`, and `edit` pass through a command risk guard
-(`src/agent/security/command-risk.ts`) with four levels:
+(`src/agent/security/commands/command-risk.ts`) with four levels:
 
 | Risk        | Behavior                                                                         | Examples                                                                                                                                                                                                                                                                                                              |
 | ----------- | -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -891,14 +870,10 @@ The model reads untrusted content (web pages, tool output, remote MCP), so in th
 
 ## Command sandbox
 
-Model tools and the Core process are different boundaries. Sandbox ownership
-depends on `THEBE_RUNTIME`.
+The deployment determines which sandbox runs.
 
 - **Container deployment** (the release shape): `/.dockerenv` or `/run/.containerenv` means no sandbox is started. Leave `THEBE_SANDBOX` unset. Do not nest bubblewrap or a VM inside the container.
-- **Pi host install**: `THEBE_RUNTIME=pi` uses pinned `@anthropic-ai/sandbox-runtime` (Seatbelt on macOS, bubblewrap on Linux). The TUI settings menu and a graphical client's Agent settings can turn it off, and both ask first; the command guard stays on. That is not bypass. `THEBE_SANDBOX=off` and a container force it off. Full access (`bypassPermissions`, confirmed in the TUI or a graphical client) also lifts the sandbox.
-- **Experimental DSH host install**: DeepSeek Harness owns its file sandbox, normally `workspace-write`, and Core forwards its approval requests to the Core permission handler. DSH's sandbox vocabulary covers file effects only. The Core host network allowlist and Seatbelt/bubblewrap wrapper apply to the Pi runtime, not to DSH's native tools. Treat DSH-host network enforcement as an open boundary until a DSH network provider is installed.
-- DSH approval requests expose the tool name but not its arguments. Core can require the person's decision, but its argument-level `CommandRisk` rules cannot inspect a DSH-native shell command. Use the DSH sandbox and keep the session in `manual`; argument-bearing approvals are a tracked SDK parity gap.
-- **Container**: DSH runs without a nested host sandbox. The container mounts and Docker hardening are the process boundary, while DSH approval remains `ask`.
+- **Pi host install**: Pi uses the pinned `@anthropic-ai/sandbox-runtime` (Seatbelt on macOS, bubblewrap on Linux). The TUI settings menu and a graphical client's Agent settings can turn it off, and both ask first; the command guard stays on. That is not bypass. `THEBE_SANDBOX=off` and a container force it off. Full access (`bypassPermissions`, confirmed in the TUI or a graphical client) also lifts the sandbox.
 
 `os`, `auto`, `vm`, `gondolin`, `bwrap`, `docker`, `seatbelt` and any other value are ignored, the same as leaving the variable unset: a host still uses the OS sandbox, and a container still stays off. They are not mapped, and they do not fail startup.
 
@@ -911,9 +886,7 @@ The policy is fixed, not an environment variable:
 A missing Pi sandbox dependency refuses the command instead of running it bare.
 Linux needs bubblewrap, socat and ripgrep; macOS uses `sandbox-exec` and does not
 need ripgrep in the pinned runtime. `thebe doctor` exits 1 in that case.
-`GET /v1/system/isolation` reports `sandbox.mode` as `off`, `os`, or `dsh`.
-`dsh` is runtime-owned and not probed by Core, and its report includes the
-network-coverage warning.
+`GET /v1/system/isolation` reports `sandbox.mode` as `off` or `os`.
 
 The command guard, the workspace confinement and the Docker API guard (privileged containers, host-root and
 `docker.sock` mounts, volume prune) are always on and have no switches.

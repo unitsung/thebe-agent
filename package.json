@@ -46,7 +46,6 @@
   "dependencies": {
     "@agentclientprotocol/sdk": "1.4.0",
     "@anthropic-ai/sandbox-runtime": "0.0.83",
-    "@deepseek-ai/dsh-sdk-client": "^0.2.3-alpha.4",
     "@earendil-works/pi-coding-agent": "^1.10.0",
     "@earendil-works/pi-mcp": "^1.10.0",
     "@earendil-works/pi-tui": "^1.10.0",
@@ -92,9 +91,6 @@
   "overrides": {
     "@anthropic-ai/sandbox-runtime": {
       "zod": "4.6.7"
-    },
-    "@deepseek-ai/dsh-upstream-skills@0.2.3-alpha.4": {
-      "tar": "file:./compat/dsh-tar"
     },
     "@modelcontextprotocol/client": "2.5.0",
     "@modelcontextprotocol/server": "2.5.0",

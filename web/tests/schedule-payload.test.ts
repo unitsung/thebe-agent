@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildAdminScheduleInput,
   localScheduleDate,
-} from "../admin/pages/schedule-payload.ts";
+} from "../admin/pages/operations/schedule-payload.ts";
 
 describe("admin schedule payload", () => {
   it("rejects conflicting repeat settings and invalid local dates", () => {

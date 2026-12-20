@@ -1,11 +1,10 @@
-export type BuiltinPluginId = "nas-codemode" | "dsh-ptc" | "dsh-office-kit";
+export type BuiltinPluginId = "nas-codemode";
 
 export type BuiltinPluginCatalogItem = {
   id: BuiltinPluginId;
   name: string;
   description: string;
   category: "creation" | "runtime" | "ops" | "media" | "office";
-  runtimeSupport: ("pi" | "dsh")[];
   tools: string[];
   defaultEnabled: boolean;
   requiresRestart?: boolean;
@@ -42,29 +41,16 @@ export type InstalledCommunityPlugin = {
   installedPath?: string;
 };
 
-export type DshBundleItemView = {
-  packageName: string;
-  title: string;
-  description: string;
-  kind: "optional" | "connector" | "on-demand" | "custom";
-  installed: boolean;
-  enabled: boolean;
-  patchPath?: string;
-};
-
 export type PluginsOverview = {
   builtin: BuiltinPluginState[];
   codemodeMode: "on" | "only";
   recommendedSkills: RecommendedSkillPack[];
   community: {
     supported: boolean;
-    engine: "pi" | "dsh";
-    activeRuntimeId: string;
-    configuredRuntime: string | null;
+    engine: "pi";
     reason?: string;
     installed: InstalledCommunityPlugin[];
     suggestions: CommunityPluginSuggestion[];
-    dshBundles?: DshBundleItemView[];
   };
 };
 
@@ -75,37 +61,9 @@ export const BUILTIN_PLUGIN_CATALOG: readonly BuiltinPluginCatalogItem[] = [
     description:
       "在 Pi 运行时启用 codemode 工具，让助手在沙盒中用一段 JS/TS 代码批量组合调用 MCP、媒体库与容器工具，支持调用非对话决策/生图模型。",
     category: "runtime",
-    runtimeSupport: ["pi"],
     tools: ["codemode"],
     defaultEnabled: true,
     note: "仅 Pi 1.8+ 运行时支持（可选 on 协同模式或 only 纯代码编排模式）；新开会话生效。",
-  },
-  {
-    id: "dsh-ptc",
-    name: "DSH PTC 代码工具编排 (run_code)",
-    description:
-      "在 DeepSeek Harness 运行时挂载 @deepseek-ai/dsh-tool-registry-ptc，以 TypeScript SDK 与 run_code 批量编排工具及并行只读调用。",
-    category: "runtime",
-    runtimeSupport: ["dsh"],
-    tools: ["run_code"],
-    defaultEnabled: false,
-    note: "仅 DSH 0.2.3+ 运行时支持；开启后 DSH 新开会话切换到 PTC run_code 根注册表。",
-  },
-  {
-    id: "dsh-office-kit",
-    name: "DSH Office Kit (Word / Excel / PPT 引擎)",
-    description:
-      "在 DSH 运行时挂载 @deepseek-ai/dsh-office-kit 与 @deepseek-ai/dsh-tool-document，提供原生文档渲染、格式转换与表格公式重算。",
-    category: "office",
-    runtimeSupport: ["dsh"],
-    tools: [
-      "document_convert",
-      "document_render",
-      "document_recalculate",
-      "present",
-    ],
-    defaultEnabled: true,
-    note: "仅 DSH 运行时支持；输出目录自动约束在 outputs/office 下。",
   },
 ];
 

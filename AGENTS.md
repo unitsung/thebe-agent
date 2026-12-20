@@ -22,14 +22,15 @@ Always use Context7 when library/API documentation, code generation, setup, or c
 
 ## Source layout
 
-- `src/agent/` is the core Module: conversations, sessions, goals, subagents, runtime Interface, security, tools, capabilities, and extension seams.
+- `src/agent/` is the core Module: conversation, orchestration, events, communication, capabilities, runtime, security, and tools. See [the module map](CONTRIBUTING.md#finding-the-right-module).
 - `src/agent/extensions/` owns Skills and MCP extension Interfaces; `src/agent/capabilities/` owns homelab capability contracts.
-- `src/delivery/` contains `cli`, `http`, and `tui`; these call the Agent Interface and never recreate the agent loop.
-- `src/adapters/` contains concrete Pi, MCP, and Arcane Adapters.
+- `src/delivery/` contains `acp`, `cli`, `http`, `mcp`, and `tui`; these call the Agent Interface and never recreate the agent loop.
+- `src/adapters/` contains the Pi runtime adapter. Keep shared user settings in `src/agent/settings/` and MCP process rules in `src/agent/extensions/`. Adapters must not import App, Delivery, or bundled plugins.
+- `src/plugins/` groups bundled service integrations by domain. Wire them in `src/app/` through Agent interfaces.
 - `src/app/` is the composition root and configuration loader. It is the only production layer that wires concrete Adapters into the Agent.
-- `src/testing/` contains test-only Adapters.
+- `tests/support/` contains test-only Adapters.
 
-Keep entry points thin. Put related implementation and its test in the same feature folder. Prefer moving dead or duplicated code into one authoritative module over adding a compatibility layer with no callers.
+Keep entry points thin. Mirror each source feature under `tests/` for its tests. Keep production folders free of test files. Prefer moving dead or duplicated code into one authoritative module over adding a compatibility layer with no callers.
 
 ## Let the code express intent
 
@@ -52,15 +53,15 @@ Keep entry points thin. Put related implementation and its test in the same feat
 
 ## Web Admin
 
-`web/` is the Lite Admin client for server configuration and operations. Keep
-it form-based and limited to Core administration; do not add chat, media,
-conversation, or other App-facing screens. Preserve responsive layouts and
-usable touch controls when changing an admin workflow.
+`web/` is the Lite Admin client for server configuration, operations, and
+the shared Main Session chat. Keep administration form-based and limit chat to
+the workflows in [Lite Admin and TUI](docs/CORE-WEB-TUI.md). Keep media and
+download management in the App. Preserve responsive layouts and usable touch controls.
 
 Keep the Lite Admin shell in `web/admin/main.tsx`, feature pages in
 `web/admin/pages/`, and shared API, locale, and types in `web/admin/shared/`.
 Put Lite Admin unit tests in `web/tests/`. Keep HTTP serving and client
-contract tests with the HTTP delivery code.
+contract tests in `tests/delivery/http/`.
 
 Use `dev` for day-to-day development. Maintainers can push tested, signed-off
 commits directly, and CI runs after the push. Merge changes into `main` through
@@ -83,6 +84,8 @@ Use `npm test` for broad verification. Use targeted Vitest files while iterating
 Use `apply_patch` for edits. Preserve existing uncommitted changes. Avoid destructive Git operations. Update the relevant `docs/` page when a user-visible workflow or configuration contract changes. Keep `AGENTS.md` concise; record domain facts in `CONTEXT.md` or focused docs instead.
 
 ## Commits
+
+- Keep Claude out of all commit messages, including subjects, bodies and attribution trailers.
 
 - Use a scoped, imperative Conventional Commit subject and body lines of at most 100 characters.
   Record each user-visible change as a complete `- ...` bullet on a single line in the commit body.

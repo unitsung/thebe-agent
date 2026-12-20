@@ -1,6 +1,6 @@
-import { hashParameters } from "../security/audit/audit-log.ts";
-import type { createAuditLog } from "../security/audit/audit-log.ts";
-import type { createPolicyEngine } from "../security/policy/policy-engine.ts";
+import { hashParameters } from "../security/audit-log.ts";
+import type { createAuditLog } from "../security/audit-log.ts";
+import type { createPolicyEngine } from "../security/policy-engine.ts";
 import {
   REDACTED,
   redactErrorMessage,
@@ -9,7 +9,7 @@ import {
   summarizeArgs,
 } from "../security/redaction.ts";
 import { fenceToolOutput } from "../security/session-policies.ts";
-import { limitModelOutput } from "./tool-support.ts";
+import { limitModelOutput } from "./model-output-limit.ts";
 import type {
   CustomToolDefinition,
   CustomToolResult,

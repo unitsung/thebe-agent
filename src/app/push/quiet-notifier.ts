@@ -5,7 +5,7 @@ import {
   isQuiet,
   msUntilQuietEnds,
   type QuietHoursStore,
-} from "../../agent/notifications/quiet-hours.ts";
+} from "../../agent/communication/notifications/quiet-hours.ts";
 import type { DurablePushNotifier, PushNotice } from "./notifier.ts";
 
 export const DEFAULT_HELD_NOTICES = 10;

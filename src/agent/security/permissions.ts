@@ -6,9 +6,9 @@ import {
   type PermissionPreflightDecision,
 } from "../runtime/interface.ts";
 import { permissionRisk, summarizeArgs } from "./redaction.ts";
-import type { PendingPermission } from "../internal/permission-control.ts";
+import type { PendingPermission } from "./permission-control.ts";
 import { NETWORK_PERMISSION_TOOL } from "./network-policy.ts";
-import { hashParameters } from "../../agent/security/audit/audit-log.ts";
+import { hashParameters } from "./audit-log.ts";
 import { NAVIDROME_WRITE_TOOL_NAMES } from "../capabilities/navidrome.ts";
 import { SERVICE_API_WRITE_TOOL_NAME } from "../capabilities/service-api.ts";
 import { realpath } from "node:fs/promises";

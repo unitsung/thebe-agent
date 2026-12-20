@@ -9,7 +9,7 @@ Run it on a NAS, a mini PC, a Raspberry Pi, or a cloud server. Use it five ways:
 - **In your browser.** Open `/web/` to chat with the same Agent as the App, configure providers, test a model and check usage. See the [Web sign-in guide](docs/CORE-WEB-TUI.md).
 - **As an MCP server** for the agent you already use. Clients can call the HTTP `/mcp` endpoint with a scoped token or spawn the dedicated `thebe-mcp` stdio binary.
 - **As an ACP agent.** A harness with ACP client support can launch `thebe-acp` and delegate a multi-turn conversation to Thebe.
-- **As a terminal agent.** The TUI and CLI use embedded [Pi](https://www.npmjs.com/package/@earendil-works/pi-coding-agent) by default to read files, edit files and run commands in your workspace. Set `THEBE_RUNTIME=dsh` to opt into experimental [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness).
+- **As a terminal agent.** The TUI and CLI use embedded [Pi](https://www.npmjs.com/package/@earendil-works/pi-coding-agent) to read files, edit files and run commands in your workspace.
 - **Through its HTTP API.** Sessions, Tickets (durable execution & background work), schedules, an activity feed, SSE approval events (`/v1/approval-events`), approvals, and the audit log, documented in OpenAPI at `/docs`.
 
 The name comes from Thebe, a moon of Jupiter (Jupiter XIV), pronounced /ˈθiːbi/.
@@ -39,17 +39,16 @@ During development, build the container from this repository. See the [deploymen
 
 ```bash
 cd deploy
-cp .env.example .env     # set THEBE_TOKEN, THEBE_ALLOWED_HOSTS, THEBE_WORKSPACE
+cp .env.example .env
 docker compose up -d --build
-TOKEN=$(sed -n 's/^THEBE_TOKEN=//p' .env)
-curl -s -H "X-Thebe-Token: $TOKEN" http://127.0.0.1:8787/v1/health
+docker compose ps
 ```
 
 From source, without Docker (Node.js `^24.22.3` or `>=26.13.1`; npm is bundled, and a workspace directory is required):
 
 ```bash
 npm ci
-cp .env.example .env
+cp .env.example .env.local
 THEBE_WORKSPACE_DIR=/srv/thebe-workspace npm start
 ```
 
@@ -113,7 +112,7 @@ In your MCP host, set `args` to the absolute path of the built script and `THEBE
 }
 ```
 
-The host runs `node /absolute/path/to/thebe-agent/dist/mcp-stdio.js` directly. You can leave Core's public HTTP server stopped. The experimental DSH runtime starts an internal HTTP bridge on `127.0.0.1`.
+The host runs `node /absolute/path/to/thebe-agent/dist/mcp-stdio.js` directly. You can leave Core's public HTTP server stopped.
 
 The stdio server reads newline-delimited JSON-RPC on stdin, writes protocol messages to stdout and logs to stderr. It shares tool visibility, write permissions, irreversible action checks, auditing and shutdown behavior with `/mcp`.
 

@@ -21,6 +21,30 @@ cp .env.example .env
 `THEBE_WORKSPACE_DIR` is required to start the Core process; it never falls back
 to the process working directory.
 
+## Finding the right module
+
+- Start in `src/app/create.ts` for dependency wiring. Configuration, service
+  setup, instance management, channels and runtime helpers have their own directories.
+- Start in `src/agent/create.ts` for the Agent Interface. Within `src/agent/`,
+  use `conversation/` for prompts, sessions, summaries, and memory,
+  `events/` for Source ingestion and Eval, and `orchestration/` for Tickets,
+  Executors, subagents, schedules, and the watchdog.
+- Keep two-way IM, write-back channels, and notifications in separate modules
+  under `communication/`. Use `activity/` for the feed and artifacts,
+  `observability/` for metrics and usage, and `capabilities/` for homelab
+  operations, inspections, diagnosis, and the download pipeline.
+- The Pi adapter lives in `src/adapters/pi/`. Keep its SDK behind the Agent-owned
+  `src/agent/runtime/` interface. Put bundled integrations
+  under `src/plugins/` by domain. Keep their configuration and wiring
+  in `src/app/`.
+- Mirror source paths under `tests/` for Vitest suites. Shared test helpers
+  live under `tests/support/` and Web suites under `web/tests/`.
+- Trace HTTP requests from `src/delivery/http/handler.ts` through `router.ts`
+  to the appropriate feature under `routes/`. Mirror route tests under `tests/delivery/http/routes/`.
+  Update the matching operations and schemas under `openapi/` when a contract changes.
+- Start in `web/admin/main.tsx` for navigation. Place feature code in its
+  directory under `web/admin/pages/` and shared client code under `web/admin/shared/`.
+
 ## Checks
 
 Run the narrowest check that covers your change while iterating, then the full
@@ -42,6 +66,11 @@ staged JS/TS), then `tsc`, `oxlint` and the tests affected by the change. A `com
 [Conventional Commits](https://www.conventionalcommits.org/) via commitlint
 (`feat:`, `fix:`, `chore:`, `docs:`, …). Install both with `npm install` (the
 `prepare` script wires `.husky/`).
+
+Keep `Claude` out of commit subjects, bodies and trailers, including co-author
+lines. Matching ignores case. The commit hook checks the proposed message.
+The push hook checks the history of each outgoing ref, including merge commits.
+Run `bash scripts/check-commit-messages.sh --ci` to check the history of HEAD as CI does.
 
 ## Pull requests
 

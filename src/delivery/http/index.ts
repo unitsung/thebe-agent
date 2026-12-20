@@ -7,7 +7,7 @@ export {
   listenThebeHttp,
   type ThebeListenOptions,
   type ThebeNodeMiddleware,
-} from "./listen.ts";
+} from "./server/listen.ts";
 export {
   createOpenApiDocument,
   swaggerUiAsset,

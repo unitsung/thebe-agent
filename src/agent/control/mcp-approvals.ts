@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { writeFileAtomicSync } from "../../atomic-write.ts";
-import { hashParameters } from "../security/audit/audit-log.ts";
+import { hashParameters } from "../security/audit-log.ts";
 import { summarizeArgs } from "../security/redaction.ts";
 
 /**

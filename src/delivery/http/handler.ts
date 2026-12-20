@@ -1,77 +1,60 @@
-import type { ThebeAgent } from "../../agent/index.ts";
 import { createHash, timingSafeEqual } from "node:crypto";
-import type { DeviceRegistry } from "./devices.ts";
-import { normalizedPath, type ThebeHttpContext } from "./context.ts";
+import { normalizedPath } from "./context.ts";
 import { json } from "./http-helpers.ts";
-import { agentError } from "./parsing/parsing.ts";
-import { createThebeHttpRouter } from "./router.ts";
-import { validateRequestSecurity } from "./security.ts";
-import { createAgentAccess, type AccessOptions } from "./agent-access.ts";
+import { agentError } from "./protocol/parsing.ts";
+import {
+  createThebeHttpRouter,
+  type ThebeHttpRouterOptions,
+} from "./router.ts";
+import { validateRequestSecurity } from "./access/security.ts";
+import {
+  createAgentAccess,
+  type AccessOptions,
+} from "./access/agent-access.ts";
 import { bearerChallenge } from "./oauth/metadata.ts";
 import type { OAuthHttpIntegration } from "./oauth/service.ts";
-import type { NotificationChannelConfigService } from "../../agent/notifications/channel-config-service.ts";
-import type { MachineServices } from "../../app/machines.ts";
 import type {
   AsyncTokenVerifier,
   TokenCaller,
   TokenSource,
   TokenVerifier,
-} from "./token-store.ts";
+} from "./access/token-store.ts";
 
-export { validateRequestSecurity } from "./security.ts";
+export { validateRequestSecurity } from "./access/security.ts";
 
-export type ThebeHttpHandlerOptions = {
-  version: string;
+export type ThebeHttpHandlerOptions = Omit<
+  ThebeHttpRouterOptions,
+  "tokenConfigured"
+> & {
   access?: AccessOptions;
   /** A fixed token, or a source asked on every request so rotation needs no restart. */
   token?: string | TokenSource | TokenVerifier | AsyncTokenVerifier;
-  agent?: ThebeAgent;
-  allowedHosts?: string[];
-  deviceStoreDir?: string;
-  /** Use this registry instead of opening one on `deviceStoreDir`, so the push notifier shares it. */
-  deviceRegistry?: DeviceRegistry;
-  pushIdentity?: ThebeHttpContext["pushIdentity"];
-  /** Push delivery state for `/v1/health`; absent when push is off. */
-  pushOutbox?: ThebeHttpContext["pushOutbox"];
-  quietHours?: import("../../agent/notifications/quiet-hours.ts").QuietHoursStore;
-  notifications?: import("./context.ts").ThebeHttpContext["notifications"];
-  notificationConfig?: NotificationChannelConfigService;
-  im?: import("./context.ts").ThebeHttpContext["im"];
-  workspacePath?: string;
-  runtimeSettings?: ThebeHttpContext["runtimeSettings"];
-  onRestart?: ThebeHttpContext["onRestart"];
-  restartMode?: ThebeHttpContext["restartMode"];
-  plugins?: ThebeHttpContext["plugins"];
-  files?: ThebeHttpContext["files"];
-  homelab?: ThebeHttpContext["homelab"];
-  machines?: MachineServices;
-  /** Calls a minute a scoped token may make over `/mcp`; 0 is no limit. Default: `THEBE_MCP_RATE_LIMIT`, else 120. */
-  mcpRateLimit?: number;
-  /** OAuth access-token verification and the public resource metadata for the gateway. */
-  oauth?: OAuthHttpIntegration;
 };
 
 /** Stable public composition shell for the HTTP agent. */
-export function createThebeHttpHandler(options: ThebeHttpHandlerOptions) {
+export function createThebeHttpHandler({
+  token,
+  access: accessOptions,
+  ...options
+}: ThebeHttpHandlerOptions) {
   const identifyStatic:
     | ((
         received: string
       ) => TokenCaller | undefined | Promise<TokenCaller | undefined>)
     | undefined =
-    typeof options.token === "object" && options.token !== null
-      ? (received) =>
-          (options.token as TokenVerifier | AsyncTokenVerifier).verify(received)
-      : typeof options.token === "function"
+    typeof token === "object" && token !== null
+      ? (received) => token.verify(received)
+      : typeof token === "function"
         ? (received) => {
             // A source with no token (revoked, unreadable) refuses everything rather than opening up.
-            const expected = (options.token as TokenSource)();
+            const expected = token();
             return expected && tokensEqual(received, expected)
               ? { name: "default" }
               : undefined;
           }
-        : options.token?.trim()
+        : token?.trim()
           ? (received) =>
-              tokensEqual(received, (options.token as string).trim())
+              tokensEqual(received, token.trim())
                 ? { name: "default" }
                 : undefined
           : undefined;
@@ -84,35 +67,15 @@ export function createThebeHttpHandler(options: ThebeHttpHandlerOptions) {
           (await options.oauth?.verify(received))
       : undefined;
   const access =
-    options.access && identifyStatic
-      ? createAgentAccess(options.access)
+    accessOptions && identifyStatic
+      ? createAgentAccess(accessOptions)
       : undefined;
   const allowedHostsSet = options.allowedHosts
     ? new Set(options.allowedHosts)
     : undefined;
   const router = createThebeHttpRouter({
-    version: options.version,
-    agent: options.agent,
-    deviceStoreDir: options.deviceStoreDir,
-    deviceRegistry: options.deviceRegistry,
-    pushIdentity: options.pushIdentity,
-    pushOutbox: options.pushOutbox,
-    quietHours: options.quietHours,
-    notifications: options.notifications,
-    notificationConfig: options.notificationConfig,
-    im: options.im,
-    workspacePath: options.workspacePath,
-    allowedHosts: options.allowedHosts,
-    tokenConfigured: Boolean(options.token),
-    runtimeSettings: options.runtimeSettings,
-    onRestart: options.onRestart,
-    restartMode: options.restartMode,
-    plugins: options.plugins,
-    files: options.files,
-    homelab: options.homelab,
-    machines: options.machines,
-    mcpRateLimit: options.mcpRateLimit,
-    oauth: options.oauth,
+    ...options,
+    tokenConfigured: Boolean(token),
   });
 
   return {

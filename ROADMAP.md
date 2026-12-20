@@ -1,13 +1,8 @@
 # Thebe Agent — Roadmap
 
-> 中文速览：这是 Thebe Agent 的路线图。0.1.0 已交付见 **Shipped**；0.1.0 后已接受的能力见
-> **Accepted after 0.1.0**；首个 beta 待办见 **Next**；内测后见 **Later**；已识别但未排期的
-> 方向见 **Candidate directions**；明确不做见 **Not planned**。Thebe Agent 以 API 为主，
-> 也可以在 Web 管理台（`/web/`）继续 App 的主会话、配置模型和管理服务。
+> 这里记录下一步验证、候选方向和范围限制。已发布的改动见 [更新日志](CHANGELOG.md)。
 
-Status: living document. It reflects what `dev` contains (release 0.1.0 and after) and the remaining work named in
-`docs/CORE-PRODUCT-HTTP.md`. It is a plan, not a commitment, and nothing here is scheduled to a
-date.
+See the [changelog](CHANGELOG.md) for shipped changes and the [HTTP API](docs/CORE-PRODUCT-HTTP.md) for supported operations.
 
 Use Core from the terminal, the HTTP API, MCP or [Lite Admin](docs/CORE-WEB-TUI.md).
 At `/web/`, you can continue the App's main conversation, configure models and
@@ -21,105 +16,8 @@ It is not a general agent platform or a chat gateway. That shapes the plan:
 - Reach other agents through `/mcp` rather than replacing them. Write tools, host gating,
   irreversible checks, audit, and target-scoped tokens are shipped. Hosts can also
   enable the [Core approval queue](docs/CORE-PRODUCT-HTTP.md#mcp-write-approvals).
-- The built-in agent loop stays for background work, the terminal, and people who have no other
-  agent. Do not grow it into a second general-purpose agent harness.
+- The selected runtime supplies the agent loop for interactive and background work.
 - Keep `/v1` and `/mcp` stable; clients built on them should not need Core-specific changes.
-
-## Shipped (in 0.1.0)
-
-**Runtime and delivery**
-
-- The default reasoning loop is Pi, reached through the
-  `AgentRuntime` interface. Experimental DSH requires an explicit selection.
-  Core still ships no second reasoning loop of its own.
-- Delivery surfaces: terminal TUI (`node dist/tui.js`), a one-shot CLI, the HTTP
-  `/v1` API, and an MCP endpoint `/mcp`.
-
-**Conversations and durable work**
-
-- Sessions, prompts, Tickets, Workers/subagents, schedules, and normalized
-  events. Pi supports the full create/resume/fork/compact/export/steer/
-  follow-up/model-selection/revert surface. The current DSH SDK adapter
-  supports create, resume, prompt, steer, follow-up, compaction, model selection
-  between launches, export of observed events, and normalized tool/text events.
-  DSH-protocol gaps such as fork, revert, and per-tool cancellation fail
-  explicitly.
-- Product HTTP: capability runs, Activity feed, Tickets, Workers, pending
-  permissions, Skills, MCP lifecycle, enabled resources, permission mode, Agent
-  settings, Artifacts, audit, push device registration, and provider OAuth
-  renewal, each with OpenAPI schemas.
-
-**Capabilities and integrations**
-
-- Arcane (containers), Emby/Jellyfin (media search), Immich (photos), Navidrome
-  (music), OpenList (files and offline download), and qBittorrent (downloads).
-- Containers without a panel: the Docker Engine API through a restricted
-  `docker-socket-proxy` (`THEBE_DOCKER_PROXY_URL`), with Arcane taking
-  priority when configured and the approved `container_restart` path unchanged.
-- Prowlarr release search, used inside the acquisition pipeline
-  (`adapters/pipeline/prowlarr-search.ts`) rather than as a standalone adapter.
-- Two acquisition-job kinds on one durable state machine
-  (`agent/pipeline/job-runner.ts`): `torrent` (download → place → scan → verify)
-  and `cloud_transfer`, which fetches a share/direct link through a
-  `CloudTransferProvider` (OpenList offline download) before the same
-  place → scan → verify steps. An Agent-owned background advancer
-  (`agent/pipeline/advancer.ts`) keeps jobs
-  acquired in the running process moving without a client, so a network-drive
-  import finishes while the phone sleeps; a job restored after a Core restart
-  still needs an explicit `pipeline_advance`.
-- Generic HTTP services defined by an OpenAPI 3 / Swagger 2 document, through
-  `service_discover` / `service_read` / `service_write`.
-- Session web search and `music_research`.
-- Skills (from `.thebe/skills/`) and external MCP servers (from `.thebe/mcp.json`,
-  plus the global config and `.mcp.json`).
-
-**Safety**
-
-- Permission modes (`plan` / `manual` / `acceptEdits` / `bypassPermissions`),
-  `CommandRisk` grading, workspace
-  confinement, Docker command and API guards, host bash isolation via
-  `@anthropic-ai/sandbox-runtime` (`THEBE_SANDBOX=off` is the only escape hatch;
-  a container leaves it unset), output redaction
-  before the model and before disk, and an append-only audit log (on by default, `audit.jsonl` in the agent store).
-- `bypassPermissions` is session-scoped and always selectable. The TUI and
-  graphical clients ask before turning it on. `THEBE_FULL_ACCESS` is ignored.
-  `PUT /v1/session/{id}/permissions` sets it for one conversation, and it is
-  never inherited by subagents, schedules, background goals, `/mcp`, or
-  non-interactive turns.
-
-**Product contract**
-
-- Diagnosis `POST /v1/diagnosis` and `ActionReceipt` (slice 02: `container_restart`).
-- Durable Artifacts (`diagnosis`, `report`, `resource_list`, `operation_receipt`,
-  `task_output`), capability-run / Ticket / Worker recovery, and the Activity read
-  model with cursor and source/status/time filters.
-
-**Deployment**
-
-- One container, backup / restore / upgrade on `/data`, host TLS paths
-  (Tailscale or a reverse proxy), `scripts/smoke.mjs`, `scripts/check-release.sh`,
-  and CI.
-
-## Accepted after 0.1.0
-
-- `/mcp` serves the current stateless 2026-07-28 protocol and keeps the
-  2025-11-25, 2025-06-18, and 2025-03-26 handshakes (#18).
-- Automatic container health (#41), the ticket watchdog (#43), connected OAuth
-  client management (#45), and the authorization-model review (#20) were
-  accepted on 2026-11-23.
-- Real claude.ai and ChatGPT connector acceptance (#46) was confirmed by the
-  owner on 2026-11-23; external evidence is not stored in this checkout.
-- OpenList MCP instance acceptance was confirmed on 2026-11-23.
-- Main Session continuity, long-task delegation, recovery, and Recall are in
-  place. Live deployment and external-agent checks are operator steps in
-  [DEPLOYMENT.md](docs/DEPLOYMENT.md).
-- Two-way IM channels are implemented for Telegram, Weixin, QQ, and iMessage
-  through BlueBubbles or local `imsg`. Owner-bound messages reach the
-  durable Main Session; queues, cursors, deduplication, reply-window-aware
-  notifications, bounded media, QQ recall, and App management are in place.
-- Remote push is implemented through the optional Push Relay. The App carries
-  the production entitlement, and Core signs events and stores device
-  registrations.
 
 ## Next
 
@@ -139,31 +37,15 @@ open for [read-only inspections](docs/CORE-PRODUCT-HTTP.md#read-only-inspections
 
 ## Later
 
-Named after the first beta.
-
 - **More service coverage through provider MCP.** Radarr, Sonarr, Lidarr,
   Prowlarr, Jellyseerr, Plex, Proxmox, and TrueNAS are reached through each
   service's own MCP server (`.thebe/mcp.json`, with `headers` for token auth),
   not as new built-in `vendor.tool` modules; Core adds a built-in adapter only
   where it owns the semantics (the approval → execute → verify → receipt action
   path, as with containers and diagnosis).
-- **DSH runtime parity.** The DeepSeek Harness SDK is still a developer preview.
-  Add the missing fork, revert, per-tool cancellation, historical transcript
-  replay, argument-bearing approval requests, per-session runtime selection,
-  enabled-resource parity and per-server MCP translation as the upstream
-  protocol exposes them. DSH Source/Eval/Ticket orchestration remains unused
-  because Core owns that domain.
-- **DSH adapter review.** If work on this adapter resumes, restrict bundle sources
-  and disable npm lifecycle scripts. Check redaction in tool results, transcripts
-  and exports, and require approval when arguments are missing. Test empty-session
-  resume, cancellation races and transcript recovery. Verify that offline MCP servers
-  fail independently, child processes stop on failure or suspension, and timeouts
-  and permission revocation take effect. Check budget accounting and provider credentials.
-- **Sandbox boundary alignment.** Pi's host network allowlist and live
-  Seatbelt/bubblewrap checks are implemented. DSH currently provides a
-  runtime-owned file sandbox but no corresponding network vocabulary, and the
-  release container has no egress policy. Align DSH-host network enforcement and
-  decide whether the supported deployment needs container egress restrictions.
+- **Container network policy.** The Pi host sandbox supports network rules.
+  The release container has no egress policy. Decide which deployments need
+  outbound restrictions and where operators should enforce them.
   The current matrix and verified boundaries are in [docs/SANDBOX.md](docs/SANDBOX.md).
 
 ## Candidate directions (identified, not scheduled)
@@ -189,5 +71,5 @@ they are not re-raised as omissions:
   client ask their user, while Core enforces token scopes, the host write switch, irreversible
   checks and audit. A host can opt in to a Core queue with `THEBE_MCP_WRITES=approval`.
 - A second agent loop, or a Thebe-owned transcript store.
-- Client UI code (screens, DTOs) or native provider clients inside Core.
+- Native App screens and provider clients inside Core.
 - Self-hosted inference; external agent gateways or Python sidecars as dependencies.

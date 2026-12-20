@@ -4,7 +4,7 @@ import {
   budgetInput,
   policyInput,
   permissionChange,
-} from "../admin/pages/operations-input.ts";
+} from "../admin/pages/operations/operations-input.ts";
 it("supports pausing the background budget and a warning at exactly 100%", () => {
   expect(budgetInput("0", "0.5, 0.8, 1")).toEqual({
     dailyTokens: 0,

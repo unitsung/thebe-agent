@@ -13,14 +13,14 @@ import {
   type PhotoLibraryProvider,
 } from "../capabilities/media.ts";
 import type { CustomToolDefinition } from "../runtime/index.ts";
-import type { createPolicyEngine } from "../security/policy/policy-engine.ts";
+import type { createPolicyEngine } from "../security/policy-engine.ts";
 import {
   asObject,
   integerOptional,
   optionalString,
   requiredString,
   textResult,
-} from "./tool-support.ts";
+} from "./tool-args.ts";
 
 type Policy = ReturnType<typeof createPolicyEngine>;
 

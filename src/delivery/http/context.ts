@@ -1,18 +1,18 @@
 import type { ThebeAgent } from "../../agent/index.ts";
-import type { NotificationService } from "../../agent/notifications/service.ts";
-import type { NotificationChannelConfigService } from "../../agent/notifications/channel-config-service.ts";
-import type { ImGateway } from "../../agent/im/gateway.ts";
+import type { NotificationService } from "../../agent/communication/notifications/service.ts";
+import type { NotificationChannelConfigService } from "../../agent/communication/notifications/channel-config-service.ts";
+import type { ImGateway } from "../../agent/communication/im/gateway.ts";
 import { json } from "./http-helpers.ts";
-import type { DeviceRegistry } from "./devices.ts";
+import type { DeviceRegistry } from "./access/devices.ts";
 import type { PushOutboxStatus } from "./http-helpers.ts";
-import type { QuietHoursStore } from "../../agent/notifications/quiet-hours.ts";
-import type { TokenCaller } from "./token-store.ts";
+import type { QuietHoursStore } from "../../agent/communication/notifications/quiet-hours.ts";
+import type { TokenCaller } from "./access/token-store.ts";
 import type { PushInvitations } from "../../app/push/invitations.ts";
-import type { NotificationDeliveryRecord } from "../../agent/notifications/types.ts";
-import type { RuntimeSettings } from "../../app/runtime-settings.ts";
-import type { PluginsService } from "../../app/plugins-service.ts";
-import type { FilesService } from "../../app/files-service.ts";
-import type { HomelabService } from "../../app/homelab-service.ts";
+import type { NotificationDeliveryRecord } from "../../agent/communication/notifications/types.ts";
+import type { RuntimeSettings } from "../../app/runtime/runtime-settings.ts";
+import type { PluginsService } from "../../app/services/plugins-service.ts";
+import type { FilesService } from "../../app/services/files-service.ts";
+import type { HomelabService } from "../../app/services/homelab-service.ts";
 
 /** The shared seam between HTTP dispatch and focused route modules. */
 export type ThebeHttpContext = {
@@ -56,7 +56,6 @@ export type ThebeHttpContext = {
   allowedHosts?: string[];
   /** Whether token authentication is configured on this Core listener. */
   tokenConfigured?: boolean;
-  /** The next-start runtime preference persisted in config.json. */
   runtimeSettings?: RuntimeSettings;
   /** Host restart hook for `/v1/system/restart`. */
   onRestart?: () => Promise<void> | void;
@@ -75,31 +74,16 @@ export function normalizedPath(url: URL): string {
   return url.pathname.replace(/\/$/, "") || "/";
 }
 
+export type HttpContextOptions = Omit<
+  ThebeHttpContext,
+  "request" | "url" | "parts" | "path"
+> & {
+  path?: string;
+};
+
 export function createThebeHttpContext(
   request: Request,
-  options: {
-    version: string;
-    agent?: ThebeAgent;
-    caller?: TokenCaller;
-    path?: string;
-    deviceRegistry?: DeviceRegistry;
-    pushIdentity?: ThebeHttpContext["pushIdentity"];
-    pushOutbox?: ThebeHttpContext["pushOutbox"];
-    quietHours?: QuietHoursStore;
-    notifications?: ThebeHttpContext["notifications"];
-    notificationConfig?: ThebeHttpContext["notificationConfig"];
-    im?: ThebeHttpContext["im"];
-    mcpOAuth?: boolean;
-    workspacePath?: string;
-    allowedHosts?: string[];
-    tokenConfigured?: boolean;
-    runtimeSettings?: RuntimeSettings;
-    onRestart?: () => Promise<void> | void;
-    restartMode?: "respawn" | "exit";
-    plugins?: PluginsService;
-    files?: FilesService;
-    homelab?: HomelabService;
-  }
+  options: HttpContextOptions
 ): ThebeHttpContext {
   const url = new URL(request.url);
   const path = options.path ?? normalizedPath(url);

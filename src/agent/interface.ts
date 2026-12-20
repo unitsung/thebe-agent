@@ -18,26 +18,29 @@ import type {
   ThebeSessionContext,
 } from "./runtime/index.ts";
 import type { ContainerInfoProvider } from "./capabilities/containers.ts";
-import type { ListingPage, ListingRef } from "./inspections/listing-cards.ts";
+import type {
+  ListingPage,
+  ListingRef,
+} from "./capabilities/inspections/listing-cards.ts";
 import type { HomelabProviders } from "./capabilities/homelab.ts";
 import type { ServiceAPIProvider } from "./capabilities/service-api.ts";
 import type {
   Schedule,
   ScheduleInput,
   InstanceBinding,
-} from "./schedules/types.ts";
+} from "./orchestration/schedules/types.ts";
 import type { NavidromeProvider } from "./capabilities/navidrome.ts";
-import type { PipelineProviders } from "./tools/pipeline-tools.ts";
-import type { MusicResearchProvider } from "./capabilities/misc.ts";
+import type { PipelineProviders } from "./capabilities/pipeline/providers.ts";
+import type { MusicResearchProvider } from "./capabilities/music-research.ts";
 import type { MusicSourcesProvider } from "./capabilities/music-sources.ts";
-import type { WebSearchProvider } from "./capabilities/misc.ts";
+import type { WebSearchProvider } from "./capabilities/web-search.ts";
 import type {
   MediaLibraryProvider,
   PhotoLibraryProvider,
 } from "./capabilities/media.ts";
-import type { StrmRepairProvider } from "./capabilities/misc.ts";
+import type { StrmRepairProvider } from "./capabilities/strm.ts";
 import type { AgentSessionMeta } from "./store.ts";
-import type { GoalEvent } from "./goals/runner.ts";
+import type { GoalEvent } from "./orchestration/executors/runner.ts";
 import type { SkillInfo } from "./extensions/skills.ts";
 import type {
   HomelabCapability,
@@ -49,14 +52,14 @@ import type {
   CapabilityInvokeInput,
   CapabilityInvokeResult,
   CapabilityRun,
-} from "./capabilities/misc.ts";
+} from "./capabilities/invoke.ts";
 import type { ProductPendingPermission } from "./security/permissions.ts";
 import type {
   AuditPage,
   AuditRecord,
   AuditQuery,
-} from "./security/audit/audit-log.ts";
-import type { SubagentProfile } from "./subagents/catalog.ts";
+} from "./security/audit-log.ts";
+import type { SubagentProfile } from "./orchestration/subagents/catalog.ts";
 import type {
   GoalRun,
   SessionRunStatus,
@@ -65,44 +68,53 @@ import type {
   ThebePromptOptions,
   ThebePromptResult,
 } from "./types.ts";
-import type { DiagnosisRequest, DiagnosisResult } from "./diagnosis/types.ts";
-import type { ActionReceipt, ActionRequest } from "./action/types.ts";
+import type {
+  DiagnosisRequest,
+  DiagnosisResult,
+} from "./capabilities/diagnosis/types.ts";
+import type {
+  ActionReceipt,
+  ActionRequest,
+} from "./capabilities/action/types.ts";
 import type { ActivityGroup, ActivityRecord } from "./activity/types.ts";
-import type { Ticket } from "./tickets/types.ts";
-import type { TicketTaskView } from "./tickets/control.ts";
+import type { Ticket } from "./orchestration/tickets/types.ts";
+import type { TicketTaskView } from "./orchestration/tickets/control.ts";
 import type {
   MainSessionInfo,
   MainSessionPromptOptions,
-} from "./main-session/service.ts";
+} from "./conversation/main-session/service.ts";
 import type { McpApprovalView } from "./control/mcp-approvals.ts";
-import type { WritePlanReview } from "./pipeline/write-plans.ts";
-import type { Source, Trigger } from "./sources/types.ts";
-import type { ChannelAdapter } from "./channels/types.ts";
-import type { SourceHealth } from "./sources/runner.ts";
-import type { Decision, Policy } from "./eval/types.ts";
-import type { EvalUnavailableNotice } from "./eval/service.ts";
+import type { WritePlanReview } from "./capabilities/pipeline/write-plans.ts";
+import type { Source, Trigger } from "./events/sources/types.ts";
+import type { ChannelAdapter } from "./communication/channels/types.ts";
+import type { SourceHealth } from "./events/sources/runner.ts";
+import type { Decision, Policy } from "./events/eval/types.ts";
+import type { EvalUnavailableNotice } from "./events/eval/service.ts";
 import type {
   BackgroundBudgetNotice,
   BackgroundBudgetSummary,
-} from "./usage/budget.ts";
+} from "./observability/usage/budget.ts";
 import type {
   AgentArtifact,
   ArtifactContent,
   ArtifactQuery,
-} from "./artifacts/types.ts";
-import type { ArtifactStore } from "./artifacts/store.ts";
+} from "./activity/artifacts/types.ts";
+import type { ArtifactStore } from "./activity/artifacts/store.ts";
 import type {
   ProductBackgroundTask,
   ProductBackgroundTaskProvider,
-} from "./background-tasks/product.ts";
+} from "./orchestration/background-tasks/product.ts";
 import type {
   AgentSettings,
   AgentSettingsPatch,
   AgentSettingsStore,
 } from "./settings/product.ts";
-import type { AgentMemoryStore } from "./memory/store.ts";
-import type { MemoryOperation, MemoryTarget } from "./memory/memory.ts";
-import type { MemoryView } from "./tools/memory-tool.ts";
+import type { AgentMemoryStore } from "./conversation/memory/store.ts";
+import type {
+  MemoryOperation,
+  MemoryTarget,
+  MemoryView,
+} from "./conversation/memory/entries.ts";
 
 export type ThebeSession = AgentSessionMeta & {
   status: SessionRunStatus;
@@ -133,17 +145,8 @@ export type CreateThebeAgentOptions = {
   /** Identity of the container provider advertised in the configured instance directory. */
   containerBinding?: () => InstanceBinding | undefined;
   onRecipeIncident?: (
-    notice: import("./notifications/types.ts").Notification
+    notice: import("./communication/notifications/types.ts").Notification
   ) => Promise<void>;
-  /**
-   * Reads a Session owned by another runtime through that runtime's own
-   * transcript store. History stays viewable after switching runtimes; prompts
-   * still go through `runtime` and are refused for foreign Sessions.
-   */
-  foreignSessionMessages?: (meta: {
-    runtimeId: string;
-    runtimeSessionId: string;
-  }) => Promise<RuntimeMessage[] | undefined>;
   auditPath?: string;
   agentStoreDir?: string;
   /**
@@ -160,8 +163,8 @@ export type CreateThebeAgentOptions = {
   /** Host supplied, vendor-neutral reply channels for Ticket notices. */
   channelAdapters?: readonly ChannelAdapter[];
   onSourceFollowUpNotice?: (
-    notice: import("./channels/types.ts").SourceFollowUpNotice,
-    channel: import("./sources/types.ts").ChannelRef
+    notice: import("./communication/channels/types.ts").SourceFollowUpNotice,
+    channel: import("./events/sources/types.ts").ChannelRef
   ) => Promise<void>;
   /**
    * How many times an hour Eval may ask the model before the rest are recorded as `unavailable`
@@ -174,11 +177,11 @@ export type CreateThebeAgentOptions = {
   ) => void;
   /** Called once when a Goal enters `person`: a question, review, blocker, or Watchdog escalation. */
   onGoalNeedsPerson?: (
-    notice: import("./goals/service.ts").GoalNeedsPersonNotice
+    notice: import("./orchestration/executors/service.ts").GoalNeedsPersonNotice
   ) => Promise<void> | void;
   /** Called once when a Goal reaches a terminal state with a person-facing completion notice. */
   onGoalCompleted?: (
-    notice: import("./goals/service.ts").GoalCompletedNotice
+    notice: import("./orchestration/executors/service.ts").GoalCompletedNotice
   ) => Promise<void> | void;
   /** Called once when assessment fails and again only after a successful assessment. */
   onEvalUnavailable?: (notice: EvalUnavailableNotice) => Promise<void> | void;
@@ -196,7 +199,7 @@ export type CreateThebeAgentOptions = {
   ) => Promise<void> | void;
   /** Called when Thebe Main Session emits a proactive message for the person. */
   onProactiveMessage?: (
-    notice: import("./main-session/proactive.ts").ProactiveNotice
+    notice: import("./conversation/main-session/proactive.ts").ProactiveNotice
   ) => Promise<void> | void;
   /** Tokens autonomous work may use per UTC day. Default: one million; zero pauses it. */
   dailyBackgroundTokenBudget?: number;
@@ -663,7 +666,9 @@ export interface ThebeAgent {
   listTicketTasks(): Promise<TicketTaskView[]>;
   getTicketLog(
     id: string
-  ): Promise<import("./tickets/helpers.ts").TicketExecutionLog | undefined>;
+  ): Promise<
+    import("./orchestration/tickets/helpers.ts").TicketExecutionLog | undefined
+  >;
   getTicketForGoal(goalId: string): Promise<Ticket | undefined>;
   /** Delegate one direct Ticket and Goal from the person-facing HTTP API. Idempotent by key. */
   delegateTicket(
@@ -752,12 +757,12 @@ export interface ThebeAgent {
   getContextUsage(thebeSessionId: string): Promise<ThebeSessionContext>;
   getTokenUsage(
     days?: number
-  ): Promise<import("./usage/types.ts").TokenUsageReport>;
+  ): Promise<import("./observability/usage/types.ts").TokenUsageReport>;
   /** Today's autonomous token usage, durable budget and the 15-day budget suggestion. */
   getBackgroundBudgetSummary(): Promise<BackgroundBudgetSummary>;
   /** Record autonomous usage against today's budget. Returns false if already recorded with this id. */
   recordBackgroundUsage?(
-    input: import("./usage/budget.ts").RecordBackgroundUsageInput
+    input: import("./observability/usage/budget.ts").RecordBackgroundUsageInput
   ): Promise<boolean>;
   /** Set the autonomous token budget. The owner's normal chat never uses this budget. */
   setDailyBackgroundTokenBudget(
@@ -793,7 +798,7 @@ export interface ThebeAgent {
     truncated: boolean;
   }>;
   onProactiveMessage?: (
-    notice: import("./main-session/proactive.ts").ProactiveNotice
+    notice: import("./conversation/main-session/proactive.ts").ProactiveNotice
   ) => Promise<void> | void;
   quiesce(): Promise<void>;
   unquiesce(): Promise<void>;

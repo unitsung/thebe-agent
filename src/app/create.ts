@@ -3,62 +3,62 @@ import { join } from "node:path";
 import type { ContainerInfoProvider } from "../agent/capabilities/containers.ts";
 import type { ServiceAPIProvider } from "../agent/capabilities/service-api.ts";
 import type { NavidromeProvider } from "../agent/capabilities/navidrome.ts";
-import type { PipelineProviders } from "../agent/tools/pipeline-tools.ts";
-import type { MusicResearchProvider } from "../agent/capabilities/misc.ts";
+import type { PipelineProviders } from "../agent/capabilities/pipeline/providers.ts";
+import type { MusicResearchProvider } from "../agent/capabilities/music-research.ts";
 import type { MusicSourcesProvider } from "../agent/capabilities/music-sources.ts";
-import type { WebSearchProvider } from "../agent/capabilities/misc.ts";
+import type { WebSearchProvider } from "../agent/capabilities/web-search.ts";
 import type {
   MediaLibraryProvider,
   PhotoLibraryProvider,
 } from "../agent/capabilities/media.ts";
 import type { AgentRuntime, PromptInput } from "../agent/runtime/interface.ts";
-import { resolveAllowedHosts } from "../delivery/http/bind.ts";
+import { resolveAllowedHosts } from "../delivery/http/server/bind.ts";
 import { createThebeHttpHandler } from "../delivery/http/handler.ts";
-import { createDeviceRegistry } from "../delivery/http/devices.ts";
+import { createDeviceRegistry } from "../delivery/http/access/devices.ts";
 import { createPushIdentity } from "./push/identity.ts";
 import { createPushInvitations } from "./push/invitations.ts";
 import { createPushRevocations } from "./push/revocations.ts";
-import { createQuietHoursStore } from "../agent/notifications/quiet-hours.ts";
+import { createQuietHoursStore } from "../agent/communication/notifications/quiet-hours.ts";
 import {
   createQuietHoursNotifier,
   type QuietHoursNotifier,
 } from "./push/quiet-notifier.ts";
 import { createPushNotifier, type PushNotice } from "./push/notifier.ts";
 import { createThebeAgent, type ThebeAgent } from "../agent/index.ts";
-import { createMcpClientRegistry } from "../adapters/mcp/index.ts";
+import { createMcpClientRegistry } from "../plugins/integrations/mcp/index.ts";
 import type { McpRegistry } from "../agent/extensions/mcp.ts";
 import type { AgentSettingsStore } from "../agent/settings/product.ts";
-import type { AgentMemoryStore } from "../agent/memory/store.ts";
-import type { ArtifactStore } from "../agent/artifacts/store.ts";
-import type { StrmRepairProvider } from "../agent/capabilities/misc.ts";
-import type { ProductBackgroundTaskProvider } from "../agent/background-tasks/product.ts";
+import type { AgentMemoryStore } from "../agent/conversation/memory/store.ts";
+import type { ArtifactStore } from "../agent/activity/artifacts/store.ts";
+import type { StrmRepairProvider } from "../agent/capabilities/strm.ts";
+import type { ProductBackgroundTaskProvider } from "../agent/orchestration/background-tasks/product.ts";
 import type { OAuthHttpIntegration } from "../delivery/http/oauth/service.ts";
-import type { Source } from "../agent/sources/types.ts";
-import type { ChannelAdapter } from "../agent/channels/types.ts";
-import { key } from "../agent/tickets/helpers.ts";
+import type { Source } from "../agent/events/sources/types.ts";
+import type { ChannelAdapter } from "../agent/communication/channels/types.ts";
+import { key } from "../agent/orchestration/tickets/helpers.ts";
 import {
   createNotificationService,
   type NotificationService,
-} from "../agent/notifications/service.ts";
-import { createNotificationChannelConfigService } from "../agent/notifications/channel-config-service.ts";
-import type { NotificationChannelConfig } from "../agent/notifications/channel-config.ts";
+} from "../agent/communication/notifications/service.ts";
+import { createNotificationChannelConfigService } from "../agent/communication/notifications/channel-config-service.ts";
+import type { NotificationChannelConfig } from "../agent/communication/notifications/channel-config.ts";
 import type {
   NotificationAdapter,
   NotificationTarget,
-} from "../agent/notifications/types.ts";
-import { priorityForGoalNotice } from "../agent/notifications/types.ts";
-import type { ChannelRef } from "../agent/sources/types.ts";
-import { createChannelNotificationAdapter } from "../adapters/notifications/channel.ts";
-import { createImNotificationAdapter } from "../adapters/notifications/im.ts";
-import { createImIntegration } from "./im.ts";
-import type { ImGateway } from "../agent/im/gateway.ts";
-import type { ImAdapterFactory } from "../agent/im/types.ts";
+} from "../agent/communication/notifications/types.ts";
+import { priorityForGoalNotice } from "../agent/communication/notifications/types.ts";
+import type { ChannelRef } from "../agent/events/sources/types.ts";
+import { createChannelNotificationAdapter } from "../plugins/communication/notifications/channel.ts";
+import { createImNotificationAdapter } from "../plugins/communication/notifications/im.ts";
+import { createImIntegration } from "./channels/im.ts";
+import type { ImGateway } from "../agent/communication/im/gateway.ts";
+import type { ImAdapterFactory } from "../agent/communication/im/types.ts";
 import { isPendingApproval } from "../agent/activity/types.ts";
 import {
   containerBinding,
   createMachineServices,
   type ContainerConnection,
-} from "./machines.ts";
+} from "./instances/machines.ts";
 
 const APPROVAL_PUSH_CATEGORY = "thebe.permission";
 const APPROVAL_PUSH_ID_PREFIX = "approval-";
@@ -84,24 +84,21 @@ export type ThebeAppSend = ThebeAppPrompt;
 export function createThebeApp(options: {
   runtime: AgentRuntime;
   provider: ContainerInfoProvider;
-  /** Reads history owned by a runtime other than the active one; see `CreateThebeAgentOptions`. */
-  foreignSessionMessages?: import("../agent/interface.ts").CreateThebeAgentOptions["foreignSessionMessages"];
-  /** Next-start runtime preference; absent when the host does not persist one. */
-  runtimeSettings?: import("./runtime-settings.ts").RuntimeSettings;
+  runtimeSettings?: import("./runtime/runtime-settings.ts").RuntimeSettings;
   onRestart?: () => Promise<void> | void;
   restartMode?: "respawn" | "exit";
   extraTools?: () => import("../agent/runtime/interface.ts").CustomToolDefinition[];
-  plugins?: import("./plugins-service.ts").PluginsService;
-  files?: import("./files-service.ts").FilesService;
+  plugins?: import("./services/plugins-service.ts").PluginsService;
+  files?: import("./services/files-service.ts").FilesService;
   homelab?: () => import("../agent/capabilities/homelab.ts").HomelabProviders;
-  homelabService?: import("./homelab-service.ts").HomelabService;
+  homelabService?: import("./services/homelab-service.ts").HomelabService;
   version?: string;
-  access?: import("../delivery/http/agent-access.ts").AccessOptions;
+  access?: import("../delivery/http/access/agent-access.ts").AccessOptions;
   token?:
     | string
-    | import("../delivery/http/token-store.ts").TokenSource
-    | import("../delivery/http/token-store.ts").TokenVerifier
-    | import("../delivery/http/token-store.ts").AsyncTokenVerifier;
+    | import("../delivery/http/access/token-store.ts").TokenSource
+    | import("../delivery/http/access/token-store.ts").TokenVerifier
+    | import("../delivery/http/access/token-store.ts").AsyncTokenVerifier;
   auditPath?: string;
   agentStoreDir?: string;
   /** Sources Core watches for events; see `CreateThebeAgentOptions.sources`. Off unless given. */
@@ -201,7 +198,7 @@ export function createThebeApp(options: {
   machines?: {
     configDir: string;
     env?: NodeJS.ProcessEnv;
-    integrations?: import("./integrations-config.ts").LoadedIntegrationsConfig;
+    integrations?: import("./config/integrations-config.ts").LoadedIntegrationsConfig;
     probeTimeoutMs?: number;
     containerConnection?: ContainerConnection;
   };
@@ -496,7 +493,6 @@ export function createThebeApp(options: {
     runtime: options.runtime,
     provider: options.provider,
     containerBinding: options.machines && containerBinding(options.machines),
-    foreignSessionMessages: options.foreignSessionMessages,
     auditPath: options.auditPath,
     agentStoreDir: options.agentStoreDir,
     sources: options.sources,

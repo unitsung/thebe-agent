@@ -66,9 +66,6 @@ const chinese: Record<string, string> = {
   "Ask each time": "逐次确认",
   "Allow edits": "允许编辑",
   "Bypass permissions": "绕过权限检查",
-  "Active runtime": "当前运行时",
-  "THEBE_RUNTIME overrides the saved runtime.":
-    "环境变量 THEBE_RUNTIME 优先于保存的运行时。",
   "Compact context automatically": "自动压缩上下文",
   "Summarize automatically": "自动生成摘要",
   "Enable sandbox": "启用沙箱",

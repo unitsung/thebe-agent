@@ -1,7 +1,7 @@
 import type { Readable, Writable } from "node:stream";
 import type { ThebeAgent } from "../../agent/interface.ts";
 import { createThebeHttpContext } from "../http/context.ts";
-import { handleMcp } from "../http/routes/mcp.ts";
+import { handleMcp } from "../http/routes/extensions/mcp.ts";
 
 export const STDIO_CALLER_FINGERPRINT = "stdio:local";
 const MAX_STDIO_MESSAGE_BYTES = 10 * 1024 * 1024;

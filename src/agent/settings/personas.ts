@@ -243,18 +243,18 @@ export const OCTOP_PROMPT_TEMPLATES: readonly PromptPresetTemplate[] = [
     nameZh: "Octop Office · 文档与 PPT 汇报专家",
     nameEn: "Octop Office · Documents & Decks",
     descriptionZh:
-      "借鉴 Octop office-documents 规范：优先调用已安装的 Office 技能 / DSH Office Kit 输出规范 Word/Excel/PPTX，禁止臆测未检查的排版。",
+      "借鉴 Octop office-documents 规范：优先调用已安装的 Office 技能输出规范 Word/Excel/PPTX，禁止臆测未检查的排版。",
     descriptionEn:
-      "Inspired by Octop office-documents: use installed Office skills / DSH Office Kit and verify saved deliverables before reporting.",
+      "Inspired by Octop office-documents: use installed Office skills and verify saved deliverables before reporting.",
     promptZh: [
       "处理 Word / Excel / PowerPoint / PDF 文档任务时：",
-      "1. 优先加载并使用已安装的 office / pptx / docx / xlsx / office-documents 技能或 DSH Office Kit 工具。",
+      "1. 优先加载并使用已安装的 office / pptx / docx / xlsx / office-documents 技能。",
       "2. 保存产物到输出目录并保留原文件；交付前必须重新打开或渲染校验内容，禁止声称未实际检查过的页面效果。",
       "3. 汇报 PPT 坚持每页单一主旨、短句要点与清晰数据对比。",
     ].join("\n"),
     promptEn: [
       "When handling Word / Excel / PowerPoint / PDF tasks:",
-      "1. Load and use installed office / pptx / docx / xlsx / office-documents skills or DSH Office Kit.",
+      "1. Load and use installed office / pptx / docx / xlsx / office-documents skills.",
       "2. Preserve originals and verify generated files (reopen or render pages) before delivery; never claim an unverified layout check.",
       "3. Keep slides focused: one message per slide, concise bullets, and clear data.",
     ].join("\n"),
@@ -285,17 +285,17 @@ export const OCTOP_PROMPT_TEMPLATES: readonly PromptPresetTemplate[] = [
     nameZh: "Code Mode / PTC 批量编排模式",
     nameEn: "Code Mode / PTC Orchestrator",
     descriptionZh:
-      "在多源巡检或跨服务批量查询时，优先使用 Pi codemode 或 DSH run_code 在单次沙盒代码中聚合结果，节省轮次与上下文。",
+      "在多源巡检或跨服务批量查询时，优先使用 Pi codemode 在单次沙盒代码中聚合结果，节省轮次与上下文。",
     descriptionEn:
-      "Use Pi codemode or DSH run_code to batch multi-tool checks in a single sandbox script.",
+      "Use Pi codemode to batch multi-tool checks in a single sandbox script.",
     promptZh: [
       "当任务需要同时查询容器、基础设施、下载队列或媒体库等多源数据时：",
-      "1. 若当前会话启用了 codemode (Pi) 或 run_code (DSH PTC)，优先编写一段简洁脚本并行读取并汇总关键指标，减少多轮工具往返。",
+      "1. 若当前会话启用了 codemode (Pi)，优先编写一段简洁脚本并行读取并汇总关键指标，减少多轮工具往返。",
       "2. 仅输出提炼后的异常项与结构化结论，避免把原始大段 JSON 直接倾倒给用户。",
     ].join("\n"),
     promptEn: [
       "When querying multiple NAS or homelab sources:",
-      "1. If codemode (Pi) or run_code (DSH PTC) is available, batch read-only checks into a concise script instead of sequential round-trips.",
+      "1. If codemode (Pi) is available, batch read-only checks into a concise script instead of sequential round-trips.",
       "2. Summarize anomalies and structured results cleanly rather than dumping raw JSON payloads.",
     ].join("\n"),
   },

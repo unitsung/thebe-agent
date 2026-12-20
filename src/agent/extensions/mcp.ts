@@ -10,7 +10,7 @@ import {
 import {
   MUSIC_RESEARCH_DESCRIPTION,
   MUSIC_RESEARCH_SCHEMA,
-} from "../capabilities/misc.ts";
+} from "../capabilities/music-research.ts";
 import {
   NETEASE_DESCRIPTION,
   NETEASE_SCHEMA,
@@ -49,13 +49,13 @@ import {
   STRM_REPAIR_DESCRIPTION,
   STRM_REPAIR_SCHEMA,
   type StrmRepairProvider,
-} from "../capabilities/misc.ts";
+} from "../capabilities/strm.ts";
 import {
   TICKET_TOOL_DESCRIPTIONS,
   TICKET_TOOL_NAMES,
   TICKET_TOOL_SCHEMAS,
   TICKET_TOOL_WRITE_NAMES,
-} from "../tickets/tools.ts";
+} from "../orchestration/tickets/tools.ts";
 
 export const HOMELAB_CAPABILITY_CATEGORIES = [
   "files",

@@ -9,7 +9,7 @@
 - **在浏览器中使用**。打开 `/web/`，和 App 里的同一个 Agent 聊天，配置模型服务商、试聊模型或查看用量。首次登录请看[网页登录指南](docs/CORE-WEB-TUI.md)。
 - **作为 MCP 服务器**，给你已经在用的 Agent 使用。MCP 客户端既可以带 scoped token 调用 HTTP `/mcp` 端点，也可以直接 spawn 独立的 `thebe-mcp` stdio 入口。
 - **作为 ACP Agent**，让支持 ACP 客户端模式的 harness 启动 `thebe-acp`，把完整的多轮对话交给 Thebe。
-- **作为终端 Agent。** TUI 和 CLI 默认使用内嵌的 [Pi](https://www.npmjs.com/package/@earendil-works/pi-coding-agent)，可在指定工作区读写文件、执行命令。手动设置 `THEBE_RUNTIME=dsh` 可启用实验性的 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)。
+- **作为终端 Agent。** TUI 和 CLI 使用内嵌的 [Pi](https://www.npmjs.com/package/@earendil-works/pi-coding-agent)，可在指定工作区读写文件、执行命令。
 - **通过 HTTP API。** 会话、工单（Tickets，承载持久化执行与后台任务）、定时任务、活动流、SSE 审批事件流（`/v1/approval-events`）、审批与审计日志，OpenAPI 文档在 `/docs`。
 
 名字来自木星的卫星 Thebe（木卫十四），读作 /ˈθiːbi/。
@@ -39,17 +39,16 @@
 
 ```bash
 cd deploy
-cp .env.example .env     # 设置 THEBE_TOKEN、THEBE_ALLOWED_HOSTS、THEBE_WORKSPACE
+cp .env.example .env
 docker compose up -d --build
-TOKEN=$(sed -n 's/^THEBE_TOKEN=//p' .env)
-curl -s -H "X-Thebe-Token: $TOKEN" http://127.0.0.1:8787/v1/health
+docker compose ps
 ```
 
 不使用 Docker 时，从源码运行（需要 Node.js `^24.22.3` 或 `>=26.13.1`，自带 npm；必须指定工作区目录）：
 
 ```bash
 npm ci
-cp .env.example .env
+cp .env.example .env.local
 THEBE_WORKSPACE_DIR=/srv/thebe-workspace npm start
 ```
 
@@ -113,7 +112,7 @@ npm run build
 }
 ```
 
-客户端直接运行 `node /absolute/path/to/thebe-agent/dist/mcp-stdio.js`，无需启动 Core 对外提供的 HTTP 服务。手动启用的 DSH 运行时会在 `127.0.0.1` 启动内部 HTTP 桥接服务。
+客户端直接运行 `node /absolute/path/to/thebe-agent/dist/mcp-stdio.js`，无需启动 Core 对外提供的 HTTP 服务。
 
 stdio 服务器从 stdin 逐行读取 JSON-RPC，向 stdout 写入协议消息，向 stderr 写入日志。它与 `/mcp` 共用工具可见性、写权限、不可逆操作检查、审计和停机流程。
 

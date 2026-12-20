@@ -21,7 +21,7 @@
     "sessions",
     ".thebe",
     "package-lock.json",
-    "contracts/*.json",
+    "src/agent/capabilities/contracts/*.json",
     "*.log"
   ]
 }

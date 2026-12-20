@@ -6,12 +6,12 @@ import type {
 import type { Markdown, Editor, TUI, Component } from "../rendering/adapter.ts";
 import type { ThebeTuiOptions } from "../types.ts";
 import { parseModelRef } from "../overlays/primitives.ts";
-import { readMarkdownSource } from "../display/display.ts";
+import { readMarkdownSource } from "../display/index.ts";
 import { ChatState } from "./state.ts";
 import { EventPresenter } from "./event-presenter.ts";
 import { TaskPresenter } from "./task-presenter.ts";
-import type { FooterDock } from "../display/display.ts";
-import { formatGoalConclusion } from "../display/display.ts";
+import type { FooterDock } from "../display/index.ts";
+import { formatGoalConclusion } from "../display/index.ts";
 
 export type SessionDriverDeps = {
   tui: TUI;

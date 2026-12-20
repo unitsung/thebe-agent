@@ -5,7 +5,8 @@ import {
   type MemoryApplyResult,
   type MemoryOperation,
   type MemoryTarget,
-} from "../memory/memory.ts";
+  type MemoryView,
+} from "../conversation/memory/entries.ts";
 import type { CustomToolDefinition } from "../runtime/interface.ts";
 
 export const MEMORY_TOOL_NAME = "memory";
@@ -53,12 +54,6 @@ export const MEMORY_TOOL_SCHEMA = {
   },
   required: ["target", "operations"],
 } as const;
-
-/** What a client and the model are shown of one store. */
-export type MemoryView = Record<
-  MemoryTarget,
-  { entries: string[]; usedBytes: number; limitBytes: number }
->;
 
 export type MemoryToolHost = {
   apply(
