@@ -82,12 +82,12 @@ describe("Web first sign-in", () => {
       mustChangePassword: true,
     });
     expect((await call("health", initial.password)).status).toBe(401);
-    for (const newPassword of ["weak", initial.password]) {
+    for (const newPassword of ["abcdefg", "        ", initial.password]) {
       expect(
         (await call("login", "", { ...initial, newPassword })).status
       ).toBe(400);
     }
-    const change = { ...initial, newPassword: credentials.password };
+    const change = { ...initial, newPassword: "abcdefgh" };
     const response = await call("login", "", change);
     expect(response.status).toBe(200);
     const { token } = (await response.json()) as { token: string };
@@ -124,6 +124,19 @@ describe("Web first sign-in", () => {
 });
 
 describe("Agent owner access", () => {
+  it("accepts eight characters on owner reset without requiring mixed character types", async () => {
+    const { owner, call } = fixture();
+    for (const [password, status] of [
+      ["1234567", 400],
+      ["        ", 400],
+      ["12345678", 200],
+    ] as const) {
+      expect(
+        (await call("account", owner, { ...credentials, password })).status
+      ).toBe(status);
+    }
+  });
+
   it("persists a password verifier, limits login and closes a session on logout, timeout and restart", async () => {
     const { dir, owner, call, advance, restart } = fixture();
     expect((await call("account", "", credentials)).status).toBe(401);

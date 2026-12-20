@@ -222,10 +222,10 @@ export function createAgentAccess({
           if (
             typeof next !== "string" ||
             next.length > 512 ||
-            Array.from(next).length < 15 ||
+            Array.from(next).length < 8 ||
             !next.trim()
           )
-            return fail(400, "Use at least 15 characters");
+            return fail(400, "Use at least 8 characters");
           if (!setup && next === password)
             return fail(400, "Choose a different password");
           const replaceInitial = storedAccount(accountFile)?.initial;

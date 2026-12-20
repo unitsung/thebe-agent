@@ -196,7 +196,7 @@ backfilled. The separate `GET /v1/usage/summary` remains background-only.
 
 For initial `admin` sign-in, `POST /v1/access/login` with `username` and `password`
 returns `{"mustChangePassword":true}` without a session token. Repeat the request
-with those credentials and a different `newPassword` of at least 15 characters.
+with those credentials and a different `newPassword` of at least 8 characters.
 Only the initial account accepts this field. After the change, the server returns
 a Web token and rejects the initial password.
 

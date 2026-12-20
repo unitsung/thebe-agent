@@ -166,7 +166,7 @@ export function AgentAccess({ apiCall }: { apiCall: AdminApi }) {
             />
           </label>
           <label>
-            {zh ? "密码（至少 15 个字符）" : "Password (15 characters minimum)"}
+            {zh ? "密码（至少 8 个字符）" : "Password (8 characters minimum)"}
             <Input
               mode="password"
               autoComplete="new-password"
@@ -181,7 +181,7 @@ export function AgentAccess({ apiCall }: { apiCall: AdminApi }) {
               htmlType="submit"
               type="primary"
               theme="solid"
-              disabled={busy || !user.trim() || Array.from(pass).length < 15}
+              disabled={busy || !user.trim() || Array.from(pass).length < 8}
             >
               {zh ? "保存账号" : "Save account"}
             </Button>

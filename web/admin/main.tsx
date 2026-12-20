@@ -173,8 +173,8 @@ function App() {
     )
       return;
     if (changingPassword) {
-      if (Array.from(newPassword).length < 15 || !newPassword.trim())
-        return setError(t("Use at least 15 characters"));
+      if (Array.from(newPassword).length < 8 || !newPassword.trim())
+        return setError(t("Use at least 8 characters"));
       if (newPassword === password)
         return setError(t("Choose a different password"));
       if (newPassword !== confirmation)
@@ -323,7 +323,7 @@ function App() {
                 <React.Fragment key="change">
                   <p className="login-help">
                     {t(
-                      "Change the initial admin password to continue. Use at least 15 characters."
+                      "Change the initial admin password to continue. Use at least 8 characters."
                     )}
                   </p>
                   <input

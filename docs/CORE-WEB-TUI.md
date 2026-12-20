@@ -8,7 +8,7 @@ password on the server from `$THEBE_CONFIG_DIR/web-initial-password` (by default
 `~/.thebe/web-initial-password`, or `deploy/data/config/web-initial-password` on
 the Compose host). The startup log lists the path as `THEBE_WEB_INITIAL_PASSWORD_FILE`.
 
-Choose a different password of at least 15 characters and confirm it. Core issues
+Choose a different password of at least 8 characters and confirm it. Core issues
 a Web session only after the change succeeds. It saves a password verifier and
 deletes the initial password file. Restarting Core preserves existing accounts.
 

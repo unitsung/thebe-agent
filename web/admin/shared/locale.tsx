@@ -15,8 +15,8 @@ const chinese: Record<string, string> = {
   "For the initial admin password, open this file in the Thebe configuration directory.":
     "首次登录请在 Thebe 配置目录中查看 admin 初始密码",
   "Set a new password": "设置新密码",
-  "Change the initial admin password to continue. Use at least 15 characters.":
-    "首次登录需更改 admin 的初始密码。新密码至少 15 个字符。",
+  "Change the initial admin password to continue. Use at least 8 characters.":
+    "首次登录需更改 admin 的初始密码。新密码至少 8 个字符。",
   "New password": "新密码",
   "Confirm password": "确认新密码",
   "Choose a different password": "新密码不能与初始密码相同。",
@@ -30,7 +30,7 @@ const chinese: Record<string, string> = {
   "Invalid username or password":
     "账号或密码错误。忘记密码可用所有者密钥登录后重设。",
   "Try again in a minute": "尝试过于频繁，请稍后再试。",
-  "Use at least 15 characters": "密码至少需要 15 个字符。",
+  "Use at least 8 characters": "密码至少需要 8 个字符。",
   Operations: "运维设置",
   Audit: "审计日志",
   "Start maintenance": "开启维护",
