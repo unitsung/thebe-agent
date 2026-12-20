@@ -1,0 +1,1 @@
+bash scripts/check-commit-messages.sh --push

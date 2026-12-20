@@ -84,6 +84,8 @@ Use `apply_patch` for edits. Preserve existing uncommitted changes. Avoid destru
 
 ## Commits
 
+- Keep Claude out of all commit messages, including subjects, bodies and attribution trailers.
+
 - Use a scoped, imperative Conventional Commit subject and body lines of at most 100 characters.
   Record each user-visible change as a complete `- ...` bullet on a single line in the commit body.
 - Reserve edits to `CHANGELOG.md` for applying tool-generated entries during release preparation.
