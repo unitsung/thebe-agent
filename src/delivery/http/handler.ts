@@ -6,6 +6,7 @@ import { json } from "./http-helpers.ts";
 import { agentError } from "./parsing/parsing.ts";
 import { createThebeHttpRouter } from "./router.ts";
 import { validateRequestSecurity } from "./security.ts";
+import { createAgentAccess, type AccessOptions } from "./agent-access.ts";
 import { bearerChallenge } from "./oauth/metadata.ts";
 import type { OAuthHttpIntegration } from "./oauth/service.ts";
 import type { NotificationChannelConfigService } from "../../agent/notifications/channel-config-service.ts";
@@ -21,6 +22,7 @@ export { validateRequestSecurity } from "./security.ts";
 
 export type ThebeHttpHandlerOptions = {
   version: string;
+  access?: AccessOptions;
   /** A fixed token, or a source asked on every request so rotation needs no restart. */
   token?: string | TokenSource | TokenVerifier | AsyncTokenVerifier;
   agent?: ThebeAgent;
@@ -81,6 +83,10 @@ export function createThebeHttpHandler(options: ThebeHttpHandlerOptions) {
           (await identifyStatic?.(received)) ??
           (await options.oauth?.verify(received))
       : undefined;
+  const access =
+    options.access && identifyStatic
+      ? createAgentAccess(options.access)
+      : undefined;
   const allowedHostsSet = options.allowedHosts
     ? new Set(options.allowedHosts)
     : undefined;
@@ -120,13 +126,27 @@ export function createThebeHttpHandler(options: ThebeHttpHandlerOptions) {
       // for X-Thebe-Token through its Authorize control when trying requests.
       let caller: TokenCaller | undefined;
       const path = pathOf(request);
+      if (access && (path === "/v1/access" || path.startsWith("/v1/access/"))) {
+        try {
+          const key = receivedToken(request);
+          const principal = key ? await identifyStatic?.(key) : undefined;
+          return await access.handle(request, path, principal, key, () =>
+            Boolean(options.agent?.isQuiesced())
+          );
+        } catch (error) {
+          if (hasHttpStatus(error)) return agentError(error);
+          return json({ error: "Unable to process access request" }, 503);
+        }
+      }
       if (
         identify &&
         !isDocumentationRequest(request) &&
         !options.oauth?.isPublicPath(path)
       ) {
         const credential = receivedToken(request);
-        caller = await identify(credential);
+        caller =
+          (path.startsWith("/v1/") ? access?.verify(credential) : undefined) ??
+          (await identify(credential));
         if (!caller) {
           return json(
             {

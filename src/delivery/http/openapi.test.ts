@@ -1,12 +1,21 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { it, expect } from "vitest";
-import { createOpenApiDocument } from "./openapi.ts";
+import { createOpenApiDocument, swaggerUiHtml } from "./openapi.ts";
 import { PRODUCT_HTTP_PATH } from "./http-helpers.ts";
 
 const {
+  info,
   paths,
   components: { schemas },
 } = createOpenApiDocument("test");
+
+it("identifies Thebe Agent in the HTTP reference and its page title", () => {
+  expect(info.title).toBe("Thebe Agent HTTP API");
+  expect(swaggerUiHtml("test")).toContain(
+    "<title>Thebe Agent API test</title>"
+  );
+});
+
 it("documents product route literals, named roots and segment dispatch", () => {
   const dir = new URL("./routes/", import.meta.url);
   const documented = Object.keys(paths);

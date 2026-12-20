@@ -1,0 +1,4 @@
+interface:
+  display_name: "Thebe"
+  short_description: "Delegate homelab tasks to Thebe over ACP"
+  default_prompt: "Use $thebe-nas-homelab to check my NAS and summarize any services that need attention."

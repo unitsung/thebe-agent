@@ -12,6 +12,10 @@ import type {
   Skill,
 } from "./types.ts";
 
+export function isPairedForPush(device: Device) {
+  return Boolean(device.relayDeviceId) && !device.revocation;
+}
+
 export async function loadAdminStatus(apiCall: AdminApi) {
   const [health, system] = await Promise.all([
     apiCall("/v1/health"),
@@ -36,7 +40,8 @@ export async function loadAdminStatus(apiCall: AdminApi) {
   function loadList<T>(path: string, key: string) {
     return load(path, (data) => {
       const rows = data[key];
-      if (!Array.isArray(rows)) throw new Error(`Core did not return ${key}`);
+      if (!Array.isArray(rows))
+        throw new Error(`The server did not return ${key}`);
       return rows as T[];
     });
   }
@@ -84,7 +89,7 @@ export type AdminStatus = Awaited<ReturnType<typeof loadAdminStatus>>;
 
 export async function loadMcpTools(apiCall: AdminApi) {
   const { tools } = await apiCall("/v1/extensions/mcp/tools");
-  if (!Array.isArray(tools)) throw new Error("Core did not return tools");
+  if (!Array.isArray(tools)) throw new Error("The server did not return tools");
   return tools as McpTool[];
 }
 

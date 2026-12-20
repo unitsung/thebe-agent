@@ -75,6 +75,7 @@ export function createPermissionControl(input: {
     mutator: (meta: AgentSessionMeta) => AgentSessionMeta
   ): Promise<AgentSessionMeta>;
   touchMeta(meta: AgentSessionMeta): AgentSessionMeta;
+  onPending?(pending: PendingPermission): void;
   recordDecision?(
     pending: PendingPermission,
     result: "allow" | "deny" | "expired" | "cancelled"
@@ -290,13 +291,15 @@ export function createPermissionControl(input: {
             void input.recordDecision?.(pending, "expired");
           }, PERMISSION_TTL_MS);
           timer.unref?.();
-          pendingPermissions.set(request.permissionId, {
+          const pending = {
             request,
             thebeSessionId,
             requestedAt: new Date().toISOString(),
             resolve,
             timer,
-          });
+          };
+          pendingPermissions.set(request.permissionId, pending);
+          input.onPending?.(pending);
         });
       },
     };

@@ -7,12 +7,36 @@ import enUS from "@douyinfe/semi-ui-19/lib/es/locale/source/en_US";
 export type AdminLanguage = "zh-CN" | "en-US";
 
 const chinese: Record<string, string> = {
+  "Sign-in method": "登录方式",
+  Account: "账号登录",
+  Username: "账号",
+  Password: "密码",
+  "Access key": "访问密钥",
+  "For the initial admin password, open this file in the Thebe configuration directory.":
+    "首次登录请在 Thebe 配置目录中查看 admin 初始密码",
+  "Set a new password": "设置新密码",
+  "Change the initial admin password to continue. Use at least 8 characters.":
+    "首次登录需更改 admin 的初始密码。新密码至少 8 个字符。",
+  "New password": "新密码",
+  "Confirm password": "确认新密码",
+  "Choose a different password": "新密码不能与初始密码相同。",
+  "Passwords do not match": "两次输入的密码不一致。",
+  "Save and sign in": "保存并登录",
+  "Back to sign in": "返回登录",
+  "Use a full-access key. It stays in this page session.":
+    "请使用拥有完整权限的访问密钥。密钥仅在当前页面会话中保留。",
+  "HTTP sends credentials without encryption. Use HTTPS on shared networks.":
+    "HTTP 会明文传输凭据。请仅在可信局域网登录，其他网络请用 HTTPS。",
+  "Invalid username or password":
+    "账号或密码错误。忘记密码可用所有者密钥登录后重设。",
+  "Try again in a minute": "尝试过于频繁，请稍后再试。",
+  "Use at least 8 characters": "密码至少需要 8 个字符。",
   Operations: "运维设置",
   Audit: "审计日志",
   "Start maintenance": "开启维护",
   "End maintenance": "结束维护",
-  "Resume Core writes?": "恢复 Core 写入？",
-  "Pause Core writes before maintenance?": "维护前暂停 Core 写入？",
+  "Resume writes?": "恢复写入？",
+  "Pause writes before maintenance?": "维护前暂停写入？",
   "Writes resumed.": "已恢复写入。",
   "Maintenance started.": "已开启维护模式。",
   "Background budget": "后台 Token 预算",
@@ -93,10 +117,10 @@ const chinese: Record<string, string> = {
   "Invalid pairing code": "配对码无效或已过期",
   Restarting: "重启中",
   "Push failures": "推送连续失败次数",
-  "Waiting for the host to restart Core. Refresh to reconnect.":
-    "正在等待宿主机重启 Core，请刷新以重新连接。",
-  "Core is restarting. Refresh to reconnect.":
-    "Core 正在重启，请刷新以重新连接。",
+  "Waiting for the host to restart Thebe. Refresh to reconnect.":
+    "正在等待宿主机重启 Thebe，请刷新以重新连接。",
+  "Thebe is restarting. Refresh to reconnect.":
+    "Thebe 正在重启，请刷新以重新连接。",
   "Session expired. Sign in again.": "会话已失效，请重新登录。",
   "Maintenance mode. Writes are paused.": "维护模式已开启，写入已暂停。",
   "Saved, but some data could not be refreshed.":
@@ -104,30 +128,174 @@ const chinese: Record<string, string> = {
   "HTTP sends your token without encryption. Use HTTPS on shared networks.":
     "HTTP 会明文传输令牌。在共享网络上请使用 HTTPS。",
   "Switch language": "切换语言",
-  "Core administration": "Core 管理",
   Administration: "管理控制台",
   Overview: "运行概览",
+  Usage: "用量统计",
+  "Date range": "统计周期",
+  Today: "今天",
+  "Last 7 days": "近 7 天",
+  "Last 30 days": "近 30 天",
+  "Total tokens": "Token 总量",
+  "Metered runs": "计量次数",
+  "Cache hit rate": "缓存命中率",
+  "Estimated cost": "预估费用",
+  "Daily usage": "每日用量",
+  "Uncached input": "未缓存输入",
+  Output: "输出",
+  "Cache read": "缓存读取",
+  "Cache write": "缓存写入",
+  "Usage by model": "模型用量",
+  Model: "模型",
+  "No usage recorded in this period.": "此时段暂无用量记录。",
+  "Only runs that report tokens are counted. Cost estimates exclude unpriced usage.":
+    "仅统计运行时上报的 Token，预估费用不含未提供价格的用量。",
+  "Usage data is unavailable.": "无法获取用量数据。",
+  Retry: "重试",
   Schedules: "定时任务",
   Skills: "技能",
+  "Pi plugins": "Pi 插件",
+  "Pi is not active.": "当前未启用 Pi 运行时。",
+  Installed: "已安装",
+  Install: "安装",
+  Search: "搜索",
+  Manage: "管理",
+  "No results": "没有匹配项",
+  "Back to local list": "返回本地列表",
+  "Install Pi plugin?": "安装 Pi 插件？",
+  "Plugins run code on the Agent. Only install trusted packages.":
+    "插件会在 Agent 上运行代码，请仅安装可信的软件包。",
+  "Review third-party instructions before enabling.":
+    "导入后默认停用，请检查技能内容后再启用。",
+  "Import skill?": "导入技能？",
+  "Imported. Review and enable it in Skills.":
+    "已导入。请在技能管理中检查内容并启用。",
+  "Plugin settings saved. Reopen the session to apply changes.":
+    "插件配置已保存，部分改动需要重启 Agent 后生效。",
+  "Search skills.sh": "在 skills.sh 搜索技能",
+  "Search npm": "在 npm 搜索插件",
   MCP: "MCP 服务",
   "App push": "App 配对与推送",
   Connectors: "外部连接器",
   Connected: "已连接",
-  Refresh: "刷新状态",
+  "Refresh data": "刷新数据",
+  "Reload settings and discard unsaved edits?":
+    "重新读取设置会丢失未保存的修改，继续吗？",
+  "Model preview": "模型试聊",
+  Chat: "聊天",
+  "Main conversation": "主会话",
+  "How can I help?": "今天想检查什么？",
+  "Try a model": "想试试模型的哪项能力？",
+  "System health": "系统健康巡检",
+  "Pending tasks": "梳理待办",
+  "Recent activity": "近期动态",
+  "Check host resources, container health and recent errors.":
+    "帮我检查主机资源占用、容器健康状态和最近的异常。",
+  "Summarize pending approvals, active tickets and scheduled jobs.":
+    "汇总待审批事项、进行中的工单和定时任务。",
+  "Summarize recent changes and anything I should follow up on.":
+    "帮我梳理最近的变化，标出需要我跟进的事项。",
+  "Explain a command": "解释命令",
+  "Compare options": "对比方案",
+  "Explain what docker stats --no-stream shows.":
+    "解释一下 docker stats --no-stream 会显示哪些信息。",
+  "Compare a full backup and an incremental backup in a table.":
+    "用表格对比全量备份和增量备份。",
+  "Copy message": "复制消息",
+  "Copy snippet": "复制代码",
+  "Reuse message": "填入输入框",
+  "Restore failed message": "找回发送失败的消息",
+  "Generating…": "正在生成…",
+  "Stopping…": "正在停止…",
+  "Running tool": "正在调用",
+  "Waiting for approval": "等待审批",
+  "Stop generating": "停止生成",
+  "Reply stopped": "已停止生成",
+  "Jump to latest": "回到最新消息",
+  Send: "发送",
+  "Enter to send · Shift + Enter for a new line":
+    "Enter 发送 · Shift + Enter 换行",
+  "Chat history": "聊天记录",
+  "Search messages": "搜索聊天记录",
+  "Earlier messages": "加载更早的消息",
+  "No messages found.": "暂无匹配的消息",
+  "History changed. Refresh and try again.": "记录已更新，请刷新后再试。",
+  "Tab storage is blocked. Refreshing will require signing in again.":
+    "浏览器阻止了标签页存储，刷新后需重新登录。",
+  "Main conversation shared with the App": "与 App 共享主会话",
+  "Tests run independently, without tools or history.":
+    "试聊相互独立，不调用工具，不写入主会话。",
+  "Configure a provider to test a model.":
+    "请先在「服务商与模型」中配置可用模型。",
+  "Enter a test prompt": "输入问题，测试模型回复",
+  "Attach log": "附加日志",
+  "Choose a text log or configuration file up to 12 KB.":
+    "请选择 12 KB 以内的文本日志或配置文件。",
+  "Save text as UTF-8 before attaching it.": "请先将文件保存为 UTF-8 文本。",
+  "Sending shares this file with the model provider. Remove secrets first.":
+    "发送时会将文件内容交给模型服务商，请先移除密码、密钥等敏感信息。",
+  "Preview is limited to 24 KB.": "试聊问题和附件合计不能超过 24 KB。",
+  "Model unavailable": "模型不可用",
+  "Providers & models": "服务商与模型",
+  "Main session model": "主会话模型",
+  "Current model": "当前模型",
+  "Current model unavailable": "当前模型不可用",
+  "Model test failed. Check the endpoint, API key and model ID.":
+    "模型测试失败，请检查服务地址、API 密钥和模型 ID。",
+  "Model replied.": "模型已响应",
+  "Main session model saved.": "主会话模型已保存。",
+  "Test model": "测试模型",
+  "Set as main model": "设为主会话模型",
+  "Configure a provider below to make models available.":
+    "暂无可用模型。请先在下方配置服务商。",
+  Provider: "服务商",
+  "Select provider": "选择服务商",
+  "Not configured": "未配置",
+  "Add provider": "添加服务商",
+  "Sign in to this provider from the App.": "请在 App 中登录此服务商。",
+  "Skill content exceeds 1 MiB.": "技能内容不能超过 1 MiB。",
+  "Invalid MCP server name":
+    "请用字母或数字开头，仅含字母、数字、下划线或短横线，最多 64 个字符。",
+  "MCP URL must use HTTP or HTTPS without embedded credentials":
+    "请输入不含账号密码的 HTTP 或 HTTPS 地址。",
+  "Invalid time zone.": "请输入有效的时区，例如 Asia/Shanghai。",
+  "Invalid cron expression.": "请输入有效的五段 Cron 表达式，例如 0 3 * * *。",
+  "Required field": "此项必填",
+  "Provider ID already exists.": "该服务商 ID 已存在，请从列表中选择。",
+  "Switch the main model before removing it.":
+    "请先切换主会话模型，再移除此模型。",
+  "Provider saved.": "服务商已保存。",
+  "Provider ID": "服务商 ID",
+  "Invalid provider ID.":
+    "请以字母或数字开头，仅使用字母、数字、点、下划线或短横线，最多 128 个字符。",
+  "API format": "接口类型",
+  "API key": "API 密钥",
+  "Leave blank to keep the saved key": "留空保留原密钥",
+  "Model IDs, one per line": "模型 ID，每行一个",
+  "Save provider": "保存服务商",
+  "Only enter keys over HTTP on a trusted network.":
+    "当前使用 HTTP，请仅在可信网络中输入密钥。",
+  "Enter 1–500 unique model IDs.": "请输入 1 至 500 个不重复的模型 ID。",
+  "Enter an HTTP or HTTPS base URL without credentials or query parameters.":
+    "请填写 HTTP 或 HTTPS 服务地址，勿包含凭据、查询参数或锚点。",
+  "Enter a new API key when changing hosts.":
+    "更换服务主机、端口或协议时，请重新填写 API 密钥。",
+  ACP: "ACP 接入",
+  You: "我",
+  "Message Thebe Agent": "给 Thebe Agent 发消息",
+  "No reply received.": "未收到回复。",
+  "Client configuration": "客户端配置",
+  "Copy configuration": "复制配置",
+  "No ACP sessions yet.": "还没有 ACP 会话。",
+  "Workspace path": "工作区绝对路径",
+  "ACP sessions": "ACP 会话",
+  "Last active": "最近活动",
+  "Run thebe-acp through a local stdio client. The workspace must match the Agent configuration.":
+    "用本地客户端通过 stdio 启动 thebe-acp。工作区路径须与 Agent 配置一致。",
   "Loading…": "加载中…",
-  "Some Core data could not be loaded": "部分 Core 数据加载失败",
+  "Some data could not be loaded": "部分数据加载失败",
   "Sign out": "退出登录",
-  "Last updated": "最近更新",
-  "Not refreshed yet": "尚未刷新",
-  "Agent administration": "Agent 管理",
-  "Sign in with a full access Core token. The token stays in this page session.":
-    "使用 Core 完整访问令牌登录。令牌仅保存在当前页面会话中。",
-  "Core token": "Core 访问令牌",
   "Sign in": "登录",
-  "Core status and essential operations": "Core 状态与基础运维",
-  "Monitor and manage the services connected to this Core instance.":
-    "查看并管理此 Core 实例连接的服务。",
-  "Core version": "Core 版本",
+  "Thebe version": "Thebe 版本",
   Runtime: "运行时",
   "OAuth connector": "OAuth 连接器",
   Active: "运行中",
@@ -136,29 +304,20 @@ const chinese: Record<string, string> = {
   Enabled: "已启用",
   Disabled: "已停用",
   Paused: "已暂停",
-  "Core administration only": "仅用于 Core 管理",
-  "Manage runtime configuration, scheduled tasks, and extensions.":
-    "管理运行状态、定时任务和扩展服务。",
-  "Scheduled tasks": "定时任务",
+  "Server administration": "服务器管理",
+  "Enabled schedules": "已启用定时任务",
   "Enabled skills": "已启用技能",
   "Enabled MCP servers": "已启用 MCP 服务",
-  "Paired App devices": "已配对 App 设备",
+  "Paired push devices": "已配对推送设备",
   "Quick actions": "快捷入口",
-  "Review scheduled work, integrations, and device pairing.":
-    "快速查看任务、扩展连接和设备配对状态。",
   "View schedules": "查看定时任务",
   "Manage skills": "管理技能",
   "Check MCP services": "检查 MCP 服务",
   "Pair an App device": "配对 App 设备",
   "Deployment diagnostics": "部署诊断",
-  "Values are returned by Core’s redacted security endpoint.":
-    "以下信息由 Core 安全接口脱敏后提供。",
-  "Restart Core": "重启 Core",
-  "Restart Core now? Active requests will drain first.":
-    "现在重启 Core？系统会先处理完正在执行的请求。",
-  "Administration actions are authenticated by Core. Keep this page on a trusted network.":
-    "管理操作由 Core 鉴权，请仅在可信网络中使用此页面。",
-  "Manage recurring and one time jobs.": "管理周期任务和一次性任务。",
+  "Restart Thebe": "重启 Thebe",
+  "Restart Thebe now? Active requests will drain first.":
+    "现在重启 Thebe？系统会先处理完正在执行的请求。",
   "New schedule": "新建任务",
   Name: "名称",
   State: "状态",
@@ -221,14 +380,16 @@ const chinese: Record<string, string> = {
   "Available tools": "可用工具清单",
   "Tool names and permission metadata only. The public Web page does not execute tools.":
     "这里只显示工具名称和权限信息，不会执行工具。",
-  "No paired devices.": "尚无已配对设备。",
-  "Open this page over HTTPS and keep the App authenticated to Core while scanning. The App confirms the server fingerprint.":
-    "请通过 HTTPS 打开此页面，并确保 App 已登录 Core 后再扫码。App 会校验服务器指纹。",
-  "Create five minute pairing QR": "生成 5 分钟有效的配对二维码",
-  "Pairing invitations are unavailable on this Core.":
-    "此 Core 暂无法生成配对邀请。",
-  "Use the HTTPS Core address to create a pairing invitation.":
-    "请使用 Core 的 HTTPS 地址生成配对邀请。",
+  "Pair for push notifications": "通知配对",
+  "No devices paired for push notifications.": "暂无接收推送通知的设备。",
+  "Could not load push devices.": "无法读取推送设备，请刷新重试。",
+  "Sign in to Thebe in the App, then scan the code to verify the server fingerprint.":
+    "在 App 内登录 Thebe 后扫码，App 会校验服务器指纹。",
+  "Create five minute pairing QR": "生成推送二维码（5 分钟有效）",
+  "Push pairing requires a configured HTTPS relay on the server.":
+    "推送配对暂不可用。请检查服务器的 HTTPS 推送中继配置。手机仍可单独连接 Thebe Agent。",
+  "Open this page over HTTPS to create a push QR, or register in the App under Settings → Notifications.":
+    "请通过 HTTPS 打开此页面生成推送二维码，也可以在 App 的「设置 → 通知」中直接登记。",
   "Pairing QR ready": "配对二维码已生成",
   "App pairing QR code": "App 配对二维码",
   "Relay status": "推送中继状态",
@@ -237,8 +398,8 @@ const chinese: Record<string, string> = {
   "Registered with Relay": "已注册到中继服务",
   "Registration pending": "等待注册",
   "Test push": "发送测试推送",
-  "Test push queued by Core; device receipt is not confirmed.":
-    "Core 已提交测试推送，尚未确认设备是否收到。",
+  "Test push queued. Device receipt is unconfirmed.":
+    "已提交测试推送，尚未确认设备是否收到。",
   Revoke: "撤销",
   "Revoke this device pairing?": "确认撤销此设备配对？",
   "Device revocation requested": "已提交设备撤销请求",
@@ -246,8 +407,8 @@ const chinese: Record<string, string> = {
   "Issue a one time code for the configured HTTPS OAuth issuer.":
     "为已配置的 HTTPS OAuth 服务签发一次性配对码。",
   "Issue pairing code": "生成配对码",
-  "OAuth issuer is not configured for this Core instance.":
-    "此 Core 实例尚未配置 OAuth 服务地址。",
+  "OAuth issuer is not configured for this server.":
+    "此服务器尚未配置 OAuth 服务地址。",
   Connector: "连接器",
   Scopes: "授权范围",
   Expires: "过期时间",
@@ -277,15 +438,13 @@ const chinese: Record<string, string> = {
     "已添加 MCP 服务，请手动启用以建立连接。",
   "Server name": "服务名称",
   "Server URL": "服务地址",
+  "Enter a server name.": "请输入服务名称。",
+  "Enter a server URL.": "请输入服务地址。",
   Description: "描述",
   "Tools confirmed read only, one per line": "确认只读的工具名称（每行一项）",
   "Add server": "添加服务",
-  "Server credentials and environment managed entries are not shown here. Writes still follow Core permissions and approval policy.":
-    "此处不会展示服务凭据或环境变量管理的条目。变更仍受 Core 权限和审批策略约束。",
   servers: "个服务",
   tools: "个工具",
-  "Review server availability and the tools Core has discovered.":
-    "查看服务连接状态和 Core 发现的工具。",
   Configured: "已配置",
   Online: "在线",
   Unauthorized: "未授权",
@@ -297,20 +456,16 @@ const chinese: Record<string, string> = {
   "Tools unavailable": "工具列表不可用",
   "No matching tools": "没有匹配的工具",
   "Push capabilities could not be loaded.": "无法读取推送能力。",
-  "Test push is unavailable on this Core.": "此 Core 不支持测试推送。",
   Checked: "检查时间",
   "capabilities discovered": "项能力已发现",
   "No MCP servers configured.": "尚未配置 MCP 服务。",
   "Add an MCP server to run a connection check.":
     "添加 MCP 服务后即可执行连接检查。",
   "No tools discovered yet.": "尚未发现工具。",
-  "Review paired devices and test Core push delivery.":
-    "查看已配对设备并测试 Core 推送。",
+  "Review paired devices and test push delivery.": "查看已配对设备并测试推送。",
   active: "台有效设备",
   Revocation: "撤销状态",
-  "Core did not return a pairing invitation": "Core 未返回配对邀请",
-  "Review active OAuth grants and their permission scopes.":
-    "查看有效 OAuth 授权及其权限范围。",
+  "The server did not return a pairing invitation": "服务器未返回配对邀请",
   "One time pairing code": "一次性配对码",
   "Could not load skill content": "无法读取 技能内容",
   "Unable to open skill": "无法打开 Skill",
@@ -349,9 +504,7 @@ export function AdminLocaleProvider({ children }: { children: ReactNode }) {
     }
     document.documentElement.lang = language;
     document.title =
-      language === "zh-CN"
-        ? "Thebe Agent 管理台"
-        : "Thebe Agent administration";
+      language === "zh-CN" ? "Thebe 管理台" : "Thebe administration";
   }, [language]);
 
   const value = useMemo(

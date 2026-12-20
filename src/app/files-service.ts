@@ -1,5 +1,7 @@
 import { mkdir, readdir, readFile, realpath, rm, stat } from "node:fs/promises";
 import { extname, join, posix, resolve } from "node:path";
+import { folderSummary } from "../agent/inspections/files.ts";
+import { inspectionRead } from "./inspection-read.ts";
 import type { FilesProviderRegistry } from "../agent/capabilities/pipeline.ts";
 
 export type FileBackendInfo = {
@@ -31,7 +33,23 @@ export type FileReadResult = {
   content: string;
 };
 
+type RootCheck = {
+  label: string;
+  unavailable?: true;
+  totalBytes?: number;
+  availableBytes?: number;
+  files?: number;
+  folders?: number;
+  unknown?: number;
+  bytes?: number;
+  limited?: boolean;
+  largest?: { name: string; size: number }[];
+};
+
 export interface FilesService {
+  inspect(
+    scope: "files" | "space"
+  ): Promise<{ checks: RootCheck[]; issues: number }>;
   listBackends(): { backends: FileBackendInfo[]; issues: string[] };
   list(input: {
     backend?: string;
@@ -182,6 +200,40 @@ export function createFilesService(options: {
 
   return {
     listBackends,
+    async inspect(scope) {
+      const { providers, issues } = snapshot();
+      const checks = await Promise.all(
+        providers.flatMap((provider) => {
+          const roots = provider.inspectionRoots?.() ?? [
+            { name: "", path: "/", space: undefined },
+          ];
+          return roots.map(async (root): Promise<RootCheck> => {
+            const label = [provider.service, root.name]
+              .filter(Boolean)
+              .join(" · ")
+              .slice(0, 100);
+            try {
+              if (scope === "space")
+                return root.space
+                  ? { label, ...(await inspectionRead(root.space)) }
+                  : { label, unavailable: true };
+              const { entries, total } = await inspectionRead(() =>
+                provider.list({
+                  path: root.path,
+                  page: 1,
+                  perPage: 100,
+                  refresh: true,
+                })
+              );
+              return { label, ...folderSummary({ entries, total }) };
+            } catch {
+              return { label, unavailable: true };
+            }
+          });
+        })
+      );
+      return { checks, issues: issues?.length ?? 0 };
+    },
     async list(input) {
       const backend = input.backend?.trim() || "outputs";
       const cleanPath = normalizePosixSubpath(input.path);

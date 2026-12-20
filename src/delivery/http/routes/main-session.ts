@@ -3,7 +3,12 @@ import {
   quiescedWrite,
   type ThebeHttpContext,
 } from "../context.ts";
-import { acceptsListingCards, json, promptListings } from "../http-helpers.ts";
+import {
+  acceptsListingCards,
+  json,
+  promptListings,
+  readJson,
+} from "../http-helpers.ts";
 import { agentError, promptBodyError } from "../parsing/parsing.ts";
 import { readPromptBody } from "../parsing/parsing.ts";
 import { PRODUCT_HTTP_PATH, PRODUCT_HTTP_SEGMENT } from "../http-helpers.ts";
@@ -19,6 +24,24 @@ export async function handleMainSessionRoutes(
   const { request, agent } = context;
 
   try {
+    if (context.path === `${base}/model`) {
+      if (request.method === "GET")
+        return json({ model: (await agent.getMainSessionModel()) ?? null });
+      if (request.method !== "PUT") return methodNotAllowed();
+      const blocked = quiescedWrite(context);
+      if (blocked) return blocked;
+      const { providerId, modelId } = await readJson(request);
+      if (
+        typeof providerId !== "string" ||
+        !providerId.trim() ||
+        typeof modelId !== "string" ||
+        !modelId.trim()
+      )
+        return json({ error: "providerId and modelId required" }, 400);
+      const model = { providerId: providerId.trim(), modelId: modelId.trim() };
+      await agent.setMainSessionModel(model);
+      return json({ model });
+    }
     if (context.path === base) {
       if (request.method === "GET") {
         const session = await agent.getMainSession();
@@ -29,6 +52,37 @@ export async function handleMainSessionRoutes(
         });
       }
       return methodNotAllowed();
+    }
+    if (
+      context.path === `${base}/${PRODUCT_HTTP_SEGMENT.messages}` &&
+      request.method === "GET"
+    ) {
+      const session = await agent.getMainSession();
+      const transcript = session
+        ? await agent.loadMessages(agent.mainSessionId)
+        : [];
+      const query = context.url.searchParams.get("q")?.trim().toLowerCase();
+      const before = context.url.searchParams.get("before");
+      const visible = transcript.filter(
+        (m) =>
+          (m.role === "user" || m.role === "assistant") &&
+          m.text.trim() &&
+          (!query || m.text.toLowerCase().includes(query))
+      );
+      const end =
+        before === null
+          ? visible.length
+          : visible.findIndex((m) => m.id === before);
+      if (end < 0)
+        return json({ error: "History changed. Refresh and try again." }, 409);
+      const messages = visible
+        .slice(Math.max(0, end - 50), end)
+        .map(({ id, role, text }) => ({ id, role, text }));
+      return json(
+        { messages, ...(end > 50 ? { before: messages[0]?.id } : {}) },
+        200,
+        { "cache-control": "no-store" }
+      );
     }
     if (
       context.path === `${base}/${PRODUCT_HTTP_SEGMENT.messages}` &&

@@ -1,5 +1,16 @@
 import { healthWarnings } from "../shared/types.ts";
-import { Banner, Button, Card, Modal, Tag } from "@douyinfe/semi-ui-19";
+import {
+  Banner,
+  Button,
+  Card,
+  Modal,
+  Tag,
+  Typography,
+  Space,
+  Descriptions,
+  Collapse,
+  JsonViewer,
+} from "@douyinfe/semi-ui-19";
 import type { AdminAction, AdminApi, Json } from "../shared/types.ts";
 import { useAdminLocale } from "../shared/locale.tsx";
 
@@ -40,7 +51,7 @@ export function Overview({
     Modal.confirm({
       title,
       content: t(
-        paused ? "Resume Core writes?" : "Pause Core writes before maintenance?"
+        paused ? "Resume writes?" : "Pause writes before maintenance?"
       ),
       okText: title,
       cancelText: t("Cancel"),
@@ -58,9 +69,9 @@ export function Overview({
   };
   const restart = () => {
     Modal.confirm({
-      title: t("Restart Core"),
-      content: t("Restart Core now? Active requests will drain first."),
-      okText: t("Restart Core"),
+      title: t("Restart Thebe"),
+      content: t("Restart Thebe now? Active requests will drain first."),
+      okText: t("Restart Thebe"),
       cancelText: t("Cancel"),
       okType: "danger",
       onOk: () =>
@@ -69,68 +80,40 @@ export function Overview({
   };
 
   const metrics = [
-    {
-      label: t("Scheduled tasks"),
-      value: counts.schedules,
-      note: t("Enabled"),
-    },
-    { label: t("Enabled skills"), value: counts.skills, note: t("Enabled") },
-    {
-      label: t("Enabled MCP servers"),
-      value: counts.servers,
-      note: t("Enabled"),
-    },
-    {
-      label: t("Paired App devices"),
-      value: counts.devices,
-      note: t("Active"),
-    },
+    { label: t("Enabled schedules"), value: counts.schedules },
+    { label: t("Enabled skills"), value: counts.skills },
+    { label: t("Enabled MCP servers"), value: counts.servers },
+    { label: t("Paired push devices"), value: counts.devices },
   ];
   const shortcuts = [
-    { title: t("View schedules"), section: "Schedules" as const, icon: "01" },
-    { title: t("Manage skills"), section: "Skills" as const, icon: "02" },
-    { title: t("Check MCP services"), section: "MCP" as const, icon: "03" },
+    { title: t("View schedules"), section: "Schedules" as const },
+    { title: t("Manage skills"), section: "Skills" as const },
+    { title: t("Check MCP services"), section: "MCP" as const },
     {
       title: t("Pair an App device"),
       section: "App push" as const,
-      icon: "04",
     },
   ];
 
   return (
     <>
       <div className="metric-grid">
-        {metrics.map((metric, index) => (
-          <Card
-            key={metric.label}
-            className={`metric-card metric-accent-${index}`}
-          >
-            <span className="metric-label">{metric.label}</span>
-            <strong className="metric-value">{metric.value ?? "—"}</strong>
-            <span className="metric-note">
-              <span
-                aria-hidden="true"
-                className={
-                  metric.value === undefined
-                    ? "metric-dot unavailable"
-                    : "metric-dot"
-                }
-              />
-              {metric.value === undefined ? t("Unavailable") : metric.note}
-            </span>
+        {metrics.map(({ label, value }) => (
+          <Card key={label}>
+            <Typography.Text type="secondary">{label}</Typography.Text>
+            <Typography.Title heading={3}>
+              {value ?? t("Unavailable")}
+            </Typography.Title>
           </Card>
         ))}
       </div>
 
       <div className="overview-grid">
-        <Card className="overview-runtime" title={t("Runtime")}>
-          <div className="runtime-status-row">
-            <div>
-              <span className="runtime-version-label">{t("Core version")}</span>
-              <strong className="runtime-version">
-                {String(version?.version ?? "—")}
-              </strong>
-            </div>
+        <Card title={t("Runtime")}>
+          <Space wrap>
+            <Typography.Text strong>
+              {t("Thebe version")} {String(version?.version ?? "—")}
+            </Typography.Text>
             <Tag
               color={
                 !version
@@ -140,16 +123,6 @@ export function Overview({
                     : "green"
               }
             >
-              <span
-                aria-hidden="true"
-                className={
-                  !version
-                    ? "status-dot unavailable"
-                    : restarting || version.quiesced
-                      ? "status-dot paused"
-                      : "status-dot"
-                }
-              />
               {!version
                 ? t("Unavailable")
                 : restarting
@@ -158,22 +131,24 @@ export function Overview({
                     ? t("Quiesced")
                     : t("Active")}
             </Tag>
-          </div>
-          <dl className="runtime-details">
-            <div>
-              <dt>{t("Runtime")}</dt>
-              <dd>{String(version?.runtimeId ?? t("Unavailable"))}</dd>
-            </div>
-            <div>
-              <dt>{t("OAuth connector")}</dt>
-              <dd>
-                <Tag color={oauthEnabled ? "green" : "grey"}>
-                  {oauthEnabled ? t("Enabled") : t("Unavailable")}
-                </Tag>
-              </dd>
-            </div>
-          </dl>
-          <div className="runtime-actions">
+          </Space>
+          <Descriptions
+            data={[
+              {
+                key: t("Runtime"),
+                value: String(version?.runtimeId ?? t("Unavailable")),
+              },
+              {
+                key: t("OAuth connector"),
+                value: (
+                  <Tag color={oauthEnabled ? "green" : "grey"}>
+                    {oauthEnabled ? t("Enabled") : t("Unavailable")}
+                  </Tag>
+                ),
+              },
+            ]}
+          />
+          <Space wrap>
             <Button
               theme="light"
               disabled={busy || restarting}
@@ -187,52 +162,54 @@ export function Overview({
               disabled={busy || restarting}
               onClick={restart}
             >
-              {t("Restart Core")}
+              {t("Restart Thebe")}
             </Button>
-          </div>
+          </Space>
         </Card>
-
-        <Card className="quick-card" title={t("Quick actions")}>
-          <p className="card-description">
-            {t("Review scheduled work, integrations, and device pairing.")}
-          </p>
+        <Card title={t("Quick actions")}>
           <div className="quick-links">
             {shortcuts.map((shortcut) => (
-              <button
-                type="button"
-                className="quick-link"
+              <Button
+                theme="light"
                 key={shortcut.section}
                 onClick={() => onNavigate(shortcut.section)}
               >
-                <span className="quick-index">{shortcut.icon}</span>
-                <span>{shortcut.title}</span>
-                <span className="quick-arrow">↗</span>
-              </button>
+                {shortcut.title}
+              </Button>
             ))}
           </div>
         </Card>
       </div>
 
-      <Card className="diagnostic-card" title={t("Deployment diagnostics")}>
-        <p className="card-description">
-          {t("Values are returned by Core’s redacted security endpoint.")}
-        </p>
-        {warnings.length > 0 && (
-          <Banner
-            type="warning"
-            description={
-              <ul>
-                {warnings.map((warning, i) => (
-                  <li key={i}>{warning}</li>
-                ))}
-              </ul>
-            }
-          />
-        )}
-        <pre>
-          {security ? JSON.stringify(security, null, 2) : t("Unavailable")}
-        </pre>
-      </Card>
+      {warnings.length > 0 && (
+        <Banner
+          type="warning"
+          description={
+            <ul>
+              {warnings.map((warning, i) => (
+                <li key={i}>{warning}</li>
+              ))}
+            </ul>
+          }
+        />
+      )}
+      <Collapse>
+        <Collapse.Panel
+          header={t("Deployment diagnostics")}
+          itemKey="diagnostics"
+        >
+          {security ? (
+            <JsonViewer
+              value={JSON.stringify(security, null, 2)}
+              width="100%"
+              height={320}
+              options={{ readOnly: true }}
+            />
+          ) : (
+            t("Unavailable")
+          )}
+        </Collapse.Panel>
+      </Collapse>
     </>
   );
 }

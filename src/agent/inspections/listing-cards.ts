@@ -4,6 +4,7 @@ import type { DownloadItem, FileEntry } from "../capabilities/pipeline.ts";
 import { evidenceText, inspectionCoverage, type Inspection } from "./page.ts";
 import { redactStructured } from "../security/redaction.ts";
 import { httpError } from "../types.ts";
+import { downloadDisplayName } from "../pipeline/download-references.ts";
 import type { NormalizedEvent } from "../runtime/interface.ts";
 
 const PAGE_SIZE = 10;
@@ -61,6 +62,8 @@ function project({ toolName, inspection }: Source): Row[] {
       )
         row[key] = value;
     }
+    if (toolName === "download_list" && "engine" in item)
+      row.name = evidenceText(downloadDisplayName(item));
     return redactStructured(row) as Row;
   });
 }

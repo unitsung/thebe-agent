@@ -208,6 +208,7 @@ export type {
   ThinkingLevel,
 } from "./runtime/interface.ts";
 export type { PermissionMode } from "./runtime/interface.ts";
+export type { TokenUsageReport, TokenTotals } from "./usage/types.ts";
 export type {
   BackgroundBudgetNotice,
   BackgroundBudgetSuggestion,

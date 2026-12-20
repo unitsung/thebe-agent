@@ -1,0 +1,87 @@
+.usage-chart {
+  display: flex;
+  margin: 20px 0 15px;
+  background: repeating-linear-gradient(
+      to top,
+      var(--semi-color-border) 0 1px,
+      transparent 1px 40px
+    )
+    0 0/100% 161px no-repeat;
+}
+.usage-column {
+  flex: 1;
+  position: relative;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.usage-column .usage-target {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  padding: 0;
+}
+.usage-stack {
+  display: flex;
+  flex-direction: column-reverse;
+  width: min(66%, 42px);
+  height: 160px;
+  padding-bottom: 1px;
+  opacity: 0.68;
+}
+.usage-stack span {
+  display: block;
+}
+.usage-target[aria-pressed="true"] ~ .usage-stack {
+  opacity: 1;
+}
+.usage-date {
+  margin-top: 9px;
+}
+.usage-input {
+  background: var(--semi-color-primary);
+}
+.usage-output {
+  background: var(--semi-color-tertiary);
+}
+.usage-cacheRead {
+  background: var(--semi-color-success);
+}
+.usage-cacheWrite {
+  background: var(--semi-color-warning);
+}
+.usage-breakdown {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 22px;
+  margin-top: 15px;
+}
+.usage-breakdown i {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 6px;
+}
+.usage-breakdown strong {
+  margin-left: 4px;
+}
+@media (max-width: 620px) {
+  .usage-chart {
+    margin-inline: 4px;
+  }
+  .usage-date {
+    font-size: 10px;
+  }
+  .usage-breakdown {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .usage-breakdown strong {
+    display: block;
+    margin: 4px 0 0 15px;
+  }
+}

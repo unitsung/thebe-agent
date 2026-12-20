@@ -121,6 +121,34 @@ describe("Homelab HTTP routes", () => {
     expect(cBody.containers[0]?.name).toBe("jellyfin");
     expect(cBody.capabilities.canStartStop).toBe(true);
 
+    const inspect = vi.spyOn(provider, "listContainers");
+    const requestInspection = () =>
+      app.handler.handle(
+        new Request(
+          "http://127.0.0.1:8787/v1/homelab/containers?view=inspection"
+        )
+      );
+    expect(await (await requestInspection()).json()).toEqual({
+      ok: true,
+      inspection: true,
+      containers: [{ name: "jellyfin", state: "running" }],
+    });
+    expect(inspect).toHaveBeenCalledWith({ inspection: true });
+    const compact = await app.handler.handle(
+      new Request(
+        "http://127.0.0.1:8787/v1/homelab/containers?view=inspection&format=summary"
+      )
+    );
+    const summary = await compact.json();
+    expect(summary).toMatchObject({
+      inspection: true,
+      summary: { total: 1, unknown: 1, stopped: 0, unhealthy: 0 },
+    });
+    expect(summary).not.toHaveProperty("containers");
+    expect(JSON.stringify(summary)).not.toContain("jellyfin");
+    inspect.mockRejectedValueOnce(new Error("partial list"));
+    expect((await requestInspection()).ok).toBe(false);
+
     const statsRes = await app.handler.handle(
       new Request("http://127.0.0.1:8787/v1/homelab/containers/c1/stats")
     );

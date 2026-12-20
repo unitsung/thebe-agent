@@ -89,6 +89,142 @@ describe("Downloads & Resource Search HTTP routes", () => {
         downloads: [{ hash: "abc123", name: "Ubuntu ISO" }],
       });
 
+      const read = vi.spyOn(mockHub, "list");
+      const inspection = await handleDownloadsRoutes(
+        createThebeHttpContext(
+          new Request("http://127.0.0.1:8787/v1/downloads?view=inspection"),
+          { version: "test", agent: app.agent }
+        ),
+        ctxOpts
+      );
+      expect(read).toHaveBeenCalledWith(
+        expect.objectContaining({ inspection: true })
+      );
+      const compact = (provider: DownloadProvider) =>
+        handleDownloadsRoutes(
+          createThebeHttpContext(
+            new Request(
+              "http://127.0.0.1:8787/v1/downloads?view=inspection&format=summary"
+            ),
+            { version: "test", agent: app.agent }
+          ),
+          { ...ctxOpts, downloadProvider: provider }
+        );
+      const seed = (await mockHub.list({}))[0]!;
+      const summary = await (
+        await compact({
+          ...mockHub,
+          service: "qbittorrent+aria2",
+          list: async ({ onInspectionWindow }) => {
+            onInspectionWindow?.({
+              source: "aria2",
+              active: "all",
+              waiting: 100,
+              recentStopped: 100,
+              observed: { active: 0, waiting: 0, recentStopped: 0 },
+            });
+            return Array.from({ length: 125 }, (_, i) => ({
+              ...seed,
+              name: "job-" + i,
+              id: "id-" + i,
+              phase: i >= 120 ? ("error" as const) : ("downloading" as const),
+              badges: i === 119 ? ["no_progress" as const] : [],
+            }));
+          },
+        })
+      )?.json();
+      expect(summary).toMatchObject({
+        inspection: true,
+        windows: [
+          {
+            source: "aria2",
+            observed: { active: 0, waiting: 0, recentStopped: 0 },
+          },
+        ],
+        summaries: [
+          {
+            engine: "qbittorrent",
+            total: 125,
+            failed: 5,
+            downloading: 120,
+            noProgress: 1,
+            failedNames: ["job-120", "job-121", "job-122"],
+          },
+          { engine: "aria2", total: 0, failed: 0 },
+        ],
+        unreachable: [],
+      });
+      expect(summary).not.toHaveProperty("downloads");
+      expect(JSON.stringify(summary)).not.toContain(seed.hash);
+      const history = await (
+        await compact({
+          ...mockHub,
+          list: async () => [
+            { ...seed, id: "complete", phase: "completed", badges: [] },
+            {
+              ...seed,
+              id: "removed",
+              phase: "completed",
+              badges: ["cancelled"],
+            },
+            { ...seed, id: "waiting", phase: "queued", badges: [] },
+            {
+              ...seed,
+              id: "hidden",
+              name: "hidden",
+              phase: "error",
+              badges: [],
+            },
+          ],
+        })
+      )?.json();
+      expect(history).toMatchObject({
+        summaries: [
+          {
+            total: 4,
+            completed: 1,
+            cancelled: 1,
+            queued: 1,
+            failed: 1,
+            failedNames: [],
+          },
+        ],
+      });
+      const partial = await (
+        await compact({
+          ...mockHub,
+          service: "qbittorrent+aria2",
+          listWithProblems: async () => ({
+            downloads: [],
+            unreachable: ["aria2: private error"],
+          }),
+        })
+      )?.json();
+      expect(partial).toMatchObject({
+        unreachable: ["aria2"],
+        summaries: [{ engine: "qbittorrent", total: 0 }],
+      });
+      const failed = await compact({
+        ...mockHub,
+        list: async () => {
+          throw new Error("private endpoint");
+        },
+      });
+      expect(failed?.status).toBe(502);
+      expect(await failed?.json()).toEqual({
+        ok: false,
+        error: "Download inspection unavailable",
+      });
+      expect(await inspection?.json()).toEqual({
+        configured: true,
+        inspection: true,
+        engines: [],
+        unreachable: [],
+        downloads: [
+          { name: "Ubuntu ISO", engine: "qbittorrent", phase: "downloading" },
+        ],
+      });
+
       const addRes = await handleDownloadsRoutes(
         createThebeHttpContext(
           new Request("http://127.0.0.1:8787/v1/downloads", {

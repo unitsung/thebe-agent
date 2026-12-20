@@ -110,6 +110,7 @@ export type ThebeSession = AgentSessionMeta & {
 };
 
 export type CreateSessionInput = {
+  acpWorkspaceId?: string;
   title?: string;
   labels?: Record<string, string>;
   selectedContext?: AgentSessionMeta["selectedContext"];
@@ -334,6 +335,8 @@ export interface ThebeAgent {
   ): Promise<ThebePromptResult>;
   /** The one durable entry point; undefined until the person first speaks to it. */
   getMainSession(): Promise<MainSessionInfo | undefined>;
+  getMainSessionModel(): Promise<RuntimeModelRef | undefined>;
+  setMainSessionModel(model: RuntimeModelRef): Promise<void>;
   /** Start or resume the main Session and send it one person-facing turn. */
   askMainSession(
     input: string | PromptInput,
@@ -587,7 +590,7 @@ export interface ThebeAgent {
   }): Promise<RuntimeModel[]>;
   testModel(
     model: RuntimeModelRef,
-    query?: { timeoutMs?: number }
+    query?: { timeoutMs?: number; previewText?: string }
   ): Promise<{
     providerId: string;
     modelId: string;
@@ -747,6 +750,9 @@ export interface ThebeAgent {
   getAudit(id: string): Promise<AuditRecord | undefined>;
   getContext(thebeSessionId: string): Promise<ThebeSessionContext>;
   getContextUsage(thebeSessionId: string): Promise<ThebeSessionContext>;
+  getTokenUsage(
+    days?: number
+  ): Promise<import("./usage/types.ts").TokenUsageReport>;
   /** Today's autonomous token usage, durable budget and the 15-day budget suggestion. */
   getBackgroundBudgetSummary(): Promise<BackgroundBudgetSummary>;
   /** Record autonomous usage against today's budget. Returns false if already recorded with this id. */

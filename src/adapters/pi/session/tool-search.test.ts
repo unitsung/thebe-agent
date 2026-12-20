@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { rankTools, type SearchableTool } from "./tool-search.ts";
+import {
+  createRelevantToolSearchExtension,
+  rankTools,
+  type SearchableTool,
+} from "./tool-search.ts";
 
 const tools: SearchableTool[] = [
   {
@@ -47,4 +51,25 @@ describe("relevant tool search", () => {
   it("keeps a single-term query working", () => {
     expect(names("photos")).toEqual(["immich_search"]);
   });
+});
+
+it("appends method context for a matching user turn only", () => {
+  const install = createRelevantToolSearchExtension(
+    () => [],
+    (text) => (text === "disk" ? "capacity" : "")
+  );
+  let before!: Parameters<Parameters<typeof install>[0]["on"]>[1];
+  install({
+    getActiveTools: () => [],
+    getAllTools: () => [],
+    setActiveTools: () => {},
+    registerTool: () => undefined,
+    on: (_, handler) => {
+      before = handler;
+    },
+  });
+  const event = { prompt: "disk", systemPrompt: "base" };
+  expect(before(event)).toEqual({ systemPrompt: "base\n\ncapacity" });
+  expect(before({ ...event, prompt: "other" })).toBeUndefined();
+  expect(before({ ...event, messageType: "custom" })).toBeUndefined();
 });

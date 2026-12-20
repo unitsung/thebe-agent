@@ -18,6 +18,13 @@ function translated(keys: string[]) {
     createElement(AdminLocaleProvider, { children: createElement(Labels) })
   );
 }
+it("explains both sign-in methods and recovery after an invalid password", () => {
+  expect(
+    translated(["Account", "Access key", "Invalid username or password"])
+  ).toBe(
+    "账号登录|访问密钥|账号或密码错误。忘记密码可用所有者密钥登录后重设。"
+  );
+});
 it("translates permissions, scope, revocation and search labels", () => {
   expect(
     translated([
@@ -42,14 +49,14 @@ it("follows browser language until the operator chooses a language", () => {
     localStorage: { getItem: () => null },
     navigator: { language: "en-GB" },
   });
-  expect(translated(["Refresh"])).toBe("Refresh");
+  expect(translated(["Refresh data"])).toBe("Refresh data");
 });
 it("honors stored language over browser preferences", () => {
   vi.stubGlobal("window", {
     localStorage: { getItem: () => "zh-CN" },
     navigator: { language: "en-US" },
   });
-  expect(translated(["Refresh"])).toBe("刷新状态");
+  expect(translated(["Refresh data"])).toBe("刷新数据");
 });
 it("renders when the browser denies localStorage", () => {
   vi.stubGlobal("window", {
