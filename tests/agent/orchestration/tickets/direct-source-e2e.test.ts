@@ -272,6 +272,7 @@ describe("explicit Source event to direct Ticket to idempotent writeback", () =>
           feishu.post(
             feishuMessage("om_explicit_1", "@Thebe check the backup.", "00")
           );
+        await vi.advanceTimersByTimeAsync(1_000);
         await vi.waitFor(async () =>
           expect(await app.agent.listTriggers()).toHaveLength(1)
         );
@@ -302,6 +303,7 @@ describe("explicit Source event to direct Ticket to idempotent writeback", () =>
             },
           });
         else feishu.post(feishuMessage("om_followup", followUp, "01"));
+        await vi.advanceTimersByTimeAsync(1_000);
         await vi.waitFor(async () => {
           expect((await app.agent.getTicket(ticket.id))?.inputs).toHaveLength(
             1
