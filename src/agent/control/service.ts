@@ -877,6 +877,7 @@ export function createControlApi(
         await session.abort().catch(() => {});
         throw error;
       } finally {
+        await ctx.tokenUsage.record(session);
         session.dispose();
       }
     },

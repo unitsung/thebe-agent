@@ -748,6 +748,9 @@ export interface ThebeAgent {
   getAudit(id: string): Promise<AuditRecord | undefined>;
   getContext(thebeSessionId: string): Promise<ThebeSessionContext>;
   getContextUsage(thebeSessionId: string): Promise<ThebeSessionContext>;
+  getTokenUsage(
+    days?: number
+  ): Promise<import("./usage/types.ts").TokenUsageReport>;
   /** Today's autonomous token usage, durable budget and the 15-day budget suggestion. */
   getBackgroundBudgetSummary(): Promise<BackgroundBudgetSummary>;
   /** Record autonomous usage against today's budget. Returns false if already recorded with this id. */

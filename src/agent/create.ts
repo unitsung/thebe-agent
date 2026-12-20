@@ -794,6 +794,7 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
     async setPolicy(input) {
       return withModes(await policyStore.set(input));
     },
+    getTokenUsage: async (days) => ctx.tokenUsage.report(days),
     getBackgroundBudgetSummary: () => backgroundBudget.summary(),
     recordBackgroundUsage: (input) => backgroundBudget.record(input),
     setDailyBackgroundTokenBudget: (dailyTokens, thresholds) => {

@@ -175,6 +175,23 @@ an empty-looking transcript as finished.
 fork. Pass a returned `entryId` as `messageId` to `POST /v1/session/{id}/fork`.
 The DSH runtime reports `501 feature_not_implemented` for fork points.
 
+## Model usage
+
+`GET /v1/usage/tokens?days=30` returns `generatedAt`, `totals`, ascending UTC
+`history` (including empty days) and `models` grouped by `providerId` and
+`modelId`. The window includes today and accepts 1–365 days. Each row reports
+`runs`, uncached `input`, `output`, `cacheRead`, `cacheWrite`, their token
+`total`, and the runtime's estimated USD `cost`. Unpriced runs contribute
+zero to the estimate. It is not a billing statement.
+
+Thebe Agent records positive runtime counter deltas at completion, including
+partial runs that reported usage. Chat, subagents, automated prompts, summaries
+and model tests contribute. Queued follow-ups share the running prompt.
+Processes sharing `THEBE_AGENT_STORE_DIR` share the last 365 days of aggregates
+in `usage/tokens.sqlite`. No transcript or session identifiers are stored there.
+Deleting a session leaves the aggregate intact. Older conversations are not
+backfilled. The separate `GET /v1/usage/summary` remains background-only.
+
 ## Web accounts and phone pairing
 
 For initial `admin` sign-in, `POST /v1/access/login` with `username` and `password`

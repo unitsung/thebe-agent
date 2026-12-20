@@ -298,6 +298,7 @@ it("loads redacted history in order and silently resumes without rerunning a too
   expect(JSON.stringify(loaded.updates)).not.toContain("hidden-value");
   expect(loaded.permissions).toEqual([]);
   expect(loaded.execute).not.toHaveBeenCalled();
+  expect((await loaded.agent.getTokenUsage()).totals.runs).toBe(1);
   loaded.fake.queueTurns([{ kind: "text", text: "continued" }]);
   await loaded.prompt(sessionId);
   loaded.server.close();
@@ -309,6 +310,11 @@ it("loads redacted history in order and silently resumes without rerunning a too
   expect(resumed.permissions).toEqual([]);
   resumed.fake.queueTurns([{ kind: "text", text: "last" }]);
   await resumed.prompt(sessionId);
+  const usage = await resumed.agent.getTokenUsage();
+  expect(usage.totals.runs).toBe(3);
+  expect(usage.totals).toMatchObject(
+    (await resumed.agent.getContextUsage(sessionId)).sessionStats!.tokens
+  );
   expect(
     resumed.fake.snapshot(runtimeSessionId).messages.map((m) => m.text)
   ).toEqual([

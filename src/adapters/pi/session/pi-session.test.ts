@@ -158,6 +158,32 @@ function mcpFixture(
 }
 
 describe("PiCodingAgentRuntime sessions", () => {
+  it("meters Pi runs by model without repeating the previous turn", async () => {
+    const { faux, runtime } = await piWithFaux();
+    const agent = createThebeAgent({ runtime, provider: emptyProvider() });
+    const { thebeSessionId } = await agent.createSession();
+    faux.setResponses([
+      fauxAssistantMessage("OK"),
+      fauxAssistantMessage("Done"),
+    ]);
+    await agent.prompt("one", { thebeSessionId });
+    await agent.prompt("two", { thebeSessionId });
+    const report = await agent.getTokenUsage(1);
+    const stats = (await agent.getContextUsage(thebeSessionId)).sessionStats!;
+    expect(stats.tokens.total).toBeGreaterThan(0);
+    expect(report.models).toMatchObject([
+      {
+        providerId: faux.getModel().provider,
+        modelId: faux.getModel().id,
+        runs: 2,
+        ...stats.tokens,
+      },
+    ]);
+    expect(report.totals.cost).toBeCloseTo(stats.cost);
+    await agent.deleteSession(thebeSessionId);
+    expect((await agent.getTokenUsage(1)).totals).toEqual(report.totals);
+  });
+
   it("limits hinted and searched schemas to one prompt without bypassing a write denial", async () => {
     const { faux, runtime } = await piWithFaux();
     const request = vi.fn(async () => "deny" as const);

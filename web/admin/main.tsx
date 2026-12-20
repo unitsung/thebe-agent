@@ -19,6 +19,7 @@ import {
   IconServerStroked,
   IconLink,
   IconHistogram,
+  IconCalendar,
   IconHome,
   IconHistory,
   IconShield,
@@ -35,6 +36,7 @@ import { Mcp } from "./pages/Mcp.tsx";
 import { Operations } from "./pages/Operations.tsx";
 import { Audit } from "./pages/Audit.tsx";
 import { Overview } from "./pages/Overview.tsx";
+import { Usage } from "./pages/Usage.tsx";
 import { Push } from "./pages/Push.tsx";
 import { Schedules } from "./pages/Schedules.tsx";
 import { Skills } from "./pages/Skills.tsx";
@@ -44,6 +46,7 @@ import type { AdminApi } from "./shared/types.ts";
 
 type AdminSection =
   | "Overview"
+  | "Usage"
   | "Schedules"
   | "Skills"
   | "MCP"
@@ -53,6 +56,7 @@ type AdminSection =
   | "Connectors";
 const sectionKeys: AdminSection[] = [
   "Overview",
+  "Usage",
   "Schedules",
   "Skills",
   "MCP",
@@ -281,9 +285,10 @@ function App() {
   );
   const navItems = [
     { itemKey: "Overview", text: t("Overview"), icon: <IconHome /> },
+    { itemKey: "Usage", text: t("Usage"), icon: <IconHistogram /> },
     { itemKey: "Operations", text: t("Operations"), icon: <IconShield /> },
     { itemKey: "Audit", text: t("Audit"), icon: <IconHistory /> },
-    { itemKey: "Schedules", text: t("Schedules"), icon: <IconHistogram /> },
+    { itemKey: "Schedules", text: t("Schedules"), icon: <IconCalendar /> },
     { itemKey: "Skills", text: t("Skills"), icon: <IconLive /> },
     { itemKey: "MCP", text: t("MCP"), icon: <IconSetting /> },
     { itemKey: "App push", text: t("App push"), icon: <IconBell /> },
@@ -571,9 +576,11 @@ function App() {
               <p className="page-description">
                 {section === "Overview"
                   ? t("Monitor and manage connected services.")
-                  : t(
-                      "Manage runtime configuration, scheduled tasks, and extensions."
-                    )}
+                  : section === "Usage"
+                    ? t("Chat and background work, grouped by UTC day.")
+                    : t(
+                        "Manage runtime configuration, scheduled tasks, and extensions."
+                      )}
               </p>
             </div>
           </div>
@@ -646,6 +653,9 @@ function App() {
               action={action}
               quiesced={status?.version.quiesced === true}
             />
+          )}
+          {section === "Usage" && (
+            <Usage apiCall={apiCall} updatedAt={lastUpdated} />
           )}
           {section === "Audit" && (
             <Audit key={lastUpdated?.getTime()} apiCall={apiCall} />

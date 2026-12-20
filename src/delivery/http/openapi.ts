@@ -1192,6 +1192,22 @@ const operations: Operation[] = [
   },
   {
     method: "get",
+    path: PRODUCT_HTTP_PATH.tokenUsage,
+    summary:
+      "Read recorded model usage by UTC day and provider/model, including chat and background work",
+    tag: "metrics",
+    parameters: [
+      queryParameter("days", {
+        type: "integer",
+        minimum: 1,
+        maximum: 365,
+        default: 30,
+      }),
+    ],
+    responseSchema: "TokenUsageReport",
+  },
+  {
+    method: "get",
     path: PRODUCT_HTTP_PATH.usageSummary,
     summary: "Read today's autonomous token usage and durable daily budget",
     tag: "metrics",
@@ -3711,6 +3727,74 @@ export function createOpenApiDocument(version: string): OpenApiDocument {
           required: ["action"],
           properties: {
             action: { type: "string", enum: ["accept", "ignore"] },
+          },
+        },
+        TokenTotals: {
+          type: "object",
+          required: [
+            "input",
+            "output",
+            "cacheRead",
+            "cacheWrite",
+            "total",
+            "runs",
+            "cost",
+          ],
+          properties: {
+            input: { type: "integer", description: "Uncached input tokens." },
+            output: { type: "integer" },
+            cacheRead: { type: "integer" },
+            cacheWrite: { type: "integer" },
+            total: {
+              type: "integer",
+              description: "Input, output, cache reads and cache writes.",
+            },
+            runs: {
+              type: "integer",
+              description: "Runs reporting a positive token delta.",
+            },
+            cost: {
+              type: "number",
+              description:
+                "Estimated USD reported by runtimes. Unpriced runs contribute zero.",
+            },
+          },
+        },
+        TokenUsageReport: {
+          type: "object",
+          required: ["generatedAt", "totals", "history", "models"],
+          properties: {
+            generatedAt: { type: "string", format: "date-time" },
+            totals: { $ref: "#/components/schemas/TokenTotals" },
+            history: {
+              type: "array",
+              items: {
+                allOf: [
+                  { $ref: "#/components/schemas/TokenTotals" },
+                  {
+                    type: "object",
+                    required: ["day"],
+                    properties: { day: { type: "string", format: "date" } },
+                  },
+                ],
+              },
+            },
+            models: {
+              type: "array",
+              items: {
+                allOf: [
+                  { $ref: "#/components/schemas/TokenTotals" },
+                  {
+                    type: "object",
+                    required: ["providerId", "modelId"],
+                    properties: {
+                      providerId: { type: "string" },
+                      modelId: { type: "string" },
+                    },
+                  },
+                ],
+              },
+            },
           },
         },
         BackgroundUsageTokens: {

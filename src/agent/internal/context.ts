@@ -10,6 +10,7 @@ import {
 import { createHomelabTools } from "../tools/homelab-tools.ts";
 import type { TicketMandate } from "../tickets/types.ts";
 import { join, resolve } from "node:path";
+import { createTokenUsage } from "../usage/tokens.ts";
 import { realpath } from "node:fs/promises";
 import {
   createAuditLog,
@@ -184,6 +185,7 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
       inputOptions.enabledResources ?? storedSettings.enabledResources,
   };
   const now = options.now ?? (() => new Date());
+  const tokenUsage = createTokenUsage(options.agentStoreDir, now);
   const callerId = options.callerId ?? "default";
   const workspacePath = (() => {
     const configured =
@@ -668,6 +670,7 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
   });
 
   const autoSummary = createAutoSummary({
+    tokenUsage,
     runtime: options.runtime,
     model: options.model,
     audit,
@@ -1385,6 +1388,8 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
           sid
         );
       }
+      // Queued follow-ups share this run. Never charge a restored transcript as new work.
+      const before = await tokenUsage.baseline(opened.session);
       const guard = createStreamGuard({
         ttfbMs: options.ttfbMs,
         idleMs: options.idleMs,
@@ -1471,6 +1476,7 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
         guard.dispose();
         policy.endRun(sid);
         eventLog.sessionLog(sid).listeners.delete(captureRunEvent);
+        if (before) await tokenUsage.record(opened.session, before);
       }
     } finally {
       if (markedNonInteractiveId) {
@@ -1510,6 +1516,7 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
 
   return {
     options,
+    tokenUsage,
     writePlans: writePlans.review,
     now,
     callerId,

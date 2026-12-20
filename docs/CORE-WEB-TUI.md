@@ -36,6 +36,10 @@ page session. The page exposes these sections:
 - **Overview** shows Core version, runtime and system status, redacted security
   diagnostics, source and push warnings, maintenance controls and graceful restart.
   Confirm maintenance to pause writes before a backup, then end maintenance to resume.
+- **Usage** shows recorded tokens, metered runs, cache hit rate and estimated USD
+  cost for today or the last 7 or 30 UTC days. Select a day in the chart to inspect
+  uncached input, output, cache reads and writes. The model table covers the whole
+  selected period. Refresh to include newly finished runs.
 - **Operations** edits the daily background token limit (zero pauses automatic work),
   alert ratios in (0, 1], Eval mode and rules, agent defaults, permissions and runtime.
   Bypassing permissions requires confirmation. An environment override takes precedence
@@ -58,6 +62,14 @@ The Lite Admin does not provide chat, session history, media, downloads, or
 general service-operation screens. Use the TUI, HTTP API, MCP, or a separate
 client for those workflows. The TUI command registry is documented in
 [`../src/delivery/tui/commands/registry.ts`](../src/delivery/tui/commands/registry.ts).
+
+In the terminal, `/usage` shows the same cross-session totals alongside the
+current session details. The history starts when metering is installed. A run
+counts once if the runtime reports new tokens, even if it includes multiple
+model calls. The total includes cache reads and writes. Cache hit rate divides
+cache reads by all input tokens, including cache writes. Missing prices do not
+contribute to the estimate. The separate background budget still excludes chat
+and cache reads. See the [usage API](CORE-PRODUCT-HTTP.md#model-usage).
 
 For startup and deployment, follow [DEPLOYMENT.md](DEPLOYMENT.md). `npm start`
 builds the server and Lite Admin assets before launching Core, so the Web page

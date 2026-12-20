@@ -121,11 +121,26 @@ export async function handleUsageCommand(
 
   const sessionFile = ctxStats?.sessionFile ?? "In-memory";
   const costAmount = ctxStats?.cost ?? estimatedCost?.amount ?? 0;
+  const report = await agent.getTokenUsage(30).catch(() => undefined);
+  const aggregate = report
+    ? ([
+        ["Today", report.history.slice(-1)],
+        ["7 days", report.history.slice(-7)],
+        ["30 days", report.history],
+      ] as const)
+    : undefined;
 
   const lines = [
     chalk.cyan(
       "─── Token & Usage Details ──────────────────────────────────────"
     ),
+    chalk.bold("All sessions (UTC, including background work):"),
+    ...(aggregate?.map(([label, rows]) => {
+      const count = rows.reduce((sum, row) => sum + row.total, 0);
+      const cost = rows.reduce((sum, row) => sum + row.cost, 0);
+      return `  ${label.padEnd(8)} ${count.toLocaleString()} tokens${cost > 0 ? ` · ~$${cost.toFixed(4)}` : ""}`;
+    }) ?? ["  Usage history unavailable"]),
+    "",
     chalk.bold("Session Info:"),
     sessionName ? `  Name:            ${sessionName}` : undefined,
     `  File:            ${sessionFile}`,
