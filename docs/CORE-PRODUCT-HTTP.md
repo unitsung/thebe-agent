@@ -206,7 +206,10 @@ single-use code for a full-access phone token. The owner key can set or reset
 the Web account at `/account`. The owner or an active Web session can GET
 `/v1/access` for phone names and creation times, POST to `/invite` or `/cancel`,
 and POST a phone name to `/revoke`. POST `/logout` ends the current Web session.
-Use the returned token as `X-Thebe-Token`. Codes and sessions do not survive restart.
+Use the returned token as `X-Thebe-Token`. Pairing codes expire on restart.
+Web sessions survive restart up to their original eight-hour deadline. The
+account stores at most 12 token digests with absolute expiries. An account reset
+replaces this list, and a rotated owner key invalidates the account.
 Neither phone credentials nor scoped MCP keys can enroll additional devices.
 
 See the [Lite Admin and TUI guide](CORE-WEB-TUI.md) for Web sections and terminal entry points.

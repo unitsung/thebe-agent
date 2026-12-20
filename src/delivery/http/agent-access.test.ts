@@ -137,7 +137,7 @@ describe("Agent owner access", () => {
     }
   });
 
-  it("persists a password verifier, limits login and closes a session on logout, timeout and restart", async () => {
+  it("restores Web sessions after restart without retaining bearer keys or extending their lifetime", async () => {
     const { dir, owner, call, advance, restart } = fixture();
     expect((await call("account", "", credentials)).status).toBe(401);
     expect(
@@ -161,16 +161,33 @@ describe("Agent owner access", () => {
       return ((await res.json()) as { token: string }).token;
     };
     const session = await login();
+    expect(readFileSync(join(dir, "web-account.json"), "utf8")).not.toContain(
+      session
+    );
+    const { code } = (await (await call("invite", session, {})).json()) as {
+      code: string;
+    };
+    restart();
+    expect((await call("redeem", "", { code })).status).toBe(410);
     expect((await call("health", session)).status).toBe(200);
     expect((await call("account", session, credentials)).status).toBe(403);
     expect((await call("logout", session, {})).status).toBe(200);
+    restart();
     expect((await call("health", session)).status).toBe(401);
     const another = await login();
-    advance(8 * 3600000);
+    advance(8 * 3600000 - 1);
+    restart();
+    expect((await call("health", another)).status).toBe(200);
+    advance(1);
     expect((await call("health", another)).status).toBe(401);
     const last = await login();
+    expect((await call("account", owner, credentials)).status).toBe(200);
     restart();
     expect((await call("health", last)).status).toBe(401);
+    const beforeRotation = await login();
+    writeFileSync(tokenFilePath(dir), "new-owner");
+    restart();
+    expect((await call("health", beforeRotation)).status).toBe(401);
   }, 15000);
 
   it("issues one revocable device key across simultaneous scans and rejects device enrollment by that key", async () => {

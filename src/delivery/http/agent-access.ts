@@ -28,6 +28,7 @@ type Account = {
   hash: string;
   owner: string;
   initial?: boolean;
+  sessions?: { id: string; expires: number }[];
 };
 const digest = (text: string) =>
   createHash("sha256").update(text).digest("hex");
@@ -98,7 +99,6 @@ export function createAgentAccess({
   now = Date.now,
 }: AccessOptions) {
   const accountFile = verifierFile(dir);
-  const sessions = new Map<string, { expires: number; owner: string }>();
   let pending:
     | { hash: string; expires: number; owner: string; issuer: string }
     | undefined;
@@ -113,17 +113,25 @@ export function createAgentAccess({
     if (value && value.owner === currentOwner()) return value;
   }
   function prune() {
+    if (pending && now() >= pending.expires) pending = undefined;
+  }
+  function activeSessions(stored = account()) {
+    if (!stored || stored.initial || !Array.isArray(stored.sessions)) return [];
     const time = now();
-    for (const [id, entry] of sessions)
-      if (time >= entry.expires) sessions.delete(id);
-    if (pending && time >= pending.expires) pending = undefined;
+    return stored.sessions.filter(
+      (s) => s && Number.isSafeInteger(s.expires) && time < s.expires
+    );
+  }
+  function saveSessions(stored: Account, sessions: Account["sessions"]) {
+    // Replacing the account also invalidates every session in the same atomic write.
+    writeFileAtomicSync(accountFile, JSON.stringify({ ...stored, sessions }), {
+      mode: 0o600,
+    });
   }
   function verify(token: string): TokenCaller | undefined {
-    if (!token.startsWith("web_")) return;
-    prune();
+    if (!/^web_[a-f0-9]{64}$/.test(token)) return;
     const id = digest(token);
-    const session = sessions.get(id);
-    if (!session || session.owner !== currentOwner()) return;
+    if (!activeSessions().some((session) => session.id === id)) return;
     return { name: "web:" + id.slice(0, 12), fingerprint: id };
   }
   async function handle(
@@ -178,7 +186,12 @@ export function createAgentAccess({
     if (!publicRoute && !(isOwner && issuer === ownerId) && !verify(credential))
       return fail(401, "Sign in again");
     if (action === "/logout") {
-      sessions.delete(issuer);
+      const stored = account();
+      if (!isOwner && stored)
+        saveSessions(
+          stored,
+          activeSessions(stored).filter((s) => s.id !== issuer)
+        );
       if (pending?.issuer === issuer) pending = undefined;
       return reply({ ok: true });
     }
@@ -236,7 +249,6 @@ export function createAgentAccess({
           writeFileAtomicSync(accountFile, JSON.stringify(updated), {
             mode: 0o600,
           });
-          sessions.clear();
           attempts = [];
           pending = undefined;
           if (replaceInitial) rmSync(initialFile(dir), { force: true });
@@ -244,11 +256,13 @@ export function createAgentAccess({
         }
         attempts = [];
         const token = "web_" + secret();
-        if (sessions.size >= 12) sessions.delete(sessions.keys().next().value!);
-        sessions.set(digest(token), {
-          expires: now() + 8 * 3600000,
-          owner: ownerId,
-        });
+        // A logout can run during password verification. Always merge into the latest account.
+        const current = account();
+        if (!current || current.initial) return fail(401, "Sign in again");
+        saveSessions(current, [
+          ...activeSessions(current).slice(-11),
+          { id: digest(token), expires: now() + 8 * 3600000 },
+        ]);
         return reply({ token });
       } finally {
         busy = false;
@@ -275,7 +289,8 @@ export function createAgentAccess({
         pending.owner !== ownerId ||
         typeof body.code !== "string" ||
         pending.hash !== digest(body.code) ||
-        (pending.issuer !== ownerId && !sessions.has(pending.issuer))
+        (pending.issuer !== ownerId &&
+          !activeSessions().some((s) => s.id === pending?.issuer))
       )
         return fail(410, "Pairing code expired or already used");
       // Consume before issuing the device credential. No awaits between checking and writing.
