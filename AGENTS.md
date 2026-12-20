@@ -25,7 +25,7 @@ Always use Context7 when library/API documentation, code generation, setup, or c
 - `src/agent/` is the core Module: conversation, orchestration, events, communication, capabilities, runtime, security, and tools. See [the module map](CONTRIBUTING.md#finding-the-right-module).
 - `src/agent/extensions/` owns Skills and MCP extension Interfaces; `src/agent/capabilities/` owns homelab capability contracts.
 - `src/delivery/` contains `acp`, `cli`, `http`, `mcp`, and `tui`; these call the Agent Interface and never recreate the agent loop.
-- `src/adapters/` contains only the Pi and DSH runtime adapters.
+- `src/adapters/` contains only the Pi and DSH runtime adapters. Keep shared user settings in `src/agent/settings/` and MCP process rules in `src/agent/extensions/`. Adapters must not import App, Delivery, or bundled plugins.
 - `src/plugins/` groups bundled service integrations by domain. Wire them in `src/app/` through Agent interfaces.
 - `src/app/` is the composition root and configuration loader. It is the only production layer that wires concrete Adapters into the Agent.
 - `tests/support/` contains test-only Adapters.

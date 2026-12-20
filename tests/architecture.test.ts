@@ -90,7 +90,7 @@ describe("source architecture", () => {
 
   it("loads app configuration independently of Pi", async () => {
     const leaks: string[] = [];
-    for (const file of await collectProductionTs(join(srcRoot, "app"))) {
+    for (const file of await collectAllTs(join(srcRoot, "app"))) {
       for (const specifier of staticImportSpecifiers(
         await readFile(file, "utf8")
       )) {
@@ -102,46 +102,6 @@ describe("source architecture", () => {
           leaks.push(relative(srcRoot, file));
       }
     }
-    expect(leaks).toEqual([]);
-  });
-
-  it("keeps the Pi adapter independent of TUI implementation", async () => {
-    const files = await collectProductionTs(piAdapterRoot);
-    const knownFiles = new Set(await collectProductionTs(srcRoot));
-    const leaks: string[] = [];
-
-    for (const file of files) {
-      const text = await readFile(file, "utf8");
-      for (const specifier of staticImportSpecifiers(text)) {
-        const target = resolveLocalImport(file, specifier, knownFiles);
-        if (target && target.startsWith(tuiRoot + "/")) {
-          leaks.push(
-            `${relative(srcRoot, file)} -> ${relative(srcRoot, target)}`
-          );
-        }
-      }
-    }
-
-    expect(leaks).toEqual([]);
-  });
-
-  it("keeps TUI imports out of the Pi adapter", async () => {
-    const files = await collectProductionTs(tuiRoot);
-    const knownFiles = new Set(await collectProductionTs(srcRoot));
-    const leaks: string[] = [];
-
-    for (const file of files) {
-      const text = await readFile(file, "utf8");
-      for (const specifier of staticImportSpecifiers(text)) {
-        const target = resolveLocalImport(file, specifier, knownFiles);
-        if (target && target.startsWith(piAdapterRoot + "/")) {
-          leaks.push(
-            `${relative(srcRoot, file)} -> ${relative(srcRoot, target)}`
-          );
-        }
-      }
-    }
-
     expect(leaks).toEqual([]);
   });
 
@@ -173,51 +133,37 @@ describe("source architecture", () => {
     expect((await readdir(adaptersRoot)).sort()).toEqual(["dsh", "pi"]);
   });
 
-  it("keeps delivery code independent of concrete adapters and plugins", async () => {
-    const files = await collectAllTs(deliveryRoot);
-    const knownFiles = new Set(await collectAllTs(srcRoot));
-    const leaks: string[] = [];
-
-    for (const file of files) {
-      const text = await readFile(file, "utf8");
-      for (const specifier of staticImportSpecifiers(text)) {
-        const target = resolveLocalImport(file, specifier, knownFiles);
-        if (
-          (target && target.startsWith(pluginsRoot + "/")) ||
-          (target && target.startsWith(adaptersRoot + "/"))
-        ) {
-          leaks.push(
-            `${relative(srcRoot, file)} -> ${relative(srcRoot, target)}`
-          );
+  const appRoot = join(srcRoot, "app");
+  for (const [root, prohibited] of [
+    [deliveryRoot, [pluginsRoot, adaptersRoot]],
+    [adaptersRoot, [appRoot, pluginsRoot, deliveryRoot]],
+    [pluginsRoot, [appRoot, adaptersRoot, deliveryRoot]],
+    [
+      join(srcRoot, "agent"),
+      [appRoot, adaptersRoot, pluginsRoot, deliveryRoot],
+    ],
+  ] as const) {
+    it(`keeps imports in ${relative(srcRoot, root)} within its permitted layers`, async () => {
+      const knownFiles = new Set(await collectAllTs(srcRoot));
+      const leaks: string[] = [];
+      for (const file of knownFiles) {
+        if (!file.startsWith(root + "/")) continue;
+        const text = await readFile(file, "utf8");
+        for (const specifier of staticImportSpecifiers(text)) {
+          const target = resolveLocalImport(file, specifier, knownFiles);
+          if (
+            target &&
+            prohibited.some((dir) => target.startsWith(dir + "/"))
+          ) {
+            leaks.push(
+              `${relative(srcRoot, file)} -> ${relative(srcRoot, target)}`
+            );
+          }
         }
       }
-    }
-
-    expect(leaks).toEqual([]);
-  });
-
-  it("keeps concrete adapters and plugins out of the Agent core", async () => {
-    const files = await collectProductionTs(join(srcRoot, "agent"));
-    const knownFiles = new Set(await collectProductionTs(srcRoot));
-    const leaks: string[] = [];
-
-    for (const file of files) {
-      const text = await readFile(file, "utf8");
-      for (const specifier of staticImportSpecifiers(text)) {
-        const target = resolveLocalImport(file, specifier, knownFiles);
-        if (
-          (target && target.startsWith(pluginsRoot + "/")) ||
-          (target && target.startsWith(adaptersRoot + "/"))
-        ) {
-          leaks.push(
-            `${relative(srcRoot, file)} -> ${relative(srcRoot, target)}`
-          );
-        }
-      }
-    }
-
-    expect(leaks).toEqual([]);
-  });
+      expect(leaks).toEqual([]);
+    });
+  }
 });
 
 function staticImportSpecifiers(text: string): string[] {
@@ -249,24 +195,6 @@ function resolveLocalImport(
     join(base, "index.ts"),
   ];
   return candidates.find((candidate) => knownFiles.has(candidate));
-}
-
-async function collectProductionTs(dir: string): Promise<string[]> {
-  const entries = await readdir(dir, { withFileTypes: true });
-  const files: string[] = [];
-  for (const entry of entries) {
-    const path = join(dir, entry.name);
-    if (entry.isDirectory() && entry.name !== "node_modules") {
-      files.push(...(await collectProductionTs(path)));
-    } else if (
-      entry.isFile() &&
-      entry.name.endsWith(".ts") &&
-      !entry.name.endsWith(".test.ts")
-    ) {
-      files.push(path);
-    }
-  }
-  return files;
 }
 
 async function collectAllTs(dir: string): Promise<string[]> {

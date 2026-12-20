@@ -30,9 +30,10 @@ type UserConfig = {
   providers?: Record<string, { baseUrl?: string }>;
 };
 
-export function loadThebeUserConfig(): UserConfig {
+export function loadThebeUserConfig(
+  configPath = thebeUserConfigPath()
+): UserConfig {
   try {
-    const configPath = thebeUserConfigPath();
     const parsed = JSON.parse(readFileSync(configPath, "utf8")) as UserConfig;
     return typeof parsed === "object" &&
       parsed !== null &&

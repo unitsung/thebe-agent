@@ -11,7 +11,7 @@ import {
   summarizeArgs,
 } from "../../../agent/security/redaction.ts";
 import { StdioTransport } from "@earendil-works/pi-mcp";
-import { mcpServerEnv } from "../../../plugins/integrations/mcp/support.ts";
+import { mcpServerEnv } from "../../../agent/extensions/mcp-env.ts";
 import { fenceToolOutput } from "../../../agent/security/session-policies.ts";
 import type { PiSdk } from "../sdk/load-pi.ts";
 

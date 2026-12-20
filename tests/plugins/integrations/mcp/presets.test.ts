@@ -7,7 +7,7 @@ import {
   openListMcpEndpoint,
   openListMcpServerConfig,
   presetMcpServers,
-} from "../../../../src/plugins/integrations/mcp/support.ts";
+} from "../../../../src/plugins/integrations/mcp/presets.ts";
 
 const credentials = {
   THEBE_OPENLIST_BASE_URL: "https://openlist.example.com/",

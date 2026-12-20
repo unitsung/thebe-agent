@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { McpConnection } from "../../../../src/plugins/integrations/mcp/support.ts";
+import { McpConnection } from "../../../../src/plugins/integrations/mcp/connection.ts";
 
 /**
  * Live checks against real MCP servers. Opt-in, because they need network access

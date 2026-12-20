@@ -1,3 +1,4 @@
+import { thebeUserConfigPath } from "../../agent/settings/user-config.ts";
 import type { CreateThebeAgentOptions } from "../../agent/interface.ts";
 import {
   DSH_RUNTIME_ID,
@@ -38,6 +39,7 @@ export function createForeignSessionReader(
       created = import("../../adapters/pi/runtime.ts").then(
         ({ createPiCodingAgentRuntime }) =>
           createPiCodingAgentRuntime({
+            userConfigPath: thebeUserConfigPath(),
             cwd: options.workspacePath,
             sessionDir: options.sessionDir,
             agentDir: options.agentDir,

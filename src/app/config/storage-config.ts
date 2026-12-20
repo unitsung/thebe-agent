@@ -10,7 +10,7 @@ import { writeFileAtomicSync } from "../../atomic-write.ts";
 import { LocalFilesProvider } from "../../plugins/storage/pipeline/local-files.ts";
 import { OpenListFilesProvider } from "../../plugins/storage/pipeline/openlist-files.ts";
 import { WebDavFilesProvider } from "../../plugins/storage/pipeline/webdav-files.ts";
-import { thebeUserConfigPath } from "./user-config.ts";
+import { thebeUserConfigPath } from "../../agent/settings/user-config.ts";
 
 const BACKEND_ID = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
 const storageRevisionKey = randomBytes(32);

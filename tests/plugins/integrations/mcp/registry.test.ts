@@ -2,7 +2,7 @@ import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { McpConnection } from "../../../../src/plugins/integrations/mcp/support.ts";
+import { McpConnection } from "../../../../src/plugins/integrations/mcp/connection.ts";
 import { describe, expect, it, vi } from "vitest";
 import { createMcpClientRegistry } from "../../../../src/plugins/integrations/mcp/index.ts";
 

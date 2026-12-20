@@ -18,7 +18,10 @@ import {
 } from "./config/model-config.ts";
 import { syncAgentModelsFile } from "./config/provider-config.ts";
 import { createProviderConfigurationStore } from "./config/provider-config.ts";
-import { thebeUserConfigPath } from "../../app/config/user-config.ts";
+import {
+  loadThebeUserConfig,
+  thebeUserConfigPath,
+} from "../../agent/settings/user-config.ts";
 import { discoverProviderModels } from "./config/model-config.ts";
 import { loadPiSdk, type PiSdk } from "./sdk/load-pi.ts";
 import {
@@ -42,6 +45,7 @@ export type PiCodingAgentRuntimeOptions = {
   cwd?: string;
   agentDir?: string;
   sessionDir?: string;
+  userConfigPath?: string;
   inMemory?: boolean;
   modelRuntime?: InstanceType<PiSdk["ModelRuntime"]>;
   model?: unknown;
@@ -52,6 +56,8 @@ export async function createPiCodingAgentRuntime(
   options: PiCodingAgentRuntimeOptions = {}
 ): Promise<AgentRuntime> {
   const sdk = await loadPiSdk();
+  const userConfigPath = options.userConfigPath ?? thebeUserConfigPath();
+  const loadUserConfig = () => loadThebeUserConfig(userConfigPath);
   const cwd = options.cwd ?? process.cwd();
   const inMemory = options.inMemory ?? !options.sessionDir;
   if (options.sessionDir) {
@@ -59,7 +65,7 @@ export async function createPiCodingAgentRuntime(
   }
   if (options.agentDir) {
     try {
-      syncAgentModelsFile(options.agentDir);
+      syncAgentModelsFile(options.agentDir, loadUserConfig().providers);
     } catch (error) {
       // A corrupt models.json is left in place rather than replaced. Core can
       // still start, and the message says which file needs attention.
@@ -148,7 +154,7 @@ export async function createPiCodingAgentRuntime(
   const auth = createPiRuntimeAuth(modelRuntime);
   const providerConfigurations = createProviderConfigurationStore(
     providerAgentDir,
-    thebeUserConfigPath()
+    userConfigPath
   );
 
   function backgroundTasksFor(
@@ -181,6 +187,7 @@ export async function createPiCodingAgentRuntime(
     sessionManager: InstanceType<PiSdk["SessionManager"]>
   ) {
     return openPiSession(sdk, {
+      loadUserConfig,
       create,
       sessionManager,
       cwd,
