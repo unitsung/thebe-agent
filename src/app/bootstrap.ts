@@ -103,6 +103,7 @@ export type ThebeBootstrap = {
   quiesce: () => Promise<void>;
   version: string;
   model?: { providerId: string; modelId: string };
+  configDir: string;
   workspacePath: string;
   outputDirectory: string;
   /** Shared token for HTTP clients; generated and persisted when unset. */
@@ -783,6 +784,7 @@ export async function bootstrapThebe(
     get model() {
       return current.model;
     },
+    configDir,
     workspacePath,
     outputDirectory,
     token: tokenResolution.token,

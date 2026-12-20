@@ -2,15 +2,21 @@
 
 ### Web sign-in and phone access
 
-Open `/web/` on a trusted connection, check the server address under the heading,
-and select **Access key** above the sign-in fields. Sign in once
-with the shared owner key. On Overview select **Set up Web account**, choose a
-username and a password of at least 15 characters, and save. Use the password
-manager in your browser under **Account** for subsequent sign-ins. The password verifier is stored
-in the Core configuration directory. The Web credential stays in page memory
-for up to eight hours. Signing out, restarting Core or resetting the account ends
-the corresponding session. To recover access use the shared owner key and
-**Reset Web account**. Rotating that key invalidates the account until reset.
+Open `/web/` on a trusted connection and check the server address under the heading.
+On a fresh installation, use **Account** with username `admin`. Read the initial
+password on the server from `$THEBE_CONFIG_DIR/web-initial-password` (by default
+`~/.thebe/web-initial-password`, or `deploy/data/config/web-initial-password` on
+the Compose host). The startup log lists the path as `THEBE_WEB_INITIAL_PASSWORD_FILE`.
+
+Choose a different password of at least 15 characters and confirm it. Core issues
+a Web session only after the change succeeds. It saves a password verifier and
+deletes the initial password file. Restarting Core preserves existing accounts.
+
+If the file is missing or you forgot your password, choose **Access key** and use
+the shared owner key. In **Overview**, select **Set up Web account** or
+**Reset Web account**. Rotating the owner key invalidates the account until reset.
+The Web session lasts up to eight hours in page memory. Signing out, restarting
+Core or resetting the account ends the corresponding session.
 
 Open the page at an address the phone can reach, then select **Show pairing QR**.
 On iOS go to **Settings → Assistant → Thebe Agent → Connection settings →

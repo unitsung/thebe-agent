@@ -84,7 +84,8 @@ const operations: Operation[] = [
     method: "post",
     path: "/v1/access/login",
     tag: "system",
-    summary: "Start a Web session with username and password",
+    summary:
+      "Sign in with username and password. If mustChangePassword is true, repeat with newPassword to start a Web session",
     requestBody: { required: true },
   },
   {

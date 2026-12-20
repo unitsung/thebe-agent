@@ -15,7 +15,6 @@ import {
 } from "@douyinfe/semi-ui-19";
 import {
   IconBell,
-  IconBookOpenStroked,
   IconLanguage,
   IconServerStroked,
   IconLink,
@@ -68,8 +67,11 @@ function App() {
   const [token, setToken] = useState("");
   const [draft, setDraft] = useState("");
   const [accountMode, setAccountMode] = useState(true);
-  const [username, setUsername] = useState("");
+  const [username, setUsername] = useState("admin");
   const [password, setPassword] = useState("");
+  const [newPassword, setNewPassword] = useState<string | null>(null);
+  const [confirmation, setConfirmation] = useState("");
+  const changingPassword = newPassword !== null;
   const zh = language === "zh-CN";
   const [connected, setConnected] = useState(false);
   const [error, setError] = useState("");
@@ -96,6 +98,8 @@ function App() {
     setRestartMode(null);
     setToken("");
     setPassword("");
+    setNewPassword(null);
+    setConfirmation("");
     setDraft("");
     setConnected(false);
     setStatus(null);
@@ -164,6 +168,14 @@ function App() {
       loginLock.current
     )
       return;
+    if (changingPassword) {
+      if (Array.from(newPassword).length < 15 || !newPassword.trim())
+        return setError(t("Use at least 15 characters"));
+      if (newPassword === password)
+        return setError(t("Choose a different password"));
+      if (newPassword !== confirmation)
+        return setError(t("Passwords do not match"));
+    }
     loginLock.current = true;
     setSigningIn(true);
     clearMessages();
@@ -172,10 +184,18 @@ function App() {
         const result = await request("", "/v1/access/login", "POST", {
           username,
           password,
+          ...(changingPassword ? { newPassword } : {}),
         });
+        if (result.mustChangePassword === true) {
+          setNewPassword("");
+          setConfirmation("");
+          return;
+        }
         if (typeof result.token !== "string" || !result.token)
           throw new Error("Invalid login response");
         value = result.token;
+        setNewPassword(null);
+        setConfirmation("");
         setPassword("");
       }
       const snapshot = await loadAdminStatus((path, method, body) =>
@@ -273,24 +293,16 @@ function App() {
   if (!connected) {
     return (
       <main className="login-shell">
-        <header className="login-bar">
-          <div className="login-wordmark">
-            <img src={thebeIcon} alt="" width="28" height="28" />
-            Thebe
-          </div>
-          <a
-            href={zh ? "https://docs.thebe.cc/" : "https://docs.thebe.cc/en/"}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <IconBookOpenStroked />
-            {t("Docs")}
-          </a>
-          {languageSwitch}
-        </header>
         <section className="login-panel" aria-labelledby="login-title">
           <h1 id="login-title">
-            {zh ? "登录" : "Sign in to"} <span>Thebe Core</span>
+            <img src={thebeIcon} alt="" width="44" height="44" />
+            {changingPassword ? (
+              t("Set a new password")
+            ) : (
+              <>
+                {zh ? "登录" : "Sign in to"} <span>Thebe Core</span>
+              </>
+            )}
           </h1>
           <p className="login-host">
             <IconServerStroked />
@@ -302,66 +314,109 @@ function App() {
               aria-busy={signingIn}
               onSubmit={(event) => void login(event)}
             >
-              <RadioGroup
-                className="login-method"
-                type="button"
-                buttonSize="large"
-                name="login-method"
-                aria-label={t("Sign-in method")}
-                value={accountMode ? "account" : "key"}
-                disabled={signingIn}
-                onChange={({ target }) => {
-                  setAccountMode(target.value === "account");
-                  setDraft("");
-                  setPassword("");
-                  clearMessages();
-                }}
-              >
-                <Radio value="account">{t("Account")}</Radio>
-                <Radio value="key">{t("Access key")}</Radio>
-              </RadioGroup>
-              {accountMode ? (
-                <>
-                  <label className="field-label" htmlFor="agent-username">
-                    {t("Username")}
-                  </label>
-                  <Input
-                    id="agent-username"
-                    disabled={signingIn}
-                    required
+              {changingPassword ? (
+                <React.Fragment key="change">
+                  <p className="login-help">
+                    {t(
+                      "Change the initial admin password to continue. Use at least 15 characters."
+                    )}
+                  </p>
+                  <input
+                    type="hidden"
                     autoComplete="username"
-                    maxLength={64}
                     value={username}
-                    onChange={setUsername}
                   />
-                  <label className="field-label" htmlFor="agent-password">
-                    {t("Password")}
+                  <label className="field-label" htmlFor="new-password">
+                    {t("New password")}
                   </label>
                   <Input
-                    id="agent-password"
-                    disabled={signingIn}
-                    required
-                    autoComplete="current-password"
+                    id="new-password"
                     mode="password"
+                    autoComplete="new-password"
+                    required
                     maxLength={512}
-                    value={password}
-                    onChange={setPassword}
+                    disabled={signingIn}
+                    value={newPassword}
+                    onChange={setNewPassword}
                   />
-                </>
+                  <label className="field-label" htmlFor="confirm-password">
+                    {t("Confirm password")}
+                  </label>
+                  <Input
+                    id="confirm-password"
+                    mode="password"
+                    autoComplete="new-password"
+                    required
+                    maxLength={512}
+                    disabled={signingIn}
+                    value={confirmation}
+                    onChange={setConfirmation}
+                  />
+                </React.Fragment>
               ) : (
                 <>
-                  <label className="field-label" htmlFor="core-token">
-                    {t("Access key")}
-                  </label>
-                  <Input
-                    id="core-token"
+                  <RadioGroup
+                    className="login-method"
+                    type="button"
+                    buttonSize="large"
+                    name="login-method"
+                    aria-label={t("Sign-in method")}
+                    value={accountMode ? "account" : "key"}
                     disabled={signingIn}
-                    autoComplete="off"
-                    mode="password"
-                    value={draft}
-                    onChange={setDraft}
-                    required
-                  />
+                    onChange={({ target }) => {
+                      setAccountMode(target.value === "account");
+                      setDraft("");
+                      setPassword("");
+                      clearMessages();
+                    }}
+                  >
+                    <Radio value="account">{t("Account")}</Radio>
+                    <Radio value="key">{t("Access key")}</Radio>
+                  </RadioGroup>
+                  {accountMode ? (
+                    <>
+                      <label className="field-label" htmlFor="agent-username">
+                        {t("Username")}
+                      </label>
+                      <Input
+                        id="agent-username"
+                        disabled={signingIn}
+                        required
+                        autoComplete="username"
+                        maxLength={64}
+                        value={username}
+                        onChange={setUsername}
+                      />
+                      <label className="field-label" htmlFor="agent-password">
+                        {t("Password")}
+                      </label>
+                      <Input
+                        id="agent-password"
+                        disabled={signingIn}
+                        required
+                        autoComplete="current-password"
+                        mode="password"
+                        maxLength={512}
+                        value={password}
+                        onChange={setPassword}
+                      />
+                    </>
+                  ) : (
+                    <>
+                      <label className="field-label" htmlFor="core-token">
+                        {t("Access key")}
+                      </label>
+                      <Input
+                        id="core-token"
+                        disabled={signingIn}
+                        autoComplete="off"
+                        mode="password"
+                        value={draft}
+                        onChange={setDraft}
+                        required
+                      />
+                    </>
+                  )}
                 </>
               )}
               {location.protocol === "http:" &&
@@ -393,23 +448,41 @@ function App() {
                 loading={signingIn}
                 disabled={
                   signingIn ||
+                  (changingPassword && (!newPassword || !confirmation)) ||
                   (accountMode ? !username.trim() || !password : !draft.trim())
                 }
                 block
               >
-                {t("Sign in")}
+                {changingPassword ? t("Save and sign in") : t("Sign in")}
               </Button>
-              <p className="login-help">
-                {accountMode
-                  ? t(
-                      "First visit? Choose Access key, then create an account in Overview."
-                    )
-                  : t(
+              {changingPassword ? (
+                <Button
+                  theme="borderless"
+                  htmlType="button"
+                  disabled={signingIn}
+                  onClick={() => resetSession()}
+                >
+                  {t("Back to sign in")}
+                </Button>
+              ) : (
+                <p className="login-help">
+                  {accountMode ? (
+                    <>
+                      {t(
+                        "For the initial admin password, open this file in the Core config directory."
+                      )}
+                      <code>web-initial-password</code>
+                    </>
+                  ) : (
+                    t(
                       "Use the full-access Core key. It stays in this page session."
-                    )}
-              </p>
+                    )
+                  )}
+                </p>
+              )}
             </form>
           </Card>
+          {languageSwitch}
         </section>
       </main>
     );

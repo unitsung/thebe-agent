@@ -167,7 +167,8 @@ Request contract (verified by `scripts/smoke.mjs`):
 ```text
 /docs, /openapi.json, /swagger   readable without the token
 /web/ and its static assets   readable on the main listener, on an allowed host
-every other route                401 without X-Thebe-Token (or Authorization: Bearer)
+/v1/access/login and /v1/access/redeem   password and pairing code respectively
+protected management routes      401 without X-Thebe-Token (or Authorization: Bearer)
 mutating routes                  403 when the Host header is not allowlisted
 ```
 
@@ -175,8 +176,11 @@ With `THEBE_WEB_PORT` set, a second listener on that port redirects `/` to the
 browser shell, serves `/web/` assets, and forwards every other path to the same
 Agent API, so the shell connects to `http://<host>:<WEB_PORT>/web/`.
 
-Open `/web/` on the main Agent listener (or the bare `THEBE_WEB_PORT` origin) and enter a full-access Core token. The
-administration page keeps it in memory until sign out or reload. It exposes
+Open `/web/` on the main Agent listener (or the bare `THEBE_WEB_PORT` origin) and sign in as `admin`.
+On first startup, read `deploy/data/config/web-initial-password` on the Compose host and
+[change the initial password](CORE-WEB-TUI.md). Existing accounts stay in place.
+Use the shared owner key under **Access key** for recovery.
+The administration page keeps the session in memory until sign out or reload. It exposes
 runtime and redacted deployment status, schedules, skills, MCP server
 configuration, App push pairing and OAuth connector grants. Core remains the
 authority for permissions and approval; this page does not execute MCP tools.

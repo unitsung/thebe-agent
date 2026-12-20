@@ -1,7 +1,15 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  statSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { prepareInitialWebAccount } from "./agent-access.ts";
 import { createThebeHttpHandler } from "./handler.ts";
 import {
   createDeviceToken,
@@ -59,6 +67,61 @@ function fixture() {
     },
   };
 }
+
+describe("Web first sign-in", () => {
+  it("requires replacement before granting access and never restores the initial password", async () => {
+    const { dir, owner, call, restart } = fixture();
+    const file = (await prepareInitialWebAccount(dir, owner))!;
+    const initial = {
+      username: "admin",
+      password: readFileSync(file, "utf8").trim(),
+    };
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expect(await prepareInitialWebAccount(dir, owner)).toBe(file);
+    expect(await (await call("login", "", initial)).json()).toEqual({
+      mustChangePassword: true,
+    });
+    expect((await call("health", initial.password)).status).toBe(401);
+    for (const newPassword of ["weak", initial.password]) {
+      expect(
+        (await call("login", "", { ...initial, newPassword })).status
+      ).toBe(400);
+    }
+    const change = { ...initial, newPassword: credentials.password };
+    const response = await call("login", "", change);
+    expect(response.status).toBe(200);
+    const { token } = (await response.json()) as { token: string };
+    expect((await call("health", token)).status).toBe(200);
+    expect(existsSync(file)).toBe(false);
+    expect(await prepareInitialWebAccount(dir, owner)).toBeUndefined();
+    restart();
+    expect((await call("login", "", initial)).status).toBe(401);
+    expect((await call("login", "", change)).status).toBe(401);
+    expect(
+      (await call("login", "", { ...initial, password: change.newPassword }))
+        .status
+    ).toBe(200);
+  }, 15000);
+
+  it("binds each installation to its owner and keeps owner recovery available", async () => {
+    const { dir, owner, call } = fixture();
+    const other = fixture();
+    const file = (await prepareInitialWebAccount(dir, owner))!;
+    const password = readFileSync(file, "utf8").trim();
+    const otherFile = (await prepareInitialWebAccount(other.dir, other.owner))!;
+    expect(readFileSync(otherFile, "utf8").trim()).not.toBe(password);
+    const rotated = "rotated-owner";
+    writeFileSync(tokenFilePath(dir), rotated);
+    expect(await prepareInitialWebAccount(dir, rotated)).toBeUndefined();
+    expect(
+      (await call("login", "", { username: "admin", password })).status
+    ).toBe(401);
+    expect((await call("account", rotated, credentials)).status).toBe(200);
+    expect(existsSync(file)).toBe(false);
+    expect(await prepareInitialWebAccount(dir, rotated)).toBeUndefined();
+    expect((await call("login", "", credentials)).status).toBe(200);
+  }, 15000);
+});
 
 describe("Agent owner access", () => {
   it("persists a password verifier, limits login and closes a session on logout, timeout and restart", async () => {

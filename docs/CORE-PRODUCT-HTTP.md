@@ -174,6 +174,15 @@ an empty-looking transcript as finished.
 `GET /v1/session/{id}/fork-points` lists the user turns that can anchor a Pi
 fork. Pass a returned `entryId` as `messageId` to `POST /v1/session/{id}/fork`.
 The DSH runtime reports `501 feature_not_implemented` for fork points.
+
+## Web accounts and phone pairing
+
+For initial `admin` sign-in, `POST /v1/access/login` with `username` and `password`
+returns `{"mustChangePassword":true}` without a session token. Repeat the request
+with those credentials and a different `newPassword` of at least 15 characters.
+Only the initial account accepts this field. After the change, the server returns
+a Web token and rejects the initial password.
+
 Web and phone access use the main listener under `/v1/access`. POST JSON to
 `/login` with username and password for a temporary Web key, or `/redeem` with a
 single-use code for a full-access phone token. The owner key can set or reset

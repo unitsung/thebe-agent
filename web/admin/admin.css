@@ -838,52 +838,25 @@ body {
     radial-gradient(ellipse 68% 62% at 50% 0%, #e6f3ff, transparent 85%), #fff;
 }
 
-.login-bar {
+.login-panel {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  width: min(100%, 920px);
-  padding: 6px 14px 6px 18px;
-  border: 1px solid rgb(17 24 39 / 8%);
-  border-radius: 999px;
-  background: rgb(255 255 255 / 90%);
-  box-shadow: 0 8px 30px rgb(15 23 42 / 8%);
+  width: min(100%, 442px);
+  padding-top: clamp(26px, 50svh - 335px, 180px);
 }
 
-.login-wordmark,
-.login-bar a,
-.login-host {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-}
-
-.login-wordmark {
-  margin-right: auto;
-  font-size: 18px;
-  font-weight: 720;
-  letter-spacing: -0.04em;
-}
-
-.login-bar a,
-.login-bar .language-switch {
+.login-panel .language-switch {
   height: 44px;
-  padding: 0 13px;
+  margin-top: 10px;
   border-radius: 999px;
   color: var(--admin-muted);
-  font-size: 14px;
-  font-weight: 550;
-  text-decoration: none;
 }
 
-.login-bar a:hover,
-.login-bar .language-switch:hover {
-  background: #f2f5f8;
-  color: var(--admin-ink);
-}
-
-.login-panel {
-  width: min(100%, 442px);
-  padding-block: clamp(32px, 50svh - 356px, 160px) 20px;
+.login-panel h1 img {
+  display: block;
+  margin: 0 auto 12px;
+  mix-blend-mode: multiply;
 }
 
 .login-panel h1 {
@@ -902,6 +875,9 @@ body {
 }
 
 .login-host {
+  display: flex;
+  align-items: center;
+  gap: 7px;
   justify-content: center;
   margin: 12px 0 24px;
   color: var(--admin-muted);
@@ -910,6 +886,7 @@ body {
 }
 
 .semi-card.login-card {
+  width: 100%;
   border: 1px solid var(--admin-border);
   border-radius: 24px;
   box-shadow:
@@ -1011,6 +988,12 @@ body {
 
 .login-card .login-submit:disabled {
   color: #636b79;
+}
+
+.login-help code {
+  display: block;
+  font-size: 12px;
+  color: var(--admin-ink);
 }
 
 .login-help {
@@ -1283,16 +1266,8 @@ body {
   .login-shell {
     padding: 10px 12px 18px;
   }
-  .login-bar {
-    padding: 3px 6px 3px 12px;
-  }
-  .login-bar a,
-  .login-bar .language-switch {
-    padding-inline: 8px;
-    font-size: 13px;
-  }
   .login-panel {
-    padding-block: 28px 10px;
+    padding-top: 12px;
   }
   .login-card form {
     gap: 16px;

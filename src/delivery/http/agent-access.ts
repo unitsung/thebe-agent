@@ -1,5 +1,11 @@
 import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { writeFileAtomicSync } from "../../atomic-write.ts";
 import { json, readJson } from "./http-helpers.ts";
@@ -15,7 +21,13 @@ export type AccessOptions = {
   owner: () => string | undefined;
   now?: () => number;
 };
-type Account = { username: string; salt: string; hash: string; owner: string };
+type Account = {
+  username: string;
+  salt: string;
+  hash: string;
+  owner: string;
+  initial?: boolean;
+};
 const digest = (text: string) =>
   createHash("sha256").update(text).digest("hex");
 const secret = () => randomBytes(32).toString("hex");
@@ -34,12 +46,56 @@ const derive = (password: string, salt: string) =>
     );
   });
 
+const initialFile = (dir: string) => join(dir, "web-initial-password");
+const verifierFile = (dir: string) => join(dir, "web-account.json");
+
+function storedAccount(file: string): Account | undefined {
+  if (!existsSync(file)) return;
+  return JSON.parse(readFileSync(file, "utf8")) as Account;
+}
+
+async function createAccount(
+  username: string,
+  password: string,
+  owner: string
+): Promise<Account> {
+  const salt = secret();
+  const hash = (await derive(password, salt)).toString("hex");
+  return { username, salt, hash, owner };
+}
+
+// Only the Web server provisions credentials. CLI and ACP also bootstrap Core.
+export async function prepareInitialWebAccount(dir: string, ownerKey: string) {
+  const file = verifierFile(dir);
+  const path = initialFile(dir);
+  const stored = storedAccount(file);
+  if (stored) {
+    if (stored.initial && stored.owner === digest(ownerKey) && existsSync(path))
+      return path;
+    return;
+  }
+  const password = randomBytes(15).toString("base64url");
+  const account = await createAccount("admin", password, digest(ownerKey));
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  writeFileSync(path, password + "\n", { mode: 0o600, flag: "wx" });
+  try {
+    writeFileSync(file, JSON.stringify({ ...account, initial: true }), {
+      mode: 0o600,
+      flag: "wx",
+    });
+  } catch (error) {
+    rmSync(path, { force: true });
+    throw error;
+  }
+  return path;
+}
+
 export function createAgentAccess({
   dir,
   owner,
   now = Date.now,
 }: AccessOptions) {
-  const accountFile = join(dir, "web-account.json");
+  const accountFile = verifierFile(dir);
   const sessions = new Map<string, { expires: number; owner: string }>();
   let pending:
     | { hash: string; expires: number; owner: string; issuer: string }
@@ -51,9 +107,8 @@ export function createAgentAccess({
     return key ? digest(key) : undefined;
   };
   function account() {
-    if (!existsSync(accountFile)) return;
-    const value = JSON.parse(readFileSync(accountFile, "utf8")) as Account;
-    if (value.owner === currentOwner()) return value;
+    const value = storedAccount(accountFile);
+    if (value && value.owner === currentOwner()) return value;
   }
   function prune() {
     const time = now();
@@ -97,8 +152,9 @@ export function createAgentAccess({
       const devices = readDeviceTokens(dir)
         .filter((d) => devicePattern.test(d.name))
         .map(({ name, createdAt }) => ({ name, createdAt }));
+      const stored = account();
       return reply({
-        accountSet: !!account(),
+        accountSet: !!stored && !stored.initial,
         owner: isOwner,
         devices,
         pairing: pending?.issuer === digest(credential),
@@ -135,39 +191,55 @@ export function createAgentAccess({
       const password = typeof body.password === "string" ? body.password : "";
       if (!user || user.length > 64 || !password || password.length > 512)
         return fail(400, "Invalid account fields");
-      if (setup && (Array.from(password).length < 15 || !password.trim()))
-        return fail(400, "Use at least 15 characters");
       attempts = attempts.filter((time) => time > now() - 60000);
       if (busy || (!setup && attempts.length >= 6))
         return fail(429, "Try again in a minute");
       busy = true;
       try {
         const stored = account();
-        if (!setup) attempts.push(now());
-        if (!setup && !stored) return fail(401, "Invalid username or password");
-        const salt = setup ? secret() : stored!.salt;
-        const key = await derive(password, salt);
-        if (currentOwner() !== ownerId) return fail(401, "Sign in again");
-        if (setup) {
+        if (!setup) {
+          attempts.push(now());
+          if (!stored) return fail(401, "Invalid username or password");
+          const key = await derive(password, stored.salt);
+          if (currentOwner() !== ownerId || account()?.hash !== stored.hash)
+            return fail(401, "Sign in again");
+          if (
+            !timingSafeEqual(key, Buffer.from(stored.hash, "hex")) ||
+            stored.username !== user
+          )
+            return fail(401, "Invalid username or password");
+          if (stored.initial && body.newPassword === undefined) {
+            attempts = [];
+            return reply({ mustChangePassword: true });
+          }
+          if (!stored.initial && body.newPassword !== undefined)
+            return fail(400, "Sign in again");
+        }
+        if (setup || stored?.initial) {
+          const next = setup ? password : body.newPassword;
+          if (
+            typeof next !== "string" ||
+            next.length > 512 ||
+            Array.from(next).length < 15 ||
+            !next.trim()
+          )
+            return fail(400, "Use at least 15 characters");
+          if (!setup && next === password)
+            return fail(400, "Choose a different password");
+          const replaceInitial = storedAccount(accountFile)?.initial;
+          const updated = await createAccount(user, next, ownerId);
+          if (currentOwner() !== ownerId || account()?.hash !== stored?.hash)
+            return fail(401, "Sign in again");
           if (quiesced()) return fail(503, "Core is quiesced for maintenance");
-          writeFileAtomicSync(
-            accountFile,
-            JSON.stringify({
-              username: user,
-              salt,
-              hash: key.toString("hex"),
-              owner: ownerId,
-            }),
-            { mode: 0o600 }
-          );
+          writeFileAtomicSync(accountFile, JSON.stringify(updated), {
+            mode: 0o600,
+          });
           sessions.clear();
           attempts = [];
           pending = undefined;
-          return reply({ ok: true });
+          if (replaceInitial) rmSync(initialFile(dir), { force: true });
+          if (setup) return reply({ ok: true });
         }
-        const matched = timingSafeEqual(key, Buffer.from(stored!.hash, "hex"));
-        if (!matched || stored!.username !== user)
-          return fail(401, "Invalid username or password");
         attempts = [];
         const token = "web_" + secret();
         if (sessions.size >= 12) sessions.delete(sessions.keys().next().value!);

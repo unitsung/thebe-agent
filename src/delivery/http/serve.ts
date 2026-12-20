@@ -7,6 +7,7 @@ import {
   buildIsolationReport,
   coreRunsInContainer,
 } from "../../agent/security/isolation.ts";
+import { prepareInitialWebAccount } from "./agent-access.ts";
 import { resolveThebeListen } from "./bind.ts";
 import { drainThebeHttpServer } from "./http-helpers.ts";
 import { listenThebeHttp } from "./index.ts";
@@ -36,6 +37,7 @@ const {
   token,
   tokenGenerated,
   tokenPath,
+  configDir,
   workspacePath,
   quiesce,
   disposeSandboxVms,
@@ -57,6 +59,15 @@ for (const warning of isolation.warnings) {
 }
 if (isolation.sandbox.reason) {
   console.warn(`SECURITY: ${isolation.sandbox.reason}`);
+}
+
+try {
+  const path = await prepareInitialWebAccount(configDir, token);
+  if (path) console.log(`THEBE_WEB_INITIAL_PASSWORD_FILE ${path} (admin)`);
+} catch {
+  console.warn(
+    "Could not provision the initial Web password. Use the shared owner key for setup."
+  );
 }
 
 const main = withAdminWeb(app, join(here, "web"), allowedHosts);

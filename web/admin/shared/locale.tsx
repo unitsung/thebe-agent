@@ -7,19 +7,28 @@ import enUS from "@douyinfe/semi-ui-19/lib/es/locale/source/en_US";
 export type AdminLanguage = "zh-CN" | "en-US";
 
 const chinese: Record<string, string> = {
-  Docs: "文档",
   "Sign-in method": "登录方式",
   Account: "账号登录",
   Username: "账号",
   Password: "密码",
   "Access key": "访问密钥",
-  "First visit? Choose Access key, then create an account in Overview.":
-    "首次用访问密钥登录，再到「概览」设置账号。",
+  "For the initial admin password, open this file in the Core config directory.":
+    "首次登录请在 Core 配置目录中查看 admin 初始密码",
+  "Set a new password": "设置新密码",
+  "Change the initial admin password to continue. Use at least 15 characters.":
+    "首次登录需更改 admin 的初始密码。新密码至少 15 个字符。",
+  "New password": "新密码",
+  "Confirm password": "确认新密码",
+  "Choose a different password": "新密码不能与初始密码相同。",
+  "Passwords do not match": "两次输入的密码不一致。",
+  "Save and sign in": "保存并登录",
+  "Back to sign in": "返回登录",
   "Use the full-access Core key. It stays in this page session.":
     "请使用拥有完整权限的 Core 访问密钥。密钥仅在当前页面会话中保留。",
   "HTTP sends credentials without encryption. Use HTTPS on shared networks.":
     "HTTP 会明文传输凭据。请仅在可信局域网登录，其他网络请用 HTTPS。",
-  "Invalid username or password": "账号或密码错误。首次使用请用访问密钥登录。",
+  "Invalid username or password":
+    "账号或密码错误。忘记密码可用所有者密钥登录后重设。",
   "Try again in a minute": "尝试过于频繁，请稍后再试。",
   "Use at least 15 characters": "密码至少需要 15 个字符。",
   Operations: "运维设置",

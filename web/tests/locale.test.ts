@@ -21,7 +21,9 @@ function translated(keys: string[]) {
 it("explains both sign-in methods and recovery after an invalid password", () => {
   expect(
     translated(["Account", "Access key", "Invalid username or password"])
-  ).toBe("账号登录|访问密钥|账号或密码错误。首次使用请用访问密钥登录。");
+  ).toBe(
+    "账号登录|访问密钥|账号或密码错误。忘记密码可用所有者密钥登录后重设。"
+  );
 });
 it("translates permissions, scope, revocation and search labels", () => {
   expect(
