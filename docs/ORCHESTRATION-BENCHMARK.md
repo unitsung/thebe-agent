@@ -1,4 +1,6 @@
-# Read-only orchestration benchmark
+# Orchestration benchmarks
+
+## Read-only inspections
 
 Run from the Core repository with development dependencies installed.
 
@@ -11,7 +13,7 @@ The offline run needs no NAS, model key or network. It runs 12 samples.
 A failed sample sets exit code 1 after the report is written. The benchmark
 does not change Core settings, default runtimes or plugin selection.
 
-## Scope
+### Scope
 
 Each scenario runs on both Pi paths. The starting path rotates. Every
 sample gets a fresh Pi Agent loop, the same task and model, and a fresh
@@ -48,7 +50,7 @@ inspections report anomalies only. The runner requires evidence for all
 sources and advertised offsets. A separate process holds expected facts
 and checks exact findings, identity, source coverage and duplicates.
 
-## Boundaries
+### Boundaries
 
 The only host calls are the listed reads. The CLI clears inherited
 credentials before loading the model driver. Pi scripts have no Node
@@ -62,7 +64,7 @@ output tokens requested per model call. Programs have three seconds each.
 The overall sample deadline is ten seconds offline and 60 seconds live.
 Final JSON submissions are limited to 32,768 characters.
 
-## Optional live sampling
+### Optional live sampling
 
 Live sampling sends synthetic task data to the selected provider and can incur
 charges. Supply `THEBE_BENCHMARK_API_KEY` through the operator environment.
@@ -105,3 +107,23 @@ checks. Miss rate is missed anomalies divided by expected anomalies, or
 `null` for no anomalies. Offline timing includes simulated model turns.
 A single run cannot establish provider savings or justify changes to
 orchestration defaults.
+
+## Placement benchmark
+
+Run from the Core checkout with a fresh output path.
+
+```sh
+placement_report=$(mktemp /tmp/thebe-placement.XXXXXX)
+THEBE_PLACEMENT_BENCHMARK="$placement_report" npm test -- src/delivery/http/tickets.test.ts -t 'keeps placement intent'
+cat "$placement_report"
+```
+
+The same Ticket HTTP fixtures exercise matching and mismatched destination
+digests, restart during copy, and stop during copy in both arms. The second
+arm adds a read-only Ticket reviewer to the existing execution. Both arms
+use the scripted fake model, simulated provider, and the digest of the same
+`media-acquire` Skill. Each JSON line records the fixture, model, executor
+count, independent verification, unsupported claims, duplicate copy
+requests, elapsed wall time, and estimated background tokens. These runs
+measure the fixture behavior. Real model quality and NAS latency require
+separate measurements.

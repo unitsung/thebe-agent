@@ -2,8 +2,8 @@
 
 Status: Accepted, 2026-11-18.
 
-Thebe currently uses `Ticket` as a domain object but lets a `Goal` own execution,
-report, attention, watchdog state, and API identity. That mixes the work item,
+Before this decision, Thebe let a `Goal` own execution, reports, attention,
+watchdog state and API identity. That mixed the work item,
 the executor binding, the runtime session, and the user-facing surface. A
 review of DeepSeek Harness (DSH), its separate `dsh-superagent-prototype`
 bundle, Pi, OpenAI, Anthropic, Grok Bot, Dots, OpenManus, OpenHands, Deep Agents,
@@ -55,4 +55,29 @@ and reproducible Skill evaluation end to end. Keep one Executor as the
 production default and evaluate additional Executors with the same fixtures.
 An unresolved external write leaves the Ticket waiting for the person until
 Core can verify the outcome or establish that retrying is safe.
-[Primary sources and pilot acceptance](../SUPERAGENT-EVIDENCE.md)
+
+### Recovery checks
+
+| Scenario                                              | Observable outcome                                                                                                                         |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Process stops after dispatch and before the receipt   | On restart, read-back or a provider receipt proves the desired state, and recovery finishes without a second write.                        |
+| The provider cannot prove whether the write landed    | An uncertain Report links the available evidence and the Ticket waits for a person. An automatic retry requires evidence that it is safe.  |
+| Approval is pending when Core restarts                | The decision remains tied to the same intent. Duplicate decisions cannot dispatch another write, and a stopped Ticket stays stopped.       |
+| The operator inspects a final Report                  | A Ticket and Assignment can be linked to approval, dispatch and read-back records. Missing evidence yields an inconclusive verdict.        |
+| Single- and multi-Executor runs use the same fixtures | Record verified success, unsupported success claims, duplicate mutations, elapsed time and token use. Production defaults to one Executor. |
+
+Run the [placement benchmark](../ORCHESTRATION-BENCHMARK.md#placement-benchmark)
+to compare one and two Executors against the same fixtures.
+
+### References
+
+- [DSH superagent domain reference](https://github.com/deepseek-ai/dsh-superagent-prototype/blob/8c32a9dc5d72c033816c6a8110b37f40cf94fba4/docs/001-domain.md)
+- [DSH superagent execution and restart](https://github.com/deepseek-ai/dsh-superagent-prototype/blob/8c32a9dc5d72c033816c6a8110b37f40cf94fba4/docs/003-execution.md#restart)
+- [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)
+- [Mastra 1.84 release](https://github.com/mastra-ai/mastra/releases/tag/@mastra%2Fcore@1.84.0)
+- [OpenAI human-in-the-loop guide](https://openai.github.io/openai-agents-js/guides/human-in-the-loop/)
+- [Verification Transport](https://arxiv.org/abs/2611.18471)
+- [OpenTelemetry span links](https://opentelemetry.io/docs/specs/otel/trace/api/#specifying-links)
+- [GenAI tool conventions](https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/execute-tool.md)
+- [Architecture evaluation](https://arxiv.org/abs/2611.12953)
+- [Agent Skills specification](https://agentskills.io/specification)
