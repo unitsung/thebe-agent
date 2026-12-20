@@ -1,6 +1,6 @@
 import { truncateToWidth, visibleWidth } from "../rendering/adapter.ts";
 import { chalk } from "../theme.ts";
-import { formatTokens, formatCwdForFooter } from "../display/display.ts";
+import { formatTokens, formatCwdForFooter } from "../display/index.ts";
 import { parseModelRef } from "../overlays/primitives.ts";
 
 export type ChatFooterState = {

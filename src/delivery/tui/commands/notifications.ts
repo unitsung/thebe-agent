@@ -7,7 +7,7 @@ import {
   type NotificationChannelConfig,
   type NotificationChannelConfigField,
   type NotificationChannelConfigGroup,
-} from "../../../agent/notifications/channel-config.ts";
+} from "../../../agent/communication/notifications/channel-config.ts";
 
 /**
  * `/notifications` edits the owner-only channel credential file. It never prints a secret; the

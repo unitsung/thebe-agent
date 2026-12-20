@@ -5,7 +5,7 @@ import type {
   Notification,
   NotificationSendInput,
   NotificationTarget,
-} from "../../../../src/agent/notifications/types.ts";
+} from "../../../../src/agent/communication/notifications/types.ts";
 import { createIrcNotificationAdapter } from "../../../../src/plugins/communication/notifications/messaging/irc.ts";
 import { createLineNotificationAdapter } from "../../../../src/plugins/communication/notifications/messaging/line.ts";
 import { createMattermostNotificationAdapter } from "../../../../src/plugins/communication/notifications/workplace/mattermost.ts";

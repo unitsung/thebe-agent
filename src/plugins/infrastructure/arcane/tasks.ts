@@ -5,7 +5,7 @@ import {
 import type {
   ProductBackgroundTaskProvider,
   ProviderBackgroundTask,
-} from "../../../agent/background-tasks/product.ts";
+} from "../../../agent/orchestration/background-tasks/product.ts";
 import { redactToolOutput } from "../../../agent/security/redaction.ts";
 import {
   activitiesPath,

@@ -1,7 +1,7 @@
 import type {
   GoalScheduleInput,
   GoalSchedule,
-} from "../../../../src/agent/schedules/types.ts";
+} from "../../../../src/agent/orchestration/schedules/types.ts";
 
 export function buildAdminScheduleInput(
   values: FormData,

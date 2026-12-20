@@ -16,7 +16,7 @@ import { DockerEngineAdapter } from "../../src/plugins/infrastructure/docker/ada
 import { QBittorrentDownloadProvider } from "../../src/plugins/storage/pipeline/qbittorrent-downloads.ts";
 import { Aria2DownloadProvider } from "../../src/plugins/storage/pipeline/aria2-downloads.ts";
 import { createFakeRuntime } from "../support/runtime/index.ts";
-import { createNotificationService } from "../../src/agent/notifications/service.ts";
+import { createNotificationService } from "../../src/agent/communication/notifications/service.ts";
 
 const startAt = "2026-12-18T12:00:00.000Z";
 let dir: string;

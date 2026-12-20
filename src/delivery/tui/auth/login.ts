@@ -1,7 +1,7 @@
 import type { TUI } from "../rendering/adapter.ts";
 import type { ThebeAgent } from "../../../agent/index.ts";
 import { chalk } from "../theme.ts";
-import { openBrowser } from "../display/display.ts";
+import { openBrowser } from "../display/index.ts";
 import { attachPromptInput } from "../overlays/index.ts";
 
 export async function runOAuthLogin(

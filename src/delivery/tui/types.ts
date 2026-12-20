@@ -19,8 +19,8 @@ export {
   formatCwdForFooter,
   formatSessionTree,
   renderStartScreen,
-} from "./display/display.ts";
-export { copyToClipboard, openBrowser } from "./display/display.ts";
+} from "./display/index.ts";
+export { copyToClipboard, openBrowser } from "./display/index.ts";
 export { attachPromptInput, attachSelectList } from "./overlays/index.ts";
 export { parseModelRef, resolveListedProvider } from "./overlays/primitives.ts";
 export { attachThebeChat, type ChatHandle } from "./chat/controller.ts";

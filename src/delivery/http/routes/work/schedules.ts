@@ -1,4 +1,4 @@
-import type { ScheduleInput } from "../../../../agent/schedules/types.ts";
+import type { ScheduleInput } from "../../../../agent/orchestration/schedules/types.ts";
 import {
   agentUnavailable,
   quiescedWrite,

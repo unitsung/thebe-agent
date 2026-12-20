@@ -1,11 +1,11 @@
-import type { ImChat } from "../../../agent/im/types.ts";
-import type { ImGateway } from "../../../agent/im/gateway.ts";
+import type { ImChat } from "../../../agent/communication/im/types.ts";
+import type { ImGateway } from "../../../agent/communication/im/gateway.ts";
 import type {
   NotificationAdapter,
   NotificationDeliveryAttempt,
   NotificationSendInput,
-} from "../../../agent/notifications/types.ts";
-import type { ChannelRef } from "../../../agent/sources/types.ts";
+} from "../../../agent/communication/notifications/types.ts";
+import type { ChannelRef } from "../../../agent/events/sources/types.ts";
 
 const FALLBACK_MAX_TEXT = 4_096;
 const FALLBACK_REPLY_WINDOW_MS = 5 * 60_000;

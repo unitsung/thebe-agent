@@ -2,7 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { createImGateway } from "../../../../../src/agent/im/gateway.ts";
+import { createImGateway } from "../../../../../src/agent/communication/im/gateway.ts";
 import type {
   ImAdapter,
   ImAdapterFactory,
@@ -14,7 +14,7 @@ import type {
   ImRecallResult,
   ImSendInput,
   ImSendResult,
-} from "../../../../../src/agent/im/types.ts";
+} from "../../../../../src/agent/communication/im/types.ts";
 import { createThebeHttpHandler } from "../../../../../src/delivery/http/handler.ts";
 
 const dirs: string[] = [];

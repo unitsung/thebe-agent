@@ -1,4 +1,4 @@
-import type { GoalSchedule } from "../../../src/agent/schedules/types.ts";
+import type { GoalSchedule } from "../../../src/agent/orchestration/schedules/types.ts";
 import type {
   HomelabCapability,
   McpServerInfo,

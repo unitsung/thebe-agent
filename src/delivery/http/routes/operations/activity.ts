@@ -1,4 +1,4 @@
-import { toProductGoal } from "../../../../agent/goals/product.ts";
+import { toProductGoal } from "../../../../agent/orchestration/executors/product.ts";
 import {
   ACTIVITY_FEED_TYPES,
   backgroundTaskToFeedItem,
@@ -17,8 +17,8 @@ import {
   activityStage,
   withStage,
 } from "../../../../agent/activity/stage.ts";
-import { backgroundTaskActivityId } from "../../../../agent/background-tasks/product.ts";
-import { toProductWorker } from "../../../../agent/subagents/product.ts";
+import { backgroundTaskActivityId } from "../../../../agent/orchestration/background-tasks/product.ts";
+import { toProductWorker } from "../../../../agent/orchestration/subagents/product.ts";
 import {
   agentUnavailable,
   quiescedWrite,

@@ -10,7 +10,7 @@ import {
   type NavidromeProvider,
 } from "../capabilities/navidrome.ts";
 import type { CustomToolDefinition } from "../runtime/interface.ts";
-import type { createPolicyEngine } from "../security/policy/policy-engine.ts";
+import type { createPolicyEngine } from "../security/policy-engine.ts";
 import {
   asObject,
   integerOptional,

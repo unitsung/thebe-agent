@@ -1,4 +1,4 @@
-import { containerInspectionSummary } from "../../../../agent/inspections/containers.ts";
+import { containerInspectionSummary } from "../../../../agent/capabilities/inspections/containers.ts";
 import { PRODUCT_HTTP_PATH, json, readJson } from "../../http-helpers.ts";
 import { quiescedWrite, type ThebeHttpContext } from "../../context.ts";
 

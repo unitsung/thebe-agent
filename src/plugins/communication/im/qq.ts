@@ -15,7 +15,7 @@ import type {
   ImRecallResult,
   ImSendInput,
   ImSendResult,
-} from "../../../agent/im/types.ts";
+} from "../../../agent/communication/im/types.ts";
 import {
   MediaDownloadLimitError,
   mediaTypeFromResponse,

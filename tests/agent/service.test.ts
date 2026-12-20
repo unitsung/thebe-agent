@@ -6,7 +6,7 @@ import type { ContainerInfoProvider } from "../../src/agent/capabilities/contain
 import { createMcpClientRegistry } from "../../src/plugins/integrations/mcp/index.ts";
 import { createFakeRuntime } from "../support/runtime/index.ts";
 import { createThebeApp } from "../../src/app/create.ts";
-import { hashParameters } from "../../src/agent/security/audit/audit-log.ts";
+import { hashParameters } from "../../src/agent/security/audit-log.ts";
 import {
   createThebeAgent,
   DEFAULT_AUTO_SUMMARY_DELAY_MS,

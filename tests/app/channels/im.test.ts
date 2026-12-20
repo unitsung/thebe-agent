@@ -6,7 +6,7 @@ import { createImIntegration } from "../../../src/app/channels/im.ts";
 import type {
   ImAdapter,
   ImAdapterFactory,
-} from "../../../src/agent/im/types.ts";
+} from "../../../src/agent/communication/im/types.ts";
 
 const dirs: string[] = [];
 afterEach(async () => {

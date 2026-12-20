@@ -3,8 +3,8 @@ import type {
   ContainerSummary,
 } from "../../../src/agent/capabilities/containers.ts";
 import type { DownloadProvider } from "../../../src/agent/capabilities/pipeline.ts";
-import { createDownloadReferences } from "../../../src/agent/pipeline/download-references.ts";
-import { createPolicyEngine } from "../../../src/agent/security/policy/policy-engine.ts";
+import { createDownloadReferences } from "../../../src/agent/capabilities/pipeline/download-references.ts";
+import { createPolicyEngine } from "../../../src/agent/security/policy-engine.ts";
 import { redactStructured } from "../../../src/agent/security/redaction.ts";
 import { createContainerTools } from "../../../src/agent/tools/misc-tools.ts";
 import { createPipelineTools } from "../../../src/agent/tools/pipeline-tools.ts";

@@ -5,7 +5,7 @@ import {
   type ThebeAgent,
 } from "../../../agent/index.ts";
 import { json } from "../http-helpers.ts";
-import type { TicketExecutionLog } from "../../../agent/tickets/helpers.ts";
+import type { TicketExecutionLog } from "../../../agent/orchestration/tickets/helpers.ts";
 
 export const APPROVAL_EVENT_POLL_MS = 1_000;
 const SSE_HEARTBEAT_MS = 15_000;

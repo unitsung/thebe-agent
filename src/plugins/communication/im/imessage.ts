@@ -9,7 +9,7 @@ import type {
   ImInbound,
   ImSendInput,
   ImSendResult,
-} from "../../../agent/im/types.ts";
+} from "../../../agent/communication/im/types.ts";
 import {
   createImsgLocalAdapter,
   imsgCursorIdentity,

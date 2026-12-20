@@ -1,12 +1,12 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { afterEach, describe, expect, it } from "vitest";
-import { createNotificationService } from "../../../../src/agent/notifications/service.ts";
-import { createNotificationSettingsStore } from "../../../../src/agent/notifications/settings.ts";
+import { createNotificationService } from "../../../../src/agent/communication/notifications/service.ts";
+import { createNotificationSettingsStore } from "../../../../src/agent/communication/notifications/settings.ts";
 import type {
   Notification,
   NotificationAdapter,
   NotificationTarget,
-} from "../../../../src/agent/notifications/types.ts";
+} from "../../../../src/agent/communication/notifications/types.ts";
 import { createAppriseNotificationAdapter } from "../../../../src/plugins/communication/notifications/push/apprise.ts";
 import { createBarkNotificationAdapter } from "../../../../src/plugins/communication/notifications/push/bark.ts";
 import { createBlueBubblesNotificationAdapter } from "../../../../src/plugins/communication/notifications/messaging/bluebubbles.ts";

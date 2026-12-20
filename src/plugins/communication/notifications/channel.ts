@@ -1,12 +1,12 @@
 import type {
   ChannelAdapter,
   TicketChannelNotice,
-} from "../../../agent/channels/types.ts";
+} from "../../../agent/communication/channels/types.ts";
 import type {
   NotificationAdapter,
   NotificationSendInput,
-} from "../../../agent/notifications/types.ts";
-import type { ChannelRef } from "../../../agent/sources/types.ts";
+} from "../../../agent/communication/notifications/types.ts";
+import type { ChannelRef } from "../../../agent/events/sources/types.ts";
 
 /**
  * Adapts an existing Source channel (Feishu, GitHub, ...) to the notification router. Ticket notices keep

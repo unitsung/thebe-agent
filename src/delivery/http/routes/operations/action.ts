@@ -4,7 +4,7 @@ import {
   type ThebeHttpContext,
 } from "../../context.ts";
 import { json, readJson } from "../../http-helpers.ts";
-import type { ResourceRef } from "../../../../agent/diagnosis/types.ts";
+import type { ResourceRef } from "../../../../agent/capabilities/diagnosis/types.ts";
 import { CONTAINER_RESTART_ACTION_ID } from "../../../../agent/capabilities/containers.ts";
 
 export async function handleActionRoutes(

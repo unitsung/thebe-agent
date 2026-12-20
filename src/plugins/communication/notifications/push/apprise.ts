@@ -1,8 +1,8 @@
 import type {
   NotificationAdapter,
   NotificationSendInput,
-} from "../../../../agent/notifications/types.ts";
-import type { ChannelRef } from "../../../../agent/sources/types.ts";
+} from "../../../../agent/communication/notifications/types.ts";
+import type { ChannelRef } from "../../../../agent/events/sources/types.ts";
 import {
   addressValue,
   classifyHttp,

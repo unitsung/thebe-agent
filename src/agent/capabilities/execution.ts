@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { ArtifactStore } from "../artifacts/store.ts";
+import type { ArtifactStore } from "../activity/artifacts/store.ts";
 import { redactToolOutput } from "../security/redaction.ts";
 import {
   CAPABILITY_INVOKE_TYPE_RESULT,

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { createThebeAgent } from "../../src/agent/index.ts";
 import { createControlApi } from "../../src/agent/control/service.ts";
-import { createPolicyEngine } from "../../src/agent/security/policy/policy-engine.ts";
+import { createPolicyEngine } from "../../src/agent/security/policy-engine.ts";
 import type { CreateRuntimeSessionOptions } from "../../src/agent/runtime/index.ts";
 import { createFakeRuntime } from "../support/runtime/index.ts";
 import {

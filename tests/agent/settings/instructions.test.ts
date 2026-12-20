@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { ContainerInfoProvider } from "../../../src/agent/capabilities/containers.ts";
 import { createThebeAgent } from "../../../src/agent/index.ts";
-import { hashParameters } from "../../../src/agent/security/audit/audit-log.ts";
+import { hashParameters } from "../../../src/agent/security/audit-log.ts";
 import { createFakeRuntime } from "../../support/runtime/index.ts";
 import {
   checkAgentInstructions,

@@ -3,7 +3,7 @@ import {
   DockerEngineAdapter,
   createDockerEngineProviderFromEnv,
 } from "../../../../src/plugins/infrastructure/docker/adapter.ts";
-import { createActionApi } from "../../../../src/agent/action/service.ts";
+import { createActionApi } from "../../../../src/agent/capabilities/action/service.ts";
 import { ProviderError } from "../../../../src/agent/capabilities/containers.ts";
 
 function frame(stream: number, text: string): Uint8Array {

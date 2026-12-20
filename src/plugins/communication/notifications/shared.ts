@@ -1,7 +1,7 @@
 import type {
   NotificationDeliveryAttempt,
   NotificationSendInput,
-} from "../../../agent/notifications/types.ts";
+} from "../../../agent/communication/notifications/types.ts";
 
 export type HttpResult =
   | { kind: "response"; response: Response; body: unknown; text: string }

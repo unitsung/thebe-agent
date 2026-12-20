@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import type {
   ChannelAdapter,
   ChannelSendInput,
-} from "../../../../src/agent/channels/types.ts";
-import type { NotificationSendInput } from "../../../../src/agent/notifications/types.ts";
+} from "../../../../src/agent/communication/channels/types.ts";
+import type { NotificationSendInput } from "../../../../src/agent/communication/notifications/types.ts";
 import { createChannelNotificationAdapter } from "../../../../src/plugins/communication/notifications/channel.ts";
 
 function input(

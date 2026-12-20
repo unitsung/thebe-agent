@@ -1,12 +1,12 @@
 import {
   createImGateway,
   type ImGatewayAgent,
-} from "../../agent/im/gateway.ts";
+} from "../../agent/communication/im/gateway.ts";
 import type {
   ImAccount,
   ImAdapterCredentials,
   ImAdapterFactory,
-} from "../../agent/im/types.ts";
+} from "../../agent/communication/im/types.ts";
 import {
   createTelegramImAdapter,
   telegramCursorIdentity,

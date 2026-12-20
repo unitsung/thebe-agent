@@ -4,7 +4,7 @@ import {
   type MusicResearchProvider,
 } from "../capabilities/misc.ts";
 import type { CustomToolDefinition } from "../runtime/interface.ts";
-import type { createPolicyEngine } from "../security/policy/policy-engine.ts";
+import type { createPolicyEngine } from "../security/policy-engine.ts";
 import { skippedResearch, type ResearchBudget } from "./tool-support.ts";
 import {
   NETEASE_DESCRIPTION,

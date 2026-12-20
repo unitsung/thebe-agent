@@ -2,7 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { createNotificationChannelConfigStore } from "../../../../src/agent/notifications/channel-config.ts";
+import { createNotificationChannelConfigStore } from "../../../../src/agent/communication/notifications/channel-config.ts";
 import { handleNotificationsCommand } from "../../../../src/delivery/tui/commands/notifications.ts";
 import type { SlashHost } from "../../../../src/delivery/tui/commands/context.ts";
 

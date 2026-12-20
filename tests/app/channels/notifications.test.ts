@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { ContainerInfoProvider } from "../../../src/agent/capabilities/containers.ts";
-import { notificationChannels } from "../../../src/agent/notifications/channels.ts";
-import type { NotificationService } from "../../../src/agent/notifications/service.ts";
-import type { NotificationAdapter } from "../../../src/agent/notifications/types.ts";
+import { notificationChannels } from "../../../src/agent/communication/notifications/channels.ts";
+import type { NotificationService } from "../../../src/agent/communication/notifications/service.ts";
+import type { NotificationAdapter } from "../../../src/agent/communication/notifications/types.ts";
 import { createFakeRuntime } from "../../support/runtime/index.ts";
 import { createThebeApp } from "../../../src/app/create.ts";
 import { createNotificationAdapters } from "../../../src/app/channels/notifications.ts";

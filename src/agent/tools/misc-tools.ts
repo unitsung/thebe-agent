@@ -1,4 +1,4 @@
-import type { createPolicyEngine } from "../security/policy/policy-engine.ts";
+import type { createPolicyEngine } from "../security/policy-engine.ts";
 import {
   type ContainerInfoProvider,
   ProviderError,
@@ -18,11 +18,14 @@ import {
   type ResearchBudget,
   textResult,
 } from "./tool-support.ts";
-import { containerPage, inspectContainers } from "../inspections/containers.ts";
-import { inspectionQuery } from "../inspections/page.ts";
-import type { InspectionTurn } from "../inspections/turn.ts";
+import {
+  containerPage,
+  inspectContainers,
+} from "../capabilities/inspections/containers.ts";
+import { inspectionQuery } from "../capabilities/inspections/page.ts";
+import type { InspectionTurn } from "../capabilities/inspections/turn.ts";
 import type { CreateThebeAgentOptions } from "../interface.ts";
-import type { ListingPublisher } from "../inspections/listing-cards.ts";
+import type { ListingPublisher } from "../capabilities/inspections/listing-cards.ts";
 import {
   CORE_EVENT_TOOLS,
   DIAGNOSE_FROM_EVENTS_TOOL,

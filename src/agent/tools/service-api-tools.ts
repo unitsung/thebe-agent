@@ -5,7 +5,7 @@ import {
   SERVICE_ARGUMENT,
 } from "../capabilities/service-api.ts";
 import type { CustomToolDefinition } from "../runtime/index.ts";
-import type { createPolicyEngine } from "../security/policy/policy-engine.ts";
+import type { createPolicyEngine } from "../security/policy-engine.ts";
 
 export function createServiceAPITools(
   providers: readonly ServiceAPIProvider[],

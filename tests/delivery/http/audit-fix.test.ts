@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import { canonicalJson } from "../../../src/agent/security/audit/audit-log.ts";
+import { canonicalJson } from "../../../src/agent/security/audit-log.ts";
 import { createThebeApp } from "../../../src/app/create.ts";
-import { createPolicyEngine } from "../../../src/agent/security/policy/policy-engine.ts";
+import { createPolicyEngine } from "../../../src/agent/security/policy-engine.ts";
 import { createThebeAgent } from "../../../src/agent/index.ts";
 import {
   assertValidSessionId,
@@ -11,7 +11,7 @@ import type { ContainerInfoProvider } from "../../../src/agent/capabilities/cont
 import { createFakeRuntime } from "../../support/runtime/index.ts";
 import { createContainerTools } from "../../../src/agent/tools/misc-tools.ts";
 import { wrapCustomTools } from "../../../src/agent/tools/wrapped-tool.ts";
-import { hashParameters } from "../../../src/agent/security/audit/audit-log.ts";
+import { hashParameters } from "../../../src/agent/security/audit-log.ts";
 import { resolveAllowedHosts } from "../../../src/delivery/http/server/bind.ts";
 import { drainThebeHttpServer } from "../../../src/delivery/http/http-helpers.ts";
 import { createThebeHttpHandler } from "../../../src/delivery/http/handler.ts";

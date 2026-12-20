@@ -3,7 +3,7 @@ import { isAbsolute } from "node:path";
 import * as acp from "@agentclientprotocol/sdk";
 import type { ThebeAgent } from "../../agent/interface.ts";
 import type { RuntimeMessage } from "../../agent/runtime/interface.ts";
-import { hashParameters } from "../../agent/security/audit/audit-log.ts";
+import { hashParameters } from "../../agent/security/audit-log.ts";
 import {
   redactErrorMessage,
   redactStructured,

@@ -22,28 +22,31 @@ import {
   type JobBook,
   type JobStore,
   type PlacementContext,
-} from "../pipeline/job-runner.ts";
+} from "../capabilities/pipeline/job-runner.ts";
 import type { CustomToolDefinition } from "../runtime/index.ts";
-import type { SessionDownloadControls } from "../pipeline/download-controls.ts";
+import type { SessionDownloadControls } from "../capabilities/pipeline/download-controls.ts";
 import {
   DownloadControlError,
   isDownloadControl,
   unknownDownloadResult,
-} from "../pipeline/download-operations.ts";
+} from "../capabilities/pipeline/download-operations.ts";
 import {
   DownloadReferenceError,
   type SessionDownloadReferences,
-} from "../pipeline/download-references.ts";
+} from "../capabilities/pipeline/download-references.ts";
 import { httpError } from "../types.ts";
-import { folderSummary } from "../inspections/files.ts";
-import { downloadPage, inspectDownloads } from "../inspections/downloads.ts";
-import { inspectionQuery } from "../inspections/page.ts";
-import type { InspectionTurn } from "../inspections/turn.ts";
+import { folderSummary } from "../capabilities/inspections/files.ts";
+import {
+  downloadPage,
+  inspectDownloads,
+} from "../capabilities/inspections/downloads.ts";
+import { inspectionQuery } from "../capabilities/inspections/page.ts";
+import type { InspectionTurn } from "../capabilities/inspections/turn.ts";
 import {
   listingCoverage,
   type ListingPublisher,
-} from "../inspections/listing-cards.ts";
-import type { createPolicyEngine } from "../security/policy/policy-engine.ts";
+} from "../capabilities/inspections/listing-cards.ts";
+import type { createPolicyEngine } from "../security/policy-engine.ts";
 import {
   asObject,
   integerOptional,
@@ -483,7 +486,7 @@ export function createPipelineTools(
   ];
 }
 
-function view(job: import("../pipeline/job-runner.ts").Job) {
+function view(job: import("../capabilities/pipeline/job-runner.ts").Job) {
   return {
     jobId: job.id,
     kind: job.kind,

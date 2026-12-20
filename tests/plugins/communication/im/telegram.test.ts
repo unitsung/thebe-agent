@@ -5,7 +5,10 @@ import {
   telegramCursorIdentity,
   validateTelegramCredentials,
 } from "../../../../src/plugins/communication/im/telegram.ts";
-import type { ImInbound, ImSendInput } from "../../../../src/agent/im/types.ts";
+import type {
+  ImInbound,
+  ImSendInput,
+} from "../../../../src/agent/communication/im/types.ts";
 
 type FetchCall = {
   url: string;

@@ -3,7 +3,7 @@ import { createThebeAgent } from "../../../../../src/agent/index.ts";
 import type {
   ListingRef,
   ListingPage,
-} from "../../../../../src/agent/inspections/listing-cards.ts";
+} from "../../../../../src/agent/capabilities/inspections/listing-cards.ts";
 import {
   DOWNLOAD_LIST_EXAMPLE,
   FILES_LIST_EXAMPLE,

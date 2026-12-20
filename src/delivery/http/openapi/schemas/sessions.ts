@@ -1,4 +1,4 @@
-import { diagnosticServices } from "../../../../agent/conversations/prompt-context.ts";
+import { diagnosticServices } from "../../../../agent/conversation/prompt-context.ts";
 
 export function sessionsSchemas() {
   return {

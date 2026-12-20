@@ -25,6 +25,14 @@ to the process working directory.
 
 - Start in `src/app/create.ts` for dependency wiring. Configuration, service
   setup, instance management, channels and runtime helpers have their own directories.
+- Start in `src/agent/create.ts` for the Agent Interface. Within `src/agent/`,
+  use `conversation/` for prompts, sessions, summaries, and memory,
+  `events/` for Source ingestion and Eval, and `orchestration/` for Tickets,
+  Executors, subagents, schedules, and the watchdog.
+- Keep two-way IM, write-back channels, and notifications in separate modules
+  under `communication/`. Use `activity/` for the feed and artifacts,
+  `observability/` for metrics and usage, and `capabilities/` for homelab
+  operations, inspections, diagnosis, and the download pipeline.
 - Runtime adapters live in `src/adapters/`. Put bundled integrations
   under `src/plugins/` by domain. Keep their configuration and wiring
   in `src/app/`.

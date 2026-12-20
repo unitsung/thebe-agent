@@ -7,7 +7,7 @@ import type {
 } from "../../../agent/index.ts";
 import type { ThemeName } from "../theme.ts";
 import type { ThebeTuiOptions } from "../types.ts";
-import type { FooterDock } from "../display/display.ts";
+import type { FooterDock } from "../display/index.ts";
 import type { GoalEvent, GoalRun } from "../../../agent/index.ts";
 
 export type SlashHost = {

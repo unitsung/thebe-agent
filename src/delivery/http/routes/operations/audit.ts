@@ -1,4 +1,4 @@
-import { AUDIT_RESULTS } from "../../../../agent/security/audit/audit-log.ts";
+import { AUDIT_RESULTS } from "../../../../agent/security/audit-log.ts";
 import { agentUnavailable, type ThebeHttpContext } from "../../context.ts";
 import { json } from "../../http-helpers.ts";
 import { agentError, invalidBody, notFound } from "../../protocol/parsing.ts";

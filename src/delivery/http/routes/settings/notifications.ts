@@ -1,12 +1,12 @@
 import { quiescedWrite, type ThebeHttpContext } from "../../context.ts";
 import { json, readJson } from "../../http-helpers.ts";
-import { NotificationInputError } from "../../../../agent/notifications/settings.ts";
+import { NotificationInputError } from "../../../../agent/communication/notifications/settings.ts";
 import {
   NOTIFICATION_CHANNEL_CONFIG_GROUPS,
   NotificationChannelConfigError,
   redactNotificationChannelConfig,
   restoreNotificationChannelConfigSecrets,
-} from "../../../../agent/notifications/channel-config.ts";
+} from "../../../../agent/communication/notifications/channel-config.ts";
 import { redactToolOutput } from "../../../../agent/security/redaction.ts";
 
 /** Settings, test sends, status, and the external `send` entry point for devloop and other hosts. */

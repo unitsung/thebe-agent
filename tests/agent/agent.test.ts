@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createThebeAgent } from "../../src/agent/index.ts";
 import { parseCapabilityResult } from "../../src/agent/capabilities/misc.ts";
 import type { ContainerInfoProvider } from "../../src/agent/capabilities/containers.ts";
-import type { Source } from "../../src/agent/sources/types.ts";
+import type { Source } from "../../src/agent/events/sources/types.ts";
 import type {
   FilesProvider,
   FilesProviderRegistry,
@@ -209,7 +209,7 @@ describe("Thebe agent", () => {
   it("quiesce aborts an in-flight Source read and waits for it to settle", async () => {
     let signal: AbortSignal | undefined;
     let release!: (result: {
-      triggers: import("../../src/agent/sources/types.ts").Trigger[];
+      triggers: import("../../src/agent/events/sources/types.ts").Trigger[];
       cursor: string;
     }) => void;
     let readStarted!: () => void;

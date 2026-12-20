@@ -18,7 +18,7 @@ import { createDeviceRegistry } from "../delivery/http/access/devices.ts";
 import { createPushIdentity } from "./push/identity.ts";
 import { createPushInvitations } from "./push/invitations.ts";
 import { createPushRevocations } from "./push/revocations.ts";
-import { createQuietHoursStore } from "../agent/notifications/quiet-hours.ts";
+import { createQuietHoursStore } from "../agent/communication/notifications/quiet-hours.ts";
 import {
   createQuietHoursNotifier,
   type QuietHoursNotifier,
@@ -28,31 +28,31 @@ import { createThebeAgent, type ThebeAgent } from "../agent/index.ts";
 import { createMcpClientRegistry } from "../plugins/integrations/mcp/index.ts";
 import type { McpRegistry } from "../agent/extensions/mcp.ts";
 import type { AgentSettingsStore } from "../agent/settings/product.ts";
-import type { AgentMemoryStore } from "../agent/memory/store.ts";
-import type { ArtifactStore } from "../agent/artifacts/store.ts";
+import type { AgentMemoryStore } from "../agent/conversation/memory/store.ts";
+import type { ArtifactStore } from "../agent/activity/artifacts/store.ts";
 import type { StrmRepairProvider } from "../agent/capabilities/misc.ts";
-import type { ProductBackgroundTaskProvider } from "../agent/background-tasks/product.ts";
+import type { ProductBackgroundTaskProvider } from "../agent/orchestration/background-tasks/product.ts";
 import type { OAuthHttpIntegration } from "../delivery/http/oauth/service.ts";
-import type { Source } from "../agent/sources/types.ts";
-import type { ChannelAdapter } from "../agent/channels/types.ts";
-import { key } from "../agent/tickets/helpers.ts";
+import type { Source } from "../agent/events/sources/types.ts";
+import type { ChannelAdapter } from "../agent/communication/channels/types.ts";
+import { key } from "../agent/orchestration/tickets/helpers.ts";
 import {
   createNotificationService,
   type NotificationService,
-} from "../agent/notifications/service.ts";
-import { createNotificationChannelConfigService } from "../agent/notifications/channel-config-service.ts";
-import type { NotificationChannelConfig } from "../agent/notifications/channel-config.ts";
+} from "../agent/communication/notifications/service.ts";
+import { createNotificationChannelConfigService } from "../agent/communication/notifications/channel-config-service.ts";
+import type { NotificationChannelConfig } from "../agent/communication/notifications/channel-config.ts";
 import type {
   NotificationAdapter,
   NotificationTarget,
-} from "../agent/notifications/types.ts";
-import { priorityForGoalNotice } from "../agent/notifications/types.ts";
-import type { ChannelRef } from "../agent/sources/types.ts";
+} from "../agent/communication/notifications/types.ts";
+import { priorityForGoalNotice } from "../agent/communication/notifications/types.ts";
+import type { ChannelRef } from "../agent/events/sources/types.ts";
 import { createChannelNotificationAdapter } from "../plugins/communication/notifications/channel.ts";
 import { createImNotificationAdapter } from "../plugins/communication/notifications/im.ts";
 import { createImIntegration } from "./channels/im.ts";
-import type { ImGateway } from "../agent/im/gateway.ts";
-import type { ImAdapterFactory } from "../agent/im/types.ts";
+import type { ImGateway } from "../agent/communication/im/gateway.ts";
+import type { ImAdapterFactory } from "../agent/communication/im/types.ts";
 import { isPendingApproval } from "../agent/activity/types.ts";
 import {
   containerBinding,

@@ -1,11 +1,11 @@
-import type { ChannelAdapter } from "../../../agent/channels/types.ts";
+import type { ChannelAdapter } from "../../../agent/communication/channels/types.ts";
 import type {
   ChannelRef,
   Source,
   SourceAdmission,
   Trigger,
-} from "../../../agent/sources/types.ts";
-import { key } from "../../../agent/tickets/helpers.ts";
+} from "../../../agent/events/sources/types.ts";
+import { key } from "../../../agent/orchestration/tickets/helpers.ts";
 
 export const GITHUB_SOURCE_ID = "github";
 

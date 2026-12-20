@@ -2,7 +2,7 @@ import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import type { ActionReceipt } from "../../../src/agent/action/types.ts";
+import type { ActionReceipt } from "../../../src/agent/capabilities/action/types.ts";
 import { CONTAINER_RESTART_ACTION_ID } from "../../../src/agent/capabilities/containers.ts";
 import { createActivityStore } from "../../../src/agent/activity/store.ts";
 

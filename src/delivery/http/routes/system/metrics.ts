@@ -1,5 +1,5 @@
-import { summarizeMetrics } from "../../../../agent/metrics/summary.ts";
-import type { AuditRecord } from "../../../../agent/security/audit/audit-log.ts";
+import { summarizeMetrics } from "../../../../agent/observability/metrics.ts";
+import type { AuditRecord } from "../../../../agent/security/audit-log.ts";
 import { agentUnavailable, type ThebeHttpContext } from "../../context.ts";
 import { json } from "../../http-helpers.ts";
 import { invalidBody } from "../../protocol/parsing.ts";

@@ -21,7 +21,7 @@ import type {
   ImMediaRef,
   ImMediaFetchResult,
   ImSendResult,
-} from "../../../agent/im/types.ts";
+} from "../../../agent/communication/im/types.ts";
 import { sanitizeBashEnv } from "../../../agent/security/session-policies.ts";
 
 export const IMESSAGE_MAX_TEXT = 10_000;

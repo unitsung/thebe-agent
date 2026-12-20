@@ -8,11 +8,11 @@ import {
   installOctopExpert,
   listOctopExperts,
   saveCustomSubagentProfile,
-} from "../../../../agent/subagents/expert-library.ts";
+} from "../../../../agent/orchestration/subagents/expert-library.ts";
 import {
   toProductSubagentProfile,
   toProductWorker,
-} from "../../../../agent/subagents/product.ts";
+} from "../../../../agent/orchestration/subagents/product.ts";
 import {
   agentUnavailable,
   quiescedWrite,

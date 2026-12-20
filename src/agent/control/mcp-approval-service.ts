@@ -1,6 +1,6 @@
 import { SERVICE_API_CONFIRM_TOOL_NAME } from "../capabilities/service-api.ts";
 import type { CreateThebeAgentOptions, McpCaller } from "../interface.ts";
-import type { createAuditLog } from "../security/audit/audit-log.ts";
+import type { createAuditLog } from "../security/audit-log.ts";
 import { redactErrorMessage } from "../security/redaction.ts";
 import { httpError } from "../types.ts";
 import {

@@ -2,8 +2,8 @@ import type {
   NotificationAdapter,
   NotificationDeliveryAttempt,
   NotificationSendInput,
-} from "../../../../agent/notifications/types.ts";
-import type { ChannelRef } from "../../../../agent/sources/types.ts";
+} from "../../../../agent/communication/notifications/types.ts";
+import type { ChannelRef } from "../../../../agent/events/sources/types.ts";
 import { addressValue, classifyHttp, postJson, truncate } from "../shared.ts";
 
 const ROBOT_MAX = 4_096;

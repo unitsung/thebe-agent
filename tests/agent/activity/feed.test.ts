@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ProductGoal } from "../../../src/agent/goals/product.ts";
+import type { ProductGoal } from "../../../src/agent/orchestration/executors/product.ts";
 import { toActivityFeed } from "../../../src/agent/activity/feed.ts";
 import type { ActivityRecord } from "../../../src/agent/activity/types.ts";
 

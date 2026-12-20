@@ -7,7 +7,7 @@ import {
   truncateImessageText,
   validateImessageCredentials,
 } from "../../../../src/plugins/communication/im/imessage.ts";
-import type { ImInbound } from "../../../../src/agent/im/types.ts";
+import type { ImInbound } from "../../../../src/agent/communication/im/types.ts";
 
 type FetchCall = {
   url: string;

@@ -5,8 +5,8 @@ import type {
   NotificationAdapter,
   NotificationDeliveryAttempt,
   NotificationSendInput,
-} from "../../../../agent/notifications/types.ts";
-import type { ChannelRef } from "../../../../agent/sources/types.ts";
+} from "../../../../agent/communication/notifications/types.ts";
+import type { ChannelRef } from "../../../../agent/events/sources/types.ts";
 import { addressValue, renderNotice, truncate } from "../shared.ts";
 
 const MAX_TEXT = 400;
