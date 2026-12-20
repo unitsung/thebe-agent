@@ -43,9 +43,11 @@ describe("sessions owned by another runtime", () => {
       })
     );
 
-    await expect(app.agent.prompt("continue", {thebeSessionId:"foreign-session"})).rejects.toMatchObject({status:409, code:"session_runtime_mismatch"});
-    await expect(app.agent.loadMessages("foreign-session")).rejects.toMatchObject(
-      { status: 409, code: "session_runtime_mismatch" }
-    );
+    await expect(
+      app.agent.prompt("continue", { thebeSessionId: "foreign-session" })
+    ).rejects.toMatchObject({ status: 409, code: "session_runtime_mismatch" });
+    await expect(
+      app.agent.loadMessages("foreign-session")
+    ).rejects.toMatchObject({ status: 409, code: "session_runtime_mismatch" });
   });
 });

@@ -58,7 +58,7 @@ import {
 } from "../agent/settings/user-config.ts";
 import {
   selectRuntimeBootstrap,
-  selectRuntimeName,
+  resolveRuntime,
 } from "./runtime/runtime-registry.ts";
 import {
   createOpenListBackgroundTaskProvider,
@@ -130,6 +130,7 @@ export async function bootstrapThebe(
     );
   });
   const userConfig = loadThebeUserConfig();
+  const selection = resolveRuntime(process.env, userConfig.runtime);
   const configuredWorkspacePath =
     userConfig.workspacePath?.trim() || process.env.THEBE_WORKSPACE_DIR?.trim();
   if (!configuredWorkspacePath) {
@@ -169,8 +170,6 @@ export async function bootstrapThebe(
   if (requireArcane && (!baseUrl || !arcaneKey)) {
     failEnv("Missing ARCANE_BASE_URL or ARCANE_API_KEY", fromDir);
   }
-
-  selectRuntimeName(process.env, userConfig.runtime);
 
   const agentDir =
     process.env.THEBE_AGENT_DIR ??
@@ -285,8 +284,7 @@ export async function bootstrapThebe(
   });
   const settings = createRuntimeSettings({
     configPath: configFilePath,
-    env: process.env,
-    configured: userConfig.runtime,
+    selection,
   });
   const integrations = loadIntegrationsConfig({ path: configFilePath });
   const integrationEnv = buildEffectiveIntegrationsEnv(process.env, {

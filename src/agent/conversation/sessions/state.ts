@@ -1,4 +1,8 @@
-import type { AgentRuntime, RuntimeSession } from "../../runtime/index.ts";
+import {
+  PI_RUNTIME_ID,
+  type AgentRuntime,
+  type RuntimeSession,
+} from "../../runtime/index.ts";
 import type { AgentSessionMeta } from "../../store.ts";
 import { httpError, type SessionRunStatus } from "../../types.ts";
 
@@ -92,6 +96,15 @@ export function createSessionState(input: {
     });
   }
 
+  // Retired mappings cannot be resumed. Treat them as absent so a fixed ID
+  // such as the main chat can be reused on the first write, never on a read.
+  function retired(meta: AgentSessionMeta) {
+    return (
+      input.runtime.runtimeId === PI_RUNTIME_ID &&
+      meta.runtimeId === "deepseek-harness"
+    );
+  }
+
   async function lookup(thebeSessionId: string): Promise<AgentSessionMeta> {
     const cached = memory.get(thebeSessionId);
     if (cached) return cached;
@@ -101,12 +114,14 @@ export function createSessionState(input: {
       }
       throw error;
     });
+    if (retired(loaded))
+      throw httpError(404, "unknown session: " + thebeSessionId);
     memory.set(thebeSessionId, loaded);
     return loaded;
   }
 
   async function listMetas(): Promise<AgentSessionMeta[]> {
-    const stored = await input.listStored();
+    const stored = (await input.listStored()).filter((meta) => !retired(meta));
     return stored.length > 0 ? stored : [...memory.values()];
   }
 

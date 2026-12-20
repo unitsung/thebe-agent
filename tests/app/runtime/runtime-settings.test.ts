@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { bootstrapThebe } from "../../../src/app/bootstrap.ts";
+import { resolveRuntime } from "../../../src/app/runtime/runtime-registry.ts";
 import { createRuntimeSettings } from "../../../src/app/runtime/runtime-settings.ts";
 
 async function configPath(initial?: Record<string, unknown>) {
@@ -17,8 +18,7 @@ describe("runtime settings", () => {
     const path = await configPath({ runtime: "pi" });
     const settings = createRuntimeSettings({
       configPath: path,
-      configured: "pi",
-      env: { THEBE_RUNTIME: "pi" },
+      selection: resolveRuntime({ THEBE_RUNTIME: "pi" }, "pi"),
     });
     expect(settings.get()).toMatchObject({
       active: "pi",
@@ -55,6 +55,7 @@ describe("runtime settings", () => {
 
     const envKeys = [
       "THEBE_RUNTIME",
+      "THEBE_TOKEN",
       "THEBE_CONFIG_DIR",
       "THEBE_WORKSPACE_DIR",
       "THEBE_AGENT_DIR",
@@ -65,7 +66,7 @@ describe("runtime settings", () => {
     const saved = Object.fromEntries(
       envKeys.map((key) => [key, process.env[key]])
     );
-    delete process.env.THEBE_RUNTIME;
+    process.env.THEBE_TOKEN = "";
     process.env.THEBE_CONFIG_DIR = configDir;
     process.env.THEBE_WORKSPACE_DIR = workspaceDir;
     process.env.THEBE_AGENT_DIR = agentDir;
@@ -75,6 +76,14 @@ describe("runtime settings", () => {
 
     let booted: Awaited<ReturnType<typeof bootstrapThebe>> | undefined;
     try {
+      process.env.THEBE_RUNTIME = "dsh";
+      await expect(bootstrapThebe({ fromDir: root })).rejects.toThrow(
+        /THEBE_RUNTIME/
+      );
+      await expect(readFile(join(configDir, "token"))).rejects.toMatchObject({
+        code: "ENOENT",
+      });
+      process.env.THEBE_RUNTIME = "";
       booted = await bootstrapThebe({ fromDir: root });
       const initialRuntime = booted.runtime;
       const initialAgent = booted.agent;

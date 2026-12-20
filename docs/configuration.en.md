@@ -41,9 +41,9 @@ export THEBE_WORKSPACE_DIR=/path/to/project
 export THEBE_OUTPUT_DIR=/path/to/project/.thebe/outputs
 ```
 
-- Pi is the only embedded runtime. Remove `THEBE_RUNTIME=dsh` and any saved `"runtime": "dsh"` before upgrading. Old DSH conversations cannot be resumed. Export needed history before upgrading. An explicit `THEBE_RUNTIME=pi` takes precedence over `config.json`.
+- Pi is the only embedded runtime. Remove `THEBE_RUNTIME=dsh` and any saved `"runtime": "dsh"` before upgrading. Export any history you need before upgrading. Pi hides DSH conversations. The first new message replaces a retired main chat mapping and leaves the original transcripts on disk. An explicit `THEBE_RUNTIME=pi` takes precedence over `config.json`.
 - `THEBE_CONFIG_DIR`: the config directory; the file is `$THEBE_CONFIG_DIR/config.json`.
-- `THEBE_AGENT_DIR` holds Pi settings, provider configuration and credentials. It defaults to `~/.thebe/agent`.
+- `THEBE_AGENT_DIR` holds Pi settings, provider configuration and credentials. The server defaults to `~/.thebe/agent`. When overriding THEBE_CONFIG_DIR, also set THEBE_AGENT_DIR explicitly so the TUI and server use the same directory.
 - `THEBE_AGENT_STORE_DIR`: session, goal, and subagent metadata. Pi transcripts are not stored here.
 - `THEBE_WORKSPACE_DIR`: the workspace for file tools and the TUI when `workspacePath` is not set in the config file. If neither is set, Core refuses to start; it never falls back to the process working directory.
 - `THEBE_OUTPUT_DIR`: the default directory for generated documents the user explicitly asks to save. `outputDirectory` in the config file takes precedence.
