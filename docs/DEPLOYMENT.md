@@ -37,7 +37,7 @@ operate on that one directory.
 
 ### 1.1 Development builds
 
-Image publishing is paused during development. Build from the checked-out
+Release images are published manually. Build from the checked-out
 branch with `docker compose up -d --build`. Leave `THEBE_IMAGE` unset in
 `deploy/.env` to use the default local image name.
 
@@ -81,10 +81,10 @@ some registry mirrors lack an audit endpoint.
 
 Extract the archive into a clean directory on the target host. Install there
 so npm applies Core's overrides and selects the native packages for that host.
-For example, with version 0.1.0, run
+For example, for the 0.1.2 archive, run
 
 ```bash
-tar -xzf thebe-core-0.1.0.tar.gz
+tar -xzf thebe-core-0.1.2.tar.gz
 cd thebe-core/app
 npm ci --omit=dev
 npm start
@@ -615,6 +615,8 @@ docker compose logs --tail=50 thebe-core
 
 ## 7. Upgrade and rollback
 
+Run from `deploy/`. Before rebuilding, give the current image a separate rollback tag and set `PREVIOUS_IMAGE` to that tag.
+
 ```bash
 # 1. back up (§8) and note the running image tag
 docker compose images
@@ -624,11 +626,10 @@ docker compose build && docker compose up -d
 
 # 3. verify
 docker compose ps                                    # healthy
-node scripts/smoke.mjs --base-url http://127.0.0.1:8787 --token "$THEBE_TOKEN"
+node ../scripts/smoke.mjs --base-url http://127.0.0.1:8787 --token "$THEBE_TOKEN"
 
-# 4. rollback = previous image tag against the same /data
-docker compose down
-docker run ... thebe-core:<previous-tag>
+# 4. To roll back, use a previously saved image with the same Compose mounts.
+THEBE_IMAGE="${PREVIOUS_IMAGE:?Set the previous image tag or digest}" docker compose up -d --no-build
 ```
 
 Upgrades keep `/data`. The store is additive and readers ignore unknown fields
@@ -713,22 +714,3 @@ check.
 | OAuth startup says no pre-registered client              | Issuer is set without clients and DCR is off                              | Create `$THEBE_CONFIG_DIR/oauth-clients.json`, set `THEBE_OAUTH_CLIENTS`, or deliberately enable DCR                                      |
 | OAuth rejects the issuer or redirect URI                 | Public URLs need HTTPS, the issuer needs no path, redirects match exactly | Use the connector's exact callback and a stable HTTPS origin; HTTP is accepted only on loopback                                           |
 | Connector shows the authorization page but no code works | Pairing codes are one-time and expire                                     | Issue a new code from the main listener and enter it before `expiresAt`                                                                   |
-
-## 12. What has been verified on this checkout
-
-- Local gates pass on macOS with Node 24 and the `npm` install: `tsc --noEmit`,
-  `oxlint`, `npm run build` for Core and Lite Admin, the full Vitest suite,
-  and `scripts/smoke.mjs`, including SIGTERM exit `0` and a settings write
-  surviving a Core restart.
-- OAuth directional tests pass locally, including PKCE, scope narrowing, JWT
-  issuer/audience checks, restart persistence, and immediate invalidation after
-  refresh-token revocation. The owner confirmed real claude.ai and ChatGPT
-  connector acceptance on 2026-11-23; this checkout does not store the external
-  evidence.
-- The container builds and runs. The optimized image (490 MB on disk, 104 MB
-  compressed; ~30% smaller than a plain `npm ci --omit=dev` image) passes
-  `scripts/smoke.mjs` (9/9) inside the running container.
-- On 2026-11-23 the operator confirmed that Core has run on a real server.
-- The handwritten Seatbelt, bubblewrap, disposable-Docker and Gondolin checks
-  are gone. Host bash isolation is `@anthropic-ai/sandbox-runtime`.
-  The container still does not nest that sandbox.

@@ -1,7 +1,5 @@
 # Sandbox status
 
-Last reviewed: 2026-11-25.
-
 Thebe has two runtime paths and two deployment shapes. They do not provide the
 same sandbox.
 
@@ -26,14 +24,6 @@ same sandbox.
   sandbox and keeps the container boundary plus approval.
 - `GET /v1/system/isolation`, `thebe doctor`, and startup warnings expose the
   effective mode.
-
-## Verified
-
-- The pinned sandbox runtime passed its dependency probe on the development Mac.
-- The Pi full-access integration test ran a real Seatbelt boundary: writes
-  outside the workspace were denied before full access and succeeded after it.
-- The full test suite covers policy construction, dependency refusal, network
-  list handling, isolation reporting, and container posture.
 
 ## Open gaps
 
