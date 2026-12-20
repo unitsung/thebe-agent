@@ -1,7 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync, renameSync } from "node:fs";
 import { writeFileAtomicSync } from "../../../atomic-write.ts";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { loadThebeUserConfig } from "../../../app/config/user-config.ts";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import type { RuntimeProviderConfiguration } from "../../../agent/runtime/interface.ts";
@@ -9,7 +8,10 @@ import type { RuntimeProviderConfiguration } from "../../../agent/runtime/interf
 // --- agent-dir.ts ---
 
 /** Merge user/env base URLs into agentDir/models.json. */
-export function syncAgentModelsFile(agentDir: string): void {
+export function syncAgentModelsFile(
+  agentDir: string,
+  configuredProviders?: Record<string, { baseUrl?: string }>
+): void {
   mkdirSync(agentDir, { recursive: true });
   const modelsPath = `${agentDir}/models.json`;
   let data: Record<string, unknown> = {};
@@ -34,9 +36,8 @@ export function syncAgentModelsFile(agentDir: string): void {
     Record<string, unknown>
   >;
   try {
-    const userConfig = loadThebeUserConfig();
-    if (userConfig.providers) {
-      for (const [pId, pCfg] of Object.entries(userConfig.providers)) {
+    if (configuredProviders) {
+      for (const [pId, pCfg] of Object.entries(configuredProviders)) {
         if (pCfg?.baseUrl) {
           providers[pId] = { ...providers[pId], baseUrl: pCfg.baseUrl };
         }

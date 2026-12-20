@@ -21,6 +21,27 @@ describe("syncAgentModelsFile", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
+  it("merges configured provider endpoints without dropping existing models", () => {
+    const dir = mkdtempSync(join(tmpdir(), "thebe-agent-dir-"));
+    try {
+      const path = join(dir, "models.json");
+      const models = [{ id: "local" }];
+      writeFileSync(
+        path,
+        JSON.stringify({ providers: { custom: { models } } })
+      );
+      syncAgentModelsFile(dir, {
+        custom: { baseUrl: "https://provider.example" },
+      });
+      expect(JSON.parse(readFileSync(path, "utf8")).providers.custom).toEqual({
+        models,
+        baseUrl: "https://provider.example",
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("writes models.json with private 0600 permissions", () => {
     const dir = mkdtempSync(join(tmpdir(), "thebe-agent-dir-"));
     try {

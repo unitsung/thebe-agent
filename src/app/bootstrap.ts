@@ -63,7 +63,10 @@ import type {
   AgentRuntime,
   RuntimeModelRef,
 } from "../agent/runtime/interface.ts";
-import { loadThebeUserConfig } from "./config/user-config.ts";
+import {
+  loadThebeUserConfig,
+  thebeUserConfigPath,
+} from "../agent/settings/user-config.ts";
 import {
   selectDeepSeekHarnessModel,
   selectRuntimeBootstrap,
@@ -365,6 +368,7 @@ export async function bootstrapThebe(
     const { createPiCodingAgentRuntime } =
       await import("../adapters/pi/runtime.ts");
     const piRuntime = await createPiCodingAgentRuntime({
+      userConfigPath: thebeUserConfigPath(),
       cwd: workspacePath,
       sessionDir,
       agentDir,

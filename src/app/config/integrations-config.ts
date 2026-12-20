@@ -1,7 +1,7 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { thebeUserConfigPath } from "./user-config.ts";
+import { thebeUserConfigPath } from "../../agent/settings/user-config.ts";
 import { writeFileAtomicSync } from "../../atomic-write.ts";
 import {
   DOWNLOAD_ENGINES,
