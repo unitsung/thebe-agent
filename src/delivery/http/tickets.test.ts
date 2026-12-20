@@ -1,7 +1,7 @@
-import { appendFile, cp, mkdtemp } from "node:fs/promises";
+import { appendFile, cp, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import type { ContainerInfoProvider } from "../../agent/capabilities/containers.ts";
 import { createThebeApp } from "../../app/create.ts";
 import { createFakeRuntime } from "../../testing/runtime/index.ts";
@@ -112,7 +112,19 @@ describe("tickets", () => {
     "keeps placement intent across restart and records %s with %i Executors",
     async (outcome, executors) => {
       const startedAt = performance.now();
-      const dir = await mkdtemp(join(tmpdir(), "thebe-placement-http-"));
+      const root = await mkdtemp(join(tmpdir(), "thebe-placement-http-"));
+      onTestFinished(() => rm(root, { recursive: true, force: true }));
+      const dir = join(root, "live");
+      await mkdir(dir);
+      async function snapshotStore() {
+        const snapshot = join(root, "snapshot");
+        await cp(dir, snapshot, {
+          recursive: true,
+          filter: (path) =>
+            !path.endsWith(".tmp") && !path.endsWith(".tmp.json"),
+        });
+        return snapshot;
+      }
       const hash = "a".repeat(40);
       const digest = "b".repeat(64);
       let placed = false;
@@ -286,13 +298,7 @@ describe("tickets", () => {
             status: 200,
             body: { stage: "cancelled" },
           });
-          const snapshot = await mkdtemp(
-            join(tmpdir(), "thebe-placement-stop-")
-          );
-          await cp(dir, snapshot, {
-            recursive: true,
-            filter: (path) => !path.endsWith(".tmp"),
-          });
+          const snapshot = await snapshotStore();
           const recovered = open(snapshot, [], undefined, undefined, pipeline);
           try {
             const reopened = (await recovered.call(`${ticketPath}/execution`))
@@ -360,13 +366,7 @@ describe("tickets", () => {
                 body: { stage: "cancelled" },
               });
             }
-            const snapshot = await mkdtemp(
-              join(tmpdir(), "thebe-placement-crash-")
-            );
-            await cp(dir, snapshot, {
-              recursive: true,
-              filter: (path) => !path.endsWith(".tmp"),
-            });
+            const snapshot = await snapshotStore();
             const recovered = open(
               snapshot,
               [],
@@ -451,13 +451,15 @@ describe("tickets", () => {
           verifiedAt: expect.any(String),
         });
         if (outcome === "restart-verified") {
-          const snapshot = await mkdtemp(
-            join(tmpdir(), "thebe-placement-verified-")
-          );
-          await cp(dir, snapshot, {
-            recursive: true,
-            filter: (path) => !path.endsWith(".tmp"),
+          // Placement can finish before its executor persists the final report.
+          const assignments = await vi.waitFor(async () => {
+            const { body } = await restarted.call(`${ticketPath}/execution`);
+            expect(body.ticket.assignments).toMatchObject([
+              { state: "ended", report: { state: "ready" } },
+            ]);
+            return body.ticket.assignments;
           });
+          const snapshot = await snapshotStore();
           const recovered = open(snapshot, [], undefined, undefined, pipeline);
           try {
             const reopened = (await recovered.call(`${ticketPath}/execution`))
@@ -467,9 +469,7 @@ describe("tickets", () => {
             });
             expect(reopened.receipt.placementAttention).toBeUndefined();
             expect(reopened.stage).not.toBe("attention");
-            expect(reopened.ticket.assignments).toEqual(
-              result.ticket.assignments
-            );
+            expect(reopened.ticket.assignments).toEqual(assignments);
             expect(copy).toHaveBeenCalledTimes(1);
             const retry = await recovered.call(`${ticketPath}/retry`, {
               method: "POST",
