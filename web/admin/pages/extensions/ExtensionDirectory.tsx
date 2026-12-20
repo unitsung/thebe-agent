@@ -31,17 +31,14 @@ type Resource = {
 };
 async function plugins(api: AdminApi): Promise<Resource[]> {
   const data = (await api("/v1/plugins")) as PluginsOverview;
-  if (data.community.engine !== "pi") throw new Error("Pi is not active.");
   const installed = data.community.installed;
   return [
-    ...data.builtin
-      .filter((p) => p.runtimeSupport.includes("pi"))
-      .map((p) => ({
-        label: p.name,
-        description: p.description,
-        state: p.enabled ? "Enabled" : "Disabled",
-        toggle: { id: p.id, enabled: p.enabled },
-      })),
+    ...data.builtin.map((p) => ({
+      label: p.name,
+      description: p.description,
+      state: p.enabled ? "Enabled" : "Disabled",
+      toggle: { id: p.id, enabled: p.enabled },
+    })),
     ...installed.map((p) => ({
       label: p.source,
       state: "Installed",

@@ -75,7 +75,7 @@ it("documents product route literals, named roots and segment dispatch", () => {
 
 it("describes mounted methods and their HTTP success variants", () => {
   for (const [path, methods] of Object.entries({
-    "/v1/runtime": ["get", "patch"],
+    "/v1/runtime": ["get"],
     "/v1/settings/sources": ["get", "put"],
     "/v1/settings/integrations": ["get", "put"],
     "/v1/skills/{name}/content": ["get", "put"],

@@ -43,23 +43,9 @@ open for [read-only inspections](docs/CORE-PRODUCT-HTTP.md#read-only-inspections
   not as new built-in `vendor.tool` modules; Core adds a built-in adapter only
   where it owns the semantics (the approval → execute → verify → receipt action
   path, as with containers and diagnosis).
-- **DSH runtime parity.** The DeepSeek Harness SDK is still a developer preview.
-  Add the missing fork, revert, per-tool cancellation, historical transcript
-  replay, argument-bearing approval requests, per-session runtime selection,
-  enabled-resource parity and per-server MCP translation as the upstream
-  protocol exposes them. DSH Source/Eval/Ticket orchestration remains unused
-  because Core owns that domain.
-- **DSH adapter review.** If work on this adapter resumes, restrict bundle sources
-  and disable npm lifecycle scripts. Check redaction in tool results, transcripts
-  and exports, and require approval when arguments are missing. Test empty-session
-  resume, cancellation races and transcript recovery. Verify that offline MCP servers
-  fail independently, child processes stop on failure or suspension, and timeouts
-  and permission revocation take effect. Check budget accounting and provider credentials.
-- **Sandbox boundary alignment.** Pi's host network allowlist and live
-  Seatbelt/bubblewrap checks are implemented. DSH currently provides a
-  runtime-owned file sandbox but no corresponding network vocabulary, and the
-  release container has no egress policy. Align DSH-host network enforcement and
-  decide whether the supported deployment needs container egress restrictions.
+- **Container network policy.** The Pi host sandbox supports network rules.
+  The release container has no egress policy. Decide which deployments need
+  outbound restrictions and where operators should enforce them.
   The current matrix and verified boundaries are in [docs/SANDBOX.md](docs/SANDBOX.md).
 
 ## Candidate directions (identified, not scheduled)

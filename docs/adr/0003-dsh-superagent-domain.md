@@ -22,8 +22,8 @@ Assignments over time; a retry ends the current Assignment and creates a new
 one. The existing Goal loop becomes the first Executor implementation and is
 not a domain object, API resource, or UI concept.
 
-DeepSeek Harness supplies the default implemented runtime. Pi remains the
-compatibility runtime. OpenAI, Anthropic, Claude Code, and the papers are
+Pi supplies the built-in runtime. The domain model does not depend on a
+particular harness. OpenAI, Anthropic, Claude Code, and the papers are
 implementation quality constraints, not additional domain models.
 Claude Code's subagent semantics are the quality bar for Executor isolation:
 fresh context, explicit tool subset, independent permissions, bounded turns,

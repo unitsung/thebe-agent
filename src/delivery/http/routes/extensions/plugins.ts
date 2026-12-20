@@ -90,30 +90,6 @@ export async function handlePluginRoutes(
     return json({ ok: true, ...overview });
   }
 
-  if (
-    context.path === `${base}/dsh/toggle` &&
-    context.request.method === "POST"
-  ) {
-    const quiesced = quiescedWrite(context);
-    if (quiesced) return quiesced;
-    const body = await readJson(context.request);
-    if (typeof body.packageName !== "string" || !body.packageName.trim()) {
-      return badRequest("packageName is required");
-    }
-    if (typeof body.enabled !== "boolean") {
-      return badRequest("enabled must be a boolean");
-    }
-    try {
-      const overview = await service.toggleDshBundle(
-        body.packageName,
-        body.enabled
-      );
-      return json({ ok: true, ...overview });
-    } catch (error) {
-      return badRequest(error instanceof Error ? error.message : String(error));
-    }
-  }
-
   if (context.path === `${base}/install` && context.request.method === "POST") {
     const quiesced = quiescedWrite(context);
     if (quiesced) return quiesced;

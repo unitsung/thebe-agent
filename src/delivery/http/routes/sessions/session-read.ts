@@ -1,4 +1,3 @@
-import { DSH_RUNTIME_ID } from "../../../../agent/runtime/interface.ts";
 import type { ThebeHttpContext } from "../../context.ts";
 import { json } from "../../http-helpers.ts";
 import { parseLimit, parseLogCursor } from "../../protocol/parsing.ts";
@@ -82,9 +81,6 @@ export async function handleSessionRead(
     return json({ sessions: await agent.children(id) });
   }
   if (method === "GET" && action === "fork-points" && !extra) {
-    if (agent.runtime.runtimeId === DSH_RUNTIME_ID) {
-      return notImplemented("DeepSeek Harness does not support session forks");
-    }
     return json({ points: await agent.getForkMessages(id) });
   }
   if (method === "GET" && action === "export") {

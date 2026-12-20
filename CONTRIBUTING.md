@@ -33,7 +33,8 @@ to the process working directory.
   under `communication/`. Use `activity/` for the feed and artifacts,
   `observability/` for metrics and usage, and `capabilities/` for homelab
   operations, inspections, diagnosis, and the download pipeline.
-- Runtime adapters live in `src/adapters/`. Put bundled integrations
+- The Pi adapter lives in `src/adapters/pi/`. Keep its SDK behind the Agent-owned
+  `src/agent/runtime/` interface. Put bundled integrations
   under `src/plugins/` by domain. Keep their configuration and wiring
   in `src/app/`.
 - Mirror source paths under `tests/` for Vitest suites. Shared test helpers

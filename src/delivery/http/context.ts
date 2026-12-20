@@ -56,7 +56,6 @@ export type ThebeHttpContext = {
   allowedHosts?: string[];
   /** Whether token authentication is configured on this Core listener. */
   tokenConfigured?: boolean;
-  /** The next-start runtime preference persisted in config.json. */
   runtimeSettings?: RuntimeSettings;
   /** Host restart hook for `/v1/system/restart`. */
   onRestart?: () => Promise<void> | void;

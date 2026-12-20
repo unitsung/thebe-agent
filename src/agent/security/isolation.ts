@@ -10,14 +10,9 @@ import {
   osSandboxUnavailableReason,
   type OsSandboxDependencyCheck,
 } from "./os-sandbox.ts";
-import { DSH_RUNTIME_ID } from "../runtime/interface.ts";
 
 /**
  * The effective isolation posture, for operators and clients.
- *
- * `fallback` stays false. `enforced` means either the Pi OS sandbox has its
- * dependencies or the DSH runtime owns a file sandbox. DSH also carries a
- * warning because its SDK does not expose Core's host network policy.
  */
 export type IsolationReport = {
   runtimeId: string | null;
@@ -29,7 +24,7 @@ export type IsolationReport = {
     exists: boolean;
   };
   sandbox: {
-    mode: SandboxMode | "dsh";
+    mode: SandboxMode;
     /** The selected runtime exposes an enforcing file sandbox. */
     enforced: boolean;
     /** Always false. A missing sandbox refuses commands; it does not run them bare. */
@@ -60,25 +55,16 @@ export function buildIsolationReport(
   const workspacePath = options.workspacePath?.trim() || null;
   const inContainer = options.inContainer ?? coreRunsInContainer();
   const settings = resolveHostSecurity(env, { inContainer });
-  const mode: SandboxMode | "dsh" =
-    options.runtimeId === DSH_RUNTIME_ID && !inContainer
-      ? "dsh"
-      : settings.sandboxMode;
+  const mode = settings.sandboxMode;
   const dependencies =
     mode === "os"
       ? (options.dependencies ?? osSandboxDependencies())
       : undefined;
-  const enforced =
-    mode === "dsh" ||
-    (mode === "os" && (dependencies?.errors.length ?? 0) === 0);
+  const enforced = mode === "os" && (dependencies?.errors.length ?? 0) === 0;
   const reason =
-    mode === "dsh"
-      ? "DeepSeek Harness owns its host file sandbox; Core does not probe it."
-      : mode === "os" && !enforced
-        ? osSandboxUnavailableReason(
-            dependencies ?? { errors: [], warnings: [] }
-          )
-        : undefined;
+    mode === "os" && !enforced
+      ? osSandboxUnavailableReason(dependencies ?? { errors: [], warnings: [] })
+      : undefined;
 
   const warnings: string[] = [];
   if (
@@ -90,12 +76,6 @@ export function buildIsolationReport(
       "THEBE_ALLOWED_HOSTS=* accepts any Host header; the DNS-rebinding check is disabled."
     );
   }
-  if (mode === "dsh") {
-    warnings.push(
-      "DeepSeek Harness tools use its runtime-owned file sandbox. The Core host network allowlist does not cover those tools."
-    );
-  }
-
   return {
     runtimeId: options.runtimeId ?? null,
     commandGuard: settings.commandGuard,
@@ -109,7 +89,7 @@ export function buildIsolationReport(
       mode,
       enforced,
       fallback: false,
-      verified: mode !== "dsh",
+      verified: true,
       ...(reason ? { reason } : {}),
     },
     dockerGuard: settings.dockerGuard,

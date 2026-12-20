@@ -27,51 +27,7 @@ const provider: ContainerInfoProvider = {
 };
 
 describe("sessions owned by another runtime", () => {
-  it("reads history through the foreign reader and refuses to continue here", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "thebe-foreign-session-"));
-    const fake = createFakeRuntime({ runtimeId: "fake-runtime" });
-    let activeResumes = 0;
-    const runtime = {
-      ...fake.runtime,
-      async resumeSession(
-        ...args: Parameters<typeof fake.runtime.resumeSession>
-      ) {
-        activeResumes += 1;
-        return fake.runtime.resumeSession(...args);
-      },
-    };
-    const foreign = [{ id: "pi-1", role: "user" as const, text: "from Pi" }];
-    const app = createThebeApp({
-      runtime,
-      provider,
-      agentStoreDir: dir,
-      foreignSessionMessages: async (meta) =>
-        meta.runtimeId === "pi-coding-agent" ? foreign : undefined,
-    });
-    await writeFile(
-      join(dir, "foreign-session.json"),
-      JSON.stringify({
-        thebeSessionId: "foreign-session",
-        runtimeId: "pi-coding-agent",
-        runtimeSessionId: "pi-session-1",
-        title: "old chat",
-      })
-    );
-
-    await expect(app.agent.loadMessages("foreign-session")).resolves.toEqual(
-      foreign
-    );
-    expect(activeResumes).toBe(0);
-
-    await expect(
-      app.agent.prompt("continue", { thebeSessionId: "foreign-session" })
-    ).rejects.toMatchObject({
-      status: 409,
-      code: "session_runtime_mismatch",
-    });
-  });
-
-  it("refuses a foreign session when no reader is configured", async () => {
+  it("refuses to read or resume a session from a different runtime", async () => {
     const dir = await mkdtemp(join(tmpdir(), "thebe-foreign-session-"));
     const app = createThebeApp({
       runtime: createFakeRuntime().runtime,
@@ -82,11 +38,12 @@ describe("sessions owned by another runtime", () => {
       join(dir, "foreign-session.json"),
       JSON.stringify({
         thebeSessionId: "foreign-session",
-        runtimeId: "deepseek-harness",
-        runtimeSessionId: "dsh-session-1",
+        runtimeId: "unknown-runtime",
+        runtimeSessionId: "unknown-session",
       })
     );
 
+    await expect(app.agent.prompt("continue", {thebeSessionId:"foreign-session"})).rejects.toMatchObject({status:409, code:"session_runtime_mismatch"});
     await expect(app.agent.loadMessages("foreign-session")).rejects.toMatchObject(
       { status: 409, code: "session_runtime_mismatch" }
     );

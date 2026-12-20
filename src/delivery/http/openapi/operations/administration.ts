@@ -74,14 +74,7 @@ export const administrationOperations: Operation[] = [
     method: "get",
     path: "/v1/runtime",
     tag: "system",
-    summary: "Read runtime selection",
-  },
-  {
-    method: "patch",
-    path: "/v1/runtime",
-    tag: "system",
-    summary: "Switch runtime",
-    requestBody: { required: true },
+    summary: "Read runtime capabilities",
   },
   {
     method: "get",
@@ -293,13 +286,6 @@ export const administrationOperations: Operation[] = [
     path: "/v1/plugins/codemode-mode",
     tag: "extensions",
     summary: "Set Code Mode exposure",
-    requestBody: { required: true },
-  },
-  {
-    method: "post",
-    path: "/v1/plugins/dsh/toggle",
-    tag: "extensions",
-    summary: "Toggle a DSH bundle",
     requestBody: { required: true },
   },
   {
