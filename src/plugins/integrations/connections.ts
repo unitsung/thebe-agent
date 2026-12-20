@@ -1,4 +1,4 @@
-export type QBittorrentIntegration = {
+export type PasswordServiceIntegration = {
   baseUrl: string;
   username?: string;
   password?: string;
@@ -25,12 +25,6 @@ export type WebSearchIntegration = {
   endpoint: string;
 };
 
-export type SqMusicIntegration = {
-  baseUrl: string;
-  username?: string;
-  password?: string;
-};
-
 export type NeteaseIntegration = {
   baseUrl: string;
 };
@@ -53,12 +47,12 @@ export type ServiceApiIntegration = {
 };
 
 export type IntegrationsConfigData = {
-  qbittorrent?: QBittorrentIntegration;
+  qbittorrent?: PasswordServiceIntegration;
   aria2?: Aria2Integration;
   prowlarr?: ApiKeyServiceIntegration;
   cloudsaver?: TokenAuthServiceIntegration;
   webSearch?: WebSearchIntegration;
-  sqmusic?: SqMusicIntegration;
+  sqmusic?: PasswordServiceIntegration;
   netease?: NeteaseIntegration;
   autobangumi?: TokenAuthServiceIntegration;
   qmediasync?: TokenAuthServiceIntegration;
@@ -71,6 +65,6 @@ export type IntegrationsConfigData = {
   beszel?: ApiKeyServiceIntegration;
   unifi?: ApiKeyServiceIntegration;
   pihole?: ApiKeyServiceIntegration;
-  adguard?: QBittorrentIntegration;
+  adguard?: PasswordServiceIntegration;
   serviceApis?: ServiceApiIntegration[];
 };

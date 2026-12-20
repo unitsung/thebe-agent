@@ -66,6 +66,60 @@ function configWith(integrations: Record<string, unknown>): string {
   return JSON.stringify({ integrations });
 }
 
+describe("Integration response validation", () => {
+  it.each([
+    [{}, false, "error"],
+    [{ error: { message: 42 } }, false, "error"],
+    [{ result: { version: "1.37.0" } }, true, "online"],
+  ] as const)(
+    "checks the aria2 version response %j",
+    async (payload, ok, status) => {
+      await withConfigDir(async (_dir, configPath) => {
+        await writeFile(
+          configPath,
+          configWith({ aria2: { baseUrl: "https://aria.example" } })
+        );
+        const result = await probeSavedIntegration(
+          configPath,
+          async () => Response.json(payload),
+          "aria2"
+        );
+        expect(result).toMatchObject({
+          ok,
+          status,
+          detail: expect.any(String),
+        });
+      });
+    }
+  );
+
+  it("rejects a malformed CloudSaver token without probing with it", async () => {
+    await withConfigDir(async (_dir, configPath) => {
+      await writeFile(
+        configPath,
+        configWith({
+          cloudsaver: {
+            baseUrl: "https://cloud.example",
+            username: "user",
+            password: "secret",
+          },
+        })
+      );
+      const calls: string[] = [];
+      const result = await probeSavedIntegration(configPath, async (url) => {
+        calls.push(String(url));
+        return Response.json({ success: true, data: { token: 42 } });
+      });
+      expect(result).toMatchObject({
+        ok: false,
+        status: "error",
+        detail: expect.any(String),
+      });
+      expect(calls).toEqual(["https://cloud.example/api/user/login"]);
+    });
+  });
+});
+
 describe("CloudSaver integration probe", () => {
   it("logs in with saved credentials before probing, instead of sending no token", async () => {
     await withConfigDir(async (_dir, configPath) => {

@@ -2,11 +2,11 @@ import {
   INTEGRATION_SERVICE_IDS,
   type LoadedIntegrationsConfig,
 } from "../config/integrations-config.ts";
-import { probeConfiguredService } from "../../plugins/integrations/probes.ts";
 import {
-  probeHttp,
-  type ProbeResult,
-} from "../../plugins/integrations/http-probe.ts";
+  probeConfiguredService,
+  probeServiceApi,
+} from "../../plugins/integrations/probes.ts";
+import type { ProbeResult } from "../../plugins/integrations/http-probe.ts";
 
 export async function probeIntegrationService(
   loaded: LoadedIntegrationsConfig,
@@ -25,9 +25,7 @@ export async function probeIntegrationService(
         detail: `OpenAPI service '${apiId}' is not configured.`,
       };
     }
-    const target =
-      api.openapiURL ?? `${api.baseURL}${api.openapiPath ?? "/openapi.json"}`;
-    return probeHttp(service, target, { headers: api.headers }, fetchImpl);
+    return probeServiceApi(service, api, fetchImpl);
   }
 
   const id = INTEGRATION_SERVICE_IDS.find((candidate) => candidate === service);

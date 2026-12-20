@@ -3,11 +3,11 @@ import {
   safeErrorMessage,
   type ProbeResult,
 } from "../../integrations/http-probe.ts";
-import type { QBittorrentIntegration } from "../../integrations/connections.ts";
+import type { PasswordServiceIntegration } from "../../integrations/connections.ts";
 import { loginToQBittorrent } from "./client.ts";
 
 export async function probeQBittorrent(
-  cfg: QBittorrentIntegration,
+  cfg: PasswordServiceIntegration,
   fetchImpl: typeof fetch
 ): Promise<ProbeResult> {
   const service = "qbittorrent";
