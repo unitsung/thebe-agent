@@ -1,4 +1,3 @@
-import { parsePermissionMode } from "../agent/runtime/interface.ts";
 import { shellParserReady } from "../agent/security/commands/shell-parse.ts";
 import { createHash } from "node:crypto";
 import { dirname, isAbsolute, join, resolve } from "node:path";
@@ -65,6 +64,7 @@ import type {
 } from "../agent/runtime/interface.ts";
 import {
   loadThebeUserConfig,
+  loadRuntimePreferences,
   thebeUserConfigPath,
 } from "../agent/settings/user-config.ts";
 import {
@@ -246,20 +246,12 @@ export async function bootstrapThebe(
         ...(deepseekKey ? { apiKey: deepseekKey } : {}),
         disableDshSandbox: coreRunsInContainer(),
         pluginOptions: () => {
-          let ptc = false;
-          let officeKit = true;
-          try {
-            const parsed = JSON.parse(
-              readFileSync(join(configDir, "config.json"), "utf8")
-            ) as { plugins?: { builtin?: Record<string, boolean> } };
-            ptc = parsed.plugins?.builtin?.["dsh-ptc"] === true;
-            officeKit = parsed.plugins?.builtin?.["dsh-office-kit"] !== false;
-          } catch {
-            // missing or invalid config.json uses defaults
-          }
+          const { plugins } = loadRuntimePreferences(
+            join(configDir, "config.json")
+          );
           return {
-            ptc,
-            officeKit,
+            ptc: plugins?.builtin?.["dsh-ptc"] === true,
+            officeKit: plugins?.builtin?.["dsh-office-kit"] !== false,
             extraPatches: resolveActiveDshBundlePatches(
               join(configDir, "config.json"),
               agentDir
@@ -626,7 +618,7 @@ export async function bootstrapThebe(
       autoCompact: userConfig.autoCompact,
       autoSummary: userConfig.autoSummary,
       autoSummaryDelayMs: userConfig.autoSummaryDelayMs,
-      permissionMode: parsePermissionMode(userConfig.permissionMode),
+      permissionMode: userConfig.permissionMode,
       maxSubagentConcurrency: userConfig.maxSubagentConcurrency,
       maxSubagentsPerParent: userConfig.maxSubagentsPerParent,
       workspacePath,

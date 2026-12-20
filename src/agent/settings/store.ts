@@ -59,7 +59,7 @@ export function createJsonAgentSettingsStore(path: string): AgentSettingsStore {
   };
 }
 
-function readConfig(path: string): Record<string, unknown> {
+export function readConfig(path: string): Record<string, unknown> {
   try {
     const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
     return isRecord(parsed) ? parsed : {};
@@ -94,7 +94,9 @@ function readConfigForUpdate(path: string): Record<string, unknown> {
   return parsed;
 }
 
-function pickSettings(config: Record<string, unknown>): AgentSettingsValues {
+export function pickSettings(
+  config: Record<string, unknown>
+): AgentSettingsValues {
   const values: AgentSettingsValues = {};
   const model = config.mainSessionModel;
   if (

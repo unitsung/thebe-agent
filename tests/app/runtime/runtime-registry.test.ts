@@ -31,6 +31,13 @@ describe("Agent runtime selection", () => {
     expect(() => selectRuntimeName({}, "codex")).toThrow(/config\.json/);
   });
 
+  it("validates the saved runtime only when the environment does not override it", () => {
+    expect(selectRuntimeName({ THEBE_RUNTIME: "dsh" }, 42)).toBe("dsh");
+    expect(() => selectRuntimeName({}, 42)).toThrow(
+      /Invalid runtime in config.json/
+    );
+  });
+
   it("does not let Pi provider credentials redirect an explicit DSH selection", () => {
     expect(
       selectRuntimeBootstrap("dsh", undefined, {

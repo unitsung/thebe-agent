@@ -24,7 +24,7 @@ import {
   trackSandboxedCommand,
   type NetworkDecision,
 } from "../../../agent/security/network-policy.ts";
-import type { loadThebeUserConfig } from "../../../agent/settings/user-config.ts";
+import type { loadRuntimePreferences } from "../../../agent/settings/user-config.ts";
 import {
   loadPiPackageExtensions,
   resolveInstalledPackageResources,
@@ -290,7 +290,10 @@ export async function openPiSession(
   sdk: PiSdk,
   args: {
     create: CreateRuntimeSessionOptions;
-    loadUserConfig: typeof loadThebeUserConfig;
+    loadUserConfig: () => Pick<
+      ReturnType<typeof loadRuntimePreferences>,
+      "plugins" | "autoCompact"
+    >;
     sessionManager: InstanceType<PiSdk["SessionManager"]>;
     cwd: string;
     agentDir?: string;
@@ -316,14 +319,8 @@ export async function openPiSession(
   const hasMcp = Boolean(create.mcp);
   const hasDiscovery = hasMcp || create.customTools.length > 0;
   const { turnToolHints } = create;
-  const userConfig = args.loadUserConfig() as Record<string, unknown>;
-  const pluginsCfg =
-    userConfig.plugins && typeof userConfig.plugins === "object"
-      ? (userConfig.plugins as {
-          builtin?: Record<string, boolean>;
-          codemodeMode?: string;
-        })
-      : undefined;
+  const { plugins: pluginsCfg, autoCompact: configuredAutoCompact } =
+    args.loadUserConfig();
   const nasCodemodeEnabled =
     hasDiscovery && pluginsCfg?.builtin?.["nas-codemode"] !== false;
   const codemodeMode = pluginsCfg?.codemodeMode === "only" ? "only" : "on";
@@ -514,8 +511,7 @@ export async function openPiSession(
     extensionRuntime: loadedExtensions.runtime,
     reloadExtensions: loadSessionExtensions,
   });
-  const autoCompact =
-    create.autoCompact ?? args.loadUserConfig().autoCompact ?? true;
+  const autoCompact = create.autoCompact ?? configuredAutoCompact ?? true;
   const settingsManager = sdk.SettingsManager.inMemory({
     defaultProjectTrust: "always",
     retry: { enabled: false, maxRetries: 0 },

@@ -19,7 +19,7 @@ import {
 import { syncAgentModelsFile } from "./config/provider-config.ts";
 import { createProviderConfigurationStore } from "./config/provider-config.ts";
 import {
-  loadThebeUserConfig,
+  loadRuntimePreferences,
   thebeUserConfigPath,
 } from "../../agent/settings/user-config.ts";
 import { discoverProviderModels } from "./config/model-config.ts";
@@ -56,8 +56,7 @@ export async function createPiCodingAgentRuntime(
   options: PiCodingAgentRuntimeOptions = {}
 ): Promise<AgentRuntime> {
   const sdk = await loadPiSdk();
-  const userConfigPath = options.userConfigPath ?? thebeUserConfigPath();
-  const loadUserConfig = () => loadThebeUserConfig(userConfigPath);
+  const loadUserConfig = () => loadRuntimePreferences(options.userConfigPath);
   const cwd = options.cwd ?? process.cwd();
   const inMemory = options.inMemory ?? !options.sessionDir;
   if (options.sessionDir) {
@@ -154,7 +153,7 @@ export async function createPiCodingAgentRuntime(
   const auth = createPiRuntimeAuth(modelRuntime);
   const providerConfigurations = createProviderConfigurationStore(
     providerAgentDir,
-    userConfigPath
+    options.userConfigPath ?? thebeUserConfigPath()
   );
 
   function backgroundTasksFor(
