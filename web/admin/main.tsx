@@ -24,6 +24,7 @@ import {
 import "@douyinfe/semi-ui-19/dist/css/semi.css";
 import "./admin.css";
 import { AdminApiError, errorMessage, request } from "./shared/api.ts";
+import { AgentAccess } from "./pages/AgentAccess.tsx";
 import { Connectors } from "./pages/Connectors.tsx";
 import { Mcp } from "./pages/Mcp.tsx";
 import { Operations } from "./pages/Operations.tsx";
@@ -60,6 +61,10 @@ function App() {
   const { language, setLanguage, t } = useAdminLocale();
   const [token, setToken] = useState("");
   const [draft, setDraft] = useState("");
+  const [accountMode, setAccountMode] = useState(true);
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const zh = language === "zh-CN";
   const [connected, setConnected] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -84,6 +89,7 @@ function App() {
     Modal.destroyAll();
     setRestartMode(null);
     setToken("");
+    setPassword("");
     setDraft("");
     setConnected(false);
     setStatus(null);
@@ -146,12 +152,26 @@ function App() {
   }
   async function login(event: React.FormEvent) {
     event.preventDefault();
-    const value = draft.trim();
-    if (!value || loginLock.current) return;
+    let value = draft.trim();
+    if (
+      (accountMode ? !username.trim() || !password : !value) ||
+      loginLock.current
+    )
+      return;
     loginLock.current = true;
     setSigningIn(true);
     clearMessages();
     try {
+      if (accountMode) {
+        const result = await request("", "/v1/access/login", "POST", {
+          username,
+          password,
+        });
+        if (typeof result.token !== "string" || !result.token)
+          throw new Error("Invalid login response");
+        value = result.token;
+        setPassword("");
+      }
       const snapshot = await loadAdminStatus((path, method, body) =>
         request(value, path, method, body)
       );
@@ -161,7 +181,7 @@ function App() {
       setLastUpdated(new Date());
       setConnected(true);
     } catch (reason) {
-      resetSession(errorMessage(reason));
+      resetSession(t(errorMessage(reason)));
     } finally {
       loginLock.current = false;
       setSigningIn(false);
@@ -266,39 +286,96 @@ function App() {
                 <Banner
                   type="warning"
                   description={t(
-                    "HTTP sends your token without encryption. Use HTTPS on shared networks."
+                    "HTTP sends credentials without encryption. Use HTTPS on shared networks."
                   )}
                 />
               )}
             <div className="login-heading">
               <h2>{t("Administration")}</h2>
               <p>
-                {t(
-                  "Sign in with a full access Core token. The token stays in this page session."
-                )}
+                {accountMode
+                  ? zh
+                    ? "首次使用请用访问密钥登录，在概览中设置账号。"
+                    : "First time? Sign in with your access key, then set up your account in Overview."
+                  : t(
+                      "Sign in with a full access Core token. The token stays in this page session."
+                    )}
               </p>
             </div>
-            <label className="field-label" htmlFor="core-token">
-              {t("Core token")}
-            </label>
-            <Input
-              id="core-token"
-              autoComplete="off"
-              mode="password"
-              value={draft}
-              onChange={(value) => setDraft(value)}
-              required
-            />
+            {accountMode ? (
+              <>
+                <label className="field-label" htmlFor="agent-username">
+                  {zh ? "账号" : "Username"}
+                </label>
+                <Input
+                  id="agent-username"
+                  required
+                  autoComplete="username"
+                  maxLength={64}
+                  value={username}
+                  onChange={setUsername}
+                />
+                <label className="field-label" htmlFor="agent-password">
+                  {zh ? "密码" : "Password"}
+                </label>
+                <Input
+                  id="agent-password"
+                  required
+                  autoComplete="current-password"
+                  mode="password"
+                  maxLength={512}
+                  value={password}
+                  onChange={setPassword}
+                />
+              </>
+            ) : (
+              <>
+                <label className="field-label" htmlFor="core-token">
+                  {zh ? "访问密钥" : "Access key"}
+                </label>
+                <Input
+                  id="core-token"
+                  autoComplete="off"
+                  mode="password"
+                  value={draft}
+                  onChange={setDraft}
+                  required
+                />
+              </>
+            )}
             <Button
               className="login-submit"
               type="primary"
               theme="solid"
               htmlType="submit"
               loading={signingIn}
-              disabled={signingIn || !draft.trim()}
+              disabled={
+                signingIn ||
+                (accountMode ? !username.trim() || !password : !draft.trim())
+              }
               block
             >
               {t("Sign in")}
+            </Button>
+            <Button
+              block
+              theme="borderless"
+              htmlType="button"
+              disabled={signingIn}
+              onClick={() => {
+                setAccountMode(!accountMode);
+                setDraft("");
+                setPassword("");
+                clearMessages();
+              }}
+            >
+              {accountMode
+                ? zh
+                  ? "使用访问密钥登录"
+                  : "Use access key"
+                : zh
+                  ? "使用账号密码登录"
+                  : "Use username and password"}
             </Button>
             {error && (
               <Banner
@@ -388,7 +465,12 @@ function App() {
             <Button
               theme="borderless"
               type="tertiary"
-              onClick={() => resetSession()}
+              onClick={() => {
+                void request(token, "/v1/access/logout", "POST", {}).catch(
+                  () => {}
+                );
+                resetSession();
+              }}
             >
               {t("Sign out")}
             </Button>
@@ -482,6 +564,9 @@ function App() {
           )}
           {section === "Audit" && (
             <Audit key={lastUpdated?.getTime()} apiCall={apiCall} />
+          )}
+          {section === "Overview" && status && (
+            <AgentAccess apiCall={apiCall} />
           )}
           {section === "Overview" && status && (
             <Overview

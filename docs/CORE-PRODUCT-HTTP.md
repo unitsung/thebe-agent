@@ -174,6 +174,15 @@ an empty-looking transcript as finished.
 `GET /v1/session/{id}/fork-points` lists the user turns that can anchor a Pi
 fork. Pass a returned `entryId` as `messageId` to `POST /v1/session/{id}/fork`.
 The DSH runtime reports `501 feature_not_implemented` for fork points.
+Web and phone access use the main listener under `/v1/access`. POST JSON to
+`/login` with username and password for a temporary Web key, or `/redeem` with a
+single-use code for a full-access phone token. The owner key can set or reset
+the Web account at `/account`. The owner or an active Web session can GET
+`/v1/access` for phone names and creation times, POST to `/invite` or `/cancel`,
+and POST a phone name to `/revoke`. POST `/logout` ends the current Web session.
+Use the returned token as `X-Thebe-Token`. Codes and sessions do not survive restart.
+Neither phone credentials nor scoped MCP keys can enroll additional devices.
+
 See the [Lite Admin and TUI guide](CORE-WEB-TUI.md) for Web sections and terminal entry points.
 
 `POST /v1/session/{id}/bash` with `{ "command": string }` runs one command in that session's

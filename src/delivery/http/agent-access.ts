@@ -1,0 +1,228 @@
+import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { writeFileAtomicSync } from "../../atomic-write.ts";
+import { json, readJson } from "./http-helpers.ts";
+import {
+  createDeviceToken,
+  readDeviceTokens,
+  revokeDeviceToken,
+  type TokenCaller,
+} from "./token-store.ts";
+
+export type AccessOptions = {
+  dir: string;
+  owner: () => string | undefined;
+  now?: () => number;
+};
+type Account = { username: string; salt: string; hash: string; owner: string };
+const digest = (text: string) =>
+  createHash("sha256").update(text).digest("hex");
+const secret = () => randomBytes(32).toString("hex");
+const devicePattern = /^phone-[a-f0-9]{16}$/;
+const reply = (body: object, status = 200) =>
+  json(body, status, { "cache-control": "no-store" });
+const fail = (status: number, error: string) => reply({ error }, status);
+const derive = (password: string, salt: string) =>
+  new Promise<Buffer>((resolve, reject) => {
+    scrypt(
+      password,
+      salt,
+      64,
+      { N: 131072, r: 8, p: 1, maxmem: 192 * 1024 * 1024 },
+      (error, value) => (error ? reject(error) : resolve(value))
+    );
+  });
+
+export function createAgentAccess({
+  dir,
+  owner,
+  now = Date.now,
+}: AccessOptions) {
+  const accountFile = join(dir, "web-account.json");
+  const sessions = new Map<string, { expires: number; owner: string }>();
+  let pending:
+    | { hash: string; expires: number; owner: string; issuer: string }
+    | undefined;
+  let busy = false;
+  let attempts: number[] = [];
+  const currentOwner = () => {
+    const key = owner();
+    return key ? digest(key) : undefined;
+  };
+  function account() {
+    if (!existsSync(accountFile)) return;
+    const value = JSON.parse(readFileSync(accountFile, "utf8")) as Account;
+    if (value.owner === currentOwner()) return value;
+  }
+  function prune() {
+    const time = now();
+    for (const [id, entry] of sessions)
+      if (time >= entry.expires) sessions.delete(id);
+    if (pending && time >= pending.expires) pending = undefined;
+  }
+  function verify(token: string): TokenCaller | undefined {
+    if (!token.startsWith("web_")) return;
+    prune();
+    const id = digest(token);
+    const session = sessions.get(id);
+    if (!session || session.owner !== currentOwner()) return;
+    return { name: "web:" + id.slice(0, 12), fingerprint: id };
+  }
+  async function handle(
+    request: Request,
+    path: string,
+    caller: TokenCaller | undefined,
+    credential: string,
+    quiesced: () => boolean
+  ) {
+    const origin = request.headers.get("origin");
+    if (origin) {
+      let host: string;
+      try {
+        host = new URL(origin).host;
+      } catch {
+        return fail(403, "Invalid origin");
+      }
+      if (host !== (request.headers.get("host") ?? new URL(request.url).host))
+        return fail(403, "Invalid origin");
+    }
+    const action = path.slice("/v1/access".length);
+    const isOwner = caller?.name === "default" || caller?.name === "env";
+    const publicRoute = action === "/login" || action === "/redeem";
+    if (!publicRoute && !isOwner && !verify(credential))
+      return fail(caller ? 403 : 401, "Sign in as the owner");
+    prune();
+    if (request.method === "GET" && action === "") {
+      const devices = readDeviceTokens(dir)
+        .filter((d) => devicePattern.test(d.name))
+        .map(({ name, createdAt }) => ({ name, createdAt }));
+      return reply({
+        accountSet: !!account(),
+        owner: isOwner,
+        devices,
+        pairing: pending?.issuer === digest(credential),
+      });
+    }
+    if (request.method !== "POST") return fail(405, "POST required");
+    if (
+      !request.headers
+        .get("content-type")
+        ?.toLowerCase()
+        .startsWith("application/json")
+    )
+      return fail(415, "JSON required");
+    const body = await readJson(request);
+    const ownerId = currentOwner();
+    if (!ownerId) return fail(403, "Owner access disabled");
+    // The request body may have been streamed across a logout or key rotation.
+    const issuer = digest(credential);
+    if (!publicRoute && !(isOwner && issuer === ownerId) && !verify(credential))
+      return fail(401, "Sign in again");
+    if (action === "/logout") {
+      sessions.delete(issuer);
+      if (pending?.issuer === issuer) pending = undefined;
+      return reply({ ok: true });
+    }
+    if (action !== "/login" && quiesced())
+      return fail(503, "Core is quiesced for maintenance");
+    if (action === "/account" || action === "/login") {
+      const setup = action === "/account";
+      if (setup && !isOwner)
+        return fail(403, "The shared owner key is required");
+      const user =
+        typeof body.username === "string" ? body.username.trim() : "";
+      const password = typeof body.password === "string" ? body.password : "";
+      if (!user || user.length > 64 || !password || password.length > 512)
+        return fail(400, "Invalid account fields");
+      if (setup && (Array.from(password).length < 15 || !password.trim()))
+        return fail(400, "Use at least 15 characters");
+      attempts = attempts.filter((time) => time > now() - 60000);
+      if (busy || (!setup && attempts.length >= 6))
+        return fail(429, "Try again in a minute");
+      busy = true;
+      try {
+        const stored = account();
+        if (!setup) attempts.push(now());
+        if (!setup && !stored) return fail(401, "Invalid username or password");
+        const salt = setup ? secret() : stored!.salt;
+        const key = await derive(password, salt);
+        if (currentOwner() !== ownerId) return fail(401, "Sign in again");
+        if (setup) {
+          if (quiesced()) return fail(503, "Core is quiesced for maintenance");
+          writeFileAtomicSync(
+            accountFile,
+            JSON.stringify({
+              username: user,
+              salt,
+              hash: key.toString("hex"),
+              owner: ownerId,
+            }),
+            { mode: 0o600 }
+          );
+          sessions.clear();
+          attempts = [];
+          pending = undefined;
+          return reply({ ok: true });
+        }
+        const matched = timingSafeEqual(key, Buffer.from(stored!.hash, "hex"));
+        if (!matched || stored!.username !== user)
+          return fail(401, "Invalid username or password");
+        attempts = [];
+        const token = "web_" + secret();
+        if (sessions.size >= 12) sessions.delete(sessions.keys().next().value!);
+        sessions.set(digest(token), {
+          expires: now() + 8 * 3600000,
+          owner: ownerId,
+        });
+        return reply({ token });
+      } finally {
+        busy = false;
+      }
+    }
+    if (action === "/invite") {
+      const code = secret();
+      pending = {
+        hash: digest(code),
+        expires: now() + 120000,
+        owner: ownerId,
+        issuer,
+      };
+      return reply({ code, expiresIn: 120 });
+    }
+    if (action === "/cancel") {
+      if (pending?.issuer === issuer) pending = undefined;
+      return reply({ ok: true });
+    }
+    if (action === "/redeem") {
+      if (
+        !pending ||
+        pending.expires <= now() ||
+        pending.owner !== ownerId ||
+        typeof body.code !== "string" ||
+        pending.hash !== digest(body.code) ||
+        (pending.issuer !== ownerId && !sessions.has(pending.issuer))
+      )
+        return fail(410, "Pairing code expired or already used");
+      // Consume before issuing the device credential. No awaits between checking and writing.
+      pending = undefined;
+      const result = createDeviceToken({
+        configDir: dir,
+        name: "phone-" + randomBytes(8).toString("hex"),
+      });
+      return result.ok
+        ? reply({ token: result.token })
+        : fail(503, "Unable to register phone");
+    }
+    if (
+      action === "/revoke" &&
+      typeof body.name === "string" &&
+      devicePattern.test(body.name)
+    ) {
+      const removed = revokeDeviceToken({ configDir: dir, name: body.name });
+      return removed ? reply({ ok: true }) : fail(404, "Unknown device");
+    }
+    return fail(404, "Unknown action");
+  }
+  return { handle, verify };
+}

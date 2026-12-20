@@ -7,6 +7,11 @@ import enUS from "@douyinfe/semi-ui-19/lib/es/locale/source/en_US";
 export type AdminLanguage = "zh-CN" | "en-US";
 
 const chinese: Record<string, string> = {
+  "HTTP sends credentials without encryption. Use HTTPS on shared networks.":
+    "HTTP 不加密登录凭据，请仅在可信局域网使用，其他网络请改用 HTTPS。",
+  "Invalid username or password": "账号或密码错误。首次使用请用访问密钥登录。",
+  "Try again in a minute": "尝试过于频繁，请稍后再试。",
+  "Use at least 15 characters": "密码至少需要 15 个字符。",
   Operations: "运维设置",
   Audit: "审计日志",
   "Start maintenance": "开启维护",

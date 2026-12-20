@@ -96,6 +96,7 @@ export function createThebeApp(options: {
   homelab?: () => import("../agent/capabilities/homelab.ts").HomelabProviders;
   homelabService?: import("./homelab-service.ts").HomelabService;
   version?: string;
+  access?: import("../delivery/http/agent-access.ts").AccessOptions;
   token?:
     | string
     | import("../delivery/http/token-store.ts").TokenSource
@@ -666,6 +667,7 @@ export function createThebeApp(options: {
   const handler = createThebeHttpHandler({
     version: options.version ?? "0.1.0",
     token: options.token,
+    access: options.access,
     agent,
     runtimeSettings: options.runtimeSettings,
     onRestart: options.onRestart,

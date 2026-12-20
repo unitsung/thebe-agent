@@ -42,6 +42,7 @@ import { envLocalCandidates, loadEnvLocal } from "./config/env.ts";
 import { resolveThebeToken } from "../delivery/http/bind.ts";
 import {
   createTokenVerifier,
+  fileTokenSource,
   parseTokenScope,
   readDeviceTokens,
   tokenFilePath,
@@ -526,6 +527,12 @@ export async function bootstrapThebe(
       },
       // The token file, `THEBE_TOKEN` and the per-device tokens are read as they change, so
       // `thebe token` commands apply without a restart.
+      access: {
+        dir: configDir,
+        owner: tokenResolution.path
+          ? fileTokenSource(tokenResolution.path)
+          : () => tokenResolution.token,
+      },
       token: createTokenVerifier({
         configDir,
         fallback: tokenResolution.path ? undefined : tokenResolution.token,

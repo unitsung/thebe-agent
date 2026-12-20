@@ -979,6 +979,43 @@ body {
   border-radius: 8px;
 }
 
+.login-card .semi-input-wrapper + .field-label {
+  margin-top: 16px;
+}
+.agent-access {
+  margin-bottom: 20px;
+}
+.agent-access-row,
+.agent-code {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.agent-access-row > :first-child {
+  margin-right: auto;
+  overflow-wrap: anywhere;
+}
+.agent-access-row + .agent-access-row {
+  margin-top: 8px;
+}
+.agent-code {
+  margin-block: 16px;
+  gap: 20px;
+}
+.agent-code img {
+  max-width: 100%;
+  height: auto;
+  image-rendering: pixelated;
+}
+.agent-code > div {
+  flex: 1 1 200px;
+  overflow-wrap: anywhere;
+}
+.agent-access p {
+  line-height: 1.6;
+  color: var(--semi-color-text-1);
+}
 .login-submit {
   height: 42px;
   margin-top: 17px;

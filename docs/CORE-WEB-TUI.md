@@ -1,5 +1,27 @@
 # Lite Admin and TUI
 
+### Web sign-in and phone access
+
+On a trusted connection, open `/web/` and choose **Use access key**. Sign in once
+with the shared owner key. On Overview select **Set up Web account**, choose a
+username and a password of at least 15 characters, and save. Use the password
+manager in your browser for subsequent sign-ins. The password verifier is stored
+in the Core configuration directory. The Web credential stays in page memory
+for up to eight hours. Signing out, restarting Core or resetting the account ends
+the corresponding session. To recover access use the shared owner key and
+**Reset Web account**. Rotating that key invalidates the account until reset.
+
+Open the page at an address the phone can reach, then select **Show pairing QR**.
+On iOS go to **Settings → Assistant → Thebe Agent → Connection settings →
+Scan to pair**. Check the address and confirm. Each code works once, expires
+after two minutes and replaces the previous code. The phone gets its own
+full-access device key. Revoke it on Overview if the phone is lost. Signing out
+of Web Admin or disconnecting the phone locally does not revoke a paired device.
+Notification pairing is separate.
+
+Use HTTPS on shared networks. Plain HTTP exposes passwords, session credentials,
+pairing codes and device keys to observers. Restrict HTTP to a trusted private LAN.
+
 The public Web client at `/web/` is the Lite Admin for operating a Core server.
 It uses the authenticated `/v1` API and keeps the access token in the current
 page session. The page exposes these sections:
