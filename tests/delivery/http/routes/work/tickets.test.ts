@@ -113,7 +113,9 @@ describe("tickets", () => {
     async (outcome, executors) => {
       const startedAt = performance.now();
       const root = await mkdtemp(join(tmpdir(), "thebe-placement-http-"));
-      onTestFinished(() => rm(root, { recursive: true, force: true }));
+      onTestFinished(() =>
+        rm(root, { recursive: true, force: true, maxRetries: 3 })
+      );
       const dir = join(root, "live");
       await mkdir(dir);
       async function snapshotStore() {
@@ -230,6 +232,7 @@ describe("tickets", () => {
           expect(first.app.agent.listPendingPermissions()).toHaveLength(1)
         );
         const [permission] = first.app.agent.listPendingPermissions();
+        const executorFinished = first.app.agent.waitGoal(created.body.goal.id);
         const reply = await first.call(`${ticketPath}/reply`, {
           method: "POST",
           body: JSON.stringify({
@@ -249,6 +252,8 @@ describe("tickets", () => {
             skill: { name: "media-acquire", digest: skill.body.contentHash },
           });
         });
+        // The placement stays pending while the original executor finishes its report.
+        await executorFinished;
         expect(copy).toHaveBeenCalledTimes(0);
       } finally {
         await first.app.agent.quiesce();
