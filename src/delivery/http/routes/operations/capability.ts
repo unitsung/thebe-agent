@@ -1,7 +1,7 @@
 import {
   CAPABILITY_INVOKE_TYPE_RUN,
   parseCapabilityInvokeMode,
-} from "../../../../agent/capabilities/misc.ts";
+} from "../../../../agent/capabilities/invoke.ts";
 import { toProductCapability } from "../../../../agent/extensions/product.ts";
 import {
   agentUnavailable,

@@ -15,7 +15,7 @@ import {
   CAPABILITY_RUN_RECOVERY_STATES,
   type CapabilityRun,
   type CapabilityRunStatus,
-} from "./misc.ts";
+} from "./invoke.ts";
 
 export const DEFAULT_CAPABILITY_RUN_RETENTION = 100;
 export const CAPABILITY_RUN_INTERRUPTED_ERROR =

@@ -5,7 +5,7 @@ import type {
   ContainerSummary,
   HostStatusSummary,
 } from "../../../src/agent/capabilities/containers.ts";
-import { createToolLayer } from "../../../src/agent/tools/tool-support.ts";
+import { createToolLayer } from "../../../src/agent/tools/container-tools.ts";
 
 function fakeProvider(opts: {
   list?: ContainerSummary[];

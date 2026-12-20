@@ -18,7 +18,7 @@ export type {
   CapabilityRun,
   CapabilityRunRecovery,
   CapabilityRunStatus,
-} from "./capabilities/misc.ts";
+} from "./capabilities/invoke.ts";
 export type { ProductPendingPermission } from "./security/permissions.ts";
 export type {
   AuditPage,
@@ -119,7 +119,7 @@ export type {
   StrmRepairOutcome,
   StrmRepairProvider,
   StrmRepairRequest,
-} from "./capabilities/misc.ts";
+} from "./capabilities/strm.ts";
 export type {
   NavidromeAlbum,
   NavidromeArtist,

@@ -9,7 +9,7 @@ import {
   summarizeArgs,
 } from "../security/redaction.ts";
 import { fenceToolOutput } from "../security/session-policies.ts";
-import { limitModelOutput } from "./tool-support.ts";
+import { limitModelOutput } from "./model-output-limit.ts";
 import type {
   CustomToolDefinition,
   CustomToolResult,

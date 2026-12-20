@@ -6,7 +6,7 @@ import type { DownloadProvider } from "../../../src/agent/capabilities/pipeline.
 import { createDownloadReferences } from "../../../src/agent/capabilities/pipeline/download-references.ts";
 import { createPolicyEngine } from "../../../src/agent/security/policy-engine.ts";
 import { redactStructured } from "../../../src/agent/security/redaction.ts";
-import { createContainerTools } from "../../../src/agent/tools/misc-tools.ts";
+import { createContainerTools } from "../../../src/agent/tools/container-tools.ts";
 import { createPipelineTools } from "../../../src/agent/tools/pipeline-tools.ts";
 import { downloadItem } from "../download-item.ts";
 

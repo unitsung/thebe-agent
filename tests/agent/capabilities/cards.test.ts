@@ -4,7 +4,7 @@ import {
   buildCardsContract,
   CARD_EXAMPLES,
   cardCatalogPrompt,
-} from "../../../src/agent/capabilities/misc.ts";
+} from "../../../src/agent/capabilities/contracts/cards-contract.ts";
 
 describe("Card catalog", () => {
   it("matches the checked-in contract file (THEBE_UPDATE_CONTRACT=1 rewrites it)", async () => {

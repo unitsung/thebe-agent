@@ -2,10 +2,10 @@ import {
   MUSIC_RESEARCH_DESCRIPTION,
   MUSIC_RESEARCH_SCHEMA,
   type MusicResearchProvider,
-} from "../capabilities/misc.ts";
+} from "../capabilities/music-research.ts";
 import type { CustomToolDefinition } from "../runtime/interface.ts";
 import type { createPolicyEngine } from "../security/policy-engine.ts";
-import { skippedResearch, type ResearchBudget } from "./tool-support.ts";
+import { skippedResearch, type ResearchBudget } from "./research-budget.ts";
 import {
   NETEASE_DESCRIPTION,
   NETEASE_SCHEMA,

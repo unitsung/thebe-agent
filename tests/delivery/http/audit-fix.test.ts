@@ -9,7 +9,7 @@ import {
 } from "../../../src/agent/store.ts";
 import type { ContainerInfoProvider } from "../../../src/agent/capabilities/containers.ts";
 import { createFakeRuntime } from "../../support/runtime/index.ts";
-import { createContainerTools } from "../../../src/agent/tools/misc-tools.ts";
+import { createContainerTools } from "../../../src/agent/tools/container-tools.ts";
 import { wrapCustomTools } from "../../../src/agent/tools/wrapped-tool.ts";
 import { hashParameters } from "../../../src/agent/security/audit-log.ts";
 import { resolveAllowedHosts } from "../../../src/delivery/http/server/bind.ts";

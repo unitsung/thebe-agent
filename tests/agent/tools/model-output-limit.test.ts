@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { limitModelOutput } from "../../../src/agent/tools/tool-support.ts";
+import { limitModelOutput } from "../../../src/agent/tools/model-output-limit.ts";
 
 describe("limitModelOutput", () => {
   it("passes a small result through untouched", () => {

@@ -3,7 +3,7 @@ import type { HomelabProviders } from "../capabilities/homelab.ts";
 import type { MediaLibraryProvider } from "../capabilities/media.ts";
 import type { NavidromeProvider } from "../capabilities/navidrome.ts";
 import type { CustomToolDefinition } from "../runtime/interface.ts";
-import { asObject, textResult } from "./tool-support.ts";
+import { asObject, textResult } from "./tool-args.ts";
 
 export function createHomelabTools(options: {
   containers?: ContainerInfoProvider;

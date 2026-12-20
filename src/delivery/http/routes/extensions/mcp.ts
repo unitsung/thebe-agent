@@ -15,7 +15,7 @@ import {
   type McpToolInfo,
   type McpWireTool,
 } from "../../../../agent/extensions/mcp.ts";
-import { parseCapabilityResult } from "../../../../agent/capabilities/misc.ts";
+import { parseCapabilityResult } from "../../../../agent/capabilities/invoke.ts";
 import { redactErrorMessage } from "../../../../agent/security/redaction.ts";
 import type { McpCaller } from "../../../../agent/index.ts";
 import { asObject, json, readJson } from "../../http-helpers.ts";
