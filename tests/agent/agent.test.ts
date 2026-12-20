@@ -9,7 +9,7 @@ import type { Source } from "../../src/agent/events/sources/types.ts";
 import type {
   FilesProvider,
   FilesProviderRegistry,
-} from "../../src/agent/capabilities/pipeline.ts";
+} from "../../src/agent/capabilities/pipeline/interface.ts";
 import { createFakeRuntime } from "../support/runtime/index.ts";
 
 function emptyProvider(): ContainerInfoProvider {

@@ -1,5 +1,5 @@
 import { ProviderError } from "../../../agent/capabilities/containers.ts";
-import type { LibraryRefreshProvider } from "../../../agent/capabilities/pipeline.ts";
+import type { LibraryRefreshProvider } from "../../../agent/capabilities/pipeline/interface.ts";
 
 /** Emby and Jellyfin share the library scan and item refresh endpoints. */
 export class MediaServerRefreshProvider implements LibraryRefreshProvider {

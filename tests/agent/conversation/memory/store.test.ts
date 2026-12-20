@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { emptyMemory } from "../../../../src/agent/conversation/memory/memory.ts";
+import { emptyMemory } from "../../../../src/agent/conversation/memory/entries.ts";
 import { createJsonMemoryStore } from "../../../../src/agent/conversation/memory/store.ts";
 
 function memoryPath(): string {

@@ -1,4 +1,4 @@
-import type { FileEntry } from "../pipeline.ts";
+import type { FileEntry } from "../pipeline/interface.ts";
 
 export function folderSummary({
   entries,

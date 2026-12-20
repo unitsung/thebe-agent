@@ -54,7 +54,7 @@ import { createGoalReportInbox } from "./orchestration/executors/report.ts";
 import { createArtifactStore } from "./activity/artifacts/store.ts";
 import { createScheduleApi } from "./orchestration/schedules/service.ts";
 import { createRecipeRunner } from "./orchestration/schedules/recipes.ts";
-import { canRunPipelineJobs } from "./tools/pipeline-tools.ts";
+import { canRunPipelineJobs } from "./capabilities/pipeline/providers.ts";
 import { createMainSessionApi } from "./conversation/main-session/service.ts";
 import { createResidentMainSession } from "./conversation/main-session/resident.ts";
 import { createBackgroundBudgetService } from "./observability/usage/budget.ts";

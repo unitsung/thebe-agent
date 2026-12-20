@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { ContainerInfoProvider } from "../../../../src/agent/capabilities/containers.ts";
 import { createThebeAgent } from "../../../../src/agent/index.ts";
 import { createFakeRuntime } from "../../../support/runtime/index.ts";
-import { MEMORY_LIMIT_BYTES } from "../../../../src/agent/conversation/memory/memory.ts";
+import { MEMORY_LIMIT_BYTES } from "../../../../src/agent/conversation/memory/entries.ts";
 import { createJsonMemoryStore } from "../../../../src/agent/conversation/memory/store.ts";
 
 function emptyProvider(): ContainerInfoProvider {

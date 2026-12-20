@@ -10,7 +10,7 @@ import { writeFileAtomicSync } from "../../atomic-write.ts";
 import {
   DOWNLOAD_ENGINES,
   type DownloadEngine,
-} from "../../agent/capabilities/pipeline.ts";
+} from "../../agent/capabilities/pipeline/interface.ts";
 
 const integrationsRevisionKey = randomBytes(32);
 

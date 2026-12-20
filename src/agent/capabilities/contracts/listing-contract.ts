@@ -1,5 +1,5 @@
 import { CONTAINER_FILTERS, type ContainerSummary } from "../containers.ts";
-import { INSPECTION_FLAGS, inspectionFields } from "../inspections.ts";
+import { INSPECTION_FLAGS, inspectionFields } from "../inspections/fields.ts";
 import {
   listingColumns,
   type ListingPage,
@@ -9,7 +9,7 @@ import {
   DOWNLOAD_FILTERS,
   type DownloadItem,
   type FileEntry,
-} from "../pipeline.ts";
+} from "../pipeline/interface.ts";
 
 /**
  * Results a client turns into tables and file lists, exported as data. Core owns the shapes; a

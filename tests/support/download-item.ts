@@ -1,7 +1,7 @@
 import type {
   DownloadItem,
   DownloadPhase,
-} from "../../src/agent/capabilities/pipeline.ts";
+} from "../../src/agent/capabilities/pipeline/interface.ts";
 
 const PHASES: Record<DownloadItem["state"], DownloadPhase> = {
   downloading: "downloading",

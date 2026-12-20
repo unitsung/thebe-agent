@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
   DownloadItem,
   DownloadProvider,
-} from "../../../src/agent/capabilities/pipeline.ts";
+} from "../../../src/agent/capabilities/pipeline/interface.ts";
 import { createThebeAgent } from "../../../src/agent/index.ts";
 import { createThebeHttpHandler } from "../../../src/delivery/http/handler.ts";
 import { createDownloadHub } from "../../../src/plugins/storage/pipeline/download-hub.ts";

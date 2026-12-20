@@ -15,7 +15,7 @@ import type { AgentMemoryStore } from "../../../../../src/agent/conversation/mem
 import type {
   DownloadProvider,
   FilesProvider,
-} from "../../../../../src/agent/capabilities/pipeline.ts";
+} from "../../../../../src/agent/capabilities/pipeline/interface.ts";
 
 const provider: ContainerInfoProvider = {
   listContainers: async () => [],

@@ -2,7 +2,7 @@ import type {
   ContainerInfoProvider,
   ContainerSummary,
 } from "../../../src/agent/capabilities/containers.ts";
-import type { DownloadProvider } from "../../../src/agent/capabilities/pipeline.ts";
+import type { DownloadProvider } from "../../../src/agent/capabilities/pipeline/interface.ts";
 import { createDownloadReferences } from "../../../src/agent/capabilities/pipeline/download-references.ts";
 import { createPolicyEngine } from "../../../src/agent/security/policy-engine.ts";
 import { redactStructured } from "../../../src/agent/security/redaction.ts";

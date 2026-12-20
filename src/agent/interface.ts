@@ -30,7 +30,7 @@ import type {
   InstanceBinding,
 } from "./orchestration/schedules/types.ts";
 import type { NavidromeProvider } from "./capabilities/navidrome.ts";
-import type { PipelineProviders } from "./tools/pipeline-tools.ts";
+import type { PipelineProviders } from "./capabilities/pipeline/providers.ts";
 import type { MusicResearchProvider } from "./capabilities/music-research.ts";
 import type { MusicSourcesProvider } from "./capabilities/music-sources.ts";
 import type { WebSearchProvider } from "./capabilities/web-search.ts";
@@ -113,8 +113,8 @@ import type { AgentMemoryStore } from "./conversation/memory/store.ts";
 import type {
   MemoryOperation,
   MemoryTarget,
-} from "./conversation/memory/memory.ts";
-import type { MemoryView } from "./tools/memory-tool.ts";
+  MemoryView,
+} from "./conversation/memory/entries.ts";
 
 export type ThebeSession = AgentSessionMeta & {
   status: SessionRunStatus;

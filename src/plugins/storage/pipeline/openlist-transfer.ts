@@ -2,7 +2,7 @@ import { ProviderError } from "../../../agent/capabilities/containers.ts";
 import type {
   CloudTransferProvider,
   CloudTransferState,
-} from "../../../agent/capabilities/pipeline.ts";
+} from "../../../agent/capabilities/pipeline/interface.ts";
 import {
   openListCredentialsFromEnv,
   type OpenListCredentials,

@@ -1,6 +1,6 @@
 import { fetchWithTimeout } from "../../integrations/http-probe.ts";
 import { ProviderError } from "../../../agent/capabilities/containers.ts";
-import type { DownloadWriteGuard } from "../../../agent/capabilities/pipeline.ts";
+import type { DownloadWriteGuard } from "../../../agent/capabilities/pipeline/interface.ts";
 
 export type QBittorrentOptions = {
   baseUrl: string;

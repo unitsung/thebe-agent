@@ -6,7 +6,7 @@ import type { ContainerSummary } from "../../src/agent/capabilities/containers.t
 import type {
   DownloadItem,
   DownloadProvider,
-} from "../../src/agent/capabilities/pipeline.ts";
+} from "../../src/agent/capabilities/pipeline/interface.ts";
 import { createAgentDownloadHub } from "../../src/app/services/downloads-service.ts";
 import { saveIntegrationsConfig } from "../../src/app/config/integrations-config.ts";
 import { createThebeApp } from "../../src/app/create.ts";

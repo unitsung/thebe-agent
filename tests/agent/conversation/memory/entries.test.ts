@@ -7,7 +7,7 @@ import {
   renderMemoryEntries,
   recallMethods,
   withMemory,
-} from "../../../../src/agent/conversation/memory/memory.ts";
+} from "../../../../src/agent/conversation/memory/entries.ts";
 
 describe("applying memory operations", () => {
   it("adds, ignores a duplicate, and keeps each entry on one line", () => {

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { ContainerSummary } from "../containers.ts";
-import type { DownloadItem, FileEntry } from "../pipeline.ts";
+import type { DownloadItem, FileEntry } from "../pipeline/interface.ts";
 import { evidenceText, inspectionCoverage, type Inspection } from "./page.ts";
 import { redactStructured } from "../../security/redaction.ts";
 import { httpError } from "../../types.ts";

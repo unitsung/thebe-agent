@@ -1,4 +1,4 @@
-import type { DownloadEngine } from "../../../agent/capabilities/pipeline.ts";
+import type { DownloadEngine } from "../../../agent/capabilities/pipeline/interface.ts";
 
 /** The torrent engine, and the engine for every other link. Each is the `service` of its adapter. */
 export const TORRENT_ENGINE = "qbittorrent" satisfies DownloadEngine;

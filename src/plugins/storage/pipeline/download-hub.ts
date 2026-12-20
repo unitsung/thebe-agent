@@ -3,7 +3,7 @@ import type {
   DownloadItem,
   DownloadProvider,
   DownloadWriteGuard,
-} from "../../../agent/capabilities/pipeline.ts";
+} from "../../../agent/capabilities/pipeline/interface.ts";
 import {
   DIRECT_ENGINE,
   DIRECT_ID,

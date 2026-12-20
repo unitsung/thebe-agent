@@ -1,4 +1,4 @@
-import type { DownloadProvider, DownloadWriteGuard } from "../pipeline.ts";
+import type { DownloadProvider, DownloadWriteGuard } from "./interface.ts";
 import { irreversibleReason } from "../../security/irreversible.ts";
 import { hashParameters } from "../../security/audit-log.ts";
 import {

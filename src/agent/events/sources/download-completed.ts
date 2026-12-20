@@ -1,7 +1,7 @@
 import type {
   DownloadItem,
   DownloadProvider,
-} from "../../capabilities/pipeline.ts";
+} from "../../capabilities/pipeline/interface.ts";
 import { key } from "../../orchestration/tickets/helpers.ts";
 import type { Source, Trigger } from "./types.ts";
 

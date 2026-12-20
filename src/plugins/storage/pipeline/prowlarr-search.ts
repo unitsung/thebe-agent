@@ -2,7 +2,7 @@ import { ProviderError } from "../../../agent/capabilities/containers.ts";
 import type {
   ReleaseCandidate,
   ReleaseSearchProvider,
-} from "../../../agent/capabilities/pipeline.ts";
+} from "../../../agent/capabilities/pipeline/interface.ts";
 
 const CATEGORY: Record<string, string> = {
   movie: "2000",

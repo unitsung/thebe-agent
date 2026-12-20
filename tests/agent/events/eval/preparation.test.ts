@@ -3,7 +3,7 @@ import type { MediaLibraryProvider } from "../../../../src/agent/capabilities/me
 import type {
   DownloadItem,
   DownloadProvider,
-} from "../../../../src/agent/capabilities/pipeline.ts";
+} from "../../../../src/agent/capabilities/pipeline/interface.ts";
 import type { DiagnosisPreview } from "../../../../src/agent/capabilities/diagnosis/service.ts";
 import type { Trigger } from "../../../../src/agent/events/sources/types.ts";
 import {

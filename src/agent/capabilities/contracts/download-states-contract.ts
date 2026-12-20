@@ -2,7 +2,7 @@ import type {
   DownloadBadge,
   DownloadCapability,
   DownloadPhase,
-} from "../pipeline.ts";
+} from "../pipeline/interface.ts";
 
 /**
  * How each engine's own state becomes the one phase, badges and capabilities every Download carries,

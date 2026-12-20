@@ -2,7 +2,7 @@ import type {
   DownloadBadge,
   DownloadCapability,
   DownloadPhase,
-} from "../../../agent/capabilities/pipeline.ts";
+} from "../../../agent/capabilities/pipeline/interface.ts";
 
 /** Phase, badges and capabilities for one download. The table behind it is `src/agent/capabilities/contracts/download-states.json`. */
 export type DownloadDescription = {

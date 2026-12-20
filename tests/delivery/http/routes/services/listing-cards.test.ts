@@ -8,7 +8,7 @@ import {
   DOWNLOAD_LIST_EXAMPLE,
   FILES_LIST_EXAMPLE,
 } from "../../../../../src/agent/capabilities/contracts/listing-contract.ts";
-import type { PipelineProviders } from "../../../../../src/agent/tools/pipeline-tools.ts";
+import type { PipelineProviders } from "../../../../../src/agent/capabilities/pipeline/providers.ts";
 import { createFakeRuntime } from "../../../../support/runtime/index.ts";
 import { downloadItem } from "../../../../support/download-item.ts";
 import { createThebeHttpHandler } from "../../../../../src/delivery/http/handler.ts";

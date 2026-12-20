@@ -5,7 +5,7 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 import type { ContainerInfoProvider } from "../../../../../src/agent/capabilities/containers.ts";
 import { createThebeApp } from "../../../../../src/app/create.ts";
 import { createFakeRuntime } from "../../../../support/runtime/index.ts";
-import type { PipelineProviders } from "../../../../../src/agent/tools/pipeline-tools.ts";
+import type { PipelineProviders } from "../../../../../src/agent/capabilities/pipeline/providers.ts";
 import { downloadItem } from "../../../../support/download-item.ts";
 
 const provider: ContainerInfoProvider = {
