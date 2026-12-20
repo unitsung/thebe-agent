@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Button, Card, Input, Modal } from "@douyinfe/semi-ui-19";
 import qrcode from "../../vendor/qrcode-generator/qrcode.mjs";
 import { useAdminLocale } from "../shared/locale.tsx";
-import { errorMessage } from "../shared/api.ts";
+import { apiOrigin, errorMessage } from "../shared/api.ts";
 import type { AdminApi } from "../shared/types.ts";
 
 type Device = { name: string; createdAt: string };
@@ -72,7 +72,7 @@ export function AgentAccess({ apiCall }: { apiCall: AdminApi }) {
       qr.addData(
         JSON.stringify({
           kind: "thebe-agent-v1",
-          url: location.origin,
+          url: apiOrigin(),
           code: result.code,
         })
       );
@@ -202,7 +202,7 @@ export function AgentAccess({ apiCall }: { apiCall: AdminApi }) {
             alt={zh ? "一次性手机配对二维码" : "Single-use phone QR code"}
           />
           <div>
-            <strong>{location.origin}</strong>
+            <strong>{apiOrigin()}</strong>
             <p>
               {zh
                 ? "仅限本人的手机。扫码后将获得此 Agent 的完整访问权限。二维码两分钟内有效，仅能使用一次。"

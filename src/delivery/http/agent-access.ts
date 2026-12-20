@@ -18,6 +18,7 @@ import {
 
 export type AccessOptions = {
   dir: string;
+  webOrigin?: string;
   owner: () => string | undefined;
   now?: () => number;
 };
@@ -92,6 +93,7 @@ export async function prepareInitialWebAccount(dir: string, ownerKey: string) {
 
 export function createAgentAccess({
   dir,
+  webOrigin,
   owner,
   now = Date.now,
 }: AccessOptions) {
@@ -132,7 +134,7 @@ export function createAgentAccess({
     quiesced: () => boolean
   ) {
     const origin = request.headers.get("origin");
-    if (origin) {
+    if (origin && origin !== webOrigin) {
       let host: string;
       try {
         host = new URL(origin).host;

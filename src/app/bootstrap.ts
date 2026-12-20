@@ -125,6 +125,7 @@ export type BootstrapOptions = {
   requireArcane?: boolean;
   model?: { providerId: string; modelId: string };
   allowedHosts?: string[];
+  webOrigin?: string;
   onRestart?: () => Promise<void> | void;
   restartMode?: "respawn" | "exit";
 };
@@ -530,6 +531,7 @@ export async function bootstrapThebe(
       // `thebe token` commands apply without a restart.
       access: {
         dir: configDir,
+        webOrigin: options?.webOrigin,
         owner: tokenResolution.path
           ? fileTokenSource(tokenResolution.path)
           : () => tokenResolution.token,

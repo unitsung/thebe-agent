@@ -43,11 +43,82 @@ export function withWebFrontDoor(
   return createWebHandler(api, assetsDir, allowedHosts, true);
 }
 
+type HttpHandler = ReturnType<typeof createThebeHttpHandler>;
+
+/** In split mode only this exact Web origin can read API responses in a browser. */
+export function splitAdminListeners(
+  api: HttpHandler,
+  assetsDir: string,
+  allowedHosts: Iterable<string>,
+  webOrigin: string,
+  apiPort: number
+) {
+  const web = new URL(webOrigin);
+  const endpoint = new URL(webOrigin);
+  endpoint.port = String(apiPort);
+  const missing: HttpHandler = {
+    async handle() {
+      return new Response(null, { status: 404 });
+    },
+  };
+  const shell = createWebHandler(
+    missing,
+    assetsDir,
+    allowedHosts,
+    true,
+    endpoint
+  );
+  const browser: HttpHandler = {
+    async handle(request) {
+      const host = request.headers.get("host") ?? new URL(request.url).host;
+      if (host !== web.host) return new Response(null, { status: 403 });
+      return shell.handle(request);
+    },
+  };
+  const main: HttpHandler = {
+    async handle(request) {
+      const url = new URL(request.url);
+      if (
+        url.pathname === "/web" ||
+        url.pathname.startsWith("/web/") ||
+        url.pathname === "/admin" ||
+        url.pathname.startsWith("/admin/")
+      ) {
+        return new Response(null, { status: 404 });
+      }
+      const origin = request.headers.get("origin");
+      if (!origin || !url.pathname.startsWith("/v1/"))
+        return api.handle(request);
+      const host = request.headers.get("host") ?? url.host;
+      if (origin !== webOrigin || host !== endpoint.host) {
+        if (origin === url.origin && host === url.host)
+          return api.handle(request);
+        return new Response(null, { status: 403 });
+      }
+      const response =
+        request.method === "OPTIONS"
+          ? new Response(null, {
+              status: 204,
+              headers: {
+                "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE",
+                "access-control-allow-headers": "Content-Type, X-Thebe-Token",
+              },
+            })
+          : await api.handle(request);
+      response.headers.set("access-control-allow-origin", webOrigin);
+      response.headers.append("vary", "Origin");
+      return response;
+    },
+  };
+  return { main, browser };
+}
+
 function createWebHandler(
   api: ReturnType<typeof createThebeHttpHandler>,
   assetsDir: string,
   allowedHosts: Iterable<string>,
-  frontDoor: boolean
+  frontDoor: boolean,
+  endpoint?: URL
 ): ReturnType<typeof createThebeHttpHandler> {
   const hosts = new Set(allowedHosts);
   return {
@@ -118,6 +189,16 @@ function createWebHandler(
         }
         return new Response(null, { status: 500 });
       }
+      if (entryPage && endpoint) {
+        file = Buffer.from(
+          file
+            .toString("utf8")
+            .replace(
+              "</head>",
+              `<meta name="thebe-api-port" content="${endpoint.port}"></head>`
+            )
+        );
+      }
       return new Response(
         request.method === "HEAD" ? null : new Uint8Array(file),
         {
@@ -125,7 +206,12 @@ function createWebHandler(
             "cache-control": entryPage
               ? "no-store"
               : "public, max-age=31536000, immutable",
-            "content-security-policy": CONTENT_SECURITY_POLICY,
+            "content-security-policy": endpoint
+              ? CONTENT_SECURITY_POLICY.replace(
+                  "connect-src 'self'",
+                  `connect-src ${endpoint.origin}`
+                )
+              : CONTENT_SECURITY_POLICY,
             "content-type": contentType,
             "referrer-policy": "no-referrer",
             "x-content-type-options": "nosniff",

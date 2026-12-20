@@ -172,7 +172,15 @@ protected management routes      401 without X-Thebe-Token (or Authorization: Be
 mutating routes                  403 when the Host header is not allowlisted
 ```
 
-With `THEBE_WEB_PORT` set, a second listener on that port redirects `/` to the
+For separate ports, publish both container ports on the intended interface and
+set `THEBE_WEB_PORT=8789` and `THEBE_WEB_ORIGIN=https://nas.example.com:8789`.
+Use the exact browser origin without a trailing slash. The API uses the same
+scheme and host on `THEBE_PORT` (default 8787). Terminate TLS for both listeners
+when using HTTPS. The Web listener serves the UI only, the API listener omits
+the admin UI, and phone pairing uses the API address. Allow the browser host
+in `THEBE_ALLOWED_HOSTS` if it is outside the trusted local names.
+
+With only `THEBE_WEB_PORT` set, a second listener on that port redirects `/` to the
 browser shell, serves `/web/` assets, and forwards every other path to the same
 Agent API, so the shell connects to `http://<host>:<WEB_PORT>/web/`.
 

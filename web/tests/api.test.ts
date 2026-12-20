@@ -1,5 +1,14 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { request } from "../admin/shared/api.ts";
+import { apiOrigin, request } from "../admin/shared/api.ts";
+it("uses the API listener for browser requests and pairing URLs", async () => {
+  vi.stubGlobal("document", { querySelector: () => ({ content: "8787" }) });
+  vi.stubGlobal("location", { origin: "https://nas.local:8789" });
+  const fetch = vi.fn().mockResolvedValue(Response.json({ ok: true }));
+  vi.stubGlobal("fetch", fetch);
+  expect(apiOrigin()).toBe("https://nas.local:8787");
+  await request("token", "/v1/access");
+  expect(fetch.mock.calls[0]?.[0]).toBe("https://nas.local:8787/v1/access");
+});
 afterEach(() => vi.unstubAllGlobals());
 it.each(["plain text", "[]", "null"])(
   "rejects malformed success data %s",

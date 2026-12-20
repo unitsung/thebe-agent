@@ -2,7 +2,11 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { withAdminWeb, withWebFrontDoor } from "./admin-web.ts";
+import {
+  splitAdminListeners,
+  withAdminWeb,
+  withWebFrontDoor,
+} from "./admin-web.ts";
 import { createThebeHttpHandler } from "./handler.ts";
 import { createMcpOnlyHandler } from "./http-helpers.ts";
 
@@ -51,6 +55,65 @@ describe("Agent Web on the main listener", () => {
 
   afterEach(async () => {
     await rm(dir, { recursive: true, force: true });
+  });
+
+  it("keeps API routes off the Web listener and serves no UI on the API listener", async () => {
+    const web = origin + ":8789";
+    const endpoint = origin + ":8787";
+    const api = createThebeHttpHandler({ version: "test", token });
+    const { browser, main } = splitAdminListeners(
+      api,
+      dir,
+      ["127.0.0.1"],
+      web,
+      8787
+    );
+    await writeFile(join(dir, "index.html"), "<head></head>");
+    const page = await browser.handle(new Request(web + "/web/"));
+    expect(await page.text()).toContain('name="thebe-api-port" content="8787"');
+    expect(page.headers.get("content-security-policy")).toContain(
+      "connect-src " + endpoint
+    );
+    expect((await browser.handle(new Request(web + "/v1/health"))).status).toBe(
+      404
+    );
+    expect((await main.handle(new Request(endpoint + "/web/"))).status).toBe(
+      404
+    );
+    expect(
+      (
+        await main.handle(
+          new Request(endpoint + "/v1/health", {
+            headers: { "X-Thebe-Token": token },
+          })
+        )
+      ).status
+    ).toBe(200);
+  });
+
+  it("accepts only the configured browser origin and still requires credentials", async () => {
+    const web = origin + ":8789";
+    const url = origin + ":8787/v1/health";
+    const { main } = splitAdminListeners(
+      createThebeHttpHandler({ version: "test", token }),
+      dir,
+      [],
+      web,
+      8787
+    );
+    const preflight = await main.handle(
+      new Request(url, { method: "OPTIONS", headers: { origin: web } })
+    );
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers.get("access-control-allow-origin")).toBe(web);
+    expect(
+      (await main.handle(new Request(url, { headers: { origin: web } }))).status
+    ).toBe(401);
+    const other = await main.handle(
+      new Request(url, { headers: { origin: origin + ":8790" } })
+    );
+    expect(other.status).toBe(403);
+    expect(other.headers.has("access-control-allow-origin")).toBe(false);
   });
 
   it("serves the shell at /web without a token and moves old /admin links", async () => {

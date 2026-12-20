@@ -12,7 +12,11 @@ import { resolveThebeListen } from "./bind.ts";
 import { drainThebeHttpServer } from "./http-helpers.ts";
 import { listenThebeHttp } from "./index.ts";
 import { createMcpOnlyHandler } from "./http-helpers.ts";
-import { withAdminWeb, withWebFrontDoor } from "./admin-web.ts";
+import {
+  splitAdminListeners,
+  withAdminWeb,
+  withWebFrontDoor,
+} from "./admin-web.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 loadEnvLocal(here);
@@ -46,6 +50,7 @@ const {
 } = await bootstrapThebe({
   fromDir: here,
   allowedHosts: listen.allowedHosts,
+  webOrigin: listen.webOrigin,
   restartMode,
   onRestart: () => restartCallback?.(),
 });
@@ -70,7 +75,16 @@ try {
   );
 }
 
-const main = withAdminWeb(app, join(here, "web"), allowedHosts);
+const split = listen.webOrigin
+  ? splitAdminListeners(
+      app,
+      join(here, "web"),
+      allowedHosts,
+      listen.webOrigin,
+      listen.port
+    )
+  : undefined;
+const main = split?.main ?? withAdminWeb(app, join(here, "web"), allowedHosts);
 const { server, url, bind } = await listenThebeHttp(main, {
   host: listen.host,
   port: listen.port,
@@ -83,10 +97,10 @@ const { server, url, bind } = await listenThebeHttp(main, {
 });
 console.log(`THEBE_LISTEN ${url} (${version}) bind=${bind}`);
 console.log(`THEBE_DOCS ${url}/docs`);
-console.log(`THEBE_WEB ${url}/web/`);
+if (!split) console.log(`THEBE_WEB ${url}/web/`);
 const web = listen.webPort
   ? await listenThebeHttp(
-      withWebFrontDoor(app, join(here, "web"), allowedHosts),
+      split?.browser ?? withWebFrontDoor(app, join(here, "web"), allowedHosts),
       { host: listen.host, port: listen.webPort }
     )
   : undefined;
