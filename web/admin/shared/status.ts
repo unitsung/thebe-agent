@@ -12,6 +12,10 @@ import type {
   Skill,
 } from "./types.ts";
 
+export function isPairedForPush(device: Device) {
+  return Boolean(device.relayDeviceId) && !device.revocation;
+}
+
 export async function loadAdminStatus(apiCall: AdminApi) {
   const [health, system] = await Promise.all([
     apiCall("/v1/health"),

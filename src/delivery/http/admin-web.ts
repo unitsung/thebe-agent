@@ -95,6 +95,16 @@ export function splitAdminListeners(
           return api.handle(request);
         return new Response(null, { status: 403 });
       }
+      // Invitations bind the phone to the API origin, not the UI listener.
+      // Translate only after verifying the configured browser origin and Host.
+      if (
+        url.pathname === "/v1/push/invitations" &&
+        request.method === "POST"
+      ) {
+        const headers = new Headers(request.headers);
+        headers.set("origin", endpoint.origin);
+        request = new Request(request, { headers });
+      }
       const response =
         request.method === "OPTIONS"
           ? new Response(null, {
