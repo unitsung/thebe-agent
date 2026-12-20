@@ -16,7 +16,7 @@ export type RuntimeBootstrapSelection = {
  */
 export function selectRuntimeName(
   env: NodeJS.ProcessEnv = process.env,
-  configured?: string
+  configured?: unknown
 ): AgentRuntimeName {
   const envValue = env.THEBE_RUNTIME?.trim().toLowerCase();
   if (envValue) {
@@ -26,6 +26,9 @@ export function selectRuntimeName(
     throw new Error(
       `Unsupported THEBE_RUNTIME "${env.THEBE_RUNTIME}". Use "dsh" or "pi".`
     );
+  }
+  if (configured != null && typeof configured !== "string") {
+    throw new Error("Invalid runtime in config.json. Expected a string.");
   }
   const configValue = configured?.trim().toLowerCase();
   if (!configValue) return DEFAULT_RUNTIME;

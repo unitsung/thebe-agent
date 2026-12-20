@@ -126,6 +126,8 @@ export EDITOR=vim
 
 `watchdog` 的五个字段都以毫秒计，非正数会回退到默认值。默认每 60 秒扫描一次；Goal 30 分钟没有语义进展时先做一次只读状态检查，60 分钟仍无进展则暂停并进入 `person / stalled`。worker 或 reviewer 10 分钟没有活动时取消并重试一次，之后再过 10 分钟仍无活动就暂停。每次介入都写入 `watchdog.status_check`、`watchdog.retry_worker` 或 `watchdog.pause` 审计记录，并把最后状态放在 Goal 的 `watchdog` 字段中。`goalSecondMs` 不会小于 `goalFirstMs`。
 
+启动时，`workspacePath` 和 `outputDirectory` 的非空配置值必须是字符串。类型错误时，Core 会指出字段名并停止启动。可选设置中的无效布尔值、看门狗时间和模型服务商地址会被单独忽略，其余有效设置继续生效。
+
 `workspacePath` 是 Thebe 的强制工作区授权边界；启动 TUI/服务前必须在配置文件或 `THEBE_WORKSPACE_DIR` 中明确设置，Thebe 不会把进程启动目录自动当成工作区。绝对路径按原值使用；相对路径固定相对于 Thebe 配置目录解析，不随启动位置变化。`read`、`ls`、`find`、`grep` 在配置工作区内不会重复询问，工作区外的读取会要求确认。`AGENT.md`、`AGENTS.md`、`CLAUDE.md` 如果位于工作区内，和其他工作区文件一样可以读取；如果位于工作区外，则按越界读取要求确认。`bash`、`write`、`edit` 仍按权限模式处理。`outputDirectory` 只作为用户明确要求保存生成文档时的默认目录；普通回答直接显示在消息中，不会为了展示答案自动创建文档。
 
 ## 自定义目录
