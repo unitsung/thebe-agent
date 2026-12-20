@@ -1,5 +1,5 @@
-import type { NotificationChannelConfig } from "../../agent/notifications/channel-config.ts";
-import type { NotificationAdapter } from "../../agent/notifications/types.ts";
+import type { NotificationChannelConfig } from "../../agent/communication/notifications/channel-config.ts";
+import type { NotificationAdapter } from "../../agent/communication/notifications/types.ts";
 import { createAppriseNotificationAdapter } from "../../plugins/communication/notifications/push/apprise.ts";
 import { createBarkNotificationAdapter } from "../../plugins/communication/notifications/push/bark.ts";
 import { createBlueBubblesNotificationAdapter } from "../../plugins/communication/notifications/messaging/bluebubbles.ts";

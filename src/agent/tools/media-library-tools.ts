@@ -13,7 +13,7 @@ import {
   type PhotoLibraryProvider,
 } from "../capabilities/media.ts";
 import type { CustomToolDefinition } from "../runtime/index.ts";
-import type { createPolicyEngine } from "../security/policy/policy-engine.ts";
+import type { createPolicyEngine } from "../security/policy-engine.ts";
 import {
   asObject,
   integerOptional,

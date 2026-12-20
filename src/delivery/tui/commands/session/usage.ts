@@ -3,7 +3,7 @@ import type {
   ThebeSessionContext,
 } from "../../../../agent/index.ts";
 import { chalk } from "../../theme.ts";
-import { formatTokens } from "../../display/display.ts";
+import { formatTokens } from "../../display/index.ts";
 import type { SlashHost } from "../context.ts";
 
 export async function handleUsageCommand(

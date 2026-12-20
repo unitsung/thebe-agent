@@ -8,7 +8,7 @@ import {
   type QqWebSocket,
   type QqSocketFactory,
 } from "../../../../src/plugins/communication/im/qq.ts";
-import type { ImInbound } from "../../../../src/agent/im/types.ts";
+import type { ImInbound } from "../../../../src/agent/communication/im/types.ts";
 
 type FetchCall = {
   url: string;

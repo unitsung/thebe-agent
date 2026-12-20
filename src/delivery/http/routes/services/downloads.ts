@@ -1,4 +1,4 @@
-import { downloadInspectionSummaries } from "../../../../agent/inspections/downloads.ts";
+import { downloadInspectionSummaries } from "../../../../agent/capabilities/inspections/downloads.ts";
 import {
   resolveDownloadServices,
   type ResolveDownloadServicesOptions,

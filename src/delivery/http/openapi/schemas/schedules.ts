@@ -2,7 +2,7 @@ import { z } from "zod";
 import {
   recipeInput,
   recipeSchedule,
-} from "../../../../agent/schedules/recipe-schema.ts";
+} from "../../../../agent/orchestration/schedules/recipe-schema.ts";
 
 export function schedulesSchemas() {
   return {

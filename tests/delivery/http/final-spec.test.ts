@@ -4,7 +4,7 @@ import { createThebeApp } from "../../../src/app/create.ts";
 import { createFakeRuntime } from "../../support/runtime/index.ts";
 import { sanitizeBashEnv } from "../../../src/agent/security/session-policies.ts";
 import { wrapCustomTools } from "../../../src/agent/tools/wrapped-tool.ts";
-import { createPolicyEngine } from "../../../src/agent/security/policy/policy-engine.ts";
+import { createPolicyEngine } from "../../../src/agent/security/policy-engine.ts";
 
 function mockProvider(): ContainerInfoProvider {
   return {

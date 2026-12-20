@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hashParameters } from "../../../src/agent/security/audit/audit-log.ts";
+import { hashParameters } from "../../../src/agent/security/audit-log.ts";
 import {
   rememberedDecision,
   rememberedPermissionKey,

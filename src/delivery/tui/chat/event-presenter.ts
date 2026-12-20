@@ -14,8 +14,8 @@ import {
   attachSelectList,
   dismissOverlay,
 } from "../overlays/index.ts";
-import { FooterDock } from "../display/display.ts";
-import { readMarkdownSource, stashMarkdownSource } from "../display/display.ts";
+import { FooterDock } from "../display/index.ts";
+import { readMarkdownSource, stashMarkdownSource } from "../display/index.ts";
 import {
   ElapsedWorking,
   ThinkingBlock,

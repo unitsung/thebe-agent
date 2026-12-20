@@ -1,6 +1,6 @@
 import { agentUnavailable, type ThebeHttpContext } from "../../context.ts";
 import { json, readJson } from "../../http-helpers.ts";
-import type { ResourceRef } from "../../../../agent/diagnosis/types.ts";
+import type { ResourceRef } from "../../../../agent/capabilities/diagnosis/types.ts";
 
 export async function handleDiagnosisRoutes(
   context: ThebeHttpContext

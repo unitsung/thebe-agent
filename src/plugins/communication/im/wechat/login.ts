@@ -3,7 +3,7 @@ import type {
   ImLoginAdapter,
   ImLoginChallenge,
   ImLoginPoll,
-} from "../../../../agent/im/types.ts";
+} from "../../../../agent/communication/im/types.ts";
 import {
   WECHAT_DEFAULT_BASE_URL,
   WechatApiError,

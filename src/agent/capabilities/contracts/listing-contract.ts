@@ -3,7 +3,7 @@ import { INSPECTION_FLAGS, inspectionFields } from "../inspections.ts";
 import {
   listingColumns,
   type ListingPage,
-} from "../../inspections/listing-cards.ts";
+} from "../inspections/listing-cards.ts";
 import {
   ARIA2_INSPECTION_WINDOW,
   DOWNLOAD_FILTERS,

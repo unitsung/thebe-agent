@@ -3,14 +3,14 @@ import type {
   ActionResult,
   ApprovalRecord,
   VerificationResult,
-} from "../action/types.ts";
+} from "../capabilities/action/types.ts";
 import type {
   DiagnosisResult,
   Observation,
   Recommendation,
   ResourceRef,
-} from "../diagnosis/types.ts";
-import { DIAGNOSIS_ACTION_ID } from "../diagnosis/types.ts";
+} from "../capabilities/diagnosis/types.ts";
+import { DIAGNOSIS_ACTION_ID } from "../capabilities/diagnosis/types.ts";
 import {
   CONTAINER_RESTART_ACTION_ID,
   CONTAINER_RESTART_METADATA,

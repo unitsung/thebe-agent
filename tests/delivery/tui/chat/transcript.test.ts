@@ -13,7 +13,7 @@ import {
   toolResultPayload,
 } from "../../../../src/delivery/tui/chat/transcript.ts";
 import { defaultMarkdownTheme } from "../../../../src/delivery/tui/theme.ts";
-import { normalizeMarkdownImages } from "../../../../src/delivery/tui/display/markdown/markdown.ts";
+import { normalizeMarkdownImages } from "../../../../src/delivery/tui/display/markdown.ts";
 
 class TestTerminal implements Terminal {
   start(): void {}

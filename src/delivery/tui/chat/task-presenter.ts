@@ -6,8 +6,8 @@ import type {
 } from "../../../agent/index.ts";
 import type { Component, Markdown, TUI } from "../rendering/adapter.ts";
 import type { NormalizedEvent } from "../../../agent/index.ts";
-import { formatGoalConclusion } from "../display/display.ts";
-import type { FooterDock } from "../display/display.ts";
+import { formatGoalConclusion } from "../display/index.ts";
+import type { FooterDock } from "../display/index.ts";
 import { showSubagentDetail } from "../overlays/subagent-detail.ts";
 import { showTaskPane } from "../overlays/task-pane.ts";
 import { ChatState } from "./state.ts";

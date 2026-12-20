@@ -4,14 +4,14 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { ContainerInfoProvider } from "../../../../../src/agent/capabilities/containers.ts";
 import type { McpRegistry } from "../../../../../src/agent/extensions/mcp.ts";
-import type { Source } from "../../../../../src/agent/sources/types.ts";
+import type { Source } from "../../../../../src/agent/events/sources/types.ts";
 import type { EnabledResource } from "../../../../../src/agent/runtime/interface.ts";
-import { createArtifactStore } from "../../../../../src/agent/artifacts/store.ts";
+import { createArtifactStore } from "../../../../../src/agent/activity/artifacts/store.ts";
 import { createThebeApp } from "../../../../../src/app/create.ts";
 import { createFakeRuntime } from "../../../../support/runtime/index.ts";
 import { createJsonAgentSettingsStore } from "../../../../../src/agent/settings/store.ts";
 import { downloadItem } from "../../../../support/download-item.ts";
-import type { AgentMemoryStore } from "../../../../../src/agent/memory/store.ts";
+import type { AgentMemoryStore } from "../../../../../src/agent/conversation/memory/store.ts";
 import type {
   DownloadProvider,
   FilesProvider,

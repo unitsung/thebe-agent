@@ -1,7 +1,7 @@
 import {
   ARTIFACT_KINDS,
   type ArtifactQuery,
-} from "../../../../agent/artifacts/types.ts";
+} from "../../../../agent/activity/artifacts/types.ts";
 import { agentUnavailable, type ThebeHttpContext } from "../../context.ts";
 import { json } from "../../http-helpers.ts";
 import { agentError, invalidBody, notFound } from "../../protocol/parsing.ts";

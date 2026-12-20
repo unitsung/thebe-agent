@@ -8,9 +8,9 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { join } from "node:path";
-import type { ActionReceipt } from "../action/types.ts";
+import type { ActionReceipt } from "../capabilities/action/types.ts";
 import { CONTAINER_RESTART_ACTION_ID } from "../capabilities/containers.ts";
-import type { DiagnosisResult } from "../diagnosis/types.ts";
+import type { DiagnosisResult } from "../capabilities/diagnosis/types.ts";
 import {
   activityApprovalFromDiagnosis,
   activityFromDiagnosis,

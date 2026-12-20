@@ -4,7 +4,7 @@ import {
   DeviceRevokedError,
   parseDeviceCategories,
 } from "../../access/devices.ts";
-import { QuietHoursError } from "../../../../agent/notifications/quiet-hours.ts";
+import { QuietHoursError } from "../../../../agent/communication/notifications/quiet-hours.ts";
 import { decodeSegment } from "../../protocol/parsing.ts";
 import { handleCompatibility } from "./compat.ts";
 

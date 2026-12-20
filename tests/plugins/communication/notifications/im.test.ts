@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { createImNotificationAdapter } from "../../../../src/plugins/communication/notifications/im.ts";
-import type { ImGateway } from "../../../../src/agent/im/gateway.ts";
+import type { ImGateway } from "../../../../src/agent/communication/im/gateway.ts";
 import type {
   ImCapabilities,
   ImReplyAnchor,
   ImSendInput,
-} from "../../../../src/agent/im/types.ts";
-import type { NotificationTarget } from "../../../../src/agent/notifications/types.ts";
+} from "../../../../src/agent/communication/im/types.ts";
+import type { NotificationTarget } from "../../../../src/agent/communication/notifications/types.ts";
 
 function channel(address: Record<string, string>) {
   return { source: "im", thread: "im:test", address };

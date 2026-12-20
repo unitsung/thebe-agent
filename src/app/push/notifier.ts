@@ -10,7 +10,7 @@ import { dirname, join } from "node:path";
 import type { DeviceRegistry } from "../../delivery/http/access/devices.ts";
 import type { PushOutboxStatus } from "../../delivery/http/http-helpers.ts";
 import { pushEventMessage, type PushIdentity } from "./identity.ts";
-import type { NotificationDeliveryRecord } from "../../agent/notifications/types.ts";
+import type { NotificationDeliveryRecord } from "../../agent/communication/notifications/types.ts";
 
 export type PushNotice = {
   /** `thebe.activity` or `thebe.permission`, the categories the App registers. */

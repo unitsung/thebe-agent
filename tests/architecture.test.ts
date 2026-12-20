@@ -12,9 +12,6 @@ const interfacePath = join(agentRuntimeRoot, "interface.ts");
 const deliveryRoot = join(srcRoot, "delivery");
 const tuiRoot = join(deliveryRoot, "tui");
 const tuiRenderingAdapter = join(tuiRoot, "rendering", "adapter.ts");
-const deliveryRoots = ["cli", "http", "mcp", "tui"].map((name) =>
-  join(deliveryRoot, name)
-);
 
 const PI_CODING_AGENT = "@earendil-works/pi-coding-agent";
 const PI_TUI = "@earendil-works/pi-tui";
@@ -44,10 +41,9 @@ describe("source architecture", () => {
       for (const specifier of staticImportSpecifiers(text)) {
         if (
           specifier.endsWith("/providers/index.ts") ||
-          (specifier.endsWith("/audit/audit-log.ts") &&
-            !specifier.includes("/security/")) ||
-          (specifier.endsWith("/policy/policy-engine.ts") &&
-            !specifier.includes("/security/")) ||
+          specifier.endsWith("/audit/audit-log.ts") ||
+          specifier.endsWith("/policy/policy-engine.ts") ||
+          specifier.endsWith("/stream-guard/stream-guard.ts") ||
           specifier.endsWith("/stream-guard/index.ts") ||
           specifier.endsWith("/tools/redaction.ts") ||
           specifier.endsWith("/agent/wrap-tools.ts")
@@ -150,9 +146,7 @@ describe("source architecture", () => {
   });
 
   it("keeps the coding-agent package out of delivery code while allowing pi-tui", async () => {
-    const files = (
-      await Promise.all(deliveryRoots.map((root) => collectAllTs(root)))
-    ).flat();
+    const files = await collectAllTs(deliveryRoot);
     const leaks: string[] = [];
 
     for (const file of files) {
@@ -180,9 +174,7 @@ describe("source architecture", () => {
   });
 
   it("keeps delivery code independent of concrete adapters and plugins", async () => {
-    const files = (
-      await Promise.all(deliveryRoots.map((root) => collectAllTs(root)))
-    ).flat();
+    const files = await collectAllTs(deliveryRoot);
     const knownFiles = new Set(await collectAllTs(srcRoot));
     const leaks: string[] = [];
 
@@ -231,7 +223,7 @@ describe("source architecture", () => {
 function staticImportSpecifiers(text: string): string[] {
   const specs: string[] = [];
   const pattern =
-    /\bfrom\s*["']([^"']+)["']|\bimport\s*\(\s*["']([^"']+)["']\s*\)/g;
+    /\b(?:from|import)\s*["']([^"']+)["']|\bimport\s*\(\s*["']([^"']+)["']\s*\)/g;
   for (const match of text.matchAll(pattern)) {
     const specifier = match[1] ?? match[2];
     if (specifier) {

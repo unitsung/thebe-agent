@@ -2,7 +2,7 @@ import { ProviderError } from "../../../agent/capabilities/containers.ts";
 import type {
   ProductBackgroundTaskProvider,
   ProviderBackgroundTask,
-} from "../../../agent/background-tasks/product.ts";
+} from "../../../agent/orchestration/background-tasks/product.ts";
 import { redactToolOutput } from "../../../agent/security/redaction.ts";
 
 type JsonObject = Record<string, unknown>;

@@ -1,57 +1,63 @@
 import { createControlApi } from "./control/service.ts";
-import { createPromptApi } from "./conversations/service.ts";
+import { createPromptApi } from "./conversation/prompt.ts";
 import { join } from "node:path";
-import { createActionApi } from "./action/service.ts";
-import { createTicketStore } from "./tickets/store.ts";
-import { createTicketControlApi } from "./tickets/control.ts";
-import { createTicketExecutionLog, ticketIdFor } from "./tickets/helpers.ts";
-import { isTerminalGoalStatus } from "./goals/product.ts";
-import { recoverTicketExecution } from "./tickets/recovery.ts";
-import type { Ticket } from "./tickets/types.ts";
+import { createActionApi } from "./capabilities/action/service.ts";
+import { createTicketStore } from "./orchestration/tickets/store.ts";
+import { createTicketControlApi } from "./orchestration/tickets/control.ts";
+import {
+  createTicketExecutionLog,
+  ticketIdFor,
+} from "./orchestration/tickets/helpers.ts";
+import { isTerminalGoalStatus } from "./orchestration/executors/product.ts";
+import { recoverTicketExecution } from "./orchestration/tickets/recovery.ts";
+import type { Ticket } from "./orchestration/tickets/types.ts";
 import {
   createTicketChannelNotifier,
   sameChannelRef,
-} from "./channels/delivery.ts";
-import { createContainerHealthSource } from "./sources/container-health.ts";
+} from "./communication/channels/delivery.ts";
+import { createContainerHealthSource } from "./events/sources/container-health.ts";
 import {
   createDownloadCompletedSource,
   createUnconfiguredDownloadCompletedSource,
-} from "./sources/download-completed.ts";
-import { createSourceRunner } from "./sources/runner.ts";
-import { createTriggerStore } from "./sources/store.ts";
-import type { Trigger } from "./sources/types.ts";
-import { createCorrelationStore } from "./correlations/store.ts";
-import { createDecisionStore } from "./eval/decision-store.ts";
-import { createEvalDispositionStore } from "./eval/disposition-store.ts";
-import { createPolicyStore } from "./eval/policy-store.ts";
-import type { Decision, Policy } from "./eval/types.ts";
-import { createEvalService, DEFAULT_BACKLOG_AGE_MS } from "./eval/service.ts";
-import { createCandidateApi } from "./eval/candidates.ts";
-import { createEvalRoutingApi } from "./eval/routing.ts";
-import { executorTask } from "./eval/executor-task.ts";
-import { prepareForEval } from "./eval/preparation.ts";
+} from "./events/sources/download-completed.ts";
+import { createSourceRunner } from "./events/sources/runner.ts";
+import { createTriggerStore } from "./events/sources/store.ts";
+import type { Trigger } from "./events/sources/types.ts";
+import { createCorrelationStore } from "./events/correlations.ts";
+import { createDecisionStore } from "./events/eval/decision-store.ts";
+import { createEvalDispositionStore } from "./events/eval/disposition-store.ts";
+import { createPolicyStore } from "./events/eval/policy-store.ts";
+import type { Decision, Policy } from "./events/eval/types.ts";
+import {
+  createEvalService,
+  DEFAULT_BACKLOG_AGE_MS,
+} from "./events/eval/service.ts";
+import { createCandidateApi } from "./events/eval/candidates.ts";
+import { createEvalRoutingApi } from "./events/eval/routing.ts";
+import { executorTask } from "./events/eval/executor-task.ts";
+import { prepareForEval } from "./events/eval/preparation.ts";
 import {
   inferScope,
   mandateAllows,
   revalidateMandate,
-} from "./tickets/mandate.ts";
+} from "./orchestration/tickets/mandate.ts";
 import { httpError, type GoalRun } from "./types.ts";
 import { createActivityStore } from "./activity/store.ts";
-import { createDiagnosisApi } from "./diagnosis/service.ts";
-import { createGoalApi } from "./goals/service.ts";
-import { createAgentContext } from "./internal/context.ts";
+import { createDiagnosisApi } from "./capabilities/diagnosis/service.ts";
+import { createGoalApi } from "./orchestration/executors/service.ts";
+import { createAgentContext } from "./context.ts";
 import type { CreateThebeAgentOptions, ThebeAgent } from "./interface.ts";
 import { createExtensionApi } from "./extensions/service.ts";
-import { createSessionApi } from "./sessions/service.ts";
-import { createSubagentApi } from "./subagents/api.ts";
-import { createGoalReportInbox } from "./goals/report.ts";
-import { createArtifactStore } from "./artifacts/store.ts";
-import { createScheduleApi } from "./schedules/service.ts";
-import { createRecipeRunner } from "./schedules/recipes.ts";
+import { createSessionApi } from "./conversation/sessions/service.ts";
+import { createSubagentApi } from "./orchestration/subagents/api.ts";
+import { createGoalReportInbox } from "./orchestration/executors/report.ts";
+import { createArtifactStore } from "./activity/artifacts/store.ts";
+import { createScheduleApi } from "./orchestration/schedules/service.ts";
+import { createRecipeRunner } from "./orchestration/schedules/recipes.ts";
 import { canRunPipelineJobs } from "./tools/pipeline-tools.ts";
-import { createMainSessionApi } from "./main-session/service.ts";
-import { createResidentMainSession } from "./main-session/resident.ts";
-import { createBackgroundBudgetService } from "./usage/budget.ts";
+import { createMainSessionApi } from "./conversation/main-session/service.ts";
+import { createResidentMainSession } from "./conversation/main-session/resident.ts";
+import { createBackgroundBudgetService } from "./observability/usage/budget.ts";
 
 /** Authoritative composition root for the agent layer. */
 export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {

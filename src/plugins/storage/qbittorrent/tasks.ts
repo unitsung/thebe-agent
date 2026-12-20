@@ -1,7 +1,7 @@
 import type {
   ProductBackgroundTaskProvider,
   ProviderBackgroundTask,
-} from "../../../agent/background-tasks/product.ts";
+} from "../../../agent/orchestration/background-tasks/product.ts";
 import { ProviderError } from "../../../agent/capabilities/containers.ts";
 
 /** qBittorrent v4/v5 native download tasks. Credentials stay in this adapter. */

@@ -22,9 +22,9 @@ Always use Context7 when library/API documentation, code generation, setup, or c
 
 ## Source layout
 
-- `src/agent/` is the core Module: conversations, sessions, goals, subagents, runtime Interface, security, tools, capabilities, and extension seams.
+- `src/agent/` is the core Module: conversation, orchestration, events, communication, capabilities, runtime, security, and tools. See [the module map](CONTRIBUTING.md#finding-the-right-module).
 - `src/agent/extensions/` owns Skills and MCP extension Interfaces; `src/agent/capabilities/` owns homelab capability contracts.
-- `src/delivery/` contains `cli`, `http`, and `tui`; these call the Agent Interface and never recreate the agent loop.
+- `src/delivery/` contains `acp`, `cli`, `http`, `mcp`, and `tui`; these call the Agent Interface and never recreate the agent loop.
 - `src/adapters/` contains only the Pi and DSH runtime adapters.
 - `src/plugins/` groups bundled service integrations by domain. Wire them in `src/app/` through Agent interfaces.
 - `src/app/` is the composition root and configuration loader. It is the only production layer that wires concrete Adapters into the Agent.
@@ -53,10 +53,10 @@ Keep entry points thin. Mirror each source feature under `tests/` for its tests.
 
 ## Web Admin
 
-`web/` is the Lite Admin client for server configuration and operations. Keep
-it form-based and limited to Core administration; do not add chat, media,
-conversation, or other App-facing screens. Preserve responsive layouts and
-usable touch controls when changing an admin workflow.
+`web/` is the Lite Admin client for server configuration, operations, and
+the shared Main Session chat. Keep administration form-based and limit chat to
+the workflows in [Lite Admin and TUI](docs/CORE-WEB-TUI.md). Keep media and
+download management in the App. Preserve responsive layouts and usable touch controls.
 
 Keep the Lite Admin shell in `web/admin/main.tsx`, feature pages in
 `web/admin/pages/`, and shared API, locale, and types in `web/admin/shared/`.

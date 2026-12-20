@@ -12,7 +12,7 @@ import {
 import type {
   TokenUsageReport,
   TokenTotals,
-} from "../../../../src/agent/usage/types.ts";
+} from "../../../../src/agent/observability/usage/types.ts";
 import type { AdminApi } from "../../shared/types.ts";
 import { useAdminLocale } from "../../shared/locale.tsx";
 import "./usage.css";

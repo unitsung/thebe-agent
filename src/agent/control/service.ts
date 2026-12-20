@@ -18,7 +18,7 @@ import {
 } from "../capabilities/service-api.ts";
 import { NAVIDROME_WRITE_TOOL_NAMES } from "../capabilities/navidrome.ts";
 import { PIPELINE_TOOL_NAMES } from "../capabilities/pipeline.ts";
-import { hashParameters } from "../../agent/security/audit/audit-log.ts";
+import { hashParameters } from "../security/audit-log.ts";
 import { DEFAULT_MCP_APPROVAL_TTL_MS } from "./mcp-approvals.ts";
 import type {
   RuntimeExport,
@@ -31,14 +31,14 @@ import type {
   AuditPage,
   AuditRecord,
   AuditQuery,
-} from "../security/audit/audit-log.ts";
+} from "../security/audit-log.ts";
 import { DEFAULT_MODEL_TEST_TIMEOUT_MS, httpError } from "../types.ts";
-import type { AgentContext } from "../internal/context.ts";
+import type { AgentContext } from "../context.ts";
 import {
   MCP_CLIENT_APPROVAL,
   type ActionReceipt,
   type ActionRequest,
-} from "../action/types.ts";
+} from "../capabilities/action/types.ts";
 import {
   CORE_EVENT_TOOLS,
   capabilityChangesThings,
@@ -58,7 +58,7 @@ import {
 } from "../capabilities/misc.ts";
 import { createMcpApprovalApi } from "./mcp-approval-service.ts";
 import { createCapabilityExecution } from "../capabilities/execution.ts";
-import type { ArtifactStore } from "../artifacts/store.ts";
+import type { ArtifactStore } from "../activity/artifacts/store.ts";
 import {
   REDACTED,
   redactErrorMessage,
@@ -72,20 +72,20 @@ import {
   toProductProviderBackgroundTask,
   type ProviderBackgroundTask,
   type ProductBackgroundTask,
-} from "../background-tasks/product.ts";
+} from "../orchestration/background-tasks/product.ts";
 
 import type { McpCaller } from "../interface.ts";
 import {
   irreversibleReason,
   irreversibleRefusal,
 } from "../security/irreversible.ts";
-import type { TicketControlApi } from "../tickets/control.ts";
+import type { TicketControlApi } from "../orchestration/tickets/control.ts";
 import {
   TICKET_REPLY_TOOL_NAME,
   TICKET_TOOL_NAMES,
   TICKET_TOOL_WRITE_NAMES,
   type TicketToolName,
-} from "../tickets/tools.ts";
+} from "../orchestration/tickets/tools.ts";
 
 const RESTART_REQUIRES_ON_DEVICE_APPROVAL = `${CONTAINER_RESTART_ACTION_ID} requires on-device approval; use POST /v1/action`;
 const RUNTIME_APPROVAL_REQUIRED =
@@ -796,8 +796,8 @@ export function createControlApi(
       };
     },
     async editMemory(
-      target: import("../memory/memory.ts").MemoryTarget,
-      operations: import("../memory/memory.ts").MemoryOperation[]
+      target: import("../conversation/memory/memory.ts").MemoryTarget,
+      operations: import("../conversation/memory/memory.ts").MemoryOperation[]
     ) {
       ctx.checkNotQuiesced();
       const result = await ctx.applyMemory(target, operations, "owner");

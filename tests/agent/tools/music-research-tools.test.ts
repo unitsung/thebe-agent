@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { createMusicResearchTools } from "../../../src/agent/tools/music-sources-tools.ts";
-import { createPolicyEngine } from "../../../src/agent/security/policy/policy-engine.ts";
+import { createPolicyEngine } from "../../../src/agent/security/policy-engine.ts";
 it("enforces policy and validates queries before requesting external evidence", async () => {
   const research = vi.fn().mockResolvedValue({ sources: [{ title: "Album" }] });
   const allowed = createPolicyEngine({

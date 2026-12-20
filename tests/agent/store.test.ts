@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { assertMetadataOnly, createAgentStore } from "../../src/agent/store.ts";
-import { createSessionState } from "../../src/agent/internal/session-state.ts";
+import { createSessionState } from "../../src/agent/conversation/sessions/state.ts";
 
 describe("AgentStore", () => {
   it("persists mapping metadata only", async () => {

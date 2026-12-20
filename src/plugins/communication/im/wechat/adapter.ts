@@ -9,7 +9,7 @@ import type {
   ImInbound,
   ImSendInput,
   ImSendResult,
-} from "../../../../agent/im/types.ts";
+} from "../../../../agent/communication/im/types.ts";
 import {
   WECHAT_DEFAULT_BASE_URL,
   WECHAT_MAX_TEXT,

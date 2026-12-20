@@ -55,7 +55,7 @@ import {
   TICKET_TOOL_NAMES,
   TICKET_TOOL_SCHEMAS,
   TICKET_TOOL_WRITE_NAMES,
-} from "../tickets/tools.ts";
+} from "../orchestration/tickets/tools.ts";
 
 export const HOMELAB_CAPABILITY_CATEGORIES = [
   "files",

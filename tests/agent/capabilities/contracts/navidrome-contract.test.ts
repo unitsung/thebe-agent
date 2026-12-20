@@ -1,7 +1,7 @@
 import { expectContract } from "../../../support/contracts.ts";
 import { describe, expect, it } from "vitest";
 import { createNavidromeTools } from "../../../../src/agent/tools/navidrome-tools.ts";
-import { createPolicyEngine } from "../../../../src/agent/security/policy/policy-engine.ts";
+import { createPolicyEngine } from "../../../../src/agent/security/policy-engine.ts";
 import {
   buildNavidromeContract,
   NAVIDROME_LYRICS_EXAMPLE,

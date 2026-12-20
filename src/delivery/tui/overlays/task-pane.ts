@@ -16,7 +16,7 @@ import {
   progressBar,
   progressPercent,
   subagentStatusGlyph,
-} from "../display/display.ts";
+} from "../display/index.ts";
 import {
   showSubagentDetail,
   summarizeSubagentTask,

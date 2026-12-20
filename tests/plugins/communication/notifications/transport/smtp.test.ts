@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type {
   Notification,
   NotificationSendInput,
-} from "../../../../../src/agent/notifications/types.ts";
+} from "../../../../../src/agent/communication/notifications/types.ts";
 import { createSmtpNotificationAdapter } from "../../../../../src/plugins/communication/notifications/transport/smtp.ts";
 
 const servers: Array<ReturnType<typeof createServer>> = [];

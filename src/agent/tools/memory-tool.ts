@@ -5,7 +5,7 @@ import {
   type MemoryApplyResult,
   type MemoryOperation,
   type MemoryTarget,
-} from "../memory/memory.ts";
+} from "../conversation/memory/memory.ts";
 import type { CustomToolDefinition } from "../runtime/interface.ts";
 
 export const MEMORY_TOOL_NAME = "memory";

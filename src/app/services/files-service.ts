@@ -1,6 +1,6 @@
 import { mkdir, readdir, readFile, realpath, rm, stat } from "node:fs/promises";
 import { extname, join, posix, resolve } from "node:path";
-import { folderSummary } from "../../agent/inspections/files.ts";
+import { folderSummary } from "../../agent/capabilities/inspections/files.ts";
 import { inspectionRead } from "./inspection-read.ts";
 import type { FilesProviderRegistry } from "../../agent/capabilities/pipeline.ts";
 

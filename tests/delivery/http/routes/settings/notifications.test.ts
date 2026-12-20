@@ -2,9 +2,9 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { createNotificationService } from "../../../../../src/agent/notifications/service.ts";
-import { createNotificationChannelConfigService } from "../../../../../src/agent/notifications/channel-config-service.ts";
-import type { NotificationAdapter } from "../../../../../src/agent/notifications/types.ts";
+import { createNotificationService } from "../../../../../src/agent/communication/notifications/service.ts";
+import { createNotificationChannelConfigService } from "../../../../../src/agent/communication/notifications/channel-config-service.ts";
+import type { NotificationAdapter } from "../../../../../src/agent/communication/notifications/types.ts";
 import { createThebeHttpHandler } from "../../../../../src/delivery/http/handler.ts";
 
 const dirs: string[] = [];

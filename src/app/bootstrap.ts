@@ -26,7 +26,7 @@ import {
   loadIntegrationsConfig,
 } from "./config/integrations-config.ts";
 import { createOpenListTransferProvider } from "../plugins/storage/pipeline/openlist-transfer.ts";
-import { createFileJobStore } from "../agent/pipeline/job-store.ts";
+import { createFileJobStore } from "../agent/capabilities/pipeline/job-store.ts";
 import { createProwlarrSearchProviderFromEnv } from "../plugins/storage/pipeline/prowlarr-search.ts";
 import { createLibraryRefreshProvidersFromEnv } from "../plugins/storage/pipeline/library-refresh.ts";
 import { createMediaBrowserProviderFromEnv } from "../plugins/media/media-browser/env.ts";
@@ -56,7 +56,7 @@ import {
   type RuntimeSettingsView,
 } from "./runtime/runtime-settings.ts";
 import { createNotificationAdapters } from "./channels/notifications.ts";
-import { loadNotificationChannelConfig } from "../agent/notifications/channel-config.ts";
+import { loadNotificationChannelConfig } from "../agent/communication/notifications/channel-config.ts";
 import type { ThebeAgent } from "../agent/interface.ts";
 import type { ContainerInfoProvider } from "../agent/capabilities/containers.ts";
 import type {
@@ -79,7 +79,7 @@ import {
 } from "../plugins/storage/openlist/index.ts";
 import { createQBittorrentBackgroundTaskProviderFromEnv } from "../plugins/storage/qbittorrent/tasks.ts";
 import { createJsonAgentSettingsStore } from "../agent/settings/store.ts";
-import { createJsonMemoryStore } from "../agent/memory/store.ts";
+import { createJsonMemoryStore } from "../agent/conversation/memory/store.ts";
 import { disposeOsSandbox } from "../agent/security/os-sandbox.ts";
 import { coreRunsInContainer } from "../agent/security/host-security.ts";
 import type { DeepSeekHarnessRuntime } from "../adapters/dsh/runtime.ts";

@@ -6,7 +6,7 @@ import type { ContainerInfoProvider } from "../../../../../src/agent/capabilitie
 import {
   createAuditLog,
   hashParameters,
-} from "../../../../../src/agent/security/audit/audit-log.ts";
+} from "../../../../../src/agent/security/audit-log.ts";
 import { createThebeApp } from "../../../../../src/app/create.ts";
 import { createFakeRuntime } from "../../../../support/runtime/index.ts";
 

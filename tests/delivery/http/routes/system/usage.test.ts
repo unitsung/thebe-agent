@@ -6,7 +6,7 @@ import type { ContainerInfoProvider } from "../../../../../src/agent/capabilitie
 import {
   BACKGROUND_BUDGET_SUGGESTION_AFTER_DAYS,
   createBackgroundBudgetService,
-} from "../../../../../src/agent/usage/budget.ts";
+} from "../../../../../src/agent/observability/usage/budget.ts";
 import { createThebeApp } from "../../../../../src/app/create.ts";
 import { createFakeRuntime } from "../../../../support/runtime/index.ts";
 

@@ -2,8 +2,8 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, relative, resolve } from "node:path";
 import { Markdown } from "../../rendering/adapter.ts";
 import type { ThebeAgent } from "../../../../agent/index.ts";
-import { copyToClipboard } from "../../display/display.ts";
-import { readMarkdownSource } from "../../display/display.ts";
+import { copyToClipboard } from "../../display/index.ts";
+import { readMarkdownSource } from "../../display/index.ts";
 import type { SlashHost } from "../context.ts";
 
 export async function handleSessionActions(

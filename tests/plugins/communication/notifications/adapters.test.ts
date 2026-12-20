@@ -4,7 +4,7 @@ import type {
   Notification,
   NotificationSendInput,
   NotificationTarget,
-} from "../../../../src/agent/notifications/types.ts";
+} from "../../../../src/agent/communication/notifications/types.ts";
 import { createDingtalkNotificationAdapter } from "../../../../src/plugins/communication/notifications/workplace/dingtalk.ts";
 import { createDiscordNotificationAdapter } from "../../../../src/plugins/communication/notifications/messaging/discord.ts";
 import { createSlackNotificationAdapter } from "../../../../src/plugins/communication/notifications/workplace/slack.ts";

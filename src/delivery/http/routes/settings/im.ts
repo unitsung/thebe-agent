@@ -1,6 +1,6 @@
 import { quiescedWrite, type ThebeHttpContext } from "../../context.ts";
 import { json, readJson } from "../../http-helpers.ts";
-import { ImInputError } from "../../../../agent/im/validation.ts";
+import { ImInputError } from "../../../../agent/communication/im/validation.ts";
 import { redactToolOutput } from "../../../../agent/security/redaction.ts";
 
 /**

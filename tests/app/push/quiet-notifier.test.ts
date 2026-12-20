@@ -2,7 +2,7 @@ import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createQuietHoursStore } from "../../../src/agent/notifications/quiet-hours.ts";
+import { createQuietHoursStore } from "../../../src/agent/communication/notifications/quiet-hours.ts";
 import { createQuietHoursNotifier } from "../../../src/app/push/quiet-notifier.ts";
 import type {
   DurablePushNotifier,

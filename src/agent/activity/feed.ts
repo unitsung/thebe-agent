@@ -1,10 +1,13 @@
-import type { ProductGoal, ProductGoalStatus } from "../goals/product.ts";
+import type {
+  ProductGoal,
+  ProductGoalStatus,
+} from "../orchestration/executors/product.ts";
 import type { CapabilityRun } from "../capabilities/misc.ts";
-import type { ProductWorker } from "../subagents/product.ts";
+import type { ProductWorker } from "../orchestration/subagents/product.ts";
 import {
   backgroundTaskActivityId,
   type ProductBackgroundTask,
-} from "../background-tasks/product.ts";
+} from "../orchestration/background-tasks/product.ts";
 import {
   ACTIVITY_KIND_DIAGNOSE,
   ACTIVITY_KIND_RESTART,

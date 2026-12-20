@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type {
   ImAccount,
   ImInbound,
-} from "../../../../../src/agent/im/types.ts";
+} from "../../../../../src/agent/communication/im/types.ts";
 import {
   createWechatImAdapter,
   createWechatFactory,

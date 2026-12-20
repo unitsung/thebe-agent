@@ -23,10 +23,10 @@ import {
 } from "../theme.ts";
 import { loadThebeConfig, saveThebeConfig } from "../settings/config.ts";
 import { slashCommandsForAutocomplete } from "../commands/registry.ts";
-import { getGitBranch, renderStartScreen } from "../display/display.ts";
-import { FooterDock } from "../display/display.ts";
+import { getGitBranch, renderStartScreen } from "../display/index.ts";
+import { FooterDock } from "../display/index.ts";
 import { formatFooterLines } from "./footer.ts";
-import { readMarkdownSource } from "../display/display.ts";
+import { readMarkdownSource } from "../display/index.ts";
 import { makeReplyMarkdown } from "./transcript.ts";
 import { dispatchSlash, type SlashHost } from "../commands/index.ts";
 import { runCustomProviderWizard as runCustomProviderWizardFlow } from "../auth/wizard.ts";

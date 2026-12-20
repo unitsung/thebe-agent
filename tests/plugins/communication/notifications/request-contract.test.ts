@@ -4,7 +4,7 @@ import type {
   Notification,
   NotificationSendInput,
   NotificationTarget,
-} from "../../../../src/agent/notifications/types.ts";
+} from "../../../../src/agent/communication/notifications/types.ts";
 import { createAppriseNotificationAdapter } from "../../../../src/plugins/communication/notifications/push/apprise.ts";
 import { createBarkNotificationAdapter } from "../../../../src/plugins/communication/notifications/push/bark.ts";
 import { createBlueBubblesNotificationAdapter } from "../../../../src/plugins/communication/notifications/messaging/bluebubbles.ts";

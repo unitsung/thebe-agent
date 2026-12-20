@@ -2,7 +2,7 @@ import { chmod, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import type { ImInbound } from "../../../../src/agent/im/types.ts";
+import type { ImInbound } from "../../../../src/agent/communication/im/types.ts";
 import {
   createImsgLocalAdapter,
   createNodeImsgRunner,

@@ -1,4 +1,4 @@
-import { PolicyError } from "../../../../agent/eval/policy-store.ts";
+import { PolicyError } from "../../../../agent/events/eval/policy-store.ts";
 import {
   agentUnavailable,
   quiescedWrite,

@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { createWebSearchTools } from "../../../src/agent/tools/misc-tools.ts";
-import { createPolicyEngine } from "../../../src/agent/security/policy/policy-engine.ts";
+import { createPolicyEngine } from "../../../src/agent/security/policy-engine.ts";
 
 it("searches with the trimmed query", async () => {
   const search = vi

@@ -2,7 +2,7 @@ import { describeProviderFailure } from "../../../agent/provider-failure.ts";
 import {
   isPromptContext,
   type PromptContext,
-} from "../../../agent/conversations/prompt-context.ts";
+} from "../../../agent/conversation/prompt-context.ts";
 import { redactToolOutput } from "../../../agent/security/redaction.ts";
 import { json, asObject, readJson } from "../http-helpers.ts";
 import type {
