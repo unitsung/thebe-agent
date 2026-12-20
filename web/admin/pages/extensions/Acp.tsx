@@ -8,9 +8,9 @@ import {
   Typography,
   CodeHighlight,
 } from "@douyinfe/semi-ui-19";
-import { errorMessage } from "../shared/api.ts";
-import { useAdminLocale } from "../shared/locale.tsx";
-import { when, type AdminApi } from "../shared/types.ts";
+import { errorMessage } from "../../shared/api.ts";
+import { useAdminLocale } from "../../shared/locale.tsx";
+import { when, type AdminApi } from "../../shared/types.ts";
 
 type AcpSession = {
   thebeSessionId: string;

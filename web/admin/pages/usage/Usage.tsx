@@ -12,9 +12,9 @@ import {
 import type {
   TokenUsageReport,
   TokenTotals,
-} from "../../../src/agent/usage/types.ts";
-import type { AdminApi } from "../shared/types.ts";
-import { useAdminLocale } from "../shared/locale.tsx";
+} from "../../../../src/agent/usage/types.ts";
+import type { AdminApi } from "../../shared/types.ts";
+import { useAdminLocale } from "../../shared/locale.tsx";
 import "./usage.css";
 
 const ranges = [

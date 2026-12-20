@@ -1,4 +1,4 @@
-import { fieldError, httpUrl } from "../shared/validation.ts";
+import { fieldError, httpUrl } from "../../shared/validation.ts";
 import { useEffect, useState } from "react";
 import {
   Banner,
@@ -16,10 +16,14 @@ import type {
   RuntimeModelRef,
   RuntimeProvider,
   RuntimeProviderConfiguration,
-} from "../../../src/agent/runtime/interface.ts";
-import { AdminApiError, errorMessage } from "../shared/api.ts";
-import { useAdminLocale } from "../shared/locale.tsx";
-import { pathName, type AdminAction, type AdminApi } from "../shared/types.ts";
+} from "../../../../src/agent/runtime/interface.ts";
+import { AdminApiError, errorMessage } from "../../shared/api.ts";
+import { useAdminLocale } from "../../shared/locale.tsx";
+import {
+  pathName,
+  type AdminAction,
+  type AdminApi,
+} from "../../shared/types.ts";
 import {
   modelKey,
   providerModelIds,

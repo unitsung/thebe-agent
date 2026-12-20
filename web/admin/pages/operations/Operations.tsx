@@ -1,10 +1,10 @@
-import { fieldError } from "../shared/validation.ts";
+import { fieldError } from "../../shared/validation.ts";
 import { useEffect, useState } from "react";
 import { Banner, Button, Card, Modal, Form } from "@douyinfe/semi-ui-19";
-import { errorMessage } from "../shared/api.ts";
-import { useAdminLocale } from "../shared/locale.tsx";
-import type { AdminApi, AdminAction, Json } from "../shared/types.ts";
-import { when } from "../shared/types.ts";
+import { errorMessage } from "../../shared/api.ts";
+import { useAdminLocale } from "../../shared/locale.tsx";
+import type { AdminApi, AdminAction, Json } from "../../shared/types.ts";
+import { when } from "../../shared/types.ts";
 import {
   budgetInput,
   policyInput,

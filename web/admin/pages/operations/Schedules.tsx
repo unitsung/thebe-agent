@@ -1,10 +1,10 @@
-import { fieldError, requiredField } from "../shared/validation.ts";
+import { fieldError, requiredField } from "../../shared/validation.ts";
 import {
   parseCron,
   isValidTimeZone,
-} from "../../../src/agent/schedules/cron.ts";
+} from "../../../../src/agent/schedules/cron.ts";
 import { useMemo, useState } from "react";
-import { errorMessage } from "../shared/api.ts";
+import { errorMessage } from "../../shared/api.ts";
 import {
   Banner,
   Button,
@@ -22,9 +22,9 @@ import {
   buildAdminScheduleInput,
   localScheduleDate,
 } from "./schedule-payload.ts";
-import type { AdminAction, AdminApi, Schedule } from "../shared/types.ts";
-import { pathName, when } from "../shared/types.ts";
-import { useAdminLocale } from "../shared/locale.tsx";
+import type { AdminAction, AdminApi, Schedule } from "../../shared/types.ts";
+import { pathName, when } from "../../shared/types.ts";
+import { useAdminLocale } from "../../shared/locale.tsx";
 
 type ScheduleFilter = "all" | "enabled" | "paused" | "errors";
 const scheduleFilters: ScheduleFilter[] = [

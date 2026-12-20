@@ -12,16 +12,16 @@ import {
   Tooltip,
 } from "@douyinfe/semi-ui-19";
 import { IconSearch } from "@douyinfe/semi-icons";
-import { isPairedForPush } from "../shared/status.ts";
-import qrcode from "../../vendor/qrcode-generator/qrcode.mjs";
+import { isPairedForPush } from "../../shared/status.ts";
+import qrcode from "../../../vendor/qrcode-generator/qrcode.mjs";
 import type {
   AdminAction,
   AdminApi,
   Device,
   PushIdentity,
-} from "../shared/types.ts";
-import { expiryDelay, pathName, when } from "../shared/types.ts";
-import { useAdminLocale } from "../shared/locale.tsx";
+} from "../../shared/types.ts";
+import { expiryDelay, pathName, when } from "../../shared/types.ts";
+import { useAdminLocale } from "../../shared/locale.tsx";
 
 export function Push({
   devices,

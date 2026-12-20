@@ -1,4 +1,4 @@
-import { newPasswordError, requiredField } from "../shared/validation.ts";
+import { newPasswordError, requiredField } from "../../shared/validation.ts";
 import { useEffect, useState } from "react";
 import {
   Button,
@@ -8,10 +8,10 @@ import {
   Tooltip,
   Typography,
 } from "@douyinfe/semi-ui-19";
-import qrcode from "../../vendor/qrcode-generator/qrcode.mjs";
-import { useAdminLocale } from "../shared/locale.tsx";
-import { apiOrigin, errorMessage } from "../shared/api.ts";
-import type { AdminApi } from "../shared/types.ts";
+import qrcode from "../../../vendor/qrcode-generator/qrcode.mjs";
+import { useAdminLocale } from "../../shared/locale.tsx";
+import { apiOrigin, errorMessage } from "../../shared/api.ts";
+import type { AdminApi } from "../../shared/types.ts";
 
 type Device = { name: string; createdAt: string };
 type Access = { accountSet: boolean; owner: boolean; devices: Device[] };
