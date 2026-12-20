@@ -3,17 +3,15 @@
 > 中文速览：这是 Thebe Agent 的路线图。0.1.0 已交付见 **Shipped**；0.1.0 后已接受的能力见
 > **Accepted after 0.1.0**；首个 beta 待办见 **Next**；内测后见 **Later**；已识别但未排期的
 > 方向见 **Candidate directions**；明确不做见 **Not planned**。Thebe Agent 以 API 为主，
-> 并提供仅用于服务管理的 Lite Admin（`/web/`）；对话和内容工作流由 TUI、HTTP API、MCP
-> 或独立客户端承担。
+> 也可以在 Web 管理台（`/web/`）继续 App 的主会话、配置模型和管理服务。
 
 Status: living document. It reflects what `dev` contains (release 0.1.0 and after) and the remaining work named in
 `docs/CORE-PRODUCT-HTTP.md`. It is a plan, not a commitment, and nothing here is scheduled to a
 date.
 
-Core is used from the terminal, over the HTTP API, through MCP, and from the Lite Admin at
-`/web/`. The Lite Admin covers server status, schedules, skills, MCP connections, App push
-pairing, and OAuth connectors. It is not a chat or media client. Other graphical clients are
-separate projects that use the same `/v1` API.
+Use Core from the terminal, the HTTP API, MCP or [Lite Admin](docs/CORE-WEB-TUI.md).
+At `/web/`, you can continue the App's main conversation, configure models and
+manage server status, schedules, skills, MCP connections, push pairing and OAuth clients.
 
 ## Scope
 
@@ -125,9 +123,19 @@ It is not a general agent platform or a chat gateway. That shapes the plan:
 
 ## Next
 
-No first-beta feature work remains in this checkout. Operator-only release
-checks are documented in [DEPLOYMENT.md](docs/DEPLOYMENT.md); they are not
-roadmap tasks.
+See [Deployment](docs/DEPLOYMENT.md) for release checks. These live checks remain
+open for [read-only inspections](docs/CORE-PRODUCT-HTTP.md#read-only-inspections).
+
+- Verify that an isolated qBittorrent instance handles 40-character hashes and
+  duplicate names without exposing raw IDs. Reject stale references after a
+  connection change or a switch to another session.
+- Test App pairing, object handoff, reconnects, push delivery and approval links.
+  Record simulator and device results separately for current and supported older iOS versions.
+- Compare direct and aggregated reads with the [orchestration benchmark](docs/ORCHESTRATION-BENCHMARK.md).
+  Alternate at least ten runs per cache condition with identical data, tasks and models.
+  Require lower cost or latency without more missed anomalies before changing the default.
+- Verify that `inspection.v1` deduplicates alerts, isolates incompatible responses,
+  detects recovery and delivers notifications before expanding App controls.
 
 ## Later
 
@@ -145,6 +153,12 @@ Named after the first beta.
   enabled-resource parity and per-server MCP translation as the upstream
   protocol exposes them. DSH Source/Eval/Ticket orchestration remains unused
   because Core owns that domain.
+- **DSH adapter review.** If work on this adapter resumes, restrict bundle sources
+  and disable npm lifecycle scripts. Check redaction in tool results, transcripts
+  and exports, and require approval when arguments are missing. Test empty-session
+  resume, cancellation races and transcript recovery. Verify that offline MCP servers
+  fail independently, child processes stop on failure or suspension, and timeouts
+  and permission revocation take effect. Check budget accounting and provider credentials.
 - **Sandbox boundary alignment.** Pi's host network allowlist and live
   Seatbelt/bubblewrap checks are implemented. DSH currently provides a
   runtime-owned file sandbox but no corresponding network vocabulary, and the
@@ -165,8 +179,7 @@ they are not re-raised as omissions:
 
 - A public Goal API (retired in favor of Tickets), a Goal identity rewrite, or
   `GET /v1/goals/{id}/runs`.
-- A full Web chat or media client; the public Web stays a Lite Admin for the
-  Core operator and does not duplicate the paid App's user-facing workflows.
+- A Web media player or library browser that duplicates the App's media workflows.
 - Replacing raw `/mcp` for integrations.
 - Skill file or arbitrary extension code editing.
 - Arbitrary filesystem browsing, uploads, or unrestricted Artifact paths.
