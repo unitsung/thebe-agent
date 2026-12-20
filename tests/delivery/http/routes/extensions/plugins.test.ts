@@ -6,7 +6,6 @@ import type { ContainerInfoProvider } from "../../../../../src/agent/capabilitie
 import type { InstalledCommunityPlugin } from "../../../../../src/agent/extensions/plugins.ts";
 import { createThebeApp } from "../../../../../src/app/create.ts";
 import { createPluginsService } from "../../../../../src/app/services/plugins-service.ts";
-import type { RuntimeSettings } from "../../../../../src/app/runtime/runtime-settings.ts";
 import { createFakeRuntime } from "../../../../support/runtime/index.ts";
 
 function stubContainerProvider(): ContainerInfoProvider {
@@ -32,29 +31,12 @@ describe("Plugins HTTP & Recommended Skills", () => {
     const configPath = join(dir, "config.json");
     const workspacePath = join(dir, "workspace");
     const agentDir = join(dir, "agent");
-    const outputDirectory = join(dir, "outputs");
-    let activeRuntime: "pi" | "dsh" = "pi";
     const installed: InstalledCommunityPlugin[] = [];
-
-    const runtimeSettings: RuntimeSettings = {
-      get: () => ({
-        active: activeRuntime,
-        configured: activeRuntime,
-        source: "config",
-      }),
-      set: (value) => ({
-        active: value ?? "dsh",
-        configured: value,
-        source: "config",
-      }),
-    };
 
     const plugins = createPluginsService({
       configPath,
       workspacePath,
       agentDir,
-      outputDirectory,
-      runtimeSettings: () => runtimeSettings,
       packages: {
         listConfiguredPackages: async () => [...installed],
         install: async (source, scope = "user") => {
@@ -104,9 +86,7 @@ describe("Plugins HTTP & Recommended Skills", () => {
       runtime: createFakeRuntime().runtime,
       provider: stubContainerProvider(),
       workspacePath,
-      outputDirectory,
       plugins,
-      extraTools: () => plugins.activeTools(),
     });
 
     // 1. Overview lists real runtime plugins, recommended Office skills, and community support
@@ -123,11 +103,7 @@ describe("Plugins HTTP & Recommended Skills", () => {
     };
     expect(body1.ok).toBe(true);
     expect(body1.community.supported).toBe(true);
-    expect(body1.builtin.map((b) => b.id)).toEqual([
-      "nas-codemode",
-      "dsh-ptc",
-      "dsh-office-kit",
-    ]);
+    expect(body1.builtin.map((b) => b.id)).toEqual(["nas-codemode"]);
     expect(
       body1.recommendedSkills.some((s) => s.source === "TencentCloud/Octop")
     ).toBe(true);
@@ -194,7 +170,7 @@ describe("Plugins HTTP & Recommended Skills", () => {
     );
     expect(resBadMeta.status).toBe(400);
 
-    // 2. Toggle dsh-office-kit / nas-codemode persists to config.json
+    // 2. Toggle nas-codemode persists to config.json
     const res2 = await app.handler.handle(
       new Request("http://127.0.0.1:8787/v1/plugins/builtin/nas-codemode", {
         method: "PATCH",
@@ -232,31 +208,9 @@ describe("Plugins HTTP & Recommended Skills", () => {
     );
     expect(resUnsafe.status).toBe(400);
 
-    // 5. DSH runtime lists official bundles and toggles them cleanly
-    activeRuntime = "dsh";
-    const resDsh = await app.handler.handle(
-      new Request("http://127.0.0.1:8787/v1/plugins")
-    );
-    expect(resDsh.status).toBe(200);
-    const dshBody = (await resDsh.json()) as {
-      community: {
-        supported: boolean;
-        engine: string;
-        dshBundles?: Array<{ packageName: string }>;
-      };
-    };
-    expect(dshBody.community.supported).toBe(true);
-    expect(dshBody.community.engine).toBe("dsh");
-    expect(
-      dshBody.community.dshBundles?.some(
-        (b) => b.packageName === "@deepseek-ai/dsh-timeline"
-      )
-    ).toBe(true);
-
-    // 6. Quiesce blocks plugin mutations
     await app.agent.quiesce();
     const resQuiesced = await app.handler.handle(
-      new Request("http://127.0.0.1:8787/v1/plugins/builtin/dsh-office-kit", {
+      new Request("http://127.0.0.1:8787/v1/plugins/builtin/nas-codemode", {
         method: "PATCH",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ enabled: true }),

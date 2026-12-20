@@ -16,16 +16,7 @@ Thebe 的用户配置文件默认位于：
 ~/.thebe/notification-config.json
 ```
 
-手动启用的 DeepSeek Harness（DSH）运行时为每个 Core Session 使用独立的 DSH home，位于：
-
-```text
-~/.thebe/agent/dsh-sessions/auth.json
-~/.thebe/agent/dsh-sessions/<runtime-session-id>/
-```
-
-通过 TUI 或 `/v1/auth` 设置的 DSH API key 保存在 owner-only 的 `auth.json` 中；环境变量中的 key 优先使用。
-
-设置 `THEBE_RUNTIME=pi` 时，Pi Adapter 使用的 agent 文件位于：
+Pi 运行时的文件保存在以下目录。
 
 ```text
 ~/.thebe/agent/
@@ -137,26 +128,19 @@ export EDITOR=vim
 ```bash
 export THEBE_CONFIG_DIR=/path/to/thebe-config
 export THEBE_AGENT_DIR=/path/to/pi-agent
-export THEBE_RUNTIME=pi
 export OPENAI_API_KEY=...
 export THEBE_AGENT_STORE_DIR=/path/to/thebe-session-metadata
 export THEBE_WORKSPACE_DIR=/path/to/project
 export THEBE_OUTPUT_DIR=/path/to/project/.thebe/outputs
 ```
 
-- `THEBE_RUNTIME` 默认 `pi`。手动设为 `dsh` 可启用实验性的 DeepSeek Harness。其它值会使启动失败。`~/.thebe/config.json` 的 `runtime` 字段可以持久化同一选择；环境变量优先，二者都未设置时使用 `pi`。客户端可在线切换并持久化运行时，无需重启 Core；`THEBE_RUNTIME` 固定运行时后，需修改环境变量并重启。
-- `DEEPSEEK_API_KEY` 是默认 `deepseek-official` DSH provider 使用的 API key。
-- `THEBE_DSH_PROVIDER` / `THEBE_DSH_MODEL` 设置 DSH provider 和初始模型，默认分别为 `deepseek-official` 与 `deepseek-flash`。
-- `THEBE_DSH_MODELS` 是逗号分隔的 DSH 模型列表；未设置 `THEBE_DSH_MODEL` 时第一项为默认值。
-- `THEBE_DSH_HOME` 可覆盖 DSH home 根目录，默认 `$THEBE_AGENT_DIR/dsh-sessions`；目录中的 `auth.json` 保存 TUI 或 API 设置的 owner-only provider key。
-- 运行时选择是进程级的。已有 Session 的 transcript 和协议不会原地迁移；在逐 Session 运行时路由完成前，持久 Session 要继续使用创建它的运行时。
+- Thebe 仅内置 Pi。升级前请导出需要保留的 DSH 会话，移除 `THEBE_RUNTIME=dsh` 和 `config.json` 中的 `"runtime": "dsh"`。旧 DSH 会话无法在 Pi 中继续。显式设置的 `THEBE_RUNTIME=pi` 优先于配置文件。使用 DeepSeek 模型时，请在「模型」中配置兼容的服务商。
 - `THEBE_CONFIG_DIR` 改变 Thebe 配置目录，配置文件将位于 `$THEBE_CONFIG_DIR/config.json`。
-- `THEBE_AGENT_DIR` 改变运行时数据目录。Pi 在这里保存 agent 文件；DSH 在 `dsh-sessions/auth.json` 保存 provider key，并在各 Session home 下保存状态。
+- `THEBE_AGENT_DIR` 指定 Pi 设置、模型配置和凭据的存放目录，默认为 `~/.thebe/agent`。
 - `THEBE_AGENT_STORE_DIR` 单独改变 Thebe 的会话与 Goal/子代理元数据目录；不存储 Pi transcript。
 - `THEBE_WORKSPACE_DIR` 在未设置配置文件 `workspacePath` 时提供 Thebe 文件工具和 TUI 的工作区；两者都未设置时 Thebe 拒绝启动，不会回退到进程启动目录。
 - `THEBE_TOOL_RESULT_COMPACTION` 可选，默认关闭。设为 `on` 时，每次调用模型前把模型已经据以回答过的工具结果缩短（本轮约 3000 字符，更早的轮次约 1200 字符，更早轮次的图片会被去掉）；模型最后一条消息之后新到的结果保持完整，会话记录不变。它减小输入，但会改写服务商已经见过的文本，从改写处起丢失提示缓存命中，所以只在输入体积比缓存复用更重要时开启。
 - `THEBE_OUTPUT_DIR` 设置用户明确要求保存生成文档时的默认目录；配置文件中的 `outputDirectory` 优先级更高。
-- 只设置 `THEBE_CONFIG_DIR` 时，运行时数据目录默认为 `$THEBE_CONFIG_DIR/agent`。
 - `THEBE_SESSION_DIR` 设置 Pi 运行时保存会话 transcript 的目录，默认 `~/.thebe/sessions`。容器镜像里它位于 `HOME`（`/data/home`）之下，随 `/data` 卷保留。
 - Eval 的 `auto` 不是环境变量，是策略里的接单模式：默认 `observe`，只记录「本来会做什么」，不动手；选了 `auto` 才行动。规则就是授权，没有名单：规则判断「值得」，Core 就生成一张工单（Ticket），交给执行器（能用 Core 的全部家庭运维工具，不带 shell 和文件编辑，怎么做自己规划；它的 reviewer 只拿不改东西的工具）。工单的范围（Mandate）从事件涉及的资源推出，不是模型说了算。写操作逐次判断：落在范围内的服务上、且不是不可逆（`DELETE`、`deleteFiles` 之类，用网关同一个分类器）就直接执行，否则立刻被拒、工单转给你，不会挂起等审批。能改策略的只有 App 和你自己的令牌，`/mcp` 令牌够不到。
 - `auto` 有三道保险，用来防止无人值守时失控，不是调优参数，数字也没有实测依据：同一条线程 1 小时内最多接单 3 次（第 4 次只在「观察」页记「本来会接单」，原因 `thread_limit`）；Eval 每小时最多问模型 60 次，超过后每个事件仍记一条 Decision，原因 `assessment_limit`，`THEBE_EVAL_MAX_PER_HOUR` 可改，`0` 不限；重启后只评估 24 小时内的事件。模型不可用、回复无法解析或达到小时上限时，Decision 记为 `unavailable`；同一次故障只推送一次，直到之后有一次成功的 Assessment 才重新允许提示。
@@ -479,7 +463,7 @@ refresh token，吊销 refresh token 后，相关 access token 在下一次 `/mc
 
 ## MCP 服务器
 
-外部 MCP 服务器写在 `.thebe/mcp.json`（`mcpServers`，也读全局 `~/.thebe/mcp.json` 和 `.mcp.json`）。Pi 会话由 Pi 自带的 MCP 扩展连接这些服务器。DSH 会话由 Core 进程内 MCP client 连接，再经需要认证的 Session 专属 bridge 暴露；每次调用仍经过 Core 的 policy、审批、审计和结果脱敏。两种运行时的工具名都是 `mcp__<server>__<tool>`。
+外部 MCP 服务器写在 `.thebe/mcp.json`（`mcpServers`，也读全局 `~/.thebe/mcp.json` 和 `.mcp.json`）。Pi 会话由 Pi 自带的 MCP 扩展连接这些服务器。每次调用都经过 Core 的策略、审批、审计和结果脱敏。工具名为 `mcp__<server>__<tool>`。
 
 ```json
 {
@@ -497,7 +481,7 @@ refresh token，吊销 refresh token 后，相关 access token 在下一次 `/mc
 }
 ```
 
-- Pi 会话的 `exposure` 可选 `codemode`（默认）、`deferred`（通过 `tool_search` 加载）、`direct` 或 `hidden`。DSH 会跳过 `hidden` 服务器，其余工具通过会话桥接。DSH 的 `run_code` 由独立的 `dsh-ptc` 插件控制，默认关闭。
+- Pi 会话的 `exposure` 可选 `codemode`（默认）、`deferred`（通过 `tool_search` 加载）、`direct` 或 `hidden`。
 - URL 服务器可带 `headers`（字符串键值），每个请求都会发送，用来接入需要令牌的服务商自带 MCP，例如 `"headers": { "X-Api-Key": "..." }` 或服务专用头 `{"sqmusic":"<JWT>"}`，Core 不用为它新增厂商适配器。有自带 MCP 的服务优先这样接：把 Core 指向它的 MCP，工具就有了。`headers` 保存在 `.thebe/mcp.json`（权限 `600`），不写日志，也只发给配置的 URL。
 - `permission`：`read` 以外的服务器每次调用都要审批；不写时，只有 `readTools` 列出的工具按读处理，其余一律审批。服务器自己的 `readOnlyHint` 不作为依据：失陷的服务器可以对写工具谎称只读。
 - `readTools`（可选，工具名数组，用服务器自己的原名）：你确认这些工具只读。列出的工具在会话里不再逐个审批，经 `/mcp` 调用时也不被 `THEBE_MCP_WRITES` 或 token 的 `mcp:write` 当作写操作。服务器级 `permission: "read"` 相当于把全部工具都列进来。
@@ -834,12 +818,10 @@ export THEBE_IMESSAGE_PASSWORD=...
 
 ## 命令沙箱
 
-模型工具和 Core 进程不是同一层边界。沙箱由 `THEBE_RUNTIME` 选择。
+沙箱的运行方式取决于部署环境。
 
-- **容器部署**（发布形态）：检测到 `/.dockerenv` 或 `/run/.containerenv` 就不启动嵌套的宿主沙箱。不要设置 `THEBE_SANDBOX`，也不要在容器里再套 bubblewrap 或虚拟机。DSH 仍通过 Core permission handler 逐次询问。
-- **Pi 宿主运行时**：`THEBE_RUNTIME=pi` 使用钉死的 `@anthropic-ai/sandbox-runtime`（Seatbelt / bubblewrap）。TUI 设置和图形客户端可关闭宿主默认沙箱，关闭前会确认；`THEBE_SANDBOX=off` 和容器部署会强制关闭。完全访问同样会拿掉沙箱。
-- **实验性 DSH 宿主运行时**：DeepSeek Harness 自己提供文件沙箱，通常为 `workspace-write`，Core 把 DSH 的审批请求交给 Core permission handler。DSH 当前的 sandbox 词汇只覆盖文件效果；Core 的宿主网络 allowlist 和 Seatbelt/bubblewrap wrapper 只覆盖 Pi，不覆盖 DSH 原生工具。DSH 宿主网络隔离仍是待补齐边界。
-- DSH 审批请求只带工具名，不带参数。Core 能等待人的批准，但参数级 `CommandRisk` 规则无法检查 DSH 原生 shell 命令。应保留 `manual` 并依赖 DSH 文件沙箱；带参数的审批已列为 SDK parity 缺口。
+- **容器部署**（发布形态）：检测到 `/.dockerenv` 或 `/run/.containerenv` 就不启动嵌套的宿主沙箱。不要设置 `THEBE_SANDBOX`，也不要在容器里再套 bubblewrap 或虚拟机。
+- **Pi 宿主运行时**：Pi 使用固定版本的 `@anthropic-ai/sandbox-runtime`（Seatbelt / bubblewrap）。TUI 设置和图形客户端可关闭宿主默认沙箱，关闭前会确认；`THEBE_SANDBOX=off` 和容器部署会强制关闭。完全访问同样会拿掉沙箱。
 
 `os`、`auto`、`vm`、`gondolin`、`bwrap`、`docker`、`seatbelt` 以及任何其它值都当作没设置：宿主仍用 OS 沙箱，容器里仍关闭。不再映射，也不再因此启动失败。
 
@@ -849,6 +831,6 @@ export THEBE_IMESSAGE_PASSWORD=...
 - 读：默认放开，拒绝 `~/.ssh`、`~/.aws`、`~/.gnupg`、`~/.thebe`。
 - 网络：允许名单，默认空，跟 Claude Code 一样。沙箱里的 `bash` 第一次访问某个域名会问你。允许一次只对这条命令有效；记住之后写入 `config.json` 的 `sandboxAllowedDomains`，以后不再问。拒绝并记住写入 `sandboxDeniedDomains`。同时有两条沙箱命令时无法判断是哪一条，这次访问直接拒绝。`web_search` 不走这份名单。bypass 不进沙箱，网络全开。
 
-Pi 沙箱依赖没装齐时命令会被拒绝，不会退回去直接执行。Linux 需要 bubblewrap、socat 和 ripgrep；macOS 用系统的 `sandbox-exec`，钉死的 runtime 不需要 ripgrep。`thebe doctor` 在这种情况下退出码为 1。`GET /v1/system/isolation` 的 `sandbox.mode` 为 `off`、`os` 或 `dsh`。`dsh` 由 runtime 自身管理，Core 不探测其内部后端，并会在报告中明确提示网络覆盖缺口。
+Pi 沙箱依赖没装齐时命令会被拒绝，不会退回去直接执行。Linux 需要 bubblewrap、socat 和 ripgrep；macOS 用系统的 `sandbox-exec`，钉死的 runtime 不需要 ripgrep。`thebe doctor` 在这种情况下退出码为 1。`GET /v1/system/isolation` 的 `sandbox.mode` 为 `off` 或 `os`。
 
 命令守卫、工作区约束和 Docker API 守卫（特权容器、宿主根与 `docker.sock` 挂载、volume prune）始终开启，没有开关。

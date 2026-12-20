@@ -10,8 +10,8 @@ const providerUnavailable = async (): Promise<never> => {
   throw new Error("No container provider in this fixture");
 };
 
-function open(runtimeId?: string) {
-  const fake = createFakeRuntime({ runtimeId });
+function open() {
+  const fake = createFakeRuntime();
   const token = "http-workflow-test";
   const app = createThebeApp({
     runtime: fake.runtime,
@@ -99,18 +99,6 @@ describe("Session HTTP workflows", () => {
       { text: "First reply" },
       { text: "Second turn" },
     ]);
-  });
-
-  it("reports that the selected DSH runtime cannot fork", async () => {
-    const { json, post } = open("deepseek-harness");
-    const { thebeSessionId } = await post<SessionRef>(
-      "/v1/session",
-      { title: "DSH chat" },
-      201
-    );
-    expect(
-      await json(`/v1/session/${thebeSessionId}/fork-points`, {}, 501)
-    ).toMatchObject({ code: "feature_not_implemented" });
   });
 
   it("reconnects to a session log at the next event after disconnect", async () => {

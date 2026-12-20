@@ -41,8 +41,7 @@ export function sessionsSchemas() {
         runtimeId: {
           type: "string",
           nullable: true,
-          description:
-            "Active AgentRuntime id, such as deepseek-harness or pi-coding-agent.",
+          description: "Active AgentRuntime id, such as pi-coding-agent.",
         },
         capabilities: {
           type: "array",

@@ -47,7 +47,6 @@ Options:
   --default                Make the added storage backend the default
   -h, --help               Show help
 
-Architecture: the default AgentRuntime is embedded Pi.
-THEBE_RUNTIME=dsh selects experimental DeepSeek Harness. Arcane, auth,
+Thebe runs on embedded Pi. Arcane, auth,
 AgentStore, PolicyEngine, approvals, and audit stay Thebe-owned.
 `;

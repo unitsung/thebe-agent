@@ -106,9 +106,9 @@ export function listingCoverage(source: Source, hasMore: boolean) {
 
 /** Only a compatible foreground prompt can publish. No rows enter the event log or a tool result. */
 export function createListingCards(now: () => Date) {
-  const active = new Map<string, { snapshot: Snapshot; toolName: string }[]>();
+  const active = new Map<string, Snapshot[]>();
   const snapshots = new Map<string, Snapshot>();
-  function publisher(sessionId: string, parentTool?: string): ListingPublisher {
+  function publisher(sessionId: string): ListingPublisher {
     return (toolCallId) => {
       const turn = active.get(sessionId);
       if (!turn) return;
@@ -125,21 +125,18 @@ export function createListingCards(now: () => Date) {
         const issued = now().getTime();
         if (turn.length >= MAX_SNAPSHOTS) turn.shift();
         turn.push({
-          toolName: parentTool ?? source.toolName,
-          snapshot: {
-            sessionId,
-            toolCallId,
-            snapshotId,
-            toolName: source.toolName,
-            expiresAt: issued + TTL,
-            total,
-            rows: project(source),
-            ...(unreachable?.length ? { unreachable } : {}),
-            coverage: listingCoverage(
-              source,
-              source.inspection.rows.length > PAGE_SIZE
-            ),
-          },
+          sessionId,
+          toolCallId,
+          snapshotId,
+          toolName: source.toolName,
+          expiresAt: issued + TTL,
+          total,
+          rows: project(source),
+          ...(unreachable?.length ? { unreachable } : {}),
+          coverage: listingCoverage(
+            source,
+            source.inspection.rows.length > PAGE_SIZE
+          ),
         });
       };
     };
@@ -155,28 +152,14 @@ export function createListingCards(now: () => Date) {
     ) {
       const turn = active.get(sessionId);
       if (!turn?.length) return;
-      let call = event.toolCallId;
-      if (!turn.some((item) => item.snapshot.toolCallId === call)) {
-        // DSH may omit callId on tools/call. Only correlate an unambiguous bridge request.
-        const matches = turn.filter(
-          (item) =>
-            item.snapshot.toolCallId.startsWith("session-tool-") &&
-            event.toolName.endsWith(item.toolName)
-        );
-        if (new Set(matches.map((item) => item.snapshot.toolCallId)).size !== 1)
-          return;
-        call = matches[0]!.snapshot.toolCallId;
-      }
-      for (const item of turn.slice()) {
-        const { snapshot } = item;
-        if (snapshot.toolCallId !== call) continue;
-        turn.splice(turn.indexOf(item), 1);
+      for (const snapshot of turn.slice()) {
+        if (snapshot.toolCallId !== event.toolCallId) continue;
+        turn.splice(turn.indexOf(snapshot), 1);
         if (
           event.isError ||
           evidenceText(event.toolCallId) !== event.toolCallId
         )
           continue;
-        snapshot.toolCallId = event.toolCallId;
         if (snapshots.size >= MAX_SNAPSHOTS)
           snapshots.delete(snapshots.keys().next().value!);
         snapshots.set(snapshot.snapshotId, snapshot);

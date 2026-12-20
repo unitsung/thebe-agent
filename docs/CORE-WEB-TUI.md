@@ -72,9 +72,8 @@ On Operations, confirm before replacing unsaved settings.
   uncached input, output, cache reads and writes. The model table covers the whole
   selected period. Refresh to include newly finished runs.
 - **Operations** edits the daily background token limit (zero pauses automatic work),
-  alert ratios in (0, 1], Eval mode and rules, agent defaults, permissions and runtime.
-  Bypassing permissions requires confirmation. An environment override takes precedence
-  over the saved runtime.
+  alert ratios in (0, 1], Eval mode and rules, agent defaults and permissions.
+  Bypassing permissions requires confirmation. Use **Models** to change providers.
 - **Audit** filters read-only records by token identity, method and result. Use Next and
   Previous to page through matches.
 - **Schedules** creates and edits scheduled jobs, pauses or resumes them, runs

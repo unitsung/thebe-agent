@@ -1,6 +1,6 @@
 # Thebe Agent
 
-The homelab Agent and capability plane. Pi is the default reasoning runtime behind the `AgentRuntime` interface. DeepSeek Harness (DSH) requires explicit selection. This repo does not write its own reasoning loop. Core turns user intent into discoverable homelab capabilities, normalized events, safe operations, and auditable task results. Service-specific behavior belongs in built-in adapters or external plugins/MCP integrations.
+The homelab Agent and capability plane. Pi is the only built-in reasoning runtime behind the `AgentRuntime` interface. This repo does not write its own reasoning loop. Core turns user intent into discoverable homelab capabilities, normalized events, safe operations, and auditable task results. Service-specific behavior belongs in built-in adapters or external plugins/MCP integrations.
 
 ## Language
 
@@ -86,7 +86,7 @@ Assignment when the Ticket is retried or reopened.
 _Avoid_: treating a later Assignment's outcome as the earlier Report
 
 **AgentRuntime**:
-Agent-owned runtime Interface in `src/agent/runtime`. Delivery code imports the Agent Interface. `selectRuntimeName` defaults to `pi` and accepts `dsh` through `THEBE_RUNTIME` or config.json; unknown names fail at startup. DSH is DeepSeek Harness, a Cordis-based general agent harness, not the separate `dsh-superagent-prototype` reference bundle. Core's adapter drives its SDK profile over stdio JSON-RPC. Core's Ticket/Assignment vocabulary is independent from both DSH Source/Eval/Ticket orchestration and a runtime Session.
+The Agent owns the runtime interface in `src/agent/runtime`. The App creates Pi, while delivery code imports the Agent interface. Ticket orchestration and Session storage contracts stay independent of the SDK.
 _Avoid_: a top-level runtime grab bag, AgentAdapter, raw `Agent`/`AgentHarness`, Pi session objects in Agent or delivery code
 
 **CommandRisk**:
@@ -101,12 +101,8 @@ _Avoid_: a second permission-mode name, a remote-controlled switch for `bypassPe
 Host bash isolation for the Pi runtime in `src/agent/security/os-sandbox.ts`, pinned to `@anthropic-ai/sandbox-runtime` (Seatbelt on macOS, bubblewrap on Linux). A container (`/.dockerenv` or `/run/.containerenv`) does not start it. On a host it is on unless Agent settings set `sandboxEnabled` false, `THEBE_SANDBOX=off`, or that session is in `bypassPermissions`. `SandboxManager.initialize` runs once per process; `wrapWithSandbox` runs inside the async bash `exec`. Pi's `spawnHook` only sanitizes the environment. Writes are the workspace and the temp directory; reads are open except `~/.ssh`, `~/.aws`, `~/.gnupg` and `~/.thebe`. The network allowlist starts empty; a host that matches nothing asks through the session permission prompt, and remembering it saves the host. Missing dependencies refuse the command. Any `THEBE_SANDBOX` value other than `off` is ignored, the same as leaving it unset. `bootstrapThebe().disposeSandboxVms` resets the proxies.
 _Avoid_: a backend menu, nesting this sandbox inside the release container, wrapping the command in the synchronous spawn hook, a Pi sandbox extension
 
-**DeepSeekHarnessRuntime**:
-Experimental `AgentRuntime`. Spawns the official `@deepseek-ai/dsh` SDK profile through `@deepseek-ai/dsh-sdk-client`, one persistent DSH home per Core Session. It maps durable DSH Session events into Core's normalized events, forwards DSH approval requests through Core's permission handler, and keeps DSH's native file sandbox on a host. The SDK approval payload names the tool but omits its arguments, so Core's argument-level command-risk preflight cannot inspect a DSH-native shell call; DSH's approval and file sandbox are the current boundary for that call. Every entry point starts a loopback-only internal HTTP face over the same Core handler. It mounts the product `/mcp` surface as `thebe`, and a session-scoped `/sessions/<id>/mcp` surface carries `goal_report`, ticket, decision and other custom tools with their real schemas and Core approval handler. In a container DSH uses the container boundary while approval remains `ask`. The SDK protocol has no fork, revert, per-tool cancellation, model hot-switch, transcript export, or historical event replay, so those Core operations fail explicitly instead of pretending to work. DSH's own sandbox governs file effects only; the Core host network allowlist does not cover DSH native tools. That network gap is a documented follow-up.
-_Avoid_: calling `dsh-superagent-prototype` DSH itself, reporting DSH's file sandbox as Anthropic Sandbox Runtime, or silently treating unsupported session operations as success
-
 **PiCodingAgentRuntime**:
-Compatibility `AgentRuntime` implementation selected with `THEBE_RUNTIME=pi`. Embeds `@earendil-works/pi-coding-agent` via `createAgentSession`. Must not spawn the Pi CLI.
+Built-in `AgentRuntime` implementation. Embeds `@earendil-works/pi-coding-agent` via `createAgentSession`. Must not spawn the Pi CLI.
 _Avoid_: depending on Pi types outside `src/adapters/pi`, wrapping the Pi CLI
 
 **Pi version pin**:
@@ -114,11 +110,11 @@ _Avoid_: depending on Pi types outside `src/adapters/pi`, wrapping the Pi CLI
 _Avoid_: bumping one Pi package alone, importing pi-ai outside `src/adapters/pi`, reading `context.systemPrompt` in a provider
 
 **MCP Integration**:
-External MCP servers (command- or URL-based) are configured in `.thebe/mcp.json`. On Pi a model session connects them through Pi's built-in MCP extension and `codemode`, with Core supplying policy, approval, audit and redaction hooks (`src/adapters/pi/session/mcp-extension.ts`). On DSH the adapter mounts Core's same-process `/mcp` endpoint as the `thebe` server through a private profile patch. `src/plugins/integrations/mcp` is the product inventory outside a session (configured servers, tool lists, capability calls). The Agent owns the stable MCP extension Interface in `src/agent/extensions/mcp`, and HTTP/TUI expose it through `src/delivery`.
+External MCP servers (command- or URL-based) are configured in `.thebe/mcp.json`. On Pi a model session connects them through Pi's built-in MCP extension and `codemode`, with Core supplying policy, approval, audit and redaction hooks (`src/adapters/pi/session/mcp-extension.ts`). The plugin catalog manages external servers outside a session. The Agent owns the stable MCP extension Interface in `src/agent/extensions/mcp`, and HTTP/TUI expose it through `src/delivery`.
 _Avoid_: putting Agent runtime, HTTP routes, TUI commands, or homelab business state inside the MCP Adapter; treating server names as the product API
 
 **MCP stdio server**:
-`thebe-mcp` (`src/delivery/mcp/`) is Core's local MCP server for hosts that spawn a command instead of connecting to `/mcp`. It reads one newline-delimited JSON-RPC object at a time on stdin and writes only protocol messages on stdout. Diagnostics and bootstrap warnings go to stderr. It calls the same MCP route and Agent methods as HTTP, so tool visibility, write gates, irreversible checks, quiesce behavior and audit are shared. A stdio process is the owner's explicit local caller with shared-token authority. EOF quiesces Core and closes OS-sandbox proxies. Run `npm ci` and `npm run build` at the repository root. The host runs `node /absolute/path/to/thebe-agent/dist/mcp-stdio.js` with a workspace set by `workspacePath` or `THEBE_WORKSPACE_DIR`, in that order. Stdio works independently of Core's public HTTP server. With the experimental DSH runtime, `bootstrapThebe` starts an internal HTTP bridge on `127.0.0.1`.
+`thebe-mcp` (`src/delivery/mcp/`) is Core's local MCP server for hosts that spawn a command instead of connecting to `/mcp`. It reads one newline-delimited JSON-RPC object at a time on stdin and writes only protocol messages on stdout. Diagnostics and bootstrap warnings go to stderr. It calls the same MCP route and Agent methods as HTTP, so tool visibility, write gates, irreversible checks, quiesce behavior and audit are shared. A stdio process is the owner's explicit local caller with shared-token authority. EOF quiesces Core and closes OS-sandbox proxies. Run `npm ci` and `npm run build` at the repository root. The host runs `node /absolute/path/to/thebe-agent/dist/mcp-stdio.js` with a workspace set by `workspacePath` or `THEBE_WORKSPACE_DIR`, in that order. Stdio works independently of Core's public HTTP server.
 _Avoid_: using stdout for logs, creating a second tool dispatcher, or treating an unauthenticated network socket as the stdio caller
 
 **HomelabCapability**:

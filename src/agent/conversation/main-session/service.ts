@@ -291,10 +291,8 @@ export function createMainSessionApi(dependencies: MainSessionDependencies) {
             "invalid_body"
           );
         const result = await experts.askExpert({
-          publishListing: ctx.listingCards.publisher(
-            MAIN_SESSION_ID,
-            "subagent_ask"
-          )(toolCallId),
+          publishListing:
+            ctx.listingCards.publisher(MAIN_SESSION_ID)(toolCallId),
           profileName: profile,
           question,
           parentSessionId: MAIN_SESSION_ID,

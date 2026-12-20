@@ -29,10 +29,8 @@ every page. The fixed Code Mode program combines pages by instance, keeps
 all findings and merges coverage flags. It clears `truncated_paginated`
 only once it has exhausted the returned offsets. The model selects instance IDs from a fixed inventory. The
 host compiles a reviewed program using only inventory constants. Neither
-path accepts executable model text. The benchmark excludes experimental
-DSH support and does not load its PTC worker. Full production session startup,
-discovery, free-form code generation and real NAS latency are outside the
-measurement.
+path accepts executable model text. Full session startup, discovery,
+free-form code generation and real NAS latency are outside the measurement.
 
 Fixture version 1 includes one container state lookup and five inspections
 of containers and downloads on two simulated NAS hosts. The inspections

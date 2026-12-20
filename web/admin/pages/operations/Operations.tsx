@@ -24,7 +24,6 @@ const paths = {
   "Eval policy": "/v1/policy",
   "Agent defaults": "/v1/settings/agent",
   "Default permissions": "/v1/settings/permissions",
-  Runtime: "/v1/runtime",
 };
 type Section = keyof typeof paths;
 const flags = ["autoCompact", "autoSummary", "sandboxEnabled"] as const;
@@ -130,9 +129,6 @@ function Panel({
           else void save({ mode });
           break;
         }
-        case "Runtime":
-          void save({ runtime: field("runtime") });
-          break;
       }
     } catch (reason) {
       setError(t(errorMessage(reason)));
@@ -227,31 +223,6 @@ function Panel({
               label: t(permissionLabels[mode] ?? mode),
             }))}
           />
-        );
-      case "Runtime":
-        if (value.active !== "pi" && value.active !== "dsh") return null;
-        return (
-          <>
-            <p>
-              {t("Active runtime")} · {value.active}
-            </p>
-            {value.source === "env" && (
-              <p>{t("THEBE_RUNTIME overrides the saved runtime.")}</p>
-            )}
-            <Form.Select
-              field="runtime"
-              label={t("Runtime")}
-              initValue={
-                value.configured === "pi" || value.configured === "dsh"
-                  ? value.configured
-                  : value.active
-              }
-              optionList={[
-                { value: "pi", label: "Pi" },
-                { value: "dsh", label: "DSH" },
-              ]}
-            />
-          </>
         );
     }
   }

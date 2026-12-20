@@ -1,10 +1,7 @@
 import { loadEnvLocal } from "../../../app/config/env.ts";
 import { loadThebeConfig } from "../../tui/settings/config.ts";
 import { buildIsolationReport } from "../../../agent/security/isolation.ts";
-import {
-  DSH_RUNTIME_ID,
-  PI_RUNTIME_ID,
-} from "../../../agent/runtime/interface.ts";
+import { PI_RUNTIME_ID } from "../../../agent/runtime/interface.ts";
 import { selectRuntimeName } from "../../../app/runtime/runtime-registry.ts";
 
 /**
@@ -30,11 +27,11 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<number> {
   const config = await loadThebeConfig().catch(() => undefined);
   const workspacePath =
     config?.workspacePath?.trim() || env.THEBE_WORKSPACE_DIR?.trim() || null;
-  const runtimeName = selectRuntimeName(env, config?.runtime);
+  selectRuntimeName(env, config?.runtime);
   const report = buildIsolationReport({
     env,
     workspacePath,
-    runtimeId: runtimeName === "dsh" ? DSH_RUNTIME_ID : PI_RUNTIME_ID,
+    runtimeId: PI_RUNTIME_ID,
     inContainer: options.inContainer,
     dependencies: options.dependencies,
   });

@@ -20,10 +20,6 @@ export function createSessionRegistry(input: {
   cancelAutoSummary(thebeSessionId: string): void;
   removeEventLog(thebeSessionId: string): void;
   hasPending(thebeSessionId: string): boolean;
-  /** Reads a Session owned by a different runtime without resuming it here. */
-  foreignMessages?: (
-    meta: AgentSessionMeta
-  ) => Promise<RuntimeMessage[] | undefined>;
   idleTimeoutMs: number;
 }) {
   let lastActiveId: string | undefined;
@@ -153,8 +149,6 @@ export function createSessionRegistry(input: {
       if (live) return live.session.messages();
       const meta = await input.lookup(thebeSessionId);
       if (meta.runtimeId !== input.runtime.runtimeId) {
-        const messages = await input.foreignMessages?.(meta);
-        if (messages) return messages;
         throw foreignSessionError(meta, input.runtime.runtimeId);
       }
       const session = await input.runtime.resumeSession(meta.runtimeSessionId, {
@@ -255,7 +249,7 @@ export function createSessionRegistry(input: {
 function foreignSessionError(meta: AgentSessionMeta, runtimeId: string): Error {
   return httpError(
     409,
-    `Session ${meta.thebeSessionId} belongs to the ${meta.runtimeId} runtime; the active runtime is ${runtimeId}. Switch the runtime to continue it.`,
+    `Session ${meta.thebeSessionId} belongs to the ${meta.runtimeId} runtime; the active runtime is ${runtimeId}. Start a new session.`,
     "session_runtime_mismatch"
   );
 }

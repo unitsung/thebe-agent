@@ -147,15 +147,6 @@ export type CreateThebeAgentOptions = {
   onRecipeIncident?: (
     notice: import("./communication/notifications/types.ts").Notification
   ) => Promise<void>;
-  /**
-   * Reads a Session owned by another runtime through that runtime's own
-   * transcript store. History stays viewable after switching runtimes; prompts
-   * still go through `runtime` and are refused for foreign Sessions.
-   */
-  foreignSessionMessages?: (meta: {
-    runtimeId: string;
-    runtimeSessionId: string;
-  }) => Promise<RuntimeMessage[] | undefined>;
   auditPath?: string;
   agentStoreDir?: string;
   /**

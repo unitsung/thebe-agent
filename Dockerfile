@@ -26,8 +26,6 @@ ARG NODE_IMAGE=node:24.22.3-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048
 FROM ${NODE_IMAGE} AS build
 WORKDIR /app
 COPY package.json package-lock.json tsconfig.json tsdown.config.ts ./
-COPY compat/dsh-tar ./compat/dsh-tar
-ENV npm_config_install_links=true
 RUN --mount=type=cache,target=/root/.npm npm ci
 COPY src ./src
 COPY web ./web

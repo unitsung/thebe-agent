@@ -129,8 +129,8 @@ describe("source architecture", () => {
     ).toEqual([]);
   });
 
-  it("reserves adapters for the two reasoning runtimes", async () => {
-    expect((await readdir(adaptersRoot)).sort()).toEqual(["dsh", "pi"]);
+  it("reserves adapters for the Pi runtime", async () => {
+    expect((await readdir(adaptersRoot)).sort()).toEqual(["pi"]);
   });
 
   const appRoot = join(srcRoot, "app");
