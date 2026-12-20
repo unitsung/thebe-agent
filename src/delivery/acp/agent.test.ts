@@ -1,3 +1,6 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { TransformStream } from "node:stream/web";
 import * as acp from "@agentclientprotocol/sdk";
 import { expect, it, onTestFinished, vi } from "vitest";
@@ -9,9 +12,14 @@ const cwd = process.cwd();
 
 function harness(
   decide?: () => Promise<acp.RequestPermissionResponse>,
-  idleMs?: number
+  idleMs?: number,
+  storage?: {
+    fake: ReturnType<typeof createFakeRuntime>;
+    dir: string;
+    workspace?: string;
+  }
 ) {
-  const fake = createFakeRuntime();
+  const fake = storage?.fake ?? createFakeRuntime();
   const execute = vi.fn(async () => ({
     content: [{ type: "text" as const, text: "done" }],
   }));
@@ -21,7 +29,8 @@ function harness(
   const agent = createThebeAgent({
     runtime: fake.runtime,
     idleMs,
-    workspacePath: cwd,
+    workspacePath: storage?.workspace ?? cwd,
+    agentStoreDir: storage?.dir,
     provider: {
       listContainers: async () => [],
       inspectContainer: unused,
@@ -101,6 +110,10 @@ it("negotiates ACP and streams one copy of each reply in the correct Core conver
   await expect(h.initialize()).resolves.toMatchObject({
     protocolVersion: 1,
     agentInfo: { name: "thebe", version: "1.2.3" },
+    agentCapabilities: {
+      loadSession: true,
+      sessionCapabilities: { resume: {} },
+    },
   });
   const { sessionId } = await h.create();
   const other = await h.create();
@@ -194,6 +207,9 @@ it("cancels a pending approval, ignores late consent and allows another turn", a
   const turn = h.prompt(sessionId);
   await vi.waitFor(() => expect(h.permissions).toHaveLength(1));
   await expect(h.prompt(sessionId)).rejects.toMatchObject({ code: -32600 });
+  await expect(
+    h.rpc.request("session/load", { sessionId, cwd, mcpServers: [] })
+  ).rejects.toMatchObject({ code: -32600 });
   await h.rpc.notify("session/cancel", { sessionId });
   await expect(turn).resolves.toEqual({ stopReason: "cancelled" });
   allow({ outcome: { outcome: "selected", optionId: "allow" } });
@@ -230,4 +246,120 @@ it("interrupts an active runtime turn on disconnect", async () => {
   h.server.close();
   await vi.waitFor(() => expect(h.agent.isBusy(sessionId)).toBe(false));
   expect(h.fake.hasHangingTurn(runtimeSessionId)).toBe(false);
+});
+
+async function persistentHost() {
+  const dir = await mkdtemp(join(tmpdir(), "thebe-acp-"));
+  onTestFinished(() => rm(dir, { recursive: true, force: true }));
+  const fake = createFakeRuntime();
+  return (workspace = cwd) =>
+    harness(undefined, undefined, { fake, dir, workspace });
+}
+
+it("loads redacted history in order and silently resumes without rerunning a tool", async () => {
+  const start = await persistentHost();
+  const original = start();
+  await original.initialize();
+  const { sessionId } = await original.create();
+  original.write();
+  await original.prompt(sessionId);
+  const { runtimeSessionId } = await original.agent.getSession(sessionId);
+  original.server.close();
+
+  const loaded = start();
+  await loaded.initialize();
+  await expect(loaded.prompt(sessionId)).rejects.toThrow();
+  await loaded.rpc.request("session/load", { sessionId, cwd, mcpServers: [] });
+  expect(loaded.updates.map((row) => row.update)).toMatchObject([
+    { sessionUpdate: "user_message_chunk", content: { text: "hello" } },
+    { sessionUpdate: "tool_call", title: "test_write", status: "failed" },
+    { sessionUpdate: "agent_message_chunk", content: { text: "finished" } },
+  ]);
+  expect(JSON.stringify(loaded.updates)).not.toContain("hidden-value");
+  expect(loaded.permissions).toEqual([]);
+  expect(loaded.execute).not.toHaveBeenCalled();
+  loaded.fake.queueTurns([{ kind: "text", text: "continued" }]);
+  await loaded.prompt(sessionId);
+  loaded.server.close();
+
+  const resumed = start();
+  await resumed.initialize();
+  await resumed.rpc.request("session/resume", { sessionId, cwd });
+  expect(resumed.updates).toEqual([]);
+  expect(resumed.permissions).toEqual([]);
+  resumed.fake.queueTurns([{ kind: "text", text: "last" }]);
+  await resumed.prompt(sessionId);
+  expect(
+    resumed.fake.snapshot(runtimeSessionId).messages.map((m) => m.text)
+  ).toEqual([
+    "hello",
+    "denied by user",
+    "finished",
+    "hello",
+    "continued",
+    "hello",
+    "last",
+  ]);
+});
+
+it("rejects unknown, non-ACP and cross-workspace sessions without attaching them", async () => {
+  const start = await persistentHost();
+  const h = start();
+  await h.initialize();
+  const { sessionId } = await h.create();
+  const foreign = await h.agent.createSession({ labels: { acp: "true" } });
+  h.server.close();
+  const next = start();
+  const params = { sessionId, cwd, mcpServers: [] };
+  await expect(
+    next.rpc.request("session/resume", params)
+  ).rejects.toMatchObject({ code: -32600 });
+  await next.initialize();
+  for (const method of ["session/load", "session/resume"] as const) {
+    for (const id of [foreign.thebeSessionId, "missing", "../invalid"]) {
+      await expect(
+        next.rpc.request(method, { ...params, sessionId: id })
+      ).rejects.toThrow();
+    }
+    await expect(
+      next.rpc.request(method, { ...params, additionalDirectories: ["/"] })
+    ).rejects.toMatchObject({ code: -32602 });
+    await expect(
+      next.rpc.request(method, {
+        ...params,
+        mcpServers: [{ name: "bad", command: "unused", args: [], env: [] }],
+      })
+    ).rejects.toMatchObject({ code: -32602 });
+  }
+  const other = start(tmpdir());
+  await other.initialize();
+  await expect(
+    other.rpc.request("session/load", { ...params, cwd: tmpdir() })
+  ).rejects.toThrow();
+  await expect(other.prompt(sessionId)).rejects.toThrow();
+  expect(other.updates).toEqual([]);
+  expect(next.updates).toEqual([]);
+  await expect(next.prompt(sessionId)).rejects.toThrow();
+});
+
+it("can resume a new session before the first prompt but fails closed if a transcript disappears", async () => {
+  const start = await persistentHost();
+  const first = start();
+  await first.initialize();
+  const { sessionId } = await first.create();
+  first.server.close();
+  const next = start();
+  await next.initialize();
+  await next.rpc.request("session/resume", { sessionId, cwd });
+  next.fake.queueTurns([{ kind: "text", text: "reply" }]);
+  await next.prompt(sessionId);
+  const { runtimeSessionId } = await next.agent.getSession(sessionId);
+  next.server.close();
+  next.fake.snapshot(runtimeSessionId).messages.length = 0;
+  const last = start();
+  await last.initialize();
+  await expect(
+    last.rpc.request("session/resume", { sessionId, cwd })
+  ).rejects.toThrow();
+  await expect(last.prompt(sessionId)).rejects.toThrow();
 });

@@ -66,7 +66,21 @@ Thebe Agent 不自带模型。默认使用 Pi，可在终端界面里用 `/setti
 }
 ```
 
-客户端先发送 `initialize`，再用 `session/new` 创建会话。将 `cwd` 设为 Thebe 配置的工作区绝对路径（`config.json` 的 `workspacePath` 优先），`mcpServers` 传空数组。工具由 Thebe 配置，客户端不能追加目录或注入 MCP 服务器。复用返回的 `sessionId` 调用 `session/prompt`，可发送文本和资源链接。链接作为文本引用传递。通过 `session/update` 接收回复和工具进度，通过 `session/cancel` 中断当前轮。仅支持当前连接创建的会话，暂不支持 `session/load`。
+客户端先发送 `initialize`，再用 `session/new` 创建会话。将 `cwd` 设为 Thebe 配置的工作区绝对路径（`config.json` 的 `workspacePath` 优先），`mcpServers` 传空数组。工具由 Thebe 配置，客户端不能追加目录或注入 MCP 服务器。复用返回的 `sessionId` 调用 `session/prompt`，可发送文本和资源链接。链接作为文本引用传递。通过 `session/update` 接收回复和工具进度，通过 `session/cancel` 中断当前轮。
+
+重启后，客户端先重新发送 `initialize`，再用原来的 `sessionId`、`cwd` 和空的 `mcpServers` 调用以下任一方法。两种方式都保留原对话，不会重新执行历史工具或再次发起审批。
+
+- `session/resume` 恢复上下文，适用于本地已有聊天记录的客户端。
+- `session/load` 还会通过 `session/update` 依次回放历史消息和脱敏后的工具结果，回放结束后才返回成功。
+
+恢复时需使用相同的工作区、运行时和持久化目录。保留 Thebe 的会话元数据和运行时记录。旧版本没有标记来源的会话、普通 Core 会话和历史文件已丢失的非空会话无法通过 ACP 恢复。
+
+支持执行本地命令的 harness 也可以通过 acpx 调用 Thebe。在配置好的工作区中执行以下命令，后续提问复用同一个会话名。
+
+```sh
+acpx --agent thebe-acp sessions ensure --name homelab
+acpx --agent thebe-acp prompt -s homelab "列出当前工作区中的文件"
+```
 
 只向可信的本地客户端开放此入口。它使用 Thebe 的运行时和会话权限策略，客户端可通过 `session/request_permission` 单次批准或拒绝操作。取消、无效选择和审批超时均不会授权。MCP 专用 token 和 `THEBE_MCP_WRITES` 仅约束 MCP 入口。
 

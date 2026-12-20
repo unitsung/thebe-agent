@@ -110,6 +110,7 @@ export type ThebeSession = AgentSessionMeta & {
 };
 
 export type CreateSessionInput = {
+  acpWorkspaceId?: string;
   title?: string;
   labels?: Record<string, string>;
   selectedContext?: AgentSessionMeta["selectedContext"];

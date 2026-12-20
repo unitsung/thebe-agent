@@ -1,5 +1,4 @@
-import { realpath } from "node:fs/promises";
-import { isAbsolute } from "node:path";
+import { acpSessions } from "./sessions.ts";
 import * as acp from "@agentclientprotocol/sdk";
 import type { ThebeAgent } from "../../agent/interface.ts";
 import { redactErrorMessage } from "../../agent/security/redaction.ts";
@@ -163,63 +162,35 @@ async function prompt(
   };
 }
 
-/** Each stdio connection owns only the sessions it creates. */
+/** A connection must explicitly create or restore each session it uses. */
 export function connectAcp(
   agent: ThebeAgent,
   version: string,
   stream: acp.Stream
 ): acp.AgentConnection {
-  const sessions = new Set<string>();
+  const sessions = acpSessions(agent);
   const active = new Map<string, AbortController>();
-  let initialized = false;
   return acp
     .agent({ name: "thebe" })
     .onRequest("initialize", () => {
-      if (initialized)
-        throw acp.RequestError.invalidRequest(undefined, "Already initialized");
-      initialized = true;
+      sessions.initialize();
       return {
         protocolVersion: acp.PROTOCOL_VERSION,
         agentInfo: { name: "thebe", version },
-        agentCapabilities: { loadSession: false, promptCapabilities: {} },
+        agentCapabilities: {
+          loadSession: true,
+          sessionCapabilities: { resume: {} },
+          promptCapabilities: {},
+        },
         authMethods: [],
       };
     })
-    .onRequest("session/new", async ({ params }) => {
-      if (!initialized)
-        throw acp.RequestError.invalidRequest(undefined, "Initialize first");
-      if (params.mcpServers.length || params.additionalDirectories?.length)
-        throw acp.RequestError.invalidParams(
-          undefined,
-          "Use only the workspace and MCP servers configured in Thebe"
-        );
-      const workspace =
-        agent.workspacePath &&
-        (await realpath(agent.workspacePath).catch(() => undefined));
-      if (
-        !workspace ||
-        !isAbsolute(params.cwd) ||
-        (await realpath(params.cwd).catch(() => undefined)) !== workspace
-      )
-        throw acp.RequestError.invalidParams(
-          undefined,
-          "cwd must match the configured Thebe workspace"
-        );
-      try {
-        const { thebeSessionId } = await agent.createSession();
-        sessions.add(thebeSessionId);
-        return { sessionId: thebeSessionId };
-      } catch (error) {
-        throw acp.RequestError.internalError(
-          undefined,
-          redactErrorMessage(error)
-        );
-      }
-    })
+    .onRequest("session/new", ({ params }) => sessions.create(params))
+    .onRequest("session/load", (ctx) => sessions.restore(ctx, true))
+    .onRequest("session/resume", (ctx) => sessions.restore(ctx, false))
     .onRequest("session/prompt", async ({ params, client, signal }) => {
       const { sessionId } = params;
-      if (!sessions.has(sessionId))
-        throw acp.RequestError.resourceNotFound(sessionId);
+      sessions.requireReady(sessionId);
       if (active.has(sessionId))
         throw acp.RequestError.invalidRequest(undefined, "Session is busy");
       const text = promptText(params.prompt);

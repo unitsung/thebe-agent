@@ -9,19 +9,11 @@ import type {
 import { httpError, type SessionRunStatus } from "../types.ts";
 import type { AgentSessionMeta } from "../store.ts";
 import type { AgentContext } from "../internal/context.ts";
+import type { CreateSessionInput } from "../interface.ts";
 import {
   toProductPendingPermission,
   type ProductPendingPermission,
 } from "../security/permissions.ts";
-
-type SessionCreateInput = {
-  title?: string;
-  labels?: Record<string, string>;
-  selectedContext?: AgentSessionMeta["selectedContext"];
-  model?: RuntimeModelRef;
-  builtinTools?: readonly string[];
-  setActive?: boolean;
-};
 
 export function createSessionApi(
   ctx: AgentContext,
@@ -55,7 +47,7 @@ export function createSessionApi(
 
   async function createSessionAt(
     thebeSessionId: string,
-    init?: SessionCreateInput,
+    init?: CreateSessionInput,
   ): Promise<AgentSessionMeta> {
     checkNotQuiesced();
     const effectiveModel = init?.model ?? options.model;
@@ -66,6 +58,7 @@ export function createSessionApi(
       thebeSessionId,
       runtimeId: options.runtime.runtimeId,
       runtimeSessionId: session.runtimeSessionId,
+      acpWorkspaceId: init?.acpWorkspaceId,
       title: init?.title,
       labels: init?.labels,
       selectedContext: init?.selectedContext,
@@ -99,12 +92,12 @@ export function createSessionApi(
   }
 
   return {
-    async createSession(init?: SessionCreateInput): Promise<AgentSessionMeta> {
+    async createSession(init?: CreateSessionInput): Promise<AgentSessionMeta> {
       return createSessionAt(randomUUID(), init);
     },
     async ensureSession(
       thebeSessionId: string,
-      init?: SessionCreateInput,
+      init?: CreateSessionInput,
     ): Promise<{ created: boolean; meta: AgentSessionMeta }> {
       const pending = ensureFlights.get(thebeSessionId);
       if (pending) return pending;

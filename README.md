@@ -66,7 +66,21 @@ Thebe Agent does not ship a model. With Pi you can configure providers from the 
 }
 ```
 
-Send `initialize`, then `session/new` with an absolute `cwd` matching Thebe's workspace (`workspacePath` in `config.json` takes precedence) and an empty `mcpServers` array. Thebe configures tools locally and rejects additional directories and client-supplied MCP servers. Reuse the returned `sessionId` for `session/prompt` with text and resource links. Links are passed as text references. Receive replies and tool progress through `session/update` and interrupt a turn with `session/cancel`. Only sessions created on this connection are accessible. Session loading is unsupported.
+Send `initialize`, then `session/new` with an absolute `cwd` matching Thebe's workspace (`workspacePath` in `config.json` takes precedence) and an empty `mcpServers` array. Thebe configures tools locally and rejects additional directories and client-supplied MCP servers. Reuse the returned `sessionId` for `session/prompt` with text and resource links. Links are passed as text references. Receive replies and tool progress through `session/update` and interrupt a turn with `session/cancel`.
+
+After a restart, send `initialize` again, then use the same `sessionId`, `cwd` and empty `mcpServers` with either method. Both restore the conversation without executing past tools or requesting approval again.
+
+- `session/resume` restores context silently for clients that already have the conversation.
+- `session/load` also replays messages and redacted tool results in order through `session/update` before returning success.
+
+Keep the same workspace, runtime and storage directories, including both Core metadata and runtime history. Sessions created outside ACP, older sessions without an ACP workspace binding and nonempty sessions whose transcripts are missing cannot be restored through ACP.
+
+Harnesses with shell access can use acpx from the configured workspace. Reuse the session name for follow-up prompts.
+
+```sh
+acpx --agent thebe-acp sessions ensure --name homelab
+acpx --agent thebe-acp prompt -s homelab "List the files in this workspace"
+```
 
 Use this entry point with trusted local clients only. It uses Thebe's runtime and session permission policy. Clients can allow once or deny via `session/request_permission`. Cancellation, invalid choices and expired approvals grant no access. Scoped MCP tokens and `THEBE_MCP_WRITES` apply only to MCP.
 
