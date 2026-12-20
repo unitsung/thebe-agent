@@ -51,7 +51,7 @@ export async function request(
     throw new AdminApiError(response.status, error, code);
   }
   if (!data || typeof data !== "object" || Array.isArray(data)) {
-    throw new Error("Core returned an invalid response");
+    throw new Error("The server returned an invalid response");
   }
   return data as Json;
 }

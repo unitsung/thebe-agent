@@ -286,16 +286,14 @@ export function Mcp({
         </form>
         <p className="help">
           {t(
-            "Server credentials and environment managed entries are not shown here. Writes still follow Core permissions and approval policy."
+            "Server credentials and environment managed entries are not shown here. Writes still follow server permissions and approval policy."
           )}
         </p>
       </Card>
 
       <div className="toolbar">
         <div>
-          <p>
-            {t("Review server availability and the tools Core has discovered.")}
-          </p>
+          <p>{t("Review server availability and discovered tools.")}</p>
           <span className="toolbar-count">
             {t("Total")}: {filteredServers.length} {t("servers")} ·{" "}
             {visibleTools

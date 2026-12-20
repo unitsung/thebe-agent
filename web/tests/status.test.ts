@@ -113,7 +113,9 @@ it("keeps MCP servers and connection checks available when the tool list fails",
     machineServices: [{ id: "mcp:notes", canCheck: true }],
     errors: [],
   });
-  await expect(loadMcpTools(api)).rejects.toThrow("Core did not return tools");
+  await expect(loadMcpTools(api)).rejects.toThrow(
+    "The server did not return tools"
+  );
 });
 
 it("distinguishes failed push discovery from configured test delivery", async () => {

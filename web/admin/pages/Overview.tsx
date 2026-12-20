@@ -40,7 +40,7 @@ export function Overview({
     Modal.confirm({
       title,
       content: t(
-        paused ? "Resume Core writes?" : "Pause Core writes before maintenance?"
+        paused ? "Resume writes?" : "Pause writes before maintenance?"
       ),
       okText: title,
       cancelText: t("Cancel"),
@@ -58,9 +58,9 @@ export function Overview({
   };
   const restart = () => {
     Modal.confirm({
-      title: t("Restart Core"),
-      content: t("Restart Core now? Active requests will drain first."),
-      okText: t("Restart Core"),
+      title: t("Restart Thebe"),
+      content: t("Restart Thebe now? Active requests will drain first."),
+      okText: t("Restart Thebe"),
       cancelText: t("Cancel"),
       okType: "danger",
       onOk: () =>
@@ -104,7 +104,9 @@ export function Overview({
         <Card className="overview-runtime" title={t("Runtime")}>
           <div className="runtime-status-row">
             <div>
-              <span className="runtime-version-label">{t("Core version")}</span>
+              <span className="runtime-version-label">
+                {t("Thebe version")}
+              </span>
               <strong className="runtime-version">
                 {String(version?.version ?? "—")}
               </strong>
@@ -165,7 +167,7 @@ export function Overview({
               disabled={busy || restarting}
               onClick={restart}
             >
-              {t("Restart Core")}
+              {t("Restart Thebe")}
             </Button>
           </div>
         </Card>
@@ -193,7 +195,7 @@ export function Overview({
 
       <Card className="diagnostic-card" title={t("Deployment diagnostics")}>
         <p className="card-description">
-          {t("Values are returned by Core’s redacted security endpoint.")}
+          {t("Values are returned by the server’s redacted security endpoint.")}
         </p>
         {warnings.length > 0 && (
           <Banner

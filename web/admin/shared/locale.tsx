@@ -12,8 +12,8 @@ const chinese: Record<string, string> = {
   Username: "账号",
   Password: "密码",
   "Access key": "访问密钥",
-  "For the initial admin password, open this file in the Core config directory.":
-    "首次登录请在 Core 配置目录中查看 admin 初始密码",
+  "For the initial admin password, open this file in the Thebe configuration directory.":
+    "首次登录请在 Thebe 配置目录中查看 admin 初始密码",
   "Set a new password": "设置新密码",
   "Change the initial admin password to continue. Use at least 15 characters.":
     "首次登录需更改 admin 的初始密码。新密码至少 15 个字符。",
@@ -23,8 +23,8 @@ const chinese: Record<string, string> = {
   "Passwords do not match": "两次输入的密码不一致。",
   "Save and sign in": "保存并登录",
   "Back to sign in": "返回登录",
-  "Use the full-access Core key. It stays in this page session.":
-    "请使用拥有完整权限的 Core 访问密钥。密钥仅在当前页面会话中保留。",
+  "Use a full-access key. It stays in this page session.":
+    "请使用拥有完整权限的访问密钥。密钥仅在当前页面会话中保留。",
   "HTTP sends credentials without encryption. Use HTTPS on shared networks.":
     "HTTP 会明文传输凭据。请仅在可信局域网登录，其他网络请用 HTTPS。",
   "Invalid username or password":
@@ -35,8 +35,8 @@ const chinese: Record<string, string> = {
   Audit: "审计日志",
   "Start maintenance": "开启维护",
   "End maintenance": "结束维护",
-  "Resume Core writes?": "恢复 Core 写入？",
-  "Pause Core writes before maintenance?": "维护前暂停 Core 写入？",
+  "Resume writes?": "恢复写入？",
+  "Pause writes before maintenance?": "维护前暂停写入？",
   "Writes resumed.": "已恢复写入。",
   "Maintenance started.": "已开启维护模式。",
   "Background budget": "后台 Token 预算",
@@ -117,10 +117,10 @@ const chinese: Record<string, string> = {
   "Invalid pairing code": "配对码无效或已过期",
   Restarting: "重启中",
   "Push failures": "推送连续失败次数",
-  "Waiting for the host to restart Core. Refresh to reconnect.":
-    "正在等待宿主机重启 Core，请刷新以重新连接。",
-  "Core is restarting. Refresh to reconnect.":
-    "Core 正在重启，请刷新以重新连接。",
+  "Waiting for the host to restart Thebe. Refresh to reconnect.":
+    "正在等待宿主机重启 Thebe，请刷新以重新连接。",
+  "Thebe is restarting. Refresh to reconnect.":
+    "Thebe 正在重启，请刷新以重新连接。",
   "Session expired. Sign in again.": "会话已失效，请重新登录。",
   "Maintenance mode. Writes are paused.": "维护模式已开启，写入已暂停。",
   "Saved, but some data could not be refreshed.":
@@ -128,7 +128,6 @@ const chinese: Record<string, string> = {
   "HTTP sends your token without encryption. Use HTTPS on shared networks.":
     "HTTP 会明文传输令牌。在共享网络上请使用 HTTPS。",
   "Switch language": "切换语言",
-  "Core administration": "Core 管理",
   Administration: "管理控制台",
   Overview: "运行概览",
   Schedules: "定时任务",
@@ -139,19 +138,13 @@ const chinese: Record<string, string> = {
   Connected: "已连接",
   Refresh: "刷新状态",
   "Loading…": "加载中…",
-  "Some Core data could not be loaded": "部分 Core 数据加载失败",
+  "Some data could not be loaded": "部分数据加载失败",
   "Sign out": "退出登录",
   "Last updated": "最近更新",
   "Not refreshed yet": "尚未刷新",
-  "Agent administration": "Agent 管理",
-  "Sign in with a full access Core token. The token stays in this page session.":
-    "使用 Core 完整访问令牌登录。令牌仅保存在当前页面会话中。",
-  "Core token": "Core 访问令牌",
   "Sign in": "登录",
-  "Core status and essential operations": "Core 状态与基础运维",
-  "Monitor and manage the services connected to this Core instance.":
-    "查看并管理此 Core 实例连接的服务。",
-  "Core version": "Core 版本",
+  "Monitor and manage connected services.": "查看并管理已连接的服务。",
+  "Thebe version": "Thebe 版本",
   Runtime: "运行时",
   "OAuth connector": "OAuth 连接器",
   Active: "运行中",
@@ -160,7 +153,7 @@ const chinese: Record<string, string> = {
   Enabled: "已启用",
   Disabled: "已停用",
   Paused: "已暂停",
-  "Core administration only": "仅用于 Core 管理",
+  "Server administration": "服务器管理",
   "Manage runtime configuration, scheduled tasks, and extensions.":
     "管理运行状态、定时任务和扩展服务。",
   "Enabled schedules": "已启用定时任务",
@@ -175,13 +168,13 @@ const chinese: Record<string, string> = {
   "Check MCP services": "检查 MCP 服务",
   "Pair an App device": "配对 App 设备",
   "Deployment diagnostics": "部署诊断",
-  "Values are returned by Core’s redacted security endpoint.":
-    "以下信息由 Core 安全接口脱敏后提供。",
-  "Restart Core": "重启 Core",
-  "Restart Core now? Active requests will drain first.":
-    "现在重启 Core？系统会先处理完正在执行的请求。",
-  "Administration actions are authenticated by Core. Keep this page on a trusted network.":
-    "管理操作由 Core 鉴权，请仅在可信网络中使用此页面。",
+  "Values are returned by the server’s redacted security endpoint.":
+    "以下信息由服务器安全接口脱敏后提供。",
+  "Restart Thebe": "重启 Thebe",
+  "Restart Thebe now? Active requests will drain first.":
+    "现在重启 Thebe？系统会先处理完正在执行的请求。",
+  "Administration actions are authenticated by the server. Keep this page on a trusted network.":
+    "管理操作由服务器鉴权，请仅在可信网络中使用此页面。",
   "Manage recurring and one time jobs.": "管理周期任务和一次性任务。",
   "New schedule": "新建任务",
   Name: "名称",
@@ -246,13 +239,13 @@ const chinese: Record<string, string> = {
   "Tool names and permission metadata only. The public Web page does not execute tools.":
     "这里只显示工具名称和权限信息，不会执行工具。",
   "No paired devices.": "尚无已配对设备。",
-  "Open this page over HTTPS and keep the App authenticated to Core while scanning. The App confirms the server fingerprint.":
-    "请通过 HTTPS 打开此页面，并确保 App 已登录 Core 后再扫码。App 会校验服务器指纹。",
+  "Open this page over HTTPS and keep the App signed in to Thebe while scanning. The App confirms the server fingerprint.":
+    "请通过 HTTPS 打开此页面，并确保 App 已登录 Thebe 后再扫码。App 会校验服务器指纹。",
   "Create five minute pairing QR": "生成 5 分钟有效的配对二维码",
-  "Pairing invitations are unavailable on this Core.":
-    "此 Core 暂无法生成配对邀请。",
-  "Use the HTTPS Core address to create a pairing invitation.":
-    "请使用 Core 的 HTTPS 地址生成配对邀请。",
+  "Pairing invitations are unavailable on this server.":
+    "此服务器暂无法生成配对邀请。",
+  "Use the server’s HTTPS address to create a pairing invitation.":
+    "请使用服务器的 HTTPS 地址生成配对邀请。",
   "Pairing QR ready": "配对二维码已生成",
   "App pairing QR code": "App 配对二维码",
   "Relay status": "推送中继状态",
@@ -261,8 +254,8 @@ const chinese: Record<string, string> = {
   "Registered with Relay": "已注册到中继服务",
   "Registration pending": "等待注册",
   "Test push": "发送测试推送",
-  "Test push queued by Core; device receipt is not confirmed.":
-    "Core 已提交测试推送，尚未确认设备是否收到。",
+  "Test push queued. Device receipt is unconfirmed.":
+    "已提交测试推送，尚未确认设备是否收到。",
   Revoke: "撤销",
   "Revoke this device pairing?": "确认撤销此设备配对？",
   "Device revocation requested": "已提交设备撤销请求",
@@ -270,8 +263,8 @@ const chinese: Record<string, string> = {
   "Issue a one time code for the configured HTTPS OAuth issuer.":
     "为已配置的 HTTPS OAuth 服务签发一次性配对码。",
   "Issue pairing code": "生成配对码",
-  "OAuth issuer is not configured for this Core instance.":
-    "此 Core 实例尚未配置 OAuth 服务地址。",
+  "OAuth issuer is not configured for this server.":
+    "此服务器尚未配置 OAuth 服务地址。",
   Connector: "连接器",
   Scopes: "授权范围",
   Expires: "过期时间",
@@ -304,12 +297,12 @@ const chinese: Record<string, string> = {
   Description: "描述",
   "Tools confirmed read only, one per line": "确认只读的工具名称（每行一项）",
   "Add server": "添加服务",
-  "Server credentials and environment managed entries are not shown here. Writes still follow Core permissions and approval policy.":
-    "此处不会展示服务凭据或环境变量管理的条目。变更仍受 Core 权限和审批策略约束。",
+  "Server credentials and environment managed entries are not shown here. Writes still follow server permissions and approval policy.":
+    "此处不会展示服务凭据或环境变量管理的条目。变更仍受服务器权限和审批策略约束。",
   servers: "个服务",
   tools: "个工具",
-  "Review server availability and the tools Core has discovered.":
-    "查看服务连接状态和 Core 发现的工具。",
+  "Review server availability and discovered tools.":
+    "查看服务连接状态和已发现的工具。",
   Configured: "已配置",
   Online: "在线",
   Unauthorized: "未授权",
@@ -321,18 +314,17 @@ const chinese: Record<string, string> = {
   "Tools unavailable": "工具列表不可用",
   "No matching tools": "没有匹配的工具",
   "Push capabilities could not be loaded.": "无法读取推送能力。",
-  "Test push is unavailable on this Core.": "此 Core 不支持测试推送。",
+  "Test push is unavailable on this server.": "此服务器不支持测试推送。",
   Checked: "检查时间",
   "capabilities discovered": "项能力已发现",
   "No MCP servers configured.": "尚未配置 MCP 服务。",
   "Add an MCP server to run a connection check.":
     "添加 MCP 服务后即可执行连接检查。",
   "No tools discovered yet.": "尚未发现工具。",
-  "Review paired devices and test Core push delivery.":
-    "查看已配对设备并测试 Core 推送。",
+  "Review paired devices and test push delivery.": "查看已配对设备并测试推送。",
   active: "台有效设备",
   Revocation: "撤销状态",
-  "Core did not return a pairing invitation": "Core 未返回配对邀请",
+  "The server did not return a pairing invitation": "服务器未返回配对邀请",
   "Review active OAuth grants and their permission scopes.":
     "查看有效 OAuth 授权及其权限范围。",
   "One time pairing code": "一次性配对码",
@@ -373,9 +365,7 @@ export function AdminLocaleProvider({ children }: { children: ReactNode }) {
     }
     document.documentElement.lang = language;
     document.title =
-      language === "zh-CN"
-        ? "Thebe Agent 管理台"
-        : "Thebe Agent administration";
+      language === "zh-CN" ? "Thebe 管理台" : "Thebe administration";
   }, [language]);
 
   const value = useMemo(

@@ -170,7 +170,7 @@ export function Connectors({
           </Button>
         ) : (
           <Tag color="orange">
-            {t("OAuth issuer is not configured for this Core instance.")}
+            {t("OAuth issuer is not configured for this server.")}
           </Tag>
         )}
         {pairing && (

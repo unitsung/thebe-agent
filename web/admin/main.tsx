@@ -300,7 +300,7 @@ function App() {
               t("Set a new password")
             ) : (
               <>
-                {zh ? "登录" : "Sign in to"} <span>Thebe Core</span>
+                {zh ? "登录" : "Sign in to"} <span>Thebe</span>
               </>
             )}
           </h1>
@@ -469,14 +469,12 @@ function App() {
                   {accountMode ? (
                     <>
                       {t(
-                        "For the initial admin password, open this file in the Core config directory."
+                        "For the initial admin password, open this file in the Thebe configuration directory."
                       )}
                       <code>web-initial-password</code>
                     </>
                   ) : (
-                    t(
-                      "Use the full-access Core key. It stays in this page session."
-                    )
+                    t("Use a full-access key. It stays in this page session.")
                   )}
                 </p>
               )}
@@ -501,11 +499,7 @@ function App() {
           items={navItems}
           header={{
             logo: <img className="brand-mark" src={thebeIcon} alt="" />,
-            text: (
-              <span className="nav-brand">
-                Thebe <b>Agent</b>
-              </span>
-            ),
+            text: <span className="nav-brand">Thebe</span>,
           }}
           footer={{
             collapseButton: false,
@@ -513,13 +507,13 @@ function App() {
         />
         <div className="sider-caption">
           <span aria-hidden="true" className="sider-caption-dot" />
-          {t("Core administration only")}
+          {t("Server administration")}
         </div>
       </Layout.Sider>
       <Layout className="admin-workspace">
         <Layout.Header className="topbar">
           <div className="topbar-context">
-            <span className="topbar-overline">THEBE AGENT</span>
+            <span className="topbar-overline">Thebe</span>
             <span aria-hidden="true" className="topbar-divider">
               /
             </span>
@@ -572,13 +566,11 @@ function App() {
         <Layout.Content className="page-content">
           <div className="page-heading">
             <div>
-              <p className="section-eyebrow">{t("Agent administration")}</p>
+              <p className="section-eyebrow">{t("Administration")}</p>
               <h1>{t(section)}</h1>
               <p className="page-description">
                 {section === "Overview"
-                  ? t(
-                      "Monitor and manage the services connected to this Core instance."
-                    )
+                  ? t("Monitor and manage connected services.")
                   : t(
                       "Manage runtime configuration, scheduled tasks, and extensions."
                     )}
@@ -590,8 +582,8 @@ function App() {
               type="warning"
               description={t(
                 restartMode === "exit"
-                  ? "Waiting for the host to restart Core. Refresh to reconnect."
-                  : "Core is restarting. Refresh to reconnect."
+                  ? "Waiting for the host to restart Thebe. Refresh to reconnect."
+                  : "Thebe is restarting. Refresh to reconnect."
               )}
             />
           )}
@@ -635,7 +627,7 @@ function App() {
               className="page-banner"
               fullMode={false}
               type="warning"
-              title={t("Some Core data could not be loaded")}
+              title={t("Some data could not be loaded")}
               description={
                 <ul>
                   {status.errors.map((message) => (
@@ -734,14 +726,14 @@ function App() {
           <Layout.Footer className="admin-footer">
             <span>
               {t(
-                "Administration actions are authenticated by Core. Keep this page on a trusted network."
+                "Administration actions are authenticated by the server. Keep this page on a trusted network."
               )}
             </span>
             <span>
-              THEBE AGENT ·{" "}
+              Thebe
               {status?.version.version
-                ? String(status.version.version)
-                : "Core"}
+                ? ` · ${String(status.version.version)}`
+                : ""}
             </span>
           </Layout.Footer>
         </Layout.Content>

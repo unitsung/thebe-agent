@@ -64,7 +64,7 @@ export function Push({
           typeof invite.url !== "string" ||
           typeof invite.expiresAt !== "string"
         ) {
-          throw new Error(t("Core did not return a pairing invitation"));
+          throw new Error(t("The server did not return a pairing invitation"));
         }
         const qr = qrcode(0, "M");
         qr.addData(invite.url);
@@ -141,7 +141,7 @@ export function Push({
                     "POST",
                     {}
                   ),
-                t("Test push queued by Core; device receipt is not confirmed.")
+                t("Test push queued. Device receipt is unconfirmed.")
               )
             }
           >
@@ -183,7 +183,7 @@ export function Push({
       <Card className="admin-card pairing-card" title={t("Pair an App device")}>
         <p className="card-description">
           {t(
-            "Open this page over HTTPS and keep the App authenticated to Core while scanning. The App confirms the server fingerprint."
+            "Open this page over HTTPS and keep the App signed in to Thebe while scanning. The App confirms the server fingerprint."
           )}
         </p>
         <div className="pairing-toolbar">
@@ -202,13 +202,13 @@ export function Push({
             </span>
           ) : !canPair ? (
             <span className="help">
-              {t("Pairing invitations are unavailable on this Core.")}
+              {t("Pairing invitations are unavailable on this server.")}
             </span>
           ) : (
             !secureOrigin && (
               <span className="help">
                 {t(
-                  "Use the HTTPS Core address to create a pairing invitation."
+                  "Use the server’s HTTPS address to create a pairing invitation."
                 )}
               </span>
             )
@@ -228,10 +228,10 @@ export function Push({
         <>
           <div className="toolbar">
             <div>
-              <p>{t("Review paired devices and test Core push delivery.")}</p>
+              <p>{t("Review paired devices and test push delivery.")}</p>
               {pushIdentity && !canTest && (
                 <p className="help">
-                  {t("Test push is unavailable on this Core.")}
+                  {t("Test push is unavailable on this server.")}
                 </p>
               )}
               <span className="toolbar-count">
