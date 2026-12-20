@@ -1,4 +1,4 @@
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -68,6 +68,46 @@ function open(
 }
 
 describe("main Session", () => {
+  it("opens a fresh Pi main session when the stored mapping belongs to retired DSH", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thebe-retired-"));
+    const file = join(dir, "thebe-main.json");
+    const old = JSON.stringify({
+      thebeSessionId: "thebe-main",
+      runtimeId: "deepseek-harness",
+      runtimeSessionId: "old-chat",
+    });
+    await writeFile(file, old);
+    const { call, app, fake } = open(dir);
+    try {
+      const path = "/v1/main-session/messages";
+      expect(await call(path)).toMatchObject({
+        status: 200,
+        body: { messages: [] },
+      });
+      expect(await readFile(file, "utf8")).toBe(old);
+      expect(await app.agent.listSessions()).toEqual([]);
+      fake.queueTurns([{ kind: "text", text: "Fresh reply" }]);
+      expect(
+        (
+          await call(path, {
+            method: "POST",
+            body: JSON.stringify({ text: "Hello" }),
+          })
+        ).status
+      ).toBe(200);
+      expect(JSON.parse(await readFile(file, "utf8"))).toMatchObject({
+        runtimeId: "pi-coding-agent",
+        thebeSessionId: "thebe-main",
+      });
+      expect((await call(path)).body.messages).toMatchObject([
+        { text: "Hello" },
+        { text: "Fresh reply" },
+      ]);
+    } finally {
+      await app.agent.quiesce();
+      await rm(dir, { recursive: true, force: true, maxRetries: 3 });
+    }
+  });
   it("isolates Web preview text from the main conversation, packages and tools", async () => {
     const { fake, call, app } = open();
     const create = vi.spyOn(fake.runtime, "createSession");

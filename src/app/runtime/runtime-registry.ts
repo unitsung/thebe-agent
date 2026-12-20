@@ -15,17 +15,30 @@ export function selectRuntimeName(
   env: NodeJS.ProcessEnv = process.env,
   configured?: unknown
 ): AgentRuntimeName {
-  const override = env.THEBE_RUNTIME?.trim();
-  const value = override || configured;
-  if (value != null && typeof value !== "string") {
+  return resolveRuntime(env, configured).active;
+}
+
+export function resolveRuntime(env: NodeJS.ProcessEnv, configured?: unknown) {
+  const override = env.THEBE_RUNTIME?.trim().toLowerCase();
+  if (!override && configured != null && typeof configured !== "string") {
     throw new Error("Invalid runtime in config.json. Expected a string.");
   }
-  const name = value?.trim().toLowerCase();
-  if (!name || name === DEFAULT_RUNTIME) return DEFAULT_RUNTIME;
-  const source = override ? "THEBE_RUNTIME" : "runtime in config.json";
-  throw new Error(
-    `Unsupported ${source} "${value}". Remove the setting or use "pi".`
-  );
+  const saved =
+    typeof configured === "string"
+      ? configured.trim().toLowerCase()
+      : undefined;
+  const name = override || saved;
+  if (name && name !== DEFAULT_RUNTIME) {
+    const source = override ? "THEBE_RUNTIME" : "runtime in config.json";
+    throw new Error(
+      `Unsupported ${source} "${name}". Remove the setting or use "pi".`
+    );
+  }
+  return {
+    active: DEFAULT_RUNTIME,
+    configured: saved === DEFAULT_RUNTIME ? DEFAULT_RUNTIME : null,
+    source: override ? "env" : saved ? "config" : "default",
+  } as const;
 }
 
 export function selectRuntimeBootstrap(

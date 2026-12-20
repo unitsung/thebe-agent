@@ -3,32 +3,19 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readPiSdkVersion } from "../../adapters/pi/packages.ts";
 import { loadRuntimePreferences } from "../../agent/settings/user-config.ts";
-import { DEFAULT_RUNTIME } from "./runtime-registry.ts";
+import type { resolveRuntime } from "./runtime-registry.ts";
 
 export type RuntimeSettings = ReturnType<typeof createRuntimeSettings>;
 
 export function createRuntimeSettings(input: {
   configPath: string;
-  env: NodeJS.ProcessEnv;
-  configured?: unknown;
+  selection: ReturnType<typeof resolveRuntime>;
 }) {
-  const configured =
-    typeof input.configured === "string" &&
-    input.configured.trim().toLowerCase() === DEFAULT_RUNTIME
-      ? DEFAULT_RUNTIME
-      : null;
-  const source = input.env.THEBE_RUNTIME?.trim()
-    ? "env"
-    : configured
-      ? "config"
-      : "default";
   return {
     get() {
       const { plugins } = loadRuntimePreferences(input.configPath);
       return {
-        active: DEFAULT_RUNTIME,
-        configured,
-        source,
+        ...input.selection,
         features: {
           codemode: plugins?.builtin?.["nas-codemode"] !== false,
           fork: true,

@@ -134,9 +134,9 @@ export THEBE_WORKSPACE_DIR=/path/to/project
 export THEBE_OUTPUT_DIR=/path/to/project/.thebe/outputs
 ```
 
-- Thebe 仅内置 Pi。升级前请导出需要保留的 DSH 会话，移除 `THEBE_RUNTIME=dsh` 和 `config.json` 中的 `"runtime": "dsh"`。旧 DSH 会话无法在 Pi 中继续。显式设置的 `THEBE_RUNTIME=pi` 优先于配置文件。使用 DeepSeek 模型时，请在「模型」中配置兼容的服务商。
+- Thebe 仅内置 Pi。升级前请导出需要保留的 DSH 会话，移除 `THEBE_RUNTIME=dsh` 和 `config.json` 中的 `"runtime": "dsh"`。Pi 会隐藏旧 DSH 会话。若原主会话使用 DSH，第一次发消息时会新建 Pi 主会话并替换主会话索引，原始记录不会自动删除。显式设置的 `THEBE_RUNTIME=pi` 优先于配置文件。使用 DeepSeek 模型时，请在「模型」中配置兼容的服务商。
 - `THEBE_CONFIG_DIR` 改变 Thebe 配置目录，配置文件将位于 `$THEBE_CONFIG_DIR/config.json`。
-- `THEBE_AGENT_DIR` 指定 Pi 设置、模型配置和凭据的存放目录，默认为 `~/.thebe/agent`。
+- `THEBE_AGENT_DIR` 指定 Pi 设置、模型配置和凭据的存放目录。自定义 THEBE_CONFIG_DIR 时，请同时显式设置 THEBE_AGENT_DIR，确保终端与服务端使用同一个目录。服务端默认为 `~/.thebe/agent`。
 - `THEBE_AGENT_STORE_DIR` 单独改变 Thebe 的会话与 Goal/子代理元数据目录；不存储 Pi transcript。
 - `THEBE_WORKSPACE_DIR` 在未设置配置文件 `workspacePath` 时提供 Thebe 文件工具和 TUI 的工作区；两者都未设置时 Thebe 拒绝启动，不会回退到进程启动目录。
 - `THEBE_TOOL_RESULT_COMPACTION` 可选，默认关闭。设为 `on` 时，每次调用模型前把模型已经据以回答过的工具结果缩短（本轮约 3000 字符，更早的轮次约 1200 字符，更早轮次的图片会被去掉）；模型最后一条消息之后新到的结果保持完整，会话记录不变。它减小输入，但会改写服务商已经见过的文本，从改写处起丢失提示缓存命中，所以只在输入体积比缓存复用更重要时开启。
