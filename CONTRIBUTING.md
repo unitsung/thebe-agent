@@ -43,6 +43,11 @@ staged JS/TS), then `tsc`, `oxlint` and the tests affected by the change. A `com
 (`feat:`, `fix:`, `chore:`, `docs:`, …). Install both with `npm install` (the
 `prepare` script wires `.husky/`).
 
+Keep `Claude` out of commit subjects, bodies and trailers, including co-author
+lines. Matching ignores case. The commit hook checks the proposed message.
+The push hook checks the history of each outgoing ref, including merge commits.
+Run `bash scripts/check-commit-messages.sh --ci` to check the history of HEAD as CI does.
+
 ## Pull requests
 
 Maintainers can push tested, signed-off commits directly to `dev`. CI runs on
