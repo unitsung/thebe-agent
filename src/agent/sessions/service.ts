@@ -40,9 +40,7 @@ export function createSessionApi(
     withRunState,
     stamp,
     streaming,
-    abortRequested,
     appendEvent,
-    sessionLog,
     pendingPermissions,
     memory,
     logs,
@@ -369,17 +367,7 @@ export function createSessionApi(
       return ctx.autoSummaryDelayMs();
     },
     async interrupt(thebeSessionId?: string): Promise<void> {
-      const opened = await openSession(thebeSessionId);
-      const id = opened.meta.thebeSessionId;
-      abortRequested.add(id);
-      ctx.rejectPendingFor(id);
-      await opened.session.abort();
-      // The runtime emits `interrupted` on the aborted handle only; a resume
-      // handle has no listeners, so ensure the session log sees exactly one.
-      const tail = sessionLog(id).events.at(-1);
-      if (!tail || tail.type !== "interrupted") {
-        appendEvent(id, { type: "interrupted" });
-      }
+      await ctx.interruptSession(await openSession(thebeSessionId));
     },
     /**
      * History-only revert to the last user turn. External side effects

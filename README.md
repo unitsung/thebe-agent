@@ -4,9 +4,10 @@
 
 **Thebe Agent** is an open-source, self-hosted homelab AI agent server with approval gates, an append-only audit log, an MCP server, a terminal TUI, and an HTTP API. It connects to the services you already run (NAS, Docker/Arcane, media library, photos, music, files, downloads, notifications) and lets an agent operate them safely: reads run freely, risky actions wait for your approval, and every call is recorded.
 
-Run it on a NAS, a mini PC, a Raspberry Pi, or a cloud server. Use it three ways:
+Run it on a NAS, a mini PC, a Raspberry Pi, or a cloud server. Use it four ways:
 
 - **As an MCP server** for the agent you already use. Clients can call the HTTP `/mcp` endpoint with a scoped token or spawn the dedicated `thebe-mcp` stdio binary.
+- **As an ACP agent.** A harness with ACP client support can launch `thebe-acp` and delegate a multi-turn conversation to Thebe.
 - **As a terminal agent.** The TUI and CLI use embedded [Pi](https://www.npmjs.com/package/@earendil-works/pi-coding-agent) by default to read files, edit files and run commands in your workspace. Set `THEBE_RUNTIME=dsh` to opt into experimental [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness).
 - **Through its HTTP API.** Sessions, Tickets (durable execution & background work), schedules, an activity feed, SSE approval events (`/v1/approval-events`), approvals, and the audit log, documented in OpenAPI at `/docs`.
 
@@ -54,6 +55,20 @@ THEBE_WORKSPACE_DIR=/srv/thebe-workspace npm start
 Thebe Agent does not ship a model. With Pi you can configure providers from the terminal UI (`/settings`) or through `GET /v1/provider`. Connect services with the [configuration guide](docs/configuration.en.md).
 
 ## Using Thebe Agent
+
+**Start a conversation over ACP.** Configure a model and workspace in Thebe, then run `npm run build` once. Add a stdio agent to a local [Agent Client Protocol](https://agentclientprotocol.com/protocol/v1/session-setup) client. Launch `thebe-acp` if installed, or use these process settings.
+
+```json
+{
+  "command": "node",
+  "args": ["/absolute/path/to/thebe-agent/dist/acp-stdio.js"],
+  "env": { "THEBE_WORKSPACE_DIR": "/absolute/path/to/project" }
+}
+```
+
+Send `initialize`, then `session/new` with an absolute `cwd` matching Thebe's workspace (`workspacePath` in `config.json` takes precedence) and an empty `mcpServers` array. Thebe configures tools locally and rejects additional directories and client-supplied MCP servers. Reuse the returned `sessionId` for `session/prompt` with text and resource links. Links are passed as text references. Receive replies and tool progress through `session/update` and interrupt a turn with `session/cancel`. Only sessions created on this connection are accessible. Session loading is unsupported.
+
+Use this entry point with trusted local clients only. It uses Thebe's runtime and session permission policy. Clients can allow once or deny via `session/request_permission`. Cancellation, invalid choices and expired approvals grant no access. Scoped MCP tokens and `THEBE_MCP_WRITES` apply only to MCP.
 
 **With your own agent (MCP).** `POST /mcp` is a stateless JSON-RPC endpoint (tools only) that exposes Thebe Agent's capabilities. Send the token in an `X-Thebe-Token` header:
 

@@ -125,6 +125,7 @@ import { cardCatalogPrompt } from "../capabilities/misc.ts";
 import type { OpenedSession } from "./session-state.ts";
 import {
   createWorkspaceAccessPolicy,
+  toProductPendingPermission,
   WORKSPACE_READ_TOOLS,
 } from "../security/permissions.ts";
 import {
@@ -589,8 +590,24 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
     );
   }
 
+  const interactiveTurns = new Map<
+    string,
+    Pick<ThebePromptOptions, "signal" | "onPermissionPending">
+  >();
   const permissions = createPermissionControl({
     initialMode: options.permissionMode,
+    onPending(pending) {
+      if (!pending.thebeSessionId) return;
+      const turn = interactiveTurns.get(pending.thebeSessionId);
+      if (turn?.signal?.aborted) {
+        permissions.rejectPendingPermission(pending.request.permissionId);
+        return;
+      }
+      turn?.onPermissionPending?.(
+        toProductPendingPermission(pending),
+        pending.request.toolCallId
+      );
+    },
     async recordDecision(pending, result) {
       const { permissionId, toolName } = pending.request;
       await audit
@@ -1256,12 +1273,25 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
   });
   getActive = () => registry.active;
 
+  async function interruptSession(opened: OpenedSession): Promise<void> {
+    const id = opened.meta.thebeSessionId;
+    state.abortRequested.add(id);
+    permissions.rejectPendingFor(id);
+    await opened.session.abort();
+    // A resumed handle may have no listeners. Record the interruption exactly once.
+    if (eventLog.sessionLog(id).events.at(-1)?.type !== "interrupted") {
+      eventLog.appendEvent(id, { type: "interrupted" });
+    }
+  }
+
   async function runPrompt(
     input: string | PromptInput,
     promptOptions: ThebePromptOptions = {}
   ): Promise<ThebePromptResult> {
     checkNotQuiesced();
     const mode = promptOptions.mode ?? "prompt";
+    const { signal, onPermissionPending } = promptOptions;
+    signal?.throwIfAborted();
     const { context } = promptOptions;
     if (
       context !== undefined &&
@@ -1351,7 +1381,11 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
         ttfbMs: options.ttfbMs,
         idleMs: options.idleMs,
         watchdogMs: options.watchdogMs,
-        abort: () => opened.session.abort(),
+        abort: () => {
+          // An interrupted runtime may itself be waiting on a Core approval.
+          permissions.rejectPendingFor(sid);
+          return opened.session.abort();
+        },
         onEvent: (kind) =>
           void audit
             ?.append({
@@ -1396,7 +1430,12 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
       if (promptOptions.listingCards === false) legacyLists.add(sid);
       guard.beginRun();
       guard.armTtfb();
+      const cancel = () => void interruptSession(opened).catch(() => {});
+      signal?.addEventListener("abort", cancel, { once: true });
+      if (signal || onPermissionPending)
+        interactiveTurns.set(sid, { signal, onPermissionPending });
       try {
+        signal?.throwIfAborted();
         if (mode === "steer") await opened.session.steer(body.text);
         else if (mode === "followUp") await opened.session.followUp(body.text);
         else
@@ -1412,6 +1451,9 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
         if (error instanceof Error && error.message === message) throw error;
         throw new Error(message);
       } finally {
+        signal?.removeEventListener("abort", cancel);
+        state.abortRequested.delete(sid);
+        interactiveTurns.delete(sid);
         state.streaming.delete(sid);
         inspectionTurns.delete(sid);
         planOwners.delete(sid);
@@ -1536,6 +1578,7 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
       decorateSessionOptions = decorator;
     },
     runPrompt,
+    interruptSession,
     pipelineAdvancer,
     pipelineBook,
     downloadReferences,

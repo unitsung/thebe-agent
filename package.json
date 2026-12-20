@@ -5,6 +5,7 @@
   "license": "Apache-2.0",
   "bin": {
     "thebe": "./dist/cli.js",
+    "thebe-acp": "./dist/acp-stdio.js",
     "thebe-mcp": "./dist/mcp-stdio.js"
   },
   "files": [
@@ -18,6 +19,7 @@
     "build": "tsdown && vite build web",
     "start": "npm run build && node dist/serve.js",
     "mcp": "npm run build >&2 && node dist/mcp-stdio.js",
+    "acp": "npm run build >&2 && node dist/acp-stdio.js",
     "token": "npm run build >&2 && node dist/token.js",
     "start:build": "npm start",
     "start:lan": "node scripts/start-lan.mjs",
@@ -42,6 +44,7 @@
     "check:pack": "npm run pack:core -- --check"
   },
   "dependencies": {
+    "@agentclientprotocol/sdk": "1.4.0",
     "@anthropic-ai/sandbox-runtime": "0.0.83",
     "@deepseek-ai/dsh-sdk-client": "^0.2.3-alpha.4",
     "@earendil-works/pi-coding-agent": "^1.10.0",

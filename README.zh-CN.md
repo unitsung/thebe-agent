@@ -4,9 +4,10 @@
 
 **Thebe Agent** 是一个开源、可自托管的 Homelab AI Agent 服务端，内置审批门控、只追加审计日志、MCP 服务器、终端 TUI 和 HTTP API。它连接你已经在跑的服务（NAS、Docker/Arcane、影视库、照片、音乐、文件、下载、通知），让 Agent 能安全地操作它们：读操作直接执行，有风险的操作等你批准，每次调用都有记录。
 
-可以跑在 NAS、迷你主机、树莓派或云服务器上。有三种用法：
+可以跑在 NAS、迷你主机、树莓派或云服务器上。有四种用法：
 
 - **作为 MCP 服务器**，给你已经在用的 Agent 使用。MCP 客户端既可以带 scoped token 调用 HTTP `/mcp` 端点，也可以直接 spawn 独立的 `thebe-mcp` stdio 入口。
+- **作为 ACP Agent**，让支持 ACP 客户端模式的 harness 启动 `thebe-acp`，把完整的多轮对话交给 Thebe。
 - **作为终端 Agent。** TUI 和 CLI 默认使用内嵌的 [Pi](https://www.npmjs.com/package/@earendil-works/pi-coding-agent)，可在指定工作区读写文件、执行命令。手动设置 `THEBE_RUNTIME=dsh` 可启用实验性的 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)。
 - **通过 HTTP API。** 会话、工单（Tickets，承载持久化执行与后台任务）、定时任务、活动流、SSE 审批事件流（`/v1/approval-events`）、审批与审计日志，OpenAPI 文档在 `/docs`。
 
@@ -54,6 +55,20 @@ THEBE_WORKSPACE_DIR=/srv/thebe-workspace npm start
 Thebe Agent 不自带模型。默认使用 Pi，可在终端界面里用 `/settings` 或通过 `GET /v1/provider` 接入更多模型服务商。然后按[配置指南](docs/configuration.md)连接你的服务。
 
 ## 使用方式
+
+**通过 ACP 发起对话。** 配好 Thebe 的模型和工作区后，运行一次 `npm run build`。在支持 [Agent Client Protocol](https://agentclientprotocol.com/protocol/v1/session-setup) 的本地客户端中添加 stdio Agent。已安装命令时可直接启动 `thebe-acp`，也可以使用以下启动参数。
+
+```json
+{
+  "command": "node",
+  "args": ["/absolute/path/to/thebe-agent/dist/acp-stdio.js"],
+  "env": { "THEBE_WORKSPACE_DIR": "/absolute/path/to/project" }
+}
+```
+
+客户端先发送 `initialize`，再用 `session/new` 创建会话。将 `cwd` 设为 Thebe 配置的工作区绝对路径（`config.json` 的 `workspacePath` 优先），`mcpServers` 传空数组。工具由 Thebe 配置，客户端不能追加目录或注入 MCP 服务器。复用返回的 `sessionId` 调用 `session/prompt`，可发送文本和资源链接。链接作为文本引用传递。通过 `session/update` 接收回复和工具进度，通过 `session/cancel` 中断当前轮。仅支持当前连接创建的会话，暂不支持 `session/load`。
+
+只向可信的本地客户端开放此入口。它使用 Thebe 的运行时和会话权限策略，客户端可通过 `session/request_permission` 单次批准或拒绝操作。取消、无效选择和审批超时均不会授权。MCP 专用 token 和 `THEBE_MCP_WRITES` 仅约束 MCP 入口。
 
 **接入你自己的 Agent（MCP）。** `POST /mcp` 是无状态的 JSON-RPC 端点（仅 tools），暴露 Thebe Agent 的能力。在 `X-Thebe-Token` 请求头里带上 token：
 
