@@ -1,3 +1,8 @@
+import {
+  QBittorrentClient,
+  qbittorrentOptionsFromEnv,
+  type QBittorrentOptions,
+} from "./client.ts";
 import { ProviderError } from "../../../agent/capabilities/containers.ts";
 import type {
   DownloadItem,
@@ -5,8 +10,8 @@ import type {
   DownloadWriteGuard,
   DownloadState,
 } from "../../../agent/capabilities/pipeline.ts";
-import { TORRENT_ENGINE, TORRENT_ID } from "./download-engines.ts";
-import { describeTorrent } from "./download-phase.ts";
+import { TORRENT_ENGINE, TORRENT_ID } from "../pipeline/download-engines.ts";
+import { describeTorrent } from "../pipeline/download-phase.ts";
 
 // The legacy list infers a phase from progress for unfamiliar states. An
 // inspection must not infer a healthy task from an unknown state.
@@ -34,84 +39,13 @@ const INSPECTION_STATES = new Set([
   "missingfiles",
 ]);
 
-/** qBittorrent Web API v2 as a DownloadProvider. Credentials never leave this class. */
+/** qBittorrent Web API v2 as a DownloadProvider. */
 export class QBittorrentDownloadProvider implements DownloadProvider {
   readonly service = TORRENT_ENGINE;
-  private cookie?: string;
-  private readonly base: string;
-  private readonly fetchImpl: typeof fetch;
+  private readonly client: QBittorrentClient;
 
-  constructor(
-    private readonly options: {
-      baseUrl: string;
-      username: string;
-      password: string;
-      fetch?: typeof fetch;
-    }
-  ) {
-    this.base = options.baseUrl.trim().replace(/\/+$/, "");
-    this.fetchImpl = options.fetch ?? fetch;
-  }
-
-  private async login(): Promise<void> {
-    if (this.cookie) return;
-    const response = await this.fetchImpl(`${this.base}/api/v2/auth/login`, {
-      method: "POST",
-      redirect: "error",
-      signal: AbortSignal.timeout(15_000),
-      headers: {
-        Referer: `${this.base}/`,
-        "Content-Type": "application/x-www-form-urlencoded",
-      },
-      body: new URLSearchParams({
-        username: this.options.username,
-        password: this.options.password,
-      }),
-    });
-    const cookie = response.headers
-      .get("set-cookie")
-      ?.match(/(?:^|[,;]\s*)(SID=[^;\s,]+)/)?.[1];
-    if (!response.ok || (await response.text()).trim() !== "Ok." || !cookie) {
-      if (response.status >= 500 || response.status === 429)
-        throw new ProviderError("UNREACHABLE", "qBittorrent login unavailable");
-      throw new ProviderError("UNAUTHORIZED", "qBittorrent login failed");
-    }
-    this.cookie = cookie;
-  }
-
-  private async request(
-    path: string,
-    body?: URLSearchParams,
-    guard?: DownloadWriteGuard,
-    retry = true
-  ): Promise<Response> {
-    await this.login();
-    guard?.();
-    const response = await this.fetchImpl(`${this.base}/api/v2/${path}`, {
-      method: body ? "POST" : "GET",
-      redirect: "error",
-      signal: AbortSignal.timeout(20_000),
-      headers: {
-        Referer: `${this.base}/`,
-        Cookie: this.cookie!,
-        ...(body
-          ? { "Content-Type": "application/x-www-form-urlencoded" }
-          : {}),
-      },
-      body,
-    });
-    if ((response.status === 401 || response.status === 403) && retry) {
-      this.cookie = undefined;
-      if (!guard) return this.request(path, body, undefined, false);
-    }
-    if (!response.ok)
-      throw new ProviderError(
-        response.status === 401 || response.status === 403
-          ? "UNAUTHORIZED"
-          : "UNKNOWN",
-        `qBittorrent request failed (${response.status})`
-      );
-    return response;
+  constructor(options: QBittorrentOptions) {
+    this.client = new QBittorrentClient(options, "downloads");
   }
 
   async add(input: {
@@ -137,7 +71,7 @@ export class QBittorrentDownloadProvider implements DownloadProvider {
       body.set("paused", "true");
       body.set("stopped", "true");
     }
-    const response = await this.request("torrents/add", body);
+    const response = await this.client.request("torrents/add", body);
     const text = (await response.text()).trim();
     if (text && text !== "Ok.")
       throw new ProviderError("UNKNOWN", "qBittorrent rejected the download");
@@ -149,7 +83,7 @@ export class QBittorrentDownloadProvider implements DownloadProvider {
   /** qBittorrent 5 renamed pause/resume to stop/start. */
   private async verb(kind: "pause" | "resume"): Promise<string> {
     this.major ??= Number.parseInt(
-      (await (await this.request("app/version")).text())
+      (await (await this.client.request("app/version")).text())
         .trim()
         .replace(/^v/, ""),
       10
@@ -174,7 +108,7 @@ export class QBittorrentDownloadProvider implements DownloadProvider {
     if (unique.some((hash) => !TORRENT_ID.test(hash)))
       throw new ProviderError("UNKNOWN", "Invalid torrent hash");
     const data: unknown = await (
-      await this.request(`torrents/info?hashes=${unique.join("|")}`)
+      await this.client.request(`torrents/info?hashes=${unique.join("|")}`)
     ).json();
     const items = Array.isArray(data)
       ? data.flatMap((row) => toItem(row, !!guard) ?? [])
@@ -199,7 +133,7 @@ export class QBittorrentDownloadProvider implements DownloadProvider {
   ): Promise<void> {
     const verb = await this.verb(kind);
     const unique = await this.knownHashes(hashes, guard);
-    await this.request(
+    await this.client.request(
       `torrents/${verb}`,
       new URLSearchParams({ hashes: unique.join("|") }),
       guard
@@ -212,7 +146,7 @@ export class QBittorrentDownloadProvider implements DownloadProvider {
     guard?: DownloadWriteGuard
   ): Promise<void> {
     const unique = await this.knownHashes(hashes, guard);
-    await this.request(
+    await this.client.request(
       "torrents/delete",
       new URLSearchParams({
         hashes: unique.join("|"),
@@ -251,7 +185,7 @@ export class QBittorrentDownloadProvider implements DownloadProvider {
     )[input.filter ?? ""];
     if (filter) query.set("filter", filter);
     if (input.category) query.set("category", input.category);
-    const response = await this.request(`torrents/info?${query}`);
+    const response = await this.client.request(`torrents/info?${query}`);
     const data: unknown = await response.json().catch((error) => {
       if (input.inspection && error instanceof SyntaxError)
         throw new ProviderError(
@@ -275,7 +209,7 @@ export class QBittorrentDownloadProvider implements DownloadProvider {
     if (!TORRENT_ID.test(hash))
       throw new ProviderError("UNKNOWN", "Invalid torrent hash");
     const data: unknown = await (
-      await this.request(`torrents/info?hashes=${hash.toLowerCase()}`)
+      await this.client.request(`torrents/info?hashes=${hash.toLowerCase()}`)
     ).json();
     if (Array.isArray(data) && data.length === 0) return undefined;
     const item =
@@ -363,10 +297,6 @@ function toItem(value: unknown, strict = false): DownloadItem | undefined {
 export function createQBittorrentDownloadProviderFromEnv(
   env: Record<string, string | undefined> = process.env
 ): QBittorrentDownloadProvider | undefined {
-  const baseUrl = env.THEBE_QBITTORRENT_URL?.trim();
-  const username = env.THEBE_QBITTORRENT_USERNAME?.trim();
-  const password = env.THEBE_QBITTORRENT_PASSWORD;
-  return baseUrl && username && password
-    ? new QBittorrentDownloadProvider({ baseUrl, username, password })
-    : undefined;
+  const options = qbittorrentOptionsFromEnv(env);
+  return options ? new QBittorrentDownloadProvider(options) : undefined;
 }

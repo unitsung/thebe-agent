@@ -9,7 +9,7 @@ import type {
 import { createThebeAgent } from "../../../src/agent/index.ts";
 import { createThebeHttpHandler } from "../../../src/delivery/http/handler.ts";
 import { createDownloadHub } from "../../../src/plugins/storage/pipeline/download-hub.ts";
-import { QBittorrentDownloadProvider } from "../../../src/plugins/storage/pipeline/qbittorrent-downloads.ts";
+import { QBittorrentDownloadProvider } from "../../../src/plugins/storage/qbittorrent/downloads.ts";
 import { Aria2DownloadProvider } from "../../../src/plugins/storage/pipeline/aria2-downloads.ts";
 import { createFakeRuntime } from "../../support/runtime/index.ts";
 

@@ -13,7 +13,7 @@ import { createThebeApp } from "../../src/app/create.ts";
 import { createMcpClientRegistry } from "../../src/plugins/integrations/mcp/index.ts";
 import { ArcaneAdapter } from "../../src/plugins/infrastructure/arcane/adapter.ts";
 import { DockerEngineAdapter } from "../../src/plugins/infrastructure/docker/adapter.ts";
-import { QBittorrentDownloadProvider } from "../../src/plugins/storage/pipeline/qbittorrent-downloads.ts";
+import { QBittorrentDownloadProvider } from "../../src/plugins/storage/qbittorrent/downloads.ts";
 import { Aria2DownloadProvider } from "../../src/plugins/storage/pipeline/aria2-downloads.ts";
 import { createFakeRuntime } from "../support/runtime/index.ts";
 import { createNotificationService } from "../../src/agent/communication/notifications/service.ts";

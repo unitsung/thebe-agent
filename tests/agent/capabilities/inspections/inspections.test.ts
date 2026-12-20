@@ -3,7 +3,7 @@ import { ArcaneAdapter } from "../../../../src/plugins/infrastructure/arcane/ada
 import { DockerEngineAdapter } from "../../../../src/plugins/infrastructure/docker/adapter.ts";
 import { Aria2DownloadProvider } from "../../../../src/plugins/storage/pipeline/aria2-downloads.ts";
 import { createDownloadHub } from "../../../../src/plugins/storage/pipeline/download-hub.ts";
-import { QBittorrentDownloadProvider } from "../../../../src/plugins/storage/pipeline/qbittorrent-downloads.ts";
+import { QBittorrentDownloadProvider } from "../../../../src/plugins/storage/qbittorrent/downloads.ts";
 import { downloadItem } from "../../../support/download-item.ts";
 import { createFakeRuntime } from "../../../support/runtime/index.ts";
 import type {

@@ -1,3 +1,8 @@
+import {
+  QBittorrentClient,
+  qbittorrentOptionsFromEnv,
+  type QBittorrentOptions,
+} from "./client.ts";
 import type {
   ProductBackgroundTaskProvider,
   ProviderBackgroundTask,
@@ -7,83 +12,17 @@ import { ProviderError } from "../../../agent/capabilities/containers.ts";
 /** qBittorrent v4/v5 native download tasks. Credentials stay in this adapter. */
 export class QBittorrentBackgroundTaskProvider implements ProductBackgroundTaskProvider {
   readonly service = "qbittorrent";
-  private cookie?: string;
-  private loginPromise?: Promise<void>;
-  private readonly base: string;
-  private readonly fetchImpl: typeof fetch;
-  constructor(
-    private readonly options: {
-      baseUrl: string;
-      username: string;
-      password: string;
-      fetch?: typeof fetch;
-    }
-  ) {
-    this.base = options.baseUrl.trim().replace(/\/+$/, "");
-    this.fetchImpl = options.fetch ?? fetch;
+  private readonly client: QBittorrentClient;
+
+  constructor(options: QBittorrentOptions) {
+    this.client = new QBittorrentClient(options, "tasks");
   }
-  private async login() {
-    if (this.cookie) return;
-    this.loginPromise ??= (async () => {
-      const response = await this.fetchImpl(`${this.base}/api/v2/auth/login`, {
-        method: "POST",
-        redirect: "error",
-        signal: AbortSignal.timeout(15_000),
-        headers: {
-          Referer: `${this.base}/`,
-          "Content-Type": "application/x-www-form-urlencoded",
-        },
-        body: new URLSearchParams({
-          username: this.options.username,
-          password: this.options.password,
-        }),
-      });
-      const cookie = response.headers
-        .get("set-cookie")
-        ?.match(/(?:^|[,;]\s*)(SID=[^;\s,]+)/)?.[1];
-      if (!response.ok || (await response.text()).trim() !== "Ok." || !cookie)
-        throw new ProviderError("UNAUTHORIZED", "qBittorrent login failed");
-      this.cookie = cookie;
-    })().finally(() => {
-      this.loginPromise = undefined;
-    });
-    await this.loginPromise;
-  }
-  private async request(
-    path: string,
-    body?: URLSearchParams,
-    retry = true
-  ): Promise<Response> {
-    await this.login();
-    const response = await this.fetchImpl(`${this.base}/api/v2/${path}`, {
-      method: body ? "POST" : "GET",
-      redirect: "error",
-      signal: AbortSignal.timeout(15_000),
-      headers: {
-        Referer: `${this.base}/`,
-        Cookie: this.cookie!,
-        ...(body
-          ? { "Content-Type": "application/x-www-form-urlencoded" }
-          : {}),
-      },
-      body,
-    });
-    if ((response.status === 401 || response.status === 403) && retry) {
-      this.cookie = undefined;
-      return this.request(path, body, false);
-    }
-    if (!response.ok)
-      throw new ProviderError(
-        response.status === 403 ? "UNAUTHORIZED" : "UNKNOWN",
-        `qBittorrent request failed (${response.status})`
-      );
-    return response;
-  }
+
   async list(): Promise<ProviderBackgroundTask[]> {
     return this.listPage(0);
   }
   private async listPage(offset: number): Promise<ProviderBackgroundTask[]> {
-    const response = await this.request(
+    const response = await this.client.request(
       `torrents/info?sort=added_on&reverse=true&limit=100&offset=${offset}`
     );
     const data: unknown = await response.json();
@@ -153,10 +92,12 @@ export class QBittorrentBackgroundTaskProvider implements ProductBackgroundTaskP
   async stop(taskId: string): Promise<void> {
     if (!/^[a-f0-9]{40,64}$/i.test(taskId))
       throw new ProviderError("UNKNOWN", "Invalid torrent hash");
-    const version = (await (await this.request("app/version")).text()).trim();
+    const version = (
+      await (await this.client.request("app/version")).text()
+    ).trim();
     const action =
       Number.parseInt(version.replace(/^v/, ""), 10) >= 5 ? "stop" : "pause";
-    await this.request(
+    await this.client.request(
       `torrents/${action}`,
       new URLSearchParams({ hashes: taskId })
     );
@@ -181,10 +122,6 @@ export class QBittorrentBackgroundTaskProvider implements ProductBackgroundTaskP
 export function createQBittorrentBackgroundTaskProviderFromEnv(
   env = process.env
 ): QBittorrentBackgroundTaskProvider | undefined {
-  const baseUrl = env.THEBE_QBITTORRENT_URL?.trim();
-  const username = env.THEBE_QBITTORRENT_USERNAME?.trim();
-  const password = env.THEBE_QBITTORRENT_PASSWORD;
-  return baseUrl && username && password
-    ? new QBittorrentBackgroundTaskProvider({ baseUrl, username, password })
-    : undefined;
+  const options = qbittorrentOptionsFromEnv(env);
+  return options ? new QBittorrentBackgroundTaskProvider(options) : undefined;
 }

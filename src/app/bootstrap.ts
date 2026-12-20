@@ -11,7 +11,7 @@ import { createMusicResearchProvider } from "../plugins/media/music-research/cli
 import { createMusicSourcesFromEnv } from "../plugins/media/music-sources/index.ts";
 import { createWebSearchProvider } from "../plugins/integrations/web-search/client.ts";
 import { createServiceAPIProvidersFromEnv } from "../plugins/integrations/service-api/client.ts";
-import { createQBittorrentDownloadProviderFromEnv } from "../plugins/storage/pipeline/qbittorrent-downloads.ts";
+import { createQBittorrentDownloadProviderFromEnv } from "../plugins/storage/qbittorrent/downloads.ts";
 import { createAria2DownloadProviderFromEnv } from "../plugins/storage/pipeline/aria2-downloads.ts";
 import { createAgentDownloadHub } from "./services/downloads-service.ts";
 import { loadStorageConfig, StorageRegistry } from "./config/storage-config.ts";
