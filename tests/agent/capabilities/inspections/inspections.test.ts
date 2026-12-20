@@ -10,7 +10,7 @@ import type {
   ContainerInfoProvider,
   ContainerSummary,
 } from "../../../../src/agent/capabilities/containers.ts";
-import type { DownloadProvider } from "../../../../src/agent/capabilities/pipeline.ts";
+import type { DownloadProvider } from "../../../../src/agent/capabilities/pipeline/interface.ts";
 import { ProviderError } from "../../../../src/agent/capabilities/containers.ts";
 import { createThebeAgent } from "../../../../src/agent/index.ts";
 

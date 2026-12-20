@@ -1,5 +1,5 @@
 import type { MediaLibraryProvider } from "../../capabilities/media.ts";
-import type { DownloadProvider } from "../../capabilities/pipeline.ts";
+import type { DownloadProvider } from "../../capabilities/pipeline/interface.ts";
 import type {
   DiagnosisApi,
   DiagnosisPreview,

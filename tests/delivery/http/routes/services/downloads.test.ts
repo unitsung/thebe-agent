@@ -6,7 +6,7 @@ import type { ContainerInfoProvider } from "../../../../../src/agent/capabilitie
 import type {
   DownloadProvider,
   ReleaseSearchProvider,
-} from "../../../../../src/agent/capabilities/pipeline.ts";
+} from "../../../../../src/agent/capabilities/pipeline/interface.ts";
 import type { SqMusicProvider } from "../../../../../src/agent/capabilities/music-sources.ts";
 import { createThebeApp } from "../../../../../src/app/create.ts";
 import { createFakeRuntime } from "../../../../support/runtime/index.ts";

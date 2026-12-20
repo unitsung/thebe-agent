@@ -4,7 +4,7 @@ import type {
   DownloadProvider,
   FilesProvider,
   LibraryRefreshProvider,
-} from "../pipeline.ts";
+} from "./interface.ts";
 import type { MediaLibraryProvider } from "../media.ts";
 import { join } from "node:path/posix";
 import { httpError } from "../../types.ts";

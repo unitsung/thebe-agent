@@ -12,7 +12,7 @@ import {
 import {
   PIPELINE_WRITE_TOOL_NAMES,
   type FilesProviderSnapshot,
-} from "../../../../src/agent/capabilities/pipeline.ts";
+} from "../../../../src/agent/capabilities/pipeline/interface.ts";
 import { downloadItem } from "../../../support/download-item.ts";
 
 const hash = "a".repeat(40);

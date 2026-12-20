@@ -3,8 +3,8 @@ import {
   redactToolOutput,
 } from "../../security/redaction.ts";
 import { MODEL_RESULT_CHAR_LIMIT } from "../../tools/model-output-limit.ts";
-import type { DownloadInspectionWindow } from "../pipeline.ts";
-import type { InspectionFlag } from "../inspections.ts";
+import type { DownloadInspectionWindow } from "../pipeline/interface.ts";
+import type { InspectionFlag } from "./fields.ts";
 
 export function inspectionQuery<F extends string>(
   args: Record<string, unknown>,

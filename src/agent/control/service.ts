@@ -17,7 +17,7 @@ import {
   type ServiceAPIProvider,
 } from "../capabilities/service-api.ts";
 import { NAVIDROME_WRITE_TOOL_NAMES } from "../capabilities/navidrome.ts";
-import { PIPELINE_TOOL_NAMES } from "../capabilities/pipeline.ts";
+import { PIPELINE_TOOL_NAMES } from "../capabilities/pipeline/interface.ts";
 import { hashParameters } from "../security/audit-log.ts";
 import { DEFAULT_MCP_APPROVAL_TTL_MS } from "./mcp-approvals.ts";
 import type {
@@ -796,8 +796,8 @@ export function createControlApi(
       };
     },
     async editMemory(
-      target: import("../conversation/memory/memory.ts").MemoryTarget,
-      operations: import("../conversation/memory/memory.ts").MemoryOperation[]
+      target: import("../conversation/memory/entries.ts").MemoryTarget,
+      operations: import("../conversation/memory/entries.ts").MemoryOperation[]
     ) {
       ctx.checkNotQuiesced();
       const result = await ctx.applyMemory(target, operations, "owner");

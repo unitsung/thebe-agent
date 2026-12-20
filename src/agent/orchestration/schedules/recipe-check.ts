@@ -1,7 +1,7 @@
 import {
   DOWNLOAD_ENGINES,
   type DownloadProvider,
-} from "../../capabilities/pipeline.ts";
+} from "../../capabilities/pipeline/interface.ts";
 import type { Recipe, Evidence, Finding } from "./recipe-schema.ts";
 import type { CreateThebeAgentOptions } from "../../interface.ts";
 import { inspectContainers } from "../../capabilities/inspections/containers.ts";

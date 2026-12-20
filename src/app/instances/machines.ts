@@ -23,7 +23,7 @@ import { availablePipelineTools } from "../../agent/tools/pipeline-tools.ts";
 import {
   DOWNLOAD_ENGINES,
   type DownloadProvider,
-} from "../../agent/capabilities/pipeline.ts";
+} from "../../agent/capabilities/pipeline/interface.ts";
 import {
   loadIntegrationsConfig,
   type LoadedIntegrationsConfig,

@@ -9,7 +9,7 @@ import type {
   DownloadProvider,
   DownloadWriteGuard,
   DownloadState,
-} from "../../../agent/capabilities/pipeline.ts";
+} from "../../../agent/capabilities/pipeline/interface.ts";
 import { TORRENT_ENGINE, TORRENT_ID } from "../pipeline/download-engines.ts";
 import { describeTorrent } from "../pipeline/download-phase.ts";
 

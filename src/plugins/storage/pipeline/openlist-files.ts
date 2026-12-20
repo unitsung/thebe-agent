@@ -5,7 +5,7 @@ import { ProviderError } from "../../../agent/capabilities/containers.ts";
 import type {
   FileEntry,
   FilesProvider,
-} from "../../../agent/capabilities/pipeline.ts";
+} from "../../../agent/capabilities/pipeline/interface.ts";
 
 type Json = Record<string, unknown>;
 

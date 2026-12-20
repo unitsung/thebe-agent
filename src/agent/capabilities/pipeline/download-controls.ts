@@ -7,7 +7,7 @@ import {
   readDownloadOperation,
   type DownloadOperation,
 } from "./download-operations.ts";
-import type { DownloadProvider } from "../pipeline.ts";
+import type { DownloadProvider } from "./interface.ts";
 import type {
   CustomToolResult,
   PermissionHandler,

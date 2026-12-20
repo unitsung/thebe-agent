@@ -6,7 +6,7 @@ import {
   DOWNLOAD_PHASES,
   DOWNLOAD_BADGES,
   DOWNLOAD_ENGINES,
-} from "../pipeline.ts";
+} from "./interface.ts";
 const stepId = z.string().regex(/^[a-zA-Z][a-zA-Z0-9_-]{0,31}$/);
 const stepInput = z.strictObject({
   id: stepId,

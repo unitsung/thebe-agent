@@ -13,7 +13,7 @@ import type {
   DownloadProvider,
   DownloadEngine,
   ReleaseSearchProvider,
-} from "../../agent/capabilities/pipeline.ts";
+} from "../../agent/capabilities/pipeline/interface.ts";
 import {
   buildEffectiveIntegrationsEnv,
   loadIntegrationsConfig,

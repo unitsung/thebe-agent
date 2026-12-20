@@ -18,7 +18,7 @@ import type {
 import type {
   DownloadItem,
   DownloadProvider,
-} from "../../../../src/agent/capabilities/pipeline.ts";
+} from "../../../../src/agent/capabilities/pipeline/interface.ts";
 
 function docker(
   initial: Record<string, ContainerState>,

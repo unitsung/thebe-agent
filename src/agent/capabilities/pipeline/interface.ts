@@ -1,4 +1,4 @@
-import { inspectionFields } from "./inspections.ts";
+import { inspectionFields } from "../inspections/fields.ts";
 
 /**
  * Media acquisition pipeline: find a release, download it, move it into the

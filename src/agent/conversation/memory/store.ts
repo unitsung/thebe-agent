@@ -7,7 +7,7 @@ import {
   MEMORY_TARGETS,
   normalizeMemoryEntry,
   type MemorySnapshot,
-} from "./memory.ts";
+} from "./entries.ts";
 
 export type AgentMemoryStore = {
   load(): MemorySnapshot;

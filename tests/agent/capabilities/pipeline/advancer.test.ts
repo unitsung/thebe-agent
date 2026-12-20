@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { downloadItem } from "../../../support/download-item.ts";
 import { createJobBook } from "../../../../src/agent/capabilities/pipeline/job-runner.ts";
 import { createPipelineAdvancer } from "../../../../src/agent/capabilities/pipeline/advancer.ts";
-import type { DownloadItem } from "../../../../src/agent/capabilities/pipeline.ts";
+import type { DownloadItem } from "../../../../src/agent/capabilities/pipeline/interface.ts";
 
 const hash = "a".repeat(40);
 const torrentSpec = {

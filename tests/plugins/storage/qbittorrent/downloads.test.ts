@@ -4,7 +4,7 @@ import {
   availablePipelineTools,
   createPipelineTools,
 } from "../../../../src/agent/tools/pipeline-tools.ts";
-import { PIPELINE_WRITE_TOOL_NAMES } from "../../../../src/agent/capabilities/pipeline.ts";
+import { PIPELINE_WRITE_TOOL_NAMES } from "../../../../src/agent/capabilities/pipeline/interface.ts";
 
 const hash = "a".repeat(40);
 

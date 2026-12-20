@@ -4,7 +4,7 @@ import {
   SQMUSIC_DOWNLOAD_TOOL_NAME,
   SQMUSIC_TOOL_NAME,
 } from "../../agent/capabilities/music-sources.ts";
-import { RESOURCE_SEARCH_TOOL_NAME } from "../../agent/capabilities/pipeline.ts";
+import { RESOURCE_SEARCH_TOOL_NAME } from "../../agent/capabilities/pipeline/interface.ts";
 import {
   INTEGRATION_SERVICE_DESCRIPTORS,
   INTEGRATION_SERVICE_IDS,

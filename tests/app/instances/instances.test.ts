@@ -10,7 +10,7 @@ import { createFakeRuntime } from "../../support/runtime/index.ts";
 import { createThebeApp } from "../../../src/app/create.ts";
 import { createAgentDownloadHub } from "../../../src/app/services/downloads-service.ts";
 import { saveIntegrationsConfig } from "../../../src/app/config/integrations-config.ts";
-import type { DownloadProvider } from "../../../src/agent/capabilities/pipeline.ts";
+import type { DownloadProvider } from "../../../src/agent/capabilities/pipeline/interface.ts";
 
 type InventoryRow = {
   displayName: string;

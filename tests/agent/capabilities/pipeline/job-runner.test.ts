@@ -11,7 +11,7 @@ import {
 import type {
   CloudTransferState,
   DownloadItem,
-} from "../../../../src/agent/capabilities/pipeline.ts";
+} from "../../../../src/agent/capabilities/pipeline/interface.ts";
 
 const hash = "a".repeat(40);
 const spec: JobSpec = {
@@ -355,7 +355,9 @@ describe("cloud transfer job", () => {
   });
 
   it("resolvePipelineFiles tracks StorageRegistry default switches and errors explicitly when absent", async () => {
-    const { allPipelineToolNames, canRunPipelineJobs, resolvePipelineFiles } =
+    const { canRunPipelineJobs, resolvePipelineFiles } =
+      await import("../../../../src/agent/capabilities/pipeline/providers.ts");
+    const { allPipelineToolNames } =
       await import("../../../../src/agent/tools/pipeline-tools.ts");
     const makeBackend = (name: string) => ({
       service: name,

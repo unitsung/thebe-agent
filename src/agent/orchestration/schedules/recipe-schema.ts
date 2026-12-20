@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { INSPECTION_FLAGS } from "../../capabilities/inspections.ts";
-import { ARIA2_INSPECTION_WINDOW } from "../../capabilities/pipeline.ts";
+import { INSPECTION_FLAGS } from "../../capabilities/inspections/fields.ts";
+import { ARIA2_INSPECTION_WINDOW } from "../../capabilities/pipeline/interface.ts";
 import { containsCredential } from "../../security/redaction.ts";
 
 const recipe = z.strictObject({

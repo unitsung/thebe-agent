@@ -11,7 +11,7 @@ import {
   type Step,
   type Input,
 } from "./write-plan-store.ts";
-import type { DownloadProvider } from "../pipeline.ts";
+import type { DownloadProvider } from "./interface.ts";
 import type {
   CustomToolDefinition,
   PermissionRequest,

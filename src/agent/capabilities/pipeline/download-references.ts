@@ -5,7 +5,7 @@ import {
   type DownloadEngine,
   type DownloadItem,
   type DownloadProvider,
-} from "../pipeline.ts";
+} from "./interface.ts";
 
 const LIFETIME_MS = 5 * 60_000;
 const MAX_REFERENCES = 10_000;

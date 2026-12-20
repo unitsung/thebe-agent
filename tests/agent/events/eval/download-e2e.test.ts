@@ -8,7 +8,7 @@ import type {
   DownloadItem,
   DownloadPhase,
   DownloadProvider,
-} from "../../../../src/agent/capabilities/pipeline.ts";
+} from "../../../../src/agent/capabilities/pipeline/interface.ts";
 import { createThebeApp } from "../../../../src/app/create.ts";
 import { createFakeRuntime } from "../../../support/runtime/index.ts";
 

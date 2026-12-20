@@ -23,7 +23,7 @@ import { ProviderError } from "../../../agent/capabilities/containers.ts";
 import type {
   FileEntry,
   FilesProvider,
-} from "../../../agent/capabilities/pipeline.ts";
+} from "../../../agent/capabilities/pipeline/interface.ts";
 
 /** A FilesProvider over local directories, including NFS/SMB mounts made by the host. */
 export class LocalFilesProvider implements FilesProvider {

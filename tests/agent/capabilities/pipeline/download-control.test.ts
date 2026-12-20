@@ -6,7 +6,7 @@ import type { ContainerInfoProvider } from "../../../../src/agent/capabilities/c
 import type {
   DownloadItem,
   DownloadProvider,
-} from "../../../../src/agent/capabilities/pipeline.ts";
+} from "../../../../src/agent/capabilities/pipeline/interface.ts";
 import { createThebeAgent } from "../../../../src/agent/index.ts";
 import { createDownloadHub } from "../../../../src/plugins/storage/pipeline/download-hub.ts";
 import { downloadItem } from "../../../support/download-item.ts";

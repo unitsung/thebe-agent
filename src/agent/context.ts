@@ -51,31 +51,19 @@ import {
 } from "./security/network-policy.ts";
 import { createContainerTools } from "./tools/container-tools.ts";
 import { createNavidromeTools } from "./tools/navidrome-tools.ts";
-import { createMusicResearchTools } from "./tools/music-sources-tools.ts";
-import { createMusicSourcesTools } from "./tools/music-sources-tools.ts";
+import {
+  createMusicResearchTools,
+  createMusicSourcesTools,
+} from "./tools/music-sources-tools.ts";
 import { createWebSearchTools } from "./tools/web-search-tools.ts";
 import { createServiceAPITools } from "./tools/service-api-tools.ts";
 import {
   allPipelineToolNames,
-  canRunPipelineJobs,
   createPipelineTools,
-  resolvePipelineFiles,
 } from "./tools/pipeline-tools.ts";
-import {
-  createJobBook,
-  type PlacementContext,
-} from "./capabilities/pipeline/job-runner.ts";
-import { createFileJobStore } from "./capabilities/pipeline/job-store.ts";
-import { createWritePlans } from "./capabilities/pipeline/write-plans.ts";
-import { createDownloadReferences } from "./capabilities/pipeline/download-references.ts";
-import {
-  createDownloadControls,
-  type SessionDownloadControls,
-} from "./capabilities/pipeline/download-controls.ts";
-import {
-  createPipelineAdvancer,
-  DEFAULT_INTERVAL_MS as PIPELINE_ADVANCE_INTERVAL_MS,
-} from "./capabilities/pipeline/advancer.ts";
+import type { PlacementContext } from "./capabilities/pipeline/job-runner.ts";
+import type { SessionDownloadControls } from "./capabilities/pipeline/download-controls.ts";
+import { setupPipeline } from "./capabilities/pipeline/setup.ts";
 import {
   serviceCallContext,
   SERVICE_API_OPERATION_PREFIX,
@@ -112,25 +100,22 @@ import {
   createSessionRegistry,
   DEFAULT_SESSION_IDLE_TIMEOUT_MS,
 } from "./conversation/sessions/registry.ts";
-import { createSessionState } from "./conversation/sessions/state.ts";
-import type { OpenedSession } from "./conversation/sessions/state.ts";
+import {
+  createSessionState,
+  type OpenedSession,
+} from "./conversation/sessions/state.ts";
 import {
   createWorkspaceAccessPolicy,
   toProductPendingPermission,
   WORKSPACE_READ_TOOLS,
 } from "./security/permissions.ts";
 import {
-  applyMemoryOperations,
   emptyMemory,
-  memoryBytes,
-  MEMORY_LIMIT_BYTES,
-  MEMORY_TARGETS,
   withMemory,
   recallMethods,
-  type MemoryOperation,
-  type MemoryTarget,
-} from "./conversation/memory/memory.ts";
-import { createMemoryTools, type MemoryView } from "./tools/memory-tool.ts";
+} from "./conversation/memory/entries.ts";
+import { createMemoryService } from "./conversation/memory/service.ts";
+import { createMemoryTools } from "./tools/memory-tool.ts";
 import {
   checkAgentInstructions,
   clampStoredInstructions,
@@ -373,85 +358,22 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
     | ((thebeSessionId: string) => SessionOptionsDecoration | undefined)
     | undefined;
 
-  function memoryView(): MemoryView {
-    const snapshot = options.memoryStore?.load() ?? emptyMemory();
-    const view = {} as MemoryView;
-    for (const target of MEMORY_TARGETS) {
-      view[target] = {
-        entries: snapshot[target],
-        usedBytes: memoryBytes(snapshot[target]),
-        limitBytes: MEMORY_LIMIT_BYTES[target],
-      };
-    }
-    return view;
-  }
-
-  // One write at a time: the model's tool and the owner's edits both read, change and save.
-  let memoryQueue: Promise<unknown> = Promise.resolve();
-  function applyMemory(
-    target: MemoryTarget,
-    operations: MemoryOperation[],
-    source: "tool" | "owner"
-  ) {
-    const run = async () => {
-      const store = options.memoryStore;
-      if (!store) {
-        return {
-          ok: false as const,
-          error: "memory is not enabled on this Core",
-          entries: [] as string[],
-          view: memoryView(),
-        };
-      }
-      const startedAt = Date.now();
-      const snapshot = store.load();
-      const result = applyMemoryOperations(
-        snapshot[target],
-        target,
-        operations
-      );
-      if (result.ok && result.changed) {
-        await store.save({ ...snapshot, [target]: result.entries });
-      }
-      await audit?.append({
-        method: source === "tool" ? "memory.tool" : "memory.edit",
-        parameterHash: hashParameters({ target, operations }),
-        responseBytes: result.ok ? memoryBytes(result.entries) : 0,
-        budgetConsumed: 0,
-        redactionFired: false,
-        result: result.ok ? "ok" : "denied",
-        durationMs: Date.now() - startedAt,
-      });
-      return { ...result, view: memoryView() };
-    };
-    const next = memoryQueue.then(run, run);
-    memoryQueue = next.catch(() => undefined);
-    return next;
-  }
-  // One durable job set shared by the pipeline tools and the background
-  // advancer, so a job keeps moving after the app session that started it stops.
+  const { memoryView, applyMemory } = createMemoryService(
+    options.memoryStore,
+    audit
+  );
   const pipelineProviders = options.pipeline;
-  const downloadReferences = pipelineProviders?.downloads
-    ? createDownloadReferences(pipelineProviders.downloads, now)
-    : undefined;
-  const downloadControls =
-    pipelineProviders?.downloads && downloadReferences
-      ? createDownloadControls(
-          pipelineProviders.downloads,
-          downloadReferences,
-          now,
-          options.artifactStore
-        )
-      : undefined;
-  const writePlans = createWritePlans({
-    dir: options.agentStoreDir
-      ? join(options.agentStoreDir, "write-plans")
-      : undefined,
+  const {
+    downloadReferences,
+    downloadControls,
+    writePlans,
+    pipelineBook,
+    pipelineAdvancer,
+  } = setupPipeline(options, {
     audit,
-    provider: pipelineProviders?.downloads,
-    references: downloadReferences,
     now,
     checkNotQuiesced,
+    isQuiesced: () => options.runtime.isQuiesced(),
     preflight: async (id, request) => {
       await state.lookup(id);
       return permissions.permissionHandler(id).preflight(request);
@@ -459,44 +381,6 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
   });
   const turns = createPromptTurns();
   const { interactiveTurns, inspectionTurns, planOwners, legacyLists } = turns;
-  const pipelineBook =
-    pipelineProviders && canRunPipelineJobs(pipelineProviders)
-      ? createJobBook(
-          {
-            downloads: pipelineProviders.downloads,
-            transfer: pipelineProviders.transfer,
-            files: resolvePipelineFiles(pipelineProviders),
-            libraries: pipelineProviders.libraries,
-            media: pipelineProviders.media,
-          },
-          pipelineProviders.jobStore ??
-            (options.agentStoreDir
-              ? createFileJobStore(
-                  join(options.agentStoreDir, "pipeline-jobs.json")
-                )
-              : undefined)
-        )
-      : undefined;
-  const pipelineAdvancer = pipelineBook
-    ? createPipelineAdvancer({
-        book: pipelineBook,
-        intervalMs: PIPELINE_ADVANCE_INTERVAL_MS,
-        isQuiesced: () => options.runtime.isQuiesced(),
-        onError: (error) =>
-          void audit
-            ?.append({
-              method: "pipeline.advancer_error",
-              parameterHash: hashParameters({
-                message: error instanceof Error ? error.message : String(error),
-              }),
-              responseBytes: 0,
-              budgetConsumed: 0,
-              redactionFired: false,
-            })
-            .catch(() => {}),
-      })
-    : undefined;
-
   const eventLog = createEventLog();
   const listingCards = createListingCards(now);
   const clientToolBridge = createClientToolBridge({ now });
@@ -1040,12 +924,7 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
         })
       );
     if (options.memoryStore)
-      tools.push(
-        ...createMemoryTools({
-          apply: (target, operations, source) =>
-            applyMemory(target, operations, source),
-        })
-      );
+      tools.push(...createMemoryTools({ apply: applyMemory }));
     tools.push(
       ...createCoreEventTools((requestedId) => {
         if (scopeId && requestedId && requestedId !== scopeId)

@@ -5,7 +5,7 @@ import type {
   FilesProvider,
   FilesProviderRegistry,
   FilesProviderSnapshot,
-} from "../../agent/capabilities/pipeline.ts";
+} from "../../agent/capabilities/pipeline/interface.ts";
 import { writeFileAtomicSync } from "../../atomic-write.ts";
 import { LocalFilesProvider } from "../../plugins/storage/pipeline/local-files.ts";
 import { OpenListFilesProvider } from "../../plugins/storage/pipeline/openlist-files.ts";

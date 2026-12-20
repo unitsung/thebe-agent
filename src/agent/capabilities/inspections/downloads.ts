@@ -9,7 +9,7 @@ import {
   type DownloadEngine,
   type DownloadInspectionWindow,
   type DownloadProvider,
-} from "../pipeline.ts";
+} from "../pipeline/interface.ts";
 import type { SessionDownloadReferences } from "../pipeline/download-references.ts";
 import {
   evidenceText,

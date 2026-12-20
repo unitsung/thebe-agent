@@ -8,7 +8,7 @@ import type { TicketStore } from "../../../../src/agent/orchestration/tickets/st
 import { createThebeAgent } from "../../../../src/agent/index.ts";
 import { createFakeRuntime } from "../../../support/runtime/index.ts";
 import type { ContainerInfoProvider } from "../../../../src/agent/capabilities/containers.ts";
-import type { FilesProvider } from "../../../../src/agent/capabilities/pipeline.ts";
+import type { FilesProvider } from "../../../../src/agent/capabilities/pipeline/interface.ts";
 import type {
   Source,
   Trigger,

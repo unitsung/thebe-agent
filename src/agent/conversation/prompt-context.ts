@@ -3,7 +3,10 @@ import type {
   SessionDownloadReferences,
 } from "../capabilities/pipeline/download-references.ts";
 import { httpError } from "../types.ts";
-import { DOWNLOAD_PHASES, DOWNLOAD_BADGES } from "../capabilities/pipeline.ts";
+import {
+  DOWNLOAD_PHASES,
+  DOWNLOAD_BADGES,
+} from "../capabilities/pipeline/interface.ts";
 
 export const diagnosticServices = [
   "portainer",

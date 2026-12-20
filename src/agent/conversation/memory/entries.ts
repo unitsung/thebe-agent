@@ -1,7 +1,5 @@
 import { containsCredential } from "../../security/redaction.ts";
 
-// --- threats.ts ---
-
 /**
  * What a memory entry may not say. Memory is sent with every request of every later session, so a
  * poisoned entry persists; Hermes scans what it stores for the same reason (`tools/threat_patterns.py`,
@@ -104,8 +102,6 @@ export function memoryThreat(text: string): string | undefined {
   return undefined;
 }
 
-// --- memory.ts ---
-
 /**
  * Thebe Memory: short durable facts the model saves with the `memory` tool and the owner can read,
  * edit and delete. Shaped after Hermes' memory (two stores, add / patch / remove, a byte limit
@@ -125,6 +121,12 @@ export const MEMORY_LIMIT_BYTES: Record<MemoryTarget, number> = {
   user: 1_536,
   notes: 2_560,
 };
+
+/** What a client and the model are shown of one store. */
+export type MemoryView = Record<
+  MemoryTarget,
+  { entries: string[]; usedBytes: number; limitBytes: number }
+>;
 
 export type MemorySnapshot = Record<MemoryTarget, string[]>;
 
