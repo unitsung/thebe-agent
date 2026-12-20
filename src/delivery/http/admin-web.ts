@@ -18,7 +18,8 @@ type AssetExtension = keyof typeof CONTENT_TYPES;
 
 const CONTENT_SECURITY_POLICY =
   "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
-  "img-src 'self' data:; font-src 'self'; connect-src 'self'; " +
+  // Semi JsonViewer runs its bundled JSON parser in a Blob worker.
+  "worker-src blob:; img-src 'self' data:; font-src 'self'; connect-src 'self'; " +
   "base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 /** The main listener serves the browser shell; the Agent API still owns all data and authentication. */

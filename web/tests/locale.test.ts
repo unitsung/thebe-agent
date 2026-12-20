@@ -49,14 +49,14 @@ it("follows browser language until the operator chooses a language", () => {
     localStorage: { getItem: () => null },
     navigator: { language: "en-GB" },
   });
-  expect(translated(["Refresh"])).toBe("Refresh");
+  expect(translated(["Refresh data"])).toBe("Refresh data");
 });
 it("honors stored language over browser preferences", () => {
   vi.stubGlobal("window", {
     localStorage: { getItem: () => "zh-CN" },
     navigator: { language: "en-US" },
   });
-  expect(translated(["Refresh"])).toBe("刷新状态");
+  expect(translated(["Refresh data"])).toBe("刷新数据");
 });
 it("renders when the browser denies localStorage", () => {
   vi.stubGlobal("window", {

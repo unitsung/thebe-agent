@@ -1,6 +1,18 @@
 import { useEffect, useMemo, useState } from "react";
-import { Button, Card, Input, Modal, Table, Tag } from "@douyinfe/semi-ui-19";
+import {
+  Banner,
+  Button,
+  Card,
+  Empty,
+  Input,
+  Modal,
+  List,
+  Tag,
+  Typography,
+  Tooltip,
+} from "@douyinfe/semi-ui-19";
 import { IconSearch } from "@douyinfe/semi-icons";
+import { isPairedForPush } from "../shared/status.ts";
 import qrcode from "../../vendor/qrcode-generator/qrcode.mjs";
 import type {
   AdminAction,
@@ -55,6 +67,15 @@ export function Push({
   const secureOrigin = location.protocol === "https:";
   const canPair = pushIdentity?.invitationsAvailable === true;
   const canTest = pushIdentity?.testAvailable === true;
+  const pairingIssue = !pushIdentity
+    ? t("Push capabilities could not be loaded.")
+    : !canPair
+      ? t("Push pairing requires a configured HTTPS relay on the server.")
+      : !secureOrigin
+        ? t(
+            "Open this page over HTTPS to create a push QR, or register in the App under Settings → Notifications."
+          )
+        : null;
 
   async function pair() {
     await action(
@@ -79,74 +100,62 @@ export function Push({
     );
   }
 
-  const columns = [
-    {
-      title: t("Device"),
-      dataIndex: "alias",
-      render: (_value: unknown, device: Device) => (
-        <>
-          <span className="row-primary">{device.alias || device.platform}</span>
-          <span className="row-secondary">
-            {device.registrationId} ·{" "}
-            {device.categories.join(", ") || t("No categories")}
-          </span>
-        </>
-      ),
-    },
-    {
-      title: t("Relay status"),
-      dataIndex: "relayDeviceId",
-      render: (_value: unknown, device: Device) => {
-        const status = device.revocation
-          ? `${t("Revocation")}: ${t(device.revocation)}`
-          : device.relayDeviceId
-            ? t("Registered with Relay")
-            : t("Registration pending");
-        return (
-          <Tag
-            color={
-              device.revocation
-                ? "orange"
-                : device.relayDeviceId
-                  ? "green"
-                  : "grey"
-            }
-          >
-            {status}
-          </Tag>
-        );
-      },
-    },
-    {
-      title: t("Actions"),
-      dataIndex: "registrationId",
-      width: 220,
-      render: (_value: unknown, device: Device) => (
+  function renderDevice(device: Device) {
+    const status = device.revocation
+      ? `${t("Revocation")}: ${t(device.revocation)}`
+      : device.relayDeviceId
+        ? t("Registered with Relay")
+        : t("Registration pending");
+    return (
+      <List.Item key={device.registrationId} className="paired-device">
+        <Tooltip
+          content={
+            <>
+              {device.registrationId}
+              <br />
+              {device.categories.join(", ") || t("No categories")}
+            </>
+          }
+        >
+          <Typography.Text strong>
+            {device.alias ||
+              (device.platform === "ios" ? "iOS" : device.platform)}{" "}
+            · {device.registrationId.slice(-6)}
+          </Typography.Text>
+        </Tooltip>
+        <Tag
+          color={
+            device.revocation
+              ? "orange"
+              : device.relayDeviceId
+                ? "green"
+                : "grey"
+          }
+        >
+          {status}
+        </Tag>
         <div className="row-actions">
-          <Button
-            size="small"
-            theme="light"
-            type="primary"
-            disabled={
-              !canTest ||
-              !device.relayDeviceId ||
-              Boolean(device.revocation) ||
-              busy
-            }
-            onClick={() =>
-              void action(
-                () =>
-                  apiCall(
-                    `/v1/push/devices/${pathName(device.registrationId)}/test`,
-                    "POST",
-                    {}
-                  ),
-                t("Test push queued. Device receipt is unconfirmed.")
-              )
-            }
-          >
-            {t("Test push")}
-          </Button>
+          {canTest && (
+            <Button
+              size="small"
+              theme="light"
+              type="primary"
+              disabled={!isPairedForPush(device) || busy}
+              onClick={() =>
+                void action(
+                  () =>
+                    apiCall(
+                      `/v1/push/devices/${pathName(device.registrationId)}/test`,
+                      "POST",
+                      {}
+                    ),
+                  t("Test push queued. Device receipt is unconfirmed.")
+                )
+              }
+            >
+              {t("Test push")}
+            </Button>
+          )}
           <Button
             size="small"
             theme="borderless"
@@ -155,7 +164,10 @@ export function Push({
             onClick={() =>
               Modal.confirm({
                 title: t("Revoke this device pairing?"),
-                content: device.alias || device.platform,
+                content: [
+                  device.alias || device.platform,
+                  device.registrationId,
+                ].join(" · "),
                 okText: t("Revoke"),
                 cancelText: t("Cancel"),
                 okType: "danger",
@@ -174,46 +186,32 @@ export function Push({
             {t("Revoke")}
           </Button>
         </div>
-      ),
-    },
-  ];
+      </List.Item>
+    );
+  }
 
   return (
     <>
-      <Card className="admin-card pairing-card" title={t("Pair an App device")}>
-        <p className="card-description">
-          {t(
-            "Open this page over HTTPS and keep the App signed in to Thebe while scanning. The App confirms the server fingerprint."
-          )}
-        </p>
-        <div className="pairing-toolbar">
-          <Button
-            type="primary"
-            theme="solid"
-
-            disabled={busy || !canPair || !secureOrigin}
-            onClick={() => void pair()}
-          >
-            {t("Create five minute pairing QR")}
-          </Button>
-          {!pushIdentity ? (
-            <span className="help">
-              {t("Push capabilities could not be loaded.")}
-            </span>
-          ) : !canPair ? (
-            <span className="help">
-              {t("Pairing invitations are unavailable on this server.")}
-            </span>
-          ) : (
-            !secureOrigin && (
-              <span className="help">
-                {t(
-                  "Use the server’s HTTPS address to create a pairing invitation."
-                )}
-              </span>
-            )
-          )}
-        </div>
+      <Card title={t("Pair for push notifications")}>
+        {pairingIssue ? (
+          <Banner
+            type={pushIdentity ? "info" : "warning"}
+            fullMode={false}
+            closeIcon={null}
+            description={pairingIssue}
+          />
+        ) : (
+          <>
+            <p>
+              {t(
+                "Sign in to Thebe in the App, then scan the code to verify the server fingerprint."
+              )}
+            </p>
+            <Button theme="solid" disabled={busy} onClick={() => void pair()}>
+              {t("Create five minute pairing QR")}
+            </Button>
+          </>
+        )}
         {invitation && (
           <div className="qr">
             <img src={invitation.image} alt={t("App pairing QR code")} />
@@ -222,51 +220,42 @@ export function Push({
             </p>
           </div>
         )}
+        {devices === null ? (
+          <Banner
+            type="warning"
+            fullMode={false}
+            closeIcon={null}
+            description={t("Could not load push devices.")}
+          />
+        ) : devices.length === 0 ? (
+          <Empty description={t("No devices paired for push notifications.")} />
+        ) : (
+          visibleDevices && (
+            <>
+              <div className="toolbar push-devices">
+                <Typography.Text strong>
+                  {t("Relay status")} · {devices.filter(isPairedForPush).length}{" "}
+                  {t("active")}
+                </Typography.Text>
+                <Input
+                  prefix={<IconSearch aria-hidden="true" />}
+                  showClear
+                  value={search}
+                  placeholder={t("Search devices")}
+                  onChange={setSearch}
+                  aria-label={t("Search devices")}
+                />
+              </div>
+              <List
+                size="small"
+                dataSource={visibleDevices}
+                renderItem={renderDevice}
+                emptyContent={<Empty description={t("No matching items")} />}
+              />
+            </>
+          )
+        )}
       </Card>
-      {devices === null && <p className="empty">{t("Unavailable")}</p>}
-      {devices && visibleDevices && (
-        <>
-          <div className="toolbar">
-            <div>
-              <p>{t("Review paired devices and test push delivery.")}</p>
-              {pushIdentity && !canTest && (
-                <p className="help">
-                  {t("Test push is unavailable on this server.")}
-                </p>
-              )}
-              <span className="toolbar-count">
-                {t("Total")}: {visibleDevices.length} ·{" "}
-                {devices.filter((device) => !device.revocation).length}{" "}
-                {t("active")}
-              </span>
-            </div>
-            <Input
-              prefix={<IconSearch aria-hidden="true" />}
-              showClear
-              value={search}
-              placeholder={t("Search devices")}
-              onChange={setSearch}
-              aria-label={t("Search devices")}
-            />
-          </div>
-          <div className="table-wrap">
-            <Table
-              rowKey="registrationId"
-              columns={columns}
-              dataSource={visibleDevices}
-
-              pagination={{ pageSize: 10 }}
-              empty={
-                <p className="empty">
-                  {devices.length
-                    ? t("No matching items")
-                    : t("No paired devices.")}
-                </p>
-              }
-            />
-          </div>
-        </>
-      )}
     </>
   );
 }

@@ -1,5 +1,14 @@
 import { useEffect, useState } from "react";
-import { Banner, Button, Card, Radio, RadioGroup } from "@douyinfe/semi-ui-19";
+import {
+  Banner,
+  Button,
+  Card,
+  Radio,
+  RadioGroup,
+  Typography,
+  Table,
+  Empty,
+} from "@douyinfe/semi-ui-19";
 import type {
   TokenUsageReport,
   TokenTotals,
@@ -157,22 +166,20 @@ function Report({ report }: { report: TokenUsageReport }) {
     <>
       <div className="metric-grid">
         {metrics.map(([label, value]) => (
-          <Card key={label} className="metric-card">
-            <span className="metric-label">{t(label)}</span>
-            <strong className="metric-value">{value}</strong>
+          <Card key={label}>
+            <Typography.Text type="secondary">{t(label)}</Typography.Text>
+            <Typography.Title heading={4}>{value}</Typography.Title>
           </Card>
         ))}
       </div>
       {!totals.runs ? (
-        <Card className="admin-card">
-          <p className="usage-empty">
-            {t("No usage recorded in this period.")}
-          </p>
+        <Card>
+          <Empty description={t("No usage recorded in this period.")} />
         </Card>
       ) : (
         <>
-          <Card className="admin-card" title={t("Daily usage")}>
-            <div className="usage-day">
+          <Card title={t("Daily usage")}>
+            <div>
               <strong>{day.day}</strong> · {number(day.total)} tokens ·{" "}
               {money(day.cost)}
             </div>
@@ -183,15 +190,19 @@ function Report({ report }: { report: TokenUsageReport }) {
                 aria-label={t("Daily usage")}
               >
                 {history.map((row, index) => (
-                  <button
-                    type="button"
-                    key={row.day}
-                    aria-label={row.day + " · " + number(row.total) + " tokens"}
-                    aria-pressed={index === selected}
-                    onClick={() => setSelected(index)}
-                    onFocus={() => setSelected(index)}
-                    onMouseEnter={() => setSelected(index)}
-                  >
+                  <div className="usage-column" key={row.day}>
+                    <Button
+                      theme="borderless"
+                      className="usage-target"
+                      htmlType="button"
+                      aria-label={
+                        row.day + " · " + number(row.total) + " tokens"
+                      }
+                      aria-pressed={index === selected}
+                      onClick={() => setSelected(index)}
+                      onFocus={() => setSelected(index)}
+                      onMouseEnter={() => setSelected(index)}
+                    />
                     <span className="usage-stack">
                       {categories.map(([key]) => (
                         <span
@@ -206,7 +217,7 @@ function Report({ report }: { report: TokenUsageReport }) {
                         ? row.day.slice(5).replace("-", "/")
                         : ""}
                     </span>
-                  </button>
+                  </div>
                 ))}
               </div>
             )}
@@ -219,54 +230,58 @@ function Report({ report }: { report: TokenUsageReport }) {
               ))}
             </div>
           </Card>
-          <Card className="admin-card" title={t("Usage by model")}>
-            <div className="usage-scroll">
-              <table aria-label={t("Usage by model")}>
-                <thead>
-                  <tr>
-                    {[
-                      "Model",
-                      "Total tokens",
-                      ...categories.map(([, label]) => label),
-                      "Estimated cost",
-                    ].map((label) => (
-                      <th key={label} scope="col">
-                        {t(label)}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {models.map((row) => (
-                    <tr key={JSON.stringify([row.providerId, row.modelId])}>
-                      <th scope="row">
-                        {row.modelId}
-                        <small>{row.providerId}</small>
-                      </th>
-                      <td data-label={t("Total tokens")}>
-                        <strong>{number(row.total)}</strong>
-                      </td>
-                      {categories.map(([key, label]) => (
-                        <td key={key} data-label={t(label)}>
-                          {number(row[key])}
-                        </td>
-                      ))}
-                      <td data-label={t("Estimated cost")}>
-                        {money(row.cost)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+          <Card title={t("Usage by model")}>
+            <div className="table-wrap">
+              <Table
+                scroll={models.length ? { x: "max(100%, 890px)" } : undefined}
+                dataSource={models}
+                pagination={false}
+                rowKey={(row) =>
+                  JSON.stringify([row?.providerId, row?.modelId])
+                }
+                columns={[
+                  {
+                    title: t("Model"),
+                    dataIndex: "modelId",
+                    render: (model: string, row: (typeof models)[number]) => (
+                      <>
+                        {model}
+                        <br />
+                        <Typography.Text type="secondary">
+                          {row.providerId}
+                        </Typography.Text>
+                      </>
+                    ),
+                  },
+                  {
+                    title: t("Total tokens"),
+                    dataIndex: "total",
+                    render: number,
+                    align: "right",
+                  },
+                  ...categories.map(([key, label]) => ({
+                    title: t(label),
+                    dataIndex: key,
+                    render: number,
+                    align: "right" as const,
+                  })),
+                  {
+                    title: t("Estimated cost"),
+                    dataIndex: "cost",
+                    render: money,
+                    align: "right",
+                  },
+                ]}
+              />
             </div>
           </Card>
         </>
       )}
-      <p className="usage-note">
+      <Typography.Paragraph type="secondary">
         {t(
           "Only runs that report tokens are counted. Cost estimates exclude unpriced usage."
         )}
-      </p>
+      </Typography.Paragraph>
     </>
   );
 }

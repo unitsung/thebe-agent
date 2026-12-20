@@ -1,5 +1,13 @@
+import { newPasswordError, requiredField } from "../shared/validation.ts";
 import { useEffect, useState } from "react";
-import { Button, Card, Input, Modal } from "@douyinfe/semi-ui-19";
+import {
+  Button,
+  Card,
+  Form,
+  Modal,
+  Tooltip,
+  Typography,
+} from "@douyinfe/semi-ui-19";
 import qrcode from "../../vendor/qrcode-generator/qrcode.mjs";
 import { useAdminLocale } from "../shared/locale.tsx";
 import { apiOrigin, errorMessage } from "../shared/api.ts";
@@ -8,13 +16,19 @@ import type { AdminApi } from "../shared/types.ts";
 type Device = { name: string; createdAt: string };
 type Access = { accountSet: boolean; owner: boolean; devices: Device[] };
 
-export function AgentAccess({ apiCall }: { apiCall: AdminApi }) {
+export function AgentAccess({
+  apiCall,
+  manageAccount,
+  updatedAt,
+}: {
+  apiCall: AdminApi;
+  manageAccount: boolean;
+  updatedAt: Date | null;
+}) {
   const { language, t } = useAdminLocale();
   const zh = language === "zh-CN";
   const [state, setState] = useState<Access>();
   const [form, setForm] = useState(false);
-  const [user, setUser] = useState("");
-  const [pass, setPass] = useState("");
   const [image, setImage] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
@@ -44,7 +58,7 @@ export function AgentAccess({ apiCall }: { apiCall: AdminApi }) {
       active = false;
       window.clearInterval(timer);
     };
-  }, [apiCall, image, zh]);
+  }, [apiCall, image, zh, updatedAt]);
 
   useEffect(() => {
     if (!image) return;
@@ -84,14 +98,11 @@ export function AgentAccess({ apiCall }: { apiCall: AdminApi }) {
       await apiCall("/v1/access/cancel", "POST", {});
       setImage("");
     });
-  const save = () =>
+  type Account = { username: string; password: string };
+  const save = (values: Account) =>
     run(async () => {
-      await apiCall("/v1/access/account", "POST", {
-        username: user,
-        password: pass,
-      });
+      await apiCall("/v1/access/account", "POST", values);
       setForm(false);
-      setPass("");
       setImage("");
       setMessage(
         zh
@@ -101,9 +112,15 @@ export function AgentAccess({ apiCall }: { apiCall: AdminApi }) {
     });
   if (!state) return message ? <p role="status">{message}</p> : null;
   return (
-    <Card className="agent-access">
+    <Card
+      title={zh ? "手机连接 Thebe Agent" : "Connect your phone to Thebe Agent"}
+    >
       <div className="agent-access-row">
-        <strong>{zh ? "连接手机" : "Connect phone"}</strong>
+        <strong>
+          {zh
+            ? `已授权手机 · ${state.devices.length}`
+            : `Authorized phones · ${state.devices.length}`}
+        </strong>
         <Button
           theme="solid"
           disabled={busy || local}
@@ -117,12 +134,11 @@ export function AgentAccess({ apiCall }: { apiCall: AdminApi }) {
               ? "显示配对二维码"
               : "Show pairing QR"}
         </Button>
-        {state.owner && (
+        {manageAccount && state.owner && (
           <Button
             disabled={busy}
             onClick={() => {
               setForm(!form);
-              setPass("");
               setMessage("");
             }}
           >
@@ -148,40 +164,33 @@ export function AgentAccess({ apiCall }: { apiCall: AdminApi }) {
             : "On your phone open Settings → Assistant → Thebe Agent → Connection settings → Scan to pair."}
       </p>
       {form && (
-        <form
+        <Form<Account>
           className="form-grid"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void save();
-          }}
+          disabled={busy}
+          trigger="blur"
+          onSubmit={save}
         >
-          <label>
-            {zh ? "账号" : "Username"}
-            <Input
-              autoComplete="username"
-              value={user}
-              onChange={setUser}
-              maxLength={64}
-              required
-            />
-          </label>
-          <label>
-            {zh ? "密码（至少 8 个字符）" : "Password (8 characters minimum)"}
-            <Input
-              mode="password"
-              autoComplete="new-password"
-              value={pass}
-              onChange={setPass}
-              maxLength={512}
-              required
-            />
-          </label>
+          <Form.Input
+            field="username"
+            label={t("Username")}
+            autoComplete="username"
+            maxLength={64}
+            rules={requiredField(t)}
+          />
+          <Form.Input
+            field="password"
+            label={t("Password")}
+            autoComplete="new-password"
+            mode="password"
+            maxLength={512}
+            validate={(v) => t(newPasswordError(v))}
+          />
           <div className="form-actions">
             <Button
               htmlType="submit"
               type="primary"
               theme="solid"
-              disabled={busy || !user.trim() || Array.from(pass).length < 8}
+              disabled={busy}
             >
               {zh ? "保存账号" : "Save account"}
             </Button>
@@ -193,7 +202,7 @@ export function AgentAccess({ apiCall }: { apiCall: AdminApi }) {
               </span>
             )}
           </div>
-        </form>
+        </Form>
       )}
       {image && (
         <div className="agent-code">
@@ -216,10 +225,19 @@ export function AgentAccess({ apiCall }: { apiCall: AdminApi }) {
       )}
       {state.devices.map((device) => (
         <div className="agent-access-row" key={device.name}>
-          <span>
-            {device.name} ·{" "}
-            {new Date(device.createdAt).toLocaleString(language)}
-          </span>
+          <div>
+            <Tooltip content={device.name}>
+              <Typography.Text strong>
+                {/^phone-[0-9a-f]{12,}$/i.test(device.name)
+                  ? (zh ? "手机" : "Phone") + " · " + device.name.slice(-6)
+                  : device.name}
+              </Typography.Text>
+            </Tooltip>
+            <br />
+            <Typography.Text size="small" type="secondary">
+              {new Date(device.createdAt).toLocaleString(language)}
+            </Typography.Text>
+          </div>
           <Button
             type="danger"
             theme="borderless"

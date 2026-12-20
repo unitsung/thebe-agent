@@ -72,6 +72,12 @@ describe("Agent Web on the main listener", () => {
     const page = await browser.handle(new Request(web + "/web/"));
     expect(await page.text()).toContain('name="thebe-api-port" content="8787"');
     expect(page.headers.get("content-security-policy")).toContain(
+      "worker-src blob:;"
+    );
+    expect(page.headers.get("content-security-policy")).toContain(
+      "script-src 'self';"
+    );
+    expect(page.headers.get("content-security-policy")).toContain(
       "connect-src " + endpoint
     );
     expect((await browser.handle(new Request(web + "/v1/health"))).status).toBe(

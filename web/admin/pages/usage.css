@@ -1,52 +1,28 @@
-.usage {
-  font-variant-numeric: tabular-nums;
-  color: var(--admin-ink);
-}
-.usage .semi-radioGroup {
-  margin-bottom: 18px;
-}
-.usage .metric-value {
-  font-size: clamp(20px, 2vw, 28px);
-  overflow-wrap: anywhere;
-}
-.usage-day,
-.usage-empty,
-.usage-note,
-.usage-breakdown,
-.usage th,
-.usage-date {
-  color: var(--admin-muted);
-  font-size: 13px;
-}
-.usage-empty {
-  text-align: center;
-  padding: 40px 0;
-}
-.usage-day strong,
-.usage-breakdown strong,
-.usage tbody th {
-  color: var(--admin-ink);
-}
 .usage-chart {
   display: flex;
   margin: 20px 0 15px;
   background: repeating-linear-gradient(
       to top,
-      var(--admin-border) 0 1px,
+      var(--semi-color-border) 0 1px,
       transparent 1px 40px
     )
     0 0/100% 161px no-repeat;
 }
-.usage-chart button {
+.usage-column {
   flex: 1;
+  position: relative;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  min-width: 0;
-  padding: 0;
-  border: none;
-  background: none;
-  cursor: pointer;
   align-items: center;
+}
+.usage-column .usage-target {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  padding: 0;
 }
 .usage-stack {
   display: flex;
@@ -59,28 +35,23 @@
 .usage-stack span {
   display: block;
 }
-.usage-chart button[aria-pressed="true"] .usage-stack {
+.usage-target[aria-pressed="true"] ~ .usage-stack {
   opacity: 1;
 }
-.usage-chart button[aria-pressed="true"] .usage-date {
-  color: var(--admin-accent);
-  font-weight: 650;
-}
 .usage-date {
-  font-size: 12px;
   margin-top: 9px;
 }
 .usage-input {
-  background: #0071e3;
+  background: var(--semi-color-primary);
 }
 .usage-output {
-  background: #7456dc;
+  background: var(--semi-color-tertiary);
 }
 .usage-cacheRead {
-  background: #12a897;
+  background: var(--semi-color-success);
 }
 .usage-cacheWrite {
-  background: #ea9a32;
+  background: var(--semi-color-warning);
 }
 .usage-breakdown {
   display: flex;
@@ -92,99 +63,12 @@
   display: inline-block;
   width: 9px;
   height: 9px;
-  border-radius: 3px;
   margin-right: 6px;
 }
 .usage-breakdown strong {
   margin-left: 4px;
 }
-.usage-scroll {
-  overflow: auto;
-}
-.usage table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 14px;
-}
-.usage th,
-.usage td {
-  padding: 11px 10px;
-  text-align: right;
-  white-space: nowrap;
-}
-.usage th {
-  font-weight: 550;
-}
-.usage tr > *:first-child {
-  text-align: left;
-  padding-left: 0;
-}
-.usage tr > *:last-child {
-  padding-right: 0;
-}
-.usage tbody tr {
-  border-top: 1px solid var(--admin-border);
-}
-.usage small {
-  display: block;
-  color: var(--admin-muted);
-  margin-top: 4px;
-}
 @media (max-width: 620px) {
-  .usage table,
-  .usage tbody {
-    display: block;
-  }
-  .usage thead {
-    position: absolute;
-    clip-path: inset(50%);
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-  }
-  .usage tbody tr {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 13px 10px;
-    padding: 16px 0;
-  }
-  .usage tbody tr:first-child {
-    padding-top: 0;
-    border-top: none;
-  }
-  .usage tbody tr:last-child {
-    padding-bottom: 0;
-  }
-  .usage tbody th {
-    grid-column: 1/-1;
-    font-size: 15px;
-  }
-  .usage tbody td,
-  .usage tbody th {
-    text-align: left;
-    white-space: normal;
-    overflow-wrap: anywhere;
-    padding: 0;
-  }
-  .usage tbody td:last-child {
-    grid-area: 2/2;
-  }
-  .usage tbody td::before {
-    content: attr(data-label);
-    display: block;
-    font-size: 12px;
-    color: var(--admin-muted);
-    margin-bottom: 3px;
-  }
-  .usage .semi-radioGroup {
-    display: flex;
-    width: 100%;
-  }
-  .usage .semi-radio {
-    flex: 1;
-    min-height: 40px;
-    justify-content: center;
-  }
   .usage-chart {
     margin-inline: 4px;
   }
@@ -199,8 +83,5 @@
   .usage-breakdown strong {
     display: block;
     margin: 4px 0 0 15px;
-  }
-  .usage .admin-card .semi-card-body {
-    padding: 15px;
   }
 }

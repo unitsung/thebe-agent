@@ -2,7 +2,9 @@
 
 ### Web sign-in and phone access
 
-Open `/web/` on a trusted connection and check the server address under the heading.
+Open `/web/` on a trusted connection and check the server in the browser address bar.
+Switch between **Account** and **Access key** with the two buttons above the form.
+Changing methods clears the previous credentials. Field errors appear on blur and on submission.
 On a fresh installation, use **Account** with username `admin`. Read the initial
 password on the server from `$THEBE_CONFIG_DIR/web-initial-password` (by default
 `~/.thebe/web-initial-password`, or `deploy/data/config/web-initial-password` on
@@ -15,10 +17,17 @@ deletes the initial password file. Restarting Core preserves existing accounts.
 If the file is missing or you forgot your password, choose **Access key** and use
 the shared owner key. In **Overview**, select **Set up Web account** or
 **Reset Web account**. Rotating the owner key invalidates the account until reset.
-The Web session lasts up to eight hours in page memory. Signing out, restarting
-Core or resetting the account ends the corresponding session.
+The account session lasts up to eight hours. Refreshing the tab restores the
+current section after Core verifies the session. The tab keeps its short-lived
+session token and section in sessionStorage, scoped to the API origin.
+Passwords and manually entered owner keys stay in memory. With tab storage
+disabled, refreshing requires signing in again. The server keeps only the
+session token digest and expiry with the account verifier. Restarting Core
+preserves the remaining lifetime. Signing out, resetting the account or
+rotating the owner key invalidates the corresponding session.
 
-Open the page at an address the phone can reach, then select **Show pairing QR**.
+Open the page at an address the phone can reach. In **Overview** or **App push**,
+select **Show pairing QR** to connect the phone to Thebe Agent.
 On iOS go to **Settings → Assistant → Thebe Agent → Connection settings →
 Scan to pair**. Check the address and confirm. Each code works once, expires
 after two minutes and replaces the previous code. The phone gets its own
@@ -30,12 +39,34 @@ Use HTTPS on shared networks. Plain HTTP exposes passwords, session credentials,
 pairing codes and device keys to observers. Restrict HTTP to a trusted private LAN.
 
 The public Web client at `/web/` is the Lite Admin for operating a Core server.
-It uses the authenticated `/v1` API and keeps the access token in the current
-page session. The page exposes these sections:
+It uses the authenticated `/v1` API. The refresh button fetches current data.
+On Operations, confirm before replacing unsaved settings.
 
 - **Overview** shows Core version, runtime and system status, redacted security
   diagnostics, source and push warnings, maintenance controls and graceful restart.
   Confirm maintenance to pause writes before a backup, then end maintenance to resume.
+- **Chat** opens the main conversation shared with the App. It loads the latest
+  50 user and assistant text messages. Select a suggested question to edit it,
+  or type `/` to choose an enabled skill. Enter sends and Shift+Enter adds a line.
+  The main conversation shows live text and tool activity when the session log
+  is available. Scroll up to pause automatic scrolling and use the down arrow
+  to return to the latest message. Stop interrupts the shared turn. Copy a full
+  reply or a single code block using its copy button. **Chat history** searches that conversation
+  and loads earlier messages. Changing the model in **Main conversation** updates
+  the shared selection. **Model preview** uses an independent selection and a
+  fresh in-memory session without tools, installed packages or Agent memory.
+  Its replies stay out of the shared conversation. Both modes accept one UTF-8
+  log or configuration file up to 12 KiB. Remove secrets before sending content
+  to the provider. In the main conversation this content becomes part of history.
+- **Providers & models** accepts an API key for a built-in provider or a custom
+  endpoint, API format and model IDs (one per line). Leave the key blank to keep
+  an existing custom key. Changing the host, port or protocol requires a new key.
+  **Test model** sends a short billable request outside chat. **Set as main model**
+  selects the model for the shared Agent conversation without starting a turn.
+  The App's direct connection keeps its own settings.
+- **ACP** shows sessions created by ACP clients using this Agent's storage.
+  Enter the local workspace path to copy a stdio client configuration.
+  The client launches an installed `thebe-acp` locally.
 - **Usage** shows recorded tokens, metered runs, cache hit rate and estimated USD
   cost for today or the last 7 or 30 UTC days. Select a day in the chart to inspect
   uncached input, output, cache reads and writes. The model table covers the whole
@@ -49,16 +80,22 @@ page session. The page exposes these sections:
 - **Schedules** creates and edits scheduled jobs, pauses or resumes them, runs
   them immediately, and removes them.
 - **Skills** imports, edits, enables, disables, and removes editable skills.
-  Built-in skills can be disabled. Their files stay read-only.
+  Built-in skills can be disabled. Their files stay read-only. Search skills.sh
+  and confirm the source before import. Review imported instructions before enabling.
+- **Pi plugins** lists built-ins, installed packages and recommendations. Toggle
+  built-ins or search npm. Confirm the source before installation because plugins
+  can run code on the Agent host.
 - **MCP** adds and manages remote MCP servers, checks connections, and lists
   tool names and permission metadata. The page does not run tools.
-- **App push** creates a five-minute pairing QR code when Core and its pairing
-  relay use HTTPS, tests paired devices when Core offers test delivery, and
-  requests device revocation.
+- **App push** lists authorized phones separately from push registrations. The
+  notification QR code lasts five minutes and requires HTTPS on the admin UI,
+  API and pairing relay. With separate ports the code identifies the API.
+  Pending registrations do not count as paired push devices. You can revoke
+  phone access or push delivery independently and test delivery when available.
 - **Connectors** issues OAuth pairing codes and reviews or revokes connector
   grants.
 
-The Lite Admin does not provide chat, session history, media, downloads, or
+The Lite Admin does not provide media, downloads, or
 general service-operation screens. Use the TUI, HTTP API, MCP, or a separate
 client for those workflows. The TUI command registry is documented in
 [`../src/delivery/tui/commands/registry.ts`](../src/delivery/tui/commands/registry.ts).

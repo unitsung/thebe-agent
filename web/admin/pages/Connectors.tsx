@@ -1,5 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
-import { Button, Card, Input, Modal, Table, Tag } from "@douyinfe/semi-ui-19";
+import {
+  Button,
+  Card,
+  Empty,
+  Input,
+  Modal,
+  Table,
+  Tag,
+} from "@douyinfe/semi-ui-19";
 import { IconSearch } from "@douyinfe/semi-icons";
 import type {
   AdminAction,
@@ -152,11 +160,8 @@ export function Connectors({
 
   return (
     <>
-      <Card
-        className="admin-card connector-pairing-card"
-        title={t("External connector pairing")}
-      >
-        <p className="card-description">
+      <Card title={t("External connector pairing")}>
+        <p>
           {t("Issue a one time code for the configured HTTPS OAuth issuer.")}
         </p>
         {enabled ? (
@@ -200,16 +205,13 @@ export function Connectors({
         )}
       </Card>
       {enabled && connections === null && (
-        <p className="empty">{t("Unavailable")}</p>
+        <Empty description={t("Unavailable")} />
       )}
       {connections && visibleConnections && (
         <>
           <div className="toolbar">
             <div>
-              <p>
-                {t("Review active OAuth grants and their permission scopes.")}
-              </p>
-              <span className="toolbar-count">
+              <span>
                 {t("Total")}: {visibleConnections.length}
               </span>
             </div>
@@ -224,17 +226,27 @@ export function Connectors({
           </div>
           <div className="table-wrap">
             <Table
+              showHeader={visibleConnections.length > 0}
+              scroll={
+                visibleConnections.length
+                  ? { x: "max(100%, 680px)" }
+                  : undefined
+              }
               rowKey="id"
               columns={columns}
               dataSource={visibleConnections}
 
-              pagination={{ pageSize: 10 }}
+              pagination={
+                visibleConnections.length > 10 ? { pageSize: 10 } : false
+              }
               empty={
-                <p className="empty">
-                  {connections.length
-                    ? t("No matching items")
-                    : t("No active connector grants.")}
-                </p>
+                <Empty
+                  description={
+                    connections.length
+                      ? t("No matching items")
+                      : t("No active connector grants.")
+                  }
+                />
               }
             />
           </div>

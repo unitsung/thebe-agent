@@ -1,7 +1,19 @@
 import { errorMessage } from "../shared/api.ts";
+import { ExtensionDirectory } from "./ExtensionDirectory.tsx";
 import { useMemo, useRef, useState } from "react";
-import { Banner, Button, Input, Modal, Table, Tag } from "@douyinfe/semi-ui-19";
-import { IconSearch } from "@douyinfe/semi-icons";
+import {
+  Banner,
+  SideSheet,
+  Button,
+  Empty,
+  Space,
+  Input,
+  Modal,
+  Table,
+  Tag,
+  Form,
+} from "@douyinfe/semi-ui-19";
+import { IconPlus, IconSearch } from "@douyinfe/semi-icons";
 import type { AdminAction, AdminApi, Skill } from "../shared/types.ts";
 import { pathName } from "../shared/types.ts";
 import { useAdminLocale } from "../shared/locale.tsx";
@@ -26,6 +38,7 @@ export function Skills({
   const [formError, setFormError] = useState("");
   const [content, setContent] = useState("");
   const [search, setSearch] = useState("");
+  const [directory, showDirectory] = useState(false);
   const [loadError, setLoadError] = useState("");
   const visibleSkills = useMemo(() => {
     const normalized = search.trim().toLocaleLowerCase();
@@ -62,8 +75,7 @@ export function Skills({
     }
   }
 
-  async function save(event: React.FormEvent) {
-    event.preventDefault();
+  async function save({ content }: { content: string }) {
     if (!editing || busy) return;
     setFormError("");
     const saved = await action(
@@ -180,7 +192,7 @@ export function Skills({
               "Built in skills are read only. Only editable skills can be changed or removed."
             )}
           </p>
-          <span className="toolbar-count">
+          <span>
             {t("Total")}: {visibleSkills.length}
           </span>
         </div>
@@ -193,6 +205,7 @@ export function Skills({
             onChange={setSearch}
             aria-label={t("Search skills")}
           />
+          <Button onClick={() => showDirectory(true)}>skills.sh</Button>
           <Button
             disabled={busy}
             type="primary"
@@ -207,14 +220,29 @@ export function Skills({
                 "---\nname: new-skill\ndescription: Describe this skill\n---\n\nInstructions go here.\n"
               );
             }}
+            icon={<IconPlus />}
           >
-            + {t("Import skill")}
+            {t("Import skill")}
           </Button>
         </div>
       </div>
+      {directory && (
+        <SideSheet
+          title="skills.sh"
+          width="min(520px,100vw)"
+          visible
+          onCancel={() => showDirectory(false)}
+        >
+          <ExtensionDirectory
+            panel="Skills"
+            apiCall={apiCall}
+            disabled={busy}
+            action={action}
+          />
+        </SideSheet>
+      )}
       {loadError && (
         <Banner
-          className="page-banner"
           fullMode={false}
           type="danger"
           title={t("Unable to open skill")}
@@ -224,19 +252,24 @@ export function Skills({
       )}
       <div className="table-wrap">
         <Table
+          showHeader={visibleSkills.length > 0}
+          scroll={visibleSkills.length ? { x: "max(100%, 680px)" } : undefined}
           rowKey="name"
           columns={columns}
           dataSource={visibleSkills}
           loading={busy}
-          pagination={{ pageSize: 10 }}
+          pagination={visibleSkills.length > 10 ? { pageSize: 10 } : false}
           empty={
-            <p className="empty">
-              {skills.length ? t("No matching items") : t("No skills found.")}
-            </p>
+            <Empty
+              description={
+                skills.length ? t("No matching items") : t("No skills found.")
+              }
+            />
           }
         />
       </div>
       <Modal
+        centered
         visible={Boolean(editing)}
         title={
           editing?.mode === "import"
@@ -246,41 +279,52 @@ export function Skills({
         onCancel={() => {
           if (!busy) setEditing(null);
         }}
-        footer={null}
-        width={760}
-      >
-        <form className="skill-form" onSubmit={(event) => void save(event)}>
-          <p className="card-description">
-            {t("Edit skill instructions and metadata.")}
-          </p>
-          <textarea
-            className="code"
-            aria-label={t("Skill content")}
-            value={content}
-            onChange={(event) => setContent(event.target.value)}
-            rows={16}
-            required
-          />
-          {formError && <Banner type="danger" description={formError} />}
-          <div className="dialog-actions">
+        footer={
+          <Space>
             <Button
               disabled={busy}
-              theme="borderless"
+              type="tertiary"
               onClick={() => setEditing(null)}
             >
               {t("Cancel")}
             </Button>
             <Button
               disabled={busy}
-              type="primary"
-              theme="solid"
-              htmlType="submit"
               loading={busy}
+              form="skill-editor"
+              htmlType="submit"
+              theme="solid"
             >
               {t("Save skill")}
             </Button>
-          </div>
-        </form>
+          </Space>
+        }
+        width="min(760px, 96vw)"
+      >
+        {editing && (
+          <Form<{ content: string }>
+            id="skill-editor"
+            className="skill-form"
+            disabled={busy}
+            trigger="blur"
+            onSubmit={save}
+          >
+            <Form.TextArea
+              field="content"
+              label={t("Skill content")}
+              initValue={content}
+              rows={16}
+              validate={(v: string) =>
+                !v?.trim()
+                  ? t("Required field")
+                  : new TextEncoder().encode(v).length > 1048576
+                    ? t("Skill content exceeds 1 MiB.")
+                    : ""
+              }
+            />
+            {formError && <Banner type="danger" description={formError} />}
+          </Form>
+        )}
       </Modal>
     </>
   );
