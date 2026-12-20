@@ -2,10 +2,11 @@
 
 ### Web sign-in and phone access
 
-On a trusted connection, open `/web/` and choose **Use access key**. Sign in once
+Open `/web/` on a trusted connection, check the server address under the heading,
+and select **Access key** above the sign-in fields. Sign in once
 with the shared owner key. On Overview select **Set up Web account**, choose a
 username and a password of at least 15 characters, and save. Use the password
-manager in your browser for subsequent sign-ins. The password verifier is stored
+manager in your browser under **Account** for subsequent sign-ins. The password verifier is stored
 in the Core configuration directory. The Web credential stays in page memory
 for up to eight hours. Signing out, restarting Core or resetting the account ends
 the corresponding session. To recover access use the shared owner key and

@@ -69,22 +69,10 @@ export function Overview({
   };
 
   const metrics = [
-    {
-      label: t("Scheduled tasks"),
-      value: counts.schedules,
-      note: t("Enabled"),
-    },
-    { label: t("Enabled skills"), value: counts.skills, note: t("Enabled") },
-    {
-      label: t("Enabled MCP servers"),
-      value: counts.servers,
-      note: t("Enabled"),
-    },
-    {
-      label: t("Paired App devices"),
-      value: counts.devices,
-      note: t("Active"),
-    },
+    { label: t("Enabled schedules"), value: counts.schedules },
+    { label: t("Enabled skills"), value: counts.skills },
+    { label: t("Enabled MCP servers"), value: counts.servers },
+    { label: t("Paired App devices"), value: counts.devices },
   ];
   const shortcuts = [
     { title: t("View schedules"), section: "Schedules" as const, icon: "01" },
@@ -100,24 +88,14 @@ export function Overview({
   return (
     <>
       <div className="metric-grid">
-        {metrics.map((metric, index) => (
-          <Card
-            key={metric.label}
-            className={`metric-card metric-accent-${index}`}
-          >
-            <span className="metric-label">{metric.label}</span>
-            <strong className="metric-value">{metric.value ?? "—"}</strong>
-            <span className="metric-note">
-              <span
-                aria-hidden="true"
-                className={
-                  metric.value === undefined
-                    ? "metric-dot unavailable"
-                    : "metric-dot"
-                }
-              />
-              {metric.value === undefined ? t("Unavailable") : metric.note}
-            </span>
+        {metrics.map(({ label, value }) => (
+          <Card key={label} className="metric-card">
+            <span className="metric-label">{label}</span>
+            {value === undefined ? (
+              <span className="metric-unavailable">{t("Unavailable")}</span>
+            ) : (
+              <strong className="metric-value">{value}</strong>
+            )}
           </Card>
         ))}
       </div>

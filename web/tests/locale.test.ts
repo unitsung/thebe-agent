@@ -18,6 +18,11 @@ function translated(keys: string[]) {
     createElement(AdminLocaleProvider, { children: createElement(Labels) })
   );
 }
+it("explains both sign-in methods and recovery after an invalid password", () => {
+  expect(
+    translated(["Account", "Access key", "Invalid username or password"])
+  ).toBe("账号登录|访问密钥|账号或密码错误。首次使用请用访问密钥登录。");
+});
 it("translates permissions, scope, revocation and search labels", () => {
   expect(
     translated([

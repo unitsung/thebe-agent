@@ -7,8 +7,18 @@ import enUS from "@douyinfe/semi-ui-19/lib/es/locale/source/en_US";
 export type AdminLanguage = "zh-CN" | "en-US";
 
 const chinese: Record<string, string> = {
+  Docs: "文档",
+  "Sign-in method": "登录方式",
+  Account: "账号登录",
+  Username: "账号",
+  Password: "密码",
+  "Access key": "访问密钥",
+  "First visit? Choose Access key, then create an account in Overview.":
+    "首次用访问密钥登录，再到「概览」设置账号。",
+  "Use the full-access Core key. It stays in this page session.":
+    "请使用拥有完整权限的 Core 访问密钥。密钥仅在当前页面会话中保留。",
   "HTTP sends credentials without encryption. Use HTTPS on shared networks.":
-    "HTTP 不加密登录凭据，请仅在可信局域网使用，其他网络请改用 HTTPS。",
+    "HTTP 会明文传输凭据。请仅在可信局域网登录，其他网络请用 HTTPS。",
   "Invalid username or password": "账号或密码错误。首次使用请用访问密钥登录。",
   "Try again in a minute": "尝试过于频繁，请稍后再试。",
   "Use at least 15 characters": "密码至少需要 15 个字符。",
@@ -144,7 +154,7 @@ const chinese: Record<string, string> = {
   "Core administration only": "仅用于 Core 管理",
   "Manage runtime configuration, scheduled tasks, and extensions.":
     "管理运行状态、定时任务和扩展服务。",
-  "Scheduled tasks": "定时任务",
+  "Enabled schedules": "已启用定时任务",
   "Enabled skills": "已启用技能",
   "Enabled MCP servers": "已启用 MCP 服务",
   "Paired App devices": "已配对 App 设备",

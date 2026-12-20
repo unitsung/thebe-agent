@@ -9,10 +9,15 @@ import {
   Layout,
   Modal,
   Nav,
+  Radio,
+  RadioGroup,
   Tag,
 } from "@douyinfe/semi-ui-19";
 import {
   IconBell,
+  IconBookOpenStroked,
+  IconLanguage,
+  IconServerStroked,
   IconLink,
   IconHistogram,
   IconHome,
@@ -23,6 +28,7 @@ import {
 } from "@douyinfe/semi-icons";
 import "@douyinfe/semi-ui-19/dist/css/semi.css";
 import "./admin.css";
+import thebeIcon from "./thebe-icon.png";
 import { AdminApiError, errorMessage, request } from "./shared/api.ts";
 import { AgentAccess } from "./pages/AgentAccess.tsx";
 import { Connectors } from "./pages/Connectors.tsx";
@@ -245,11 +251,12 @@ function App() {
     <Button
       theme="borderless"
       className="language-switch"
+      icon={connected ? undefined : <IconLanguage />}
       aria-label={t("Switch language")}
       htmlType="button"
       onClick={() => setLanguage(language === "zh-CN" ? "en-US" : "zh-CN")}
     >
-      {language === "zh-CN" ? "EN" : "中文"}
+      {zh ? (connected ? "EN" : "English") : "中文"}
     </Button>
   );
   const navItems = [
@@ -266,127 +273,144 @@ function App() {
   if (!connected) {
     return (
       <main className="login-shell">
-        <section className="login-brand">
-          <div aria-hidden="true" className="brand-mark">
-            T
+        <header className="login-bar">
+          <div className="login-wordmark">
+            <img src={thebeIcon} alt="" width="28" height="28" />
+            Thebe
           </div>
-          <p className="login-kicker">THEBE AGENT</p>
-          <h1>{t("Core administration")}</h1>
-          <p>{t("Core status and essential operations")}</p>
-          <div className="login-rule" />
-          <span>{t("Core administration only")}</span>
-        </section>
-        <Card className="login-card">
-          <form onSubmit={(event) => void login(event)}>
-            {languageSwitch}
-            {location.protocol === "http:" &&
-              !["localhost", "127.0.0.1", "[::1]"].includes(
-                location.hostname
-              ) && (
+          <a
+            href={zh ? "https://docs.thebe.cc/" : "https://docs.thebe.cc/en/"}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <IconBookOpenStroked />
+            {t("Docs")}
+          </a>
+          {languageSwitch}
+        </header>
+        <section className="login-panel" aria-labelledby="login-title">
+          <h1 id="login-title">
+            {zh ? "登录" : "Sign in to"} <span>Thebe Core</span>
+          </h1>
+          <p className="login-host">
+            <IconServerStroked />
+            {location.host}
+          </p>
+          <Card className="login-card">
+            <form
+              aria-labelledby="login-title"
+              aria-busy={signingIn}
+              onSubmit={(event) => void login(event)}
+            >
+              <RadioGroup
+                className="login-method"
+                type="button"
+                buttonSize="large"
+                name="login-method"
+                aria-label={t("Sign-in method")}
+                value={accountMode ? "account" : "key"}
+                disabled={signingIn}
+                onChange={({ target }) => {
+                  setAccountMode(target.value === "account");
+                  setDraft("");
+                  setPassword("");
+                  clearMessages();
+                }}
+              >
+                <Radio value="account">{t("Account")}</Radio>
+                <Radio value="key">{t("Access key")}</Radio>
+              </RadioGroup>
+              {accountMode ? (
+                <>
+                  <label className="field-label" htmlFor="agent-username">
+                    {t("Username")}
+                  </label>
+                  <Input
+                    id="agent-username"
+                    disabled={signingIn}
+                    required
+                    autoComplete="username"
+                    maxLength={64}
+                    value={username}
+                    onChange={setUsername}
+                  />
+                  <label className="field-label" htmlFor="agent-password">
+                    {t("Password")}
+                  </label>
+                  <Input
+                    id="agent-password"
+                    disabled={signingIn}
+                    required
+                    autoComplete="current-password"
+                    mode="password"
+                    maxLength={512}
+                    value={password}
+                    onChange={setPassword}
+                  />
+                </>
+              ) : (
+                <>
+                  <label className="field-label" htmlFor="core-token">
+                    {t("Access key")}
+                  </label>
+                  <Input
+                    id="core-token"
+                    disabled={signingIn}
+                    autoComplete="off"
+                    mode="password"
+                    value={draft}
+                    onChange={setDraft}
+                    required
+                  />
+                </>
+              )}
+              {location.protocol === "http:" &&
+                !["localhost", "127.0.0.1", "[::1]"].includes(
+                  location.hostname
+                ) && (
+                  <Banner
+                    type="warning"
+                    fullMode={false}
+                    closeIcon={null}
+                    description={t(
+                      "HTTP sends credentials without encryption. Use HTTPS on shared networks."
+                    )}
+                  />
+                )}
+              {error && (
                 <Banner
-                  type="warning"
-                  description={t(
-                    "HTTP sends credentials without encryption. Use HTTPS on shared networks."
-                  )}
+                  type="danger"
+                  fullMode={false}
+                  closeIcon={null}
+                  description={<span role="alert">{error}</span>}
                 />
               )}
-            <div className="login-heading">
-              <h2>{t("Administration")}</h2>
-              <p>
+              <Button
+                className="login-submit"
+                type="primary"
+                theme="solid"
+                htmlType="submit"
+                loading={signingIn}
+                disabled={
+                  signingIn ||
+                  (accountMode ? !username.trim() || !password : !draft.trim())
+                }
+                block
+              >
+                {t("Sign in")}
+              </Button>
+              <p className="login-help">
                 {accountMode
-                  ? zh
-                    ? "首次使用请用访问密钥登录，在概览中设置账号。"
-                    : "First time? Sign in with your access key, then set up your account in Overview."
+                  ? t(
+                      "First visit? Choose Access key, then create an account in Overview."
+                    )
                   : t(
-                      "Sign in with a full access Core token. The token stays in this page session."
+                      "Use the full-access Core key. It stays in this page session."
                     )}
               </p>
-            </div>
-            {accountMode ? (
-              <>
-                <label className="field-label" htmlFor="agent-username">
-                  {zh ? "账号" : "Username"}
-                </label>
-                <Input
-                  id="agent-username"
-                  required
-                  autoComplete="username"
-                  maxLength={64}
-                  value={username}
-                  onChange={setUsername}
-                />
-                <label className="field-label" htmlFor="agent-password">
-                  {zh ? "密码" : "Password"}
-                </label>
-                <Input
-                  id="agent-password"
-                  required
-                  autoComplete="current-password"
-                  mode="password"
-                  maxLength={512}
-                  value={password}
-                  onChange={setPassword}
-                />
-              </>
-            ) : (
-              <>
-                <label className="field-label" htmlFor="core-token">
-                  {zh ? "访问密钥" : "Access key"}
-                </label>
-                <Input
-                  id="core-token"
-                  autoComplete="off"
-                  mode="password"
-                  value={draft}
-                  onChange={setDraft}
-                  required
-                />
-              </>
-            )}
-            <Button
-              className="login-submit"
-              type="primary"
-              theme="solid"
-              htmlType="submit"
-              loading={signingIn}
-              disabled={
-                signingIn ||
-                (accountMode ? !username.trim() || !password : !draft.trim())
-              }
-              block
-            >
-              {t("Sign in")}
-            </Button>
-            <Button
-              block
-              theme="borderless"
-              htmlType="button"
-              disabled={signingIn}
-              onClick={() => {
-                setAccountMode(!accountMode);
-                setDraft("");
-                setPassword("");
-                clearMessages();
-              }}
-            >
-              {accountMode
-                ? zh
-                  ? "使用访问密钥登录"
-                  : "Use access key"
-                : zh
-                  ? "使用账号密码登录"
-                  : "Use username and password"}
-            </Button>
-            {error && (
-              <Banner
-                className="login-error"
-                fullMode={false}
-                type="danger"
-                description={error}
-              />
-            )}
-          </form>
-        </Card>
+            </form>
+          </Card>
+        </section>
       </main>
     );
   }
@@ -403,11 +427,7 @@ function App() {
           }}
           items={navItems}
           header={{
-            logo: (
-              <span aria-hidden="true" className="brand-mark brand-mark-small">
-                T
-              </span>
-            ),
+            logo: <img className="brand-mark" src={thebeIcon} alt="" />,
             text: (
               <span className="nav-brand">
                 Thebe <b>Agent</b>
