@@ -1,11 +1,39 @@
+import { z } from "zod";
 import { probeQBittorrent } from "../storage/qbittorrent/probe.ts";
-import type { IntegrationsConfigData } from "./connections.ts";
+import type {
+  IntegrationsConfigData,
+  ServiceApiIntegration,
+} from "./connections.ts";
 import {
   probeHttp,
   fetchWithTimeout,
   safeErrorMessage,
   type ProbeResult,
 } from "./http-probe.ts";
+
+const ariaVersion = z.union([
+  z.object({ error: z.object({ message: z.string().optional() }) }),
+  z.object({
+    result: z.object({ version: z.string().trim().min(1) }),
+    error: z.null().optional(),
+  }),
+]);
+
+const cloudSaverSession = z.object({
+  success: z.boolean().optional(),
+  message: z.string().nullish(),
+  data: z.object({ token: z.string().nullish() }).nullish(),
+});
+
+export function probeServiceApi(
+  service: string,
+  api: ServiceApiIntegration,
+  fetchImpl: typeof fetch
+): Promise<ProbeResult> {
+  const target =
+    api.openapiURL ?? `${api.baseURL}${api.openapiPath ?? "/openapi.json"}`;
+  return probeHttp(service, target, { headers: api.headers }, fetchImpl);
+}
 
 export async function probeConfiguredService(
   services: IntegrationsConfigData,
@@ -46,10 +74,18 @@ export async function probeConfiguredService(
             detail: `HTTP ${res.status} from aria2`,
           };
         }
-        const payload = (await res.json()) as {
-          result?: { version?: string };
-          error?: { message?: string };
-        };
+        const parsed = ariaVersion.safeParse(
+          await res.json().catch(() => null)
+        );
+        if (!parsed.success) {
+          return {
+            ok: false,
+            service,
+            status: "error",
+            detail: "Invalid aria2 version response",
+          };
+        }
+        const payload = parsed.data;
         if (payload.error) {
           return {
             ok: false,
@@ -62,9 +98,7 @@ export async function probeConfiguredService(
           ok: true,
           service,
           status: "online",
-          detail: payload.result?.version
-            ? `aria2 ${payload.result.version}`
-            : "aria2 reachable",
+          detail: `aria2 ${payload.result.version}`,
         };
       } catch (error) {
         return {
@@ -85,18 +119,9 @@ export async function probeConfiguredService(
         fetchImpl
       );
     }
-    case "radarr": {
-      const cfg = services.radarr;
-      if (!cfg) return unconfigured(service);
-      return probeHttp(
-        service,
-        `${cfg.baseUrl}/api/v3/system/status`,
-        { headers: cfg.apiKey ? { "X-Api-Key": cfg.apiKey } : undefined },
-        fetchImpl
-      );
-    }
+    case "radarr":
     case "sonarr": {
-      const cfg = services.sonarr;
+      const cfg = services[service];
       if (!cfg) return unconfigured(service);
       return probeHttp(
         service,
@@ -301,10 +326,7 @@ export async function probeConfiguredService(
     case "serviceApis": {
       const first = services.serviceApis?.[0];
       if (!first) return unconfigured(service);
-      const target =
-        first.openapiURL ??
-        `${first.baseURL}${first.openapiPath ?? "/openapi.json"}`;
-      return probeHttp(service, target, { headers: first.headers }, fetchImpl);
+      return probeServiceApi(service, first, fetchImpl);
     }
   }
 }
@@ -364,17 +386,23 @@ async function cloudSaverLogin(
       detail: `HTTP ${response.status} from CloudSaver login`,
     };
   }
-  const envelope = (await response.json().catch(() => null)) as {
-    success?: boolean;
-    message?: string;
-    data?: { token?: string };
-  } | null;
-  const token = envelope?.data?.token?.trim() ?? "";
-  if (envelope?.success === false || !token) {
+  const parsed = cloudSaverSession.safeParse(
+    await response.json().catch(() => null)
+  );
+  if (!parsed.success) {
+    return {
+      ok: false,
+      status: "error",
+      detail: "Invalid CloudSaver login response",
+    };
+  }
+  const envelope = parsed.data;
+  const token = envelope.data?.token?.trim() ?? "";
+  if (envelope.success === false || !token) {
     return {
       ok: false,
       status: "unauthorized",
-      detail: envelope?.message || "CloudSaver rejected the saved credentials",
+      detail: envelope.message || "CloudSaver rejected the saved credentials",
     };
   }
   return { ok: true, token };
