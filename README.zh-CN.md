@@ -82,6 +82,8 @@ acpx --agent thebe-acp sessions ensure --name homelab
 acpx --agent thebe-acp prompt -s homelab "列出当前工作区中的文件"
 ```
 
+要让 Codex、Claude Code 或 DeepSeek Harness（DSH）自动委派家庭实验室任务，请[安装 Thebe Skill](docs/configuration.md#外部助手的-thebe-skill)。外部助手根据问题选择是否运行 `thebe-call`，由 acpx 启动 Thebe 并复用命名的 ACP 会话。stdio ACP 会话不提供依赖配对 Thebe App 的控制工具。
+
 只向可信的本地客户端开放此入口。它使用 Thebe 的运行时和会话权限策略，客户端可通过 `session/request_permission` 单次批准或拒绝操作。取消、无效选择和审批超时均不会授权。MCP 专用 token 和 `THEBE_MCP_WRITES` 仅约束 MCP 入口。
 
 **接入你自己的 Agent（MCP）。** `POST /mcp` 是无状态的 JSON-RPC 端点（仅 tools），暴露 Thebe Agent 的能力。在 `X-Thebe-Token` 请求头里带上 token：

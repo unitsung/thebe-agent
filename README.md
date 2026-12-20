@@ -82,6 +82,8 @@ acpx --agent thebe-acp sessions ensure --name homelab
 acpx --agent thebe-acp prompt -s homelab "List the files in this workspace"
 ```
 
+For automatic delegation from Codex, Claude Code or DeepSeek Harness (DSH), [install the Thebe skill](docs/configuration.en.md#thebe-skill-for-external-agents). The host chooses when to run `thebe-call`, which uses acpx to start Thebe and continue a named ACP session. Tools that require a paired Thebe App are unavailable over stdio ACP.
+
 Use this entry point with trusted local clients only. It uses Thebe's runtime and session permission policy. Clients can allow once or deny via `session/request_permission`. Cancellation, invalid choices and expired approvals grant no access. Scoped MCP tokens and `THEBE_MCP_WRITES` apply only to MCP.
 
 **With your own agent (MCP).** `POST /mcp` is a stateless JSON-RPC endpoint (tools only) that exposes Thebe Agent's capabilities. Send the token in an `X-Thebe-Token` header:

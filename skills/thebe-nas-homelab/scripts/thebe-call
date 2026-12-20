@@ -1,0 +1,20 @@
+#!/bin/sh
+set -eu
+umask 077
+
+if [ "$#" -ne 2 ] || [ -z "$1" ] || [ -z "$2" ]; then
+  echo 'Usage: thebe-call SESSION "PROMPT"' >&2
+  exit 2
+fi
+
+export THEBE_WORKSPACE_DIR="${THEBE_WORKSPACE_DIR:-$HOME/.local/share/thebe/workspace}"
+cd "$THEBE_WORKSPACE_DIR"
+
+run_thebe_client() {
+  acpx --agent thebe-acp --cwd "$THEBE_WORKSPACE_DIR" \
+    --ttl 30 --timeout 180 --no-fs --no-terminal \
+    --approve-reads --non-interactive-permissions deny --format quiet "$@"
+}
+
+run_thebe_client sessions ensure --name "$1" >/dev/null
+run_thebe_client prompt -s "$1" -- "$2"

@@ -361,6 +361,29 @@ thebe mcp add openlist --url https://openlist.example.com/mcp --header "Authoriz
 Core 选择浏览器登录。按 App 中的说明打开授权页，并在需要时将浏览器的回调地址粘贴回 App。
 Core 保存和刷新订阅凭据，App 通过 Core 使用该服务商。
 
+## 外部助手的 Thebe Skill
+
+Codex、Claude Code 和 DeepSeek Harness（DSH）可以根据自然语言请求选用 Skill，从终端启动 acpx 作为 ACP 客户端，把家庭实验室任务交给 Thebe。需要 Thebe 自己执行多步任务或继续对话时用 ACP。由外部助手直接调用单个工具时可用 MCP。
+
+先配置 Thebe 的模型和 [ACP 工作区](../README.zh-CN.md)。确保外部助手的 PATH 能找到 `thebe-acp` 和 `acpx`（已验证 0.27.0）。启动脚本默认使用 `~/.local/share/thebe/workspace`。使用其他工作区时，在外部助手环境中将 `THEBE_WORKSPACE_DIR` 设为绝对路径，确保与 Thebe 的工作区配置一致。
+
+在源码根目录运行以下命令，补齐缺失的入口并保留已有的本机启动脚本。
+
+```sh
+mkdir -p ~/.local/bin ~/.agents/skills ~/.codex/skills ~/.claude/skills
+test -e ~/.local/bin/thebe-call || install -m 700 skills/thebe-nas-homelab/scripts/thebe-call ~/.local/bin/thebe-call
+test -e ~/.agents/skills/thebe-nas-homelab || cp -R skills/thebe-nas-homelab ~/.agents/skills/thebe-nas-homelab
+for dir in ~/.codex/skills ~/.claude/skills; do
+  test -e "$dir/thebe-nas-homelab" || ln -s "$HOME/.agents/skills/thebe-nas-homelab" "$dir/thebe-nas-homelab"
+done
+```
+
+新开外部助手会话，试问「家里 NAS 上次巡检有哪些异常容器？」检查是否执行了 `thebe-call`，并核对已接入服务返回的结果。是否自动选择 Skill 由模型决定。宿主可能要求批准执行命令或访问 acpx 本地套接字。脚本禁用 ACP 客户端提供的文件系统和终端能力，非交互审批只允许读取。Thebe 自身仍使用自己的工具和权限策略。
+
+DSH headless 使用 `workspace-write` 时，按路径分别用 `--add-dir` 授予状态目录写权限。本次隔离部署用到了 acpx 客户端的用户目录、`THEBE_AGENT_DIR`、`THEBE_AGENT_STORE_DIR` 和 `THEBE_SESSION_DIR`。宿主可写入这些目录，请使用独立目录。缺少权限且无法交互审批时，调用会失败。
+
+同一任务的追问复用会话名。跨进程恢复需要保留 acpx 的用户目录和 Thebe 会话存储。换到新的外部对话时，显式提供之前的会话名。无关任务使用不同名称。
+
 ## MCP OAuth 网关
 
 OAuth 默认关闭，只有 `THEBE_OAUTH_ISSUER` 指向授权服务器稳定的公网 origin

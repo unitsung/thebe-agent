@@ -15,7 +15,7 @@ export function createSessionRegistry(input: {
   stamp(meta: AgentSessionMeta): AgentSessionMeta;
   createSessionOptions(
     explicitSessionId: string,
-    builtinTools?: readonly string[]
+    session?: Pick<AgentSessionMeta, "builtinTools" | "acpWorkspaceId">
   ): Parameters<AgentRuntime["createSession"]>[0];
   cancelAutoSummary(thebeSessionId: string): void;
   removeEventLog(thebeSessionId: string): void;
@@ -91,7 +91,7 @@ export function createSessionRegistry(input: {
         }
         const session = await input.runtime.resumeSession(
           meta.runtimeSessionId,
-          input.createSessionOptions(meta.thebeSessionId, meta.builtinTools)
+          input.createSessionOptions(meta.thebeSessionId, meta)
         );
         if (meta.leafId && session.navigateTo)
           await session.navigateTo(meta.leafId);

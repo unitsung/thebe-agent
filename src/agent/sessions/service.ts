@@ -52,7 +52,7 @@ export function createSessionApi(
     checkNotQuiesced();
     const effectiveModel = init?.model ?? options.model;
     const session = await options.runtime.createSession(
-      sessionOptions(thebeSessionId, init?.builtinTools, effectiveModel),
+      sessionOptions(thebeSessionId, init, effectiveModel),
     );
     const meta = touchMeta({
       thebeSessionId,
@@ -281,7 +281,7 @@ export function createSessionApi(
       const childThebeId = randomUUID();
       const child = await options.runtime.forkSession(
         source.runtimeSessionId,
-        sessionOptions(childThebeId, source.builtinTools),
+        sessionOptions(childThebeId, { builtinTools: source.builtinTools }),
         forkOpts,
       );
       const inPlace = forkOpts.mode === "branch_in_place";

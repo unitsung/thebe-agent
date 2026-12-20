@@ -100,7 +100,10 @@ import { wrapCustomTools } from "../../agent/tools/wrapped-tool.ts";
 import { createResearchBudget } from "../tools/tool-support.ts";
 import { createRuntimeMcpOptions } from "../tools/mcp-tools.ts";
 import { createCoreEventTools } from "../tools/misc-tools.ts";
-import type { CreateThebeAgentOptions } from "../interface.ts";
+import type {
+  CreateSessionInput,
+  CreateThebeAgentOptions,
+} from "../interface.ts";
 import { createAutoSummary } from "./auto-summary.ts";
 import {
   APP_CONTROL_TOOL_NAMES,
@@ -938,7 +941,8 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
     scopeId?: string,
     permissionScopeId = scopeId,
     controls?: SessionDownloadControls,
-    publishListing?: PublishListing
+    publishListing?: PublishListing,
+    allowAppControl = true
   ) {
     const listing = publishListing
       ? () => publishListing
@@ -1070,13 +1074,15 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
             planOwners.get(sessionId)
           )
         );
-      tools.push(
-        ...createAppControlTools({
-          sessionId,
-          bridge: clientToolBridge,
-          emit: (event) => eventLog.appendEvent(sessionId, event),
-        })
-      );
+      if (allowAppControl) {
+        tools.push(
+          ...createAppControlTools({
+            sessionId,
+            bridge: clientToolBridge,
+            emit: (event) => eventLog.appendEvent(sessionId, event),
+          })
+        );
+      }
     }
     if (options.homelab) {
       const hlTools = createHomelabTools({
@@ -1101,7 +1107,7 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
 
   function sessionOptions(
     explicitSessionId: string,
-    sessionBuiltinTools?: readonly string[],
+    session?: Pick<CreateSessionInput, "builtinTools" | "acpWorkspaceId">,
     sessionModel?: RuntimeModelRef,
     permissionSessionId = explicitSessionId,
     eventSessionId = explicitSessionId,
@@ -1116,7 +1122,7 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
       policy.registerTools(decoration.customTools.map((tool) => tool.name));
     }
     const memoryStore = options.memoryStore;
-    const effectiveBuiltinTools = sessionBuiltinTools ?? builtinTools;
+    const effectiveBuiltinTools = session?.builtinTools ?? builtinTools;
     const usesIsolatedTools = decoration !== undefined;
     const isChatOnly =
       !forceTools &&
@@ -1133,7 +1139,9 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
           eventSessionId,
           permissionSessionId,
           controls,
-          publishListing
+          publishListing,
+          // The stdio ACP host has no paired App to answer client tool requests.
+          session?.acpWorkspaceId === undefined
         ));
     if (decoration?.directInspections && !isChatOnly) {
       // Build from the native providers only. Never expose extensions or download controls here.

@@ -256,6 +256,26 @@ async function persistentHost() {
     harness(undefined, undefined, { fake, dir, workspace });
 }
 
+it("omits paired App tools on ACP creation and after reconnecting", async () => {
+  const start = await persistentHost();
+  const first = start();
+  await first.initialize();
+  const { sessionId } = await first.create();
+  const { runtimeSessionId } = await first.agent.getSession(sessionId);
+  const tools = () =>
+    first.fake.snapshot(runtimeSessionId).tools.map((tool) => tool.name);
+  expect(tools()).toContain("test_write");
+  expect(tools()).not.toContain("app_settings_read");
+  first.server.close();
+
+  const next = start();
+  await next.initialize();
+  await next.rpc.request("session/resume", { sessionId, cwd });
+  next.fake.queueTurns([{ kind: "text", text: "ready" }]);
+  await next.prompt(sessionId);
+  expect(tools()).not.toContain("app_settings_read");
+});
+
 it("loads redacted history in order and silently resumes without rerunning a tool", async () => {
   const start = await persistentHost();
   const original = start();

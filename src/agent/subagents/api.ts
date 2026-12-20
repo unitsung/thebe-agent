@@ -138,7 +138,7 @@ export function createSubagentApi(
       let stopChild: (() => Promise<void>) | undefined;
       const childOptions = sessionOptions(
         runId,
-        childTools,
+        { builtinTools: childTools },
         childModel,
         parentSessionId,
         runId,
