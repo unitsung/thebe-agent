@@ -5,7 +5,7 @@ import {
 import { quiescedWrite, type ThebeHttpContext } from "../../context.ts";
 import { json, readJson } from "../../http-helpers.ts";
 import { invalidBody, notFound } from "../../protocol/parsing.ts";
-import { probeIntegrationService } from "./integrations.ts";
+import { probeIntegrationService } from "../../../../app/services/integration-probe.ts";
 
 const servicesPath = "/v1/machines/services";
 

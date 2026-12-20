@@ -40,15 +40,16 @@ async function withConfigDir(
   }
 }
 
-async function probeCloudSaver(
+async function probeSavedIntegration(
   configPath: string,
-  fetchImpl: typeof fetch
+  fetchImpl: typeof fetch,
+  service = "cloudsaver"
 ): Promise<Record<string, unknown>> {
   const ctx = createThebeHttpContext(
     new Request("http://127.0.0.1:8787/v1/settings/integrations/test", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ service: "cloudsaver" }),
+      body: JSON.stringify({ service }),
     }),
     { version: "test" }
   );
@@ -79,27 +80,30 @@ describe("CloudSaver integration probe", () => {
         })
       );
       const calls: string[] = [];
-      const result = await probeCloudSaver(configPath, async (url, init) => {
-        const target = String(url);
-        calls.push(`${init?.method ?? "GET"} ${target}`);
-        if (target.endsWith("/api/user/login")) {
-          expect(init?.method).toBe("POST");
-          expect(JSON.parse(String(init?.body))).toEqual({
-            username: "admin",
-            password: "secret",
+      const result = await probeSavedIntegration(
+        configPath,
+        async (url, init) => {
+          const target = String(url);
+          calls.push(`${init?.method ?? "GET"} ${target}`);
+          if (target.endsWith("/api/user/login")) {
+            expect(init?.method).toBe("POST");
+            expect(JSON.parse(String(init?.body))).toEqual({
+              username: "admin",
+              password: "secret",
+            });
+            return new Response(
+              JSON.stringify({ success: true, data: { token: "fresh-jwt" } }),
+              { status: 200 }
+            );
+          }
+          expect(
+            (init?.headers as Record<string, string> | undefined)?.Authorization
+          ).toBe("Bearer fresh-jwt");
+          return new Response(JSON.stringify({ success: true, data: [] }), {
+            status: 200,
           });
-          return new Response(
-            JSON.stringify({ success: true, data: { token: "fresh-jwt" } }),
-            { status: 200 }
-          );
         }
-        expect(
-          (init?.headers as Record<string, string> | undefined)?.Authorization
-        ).toBe("Bearer fresh-jwt");
-        return new Response(JSON.stringify({ success: true, data: [] }), {
-          status: 200,
-        });
-      });
+      );
       expect(calls).toHaveLength(2);
       expect(calls[0]).toContain("/api/user/login");
       expect(result).toMatchObject({ ok: true, status: "online" });
@@ -120,28 +124,31 @@ describe("CloudSaver integration probe", () => {
         })
       );
       let logins = 0;
-      const result = await probeCloudSaver(configPath, async (url, init) => {
-        const target = String(url);
-        if (target.endsWith("/api/user/login")) {
-          logins += 1;
-          return new Response(
-            JSON.stringify({ success: true, data: { token: "renewed-jwt" } }),
-            { status: 200 }
-          );
+      const result = await probeSavedIntegration(
+        configPath,
+        async (url, init) => {
+          const target = String(url);
+          if (target.endsWith("/api/user/login")) {
+            logins += 1;
+            return new Response(
+              JSON.stringify({ success: true, data: { token: "renewed-jwt" } }),
+              { status: 200 }
+            );
+          }
+          const auth = (init?.headers as Record<string, string> | undefined)
+            ?.Authorization;
+          if (auth === "Bearer stale-jwt") {
+            return new Response(
+              JSON.stringify({ success: false, message: "invalid token" }),
+              { status: 401 }
+            );
+          }
+          expect(auth).toBe("Bearer renewed-jwt");
+          return new Response(JSON.stringify({ success: true, data: [] }), {
+            status: 200,
+          });
         }
-        const auth = (init?.headers as Record<string, string> | undefined)
-          ?.Authorization;
-        if (auth === "Bearer stale-jwt") {
-          return new Response(
-            JSON.stringify({ success: false, message: "invalid token" }),
-            { status: 401 }
-          );
-        }
-        expect(auth).toBe("Bearer renewed-jwt");
-        return new Response(JSON.stringify({ success: true, data: [] }), {
-          status: 200,
-        });
-      });
+      );
       expect(logins).toBe(1);
       expect(result).toMatchObject({ ok: true, status: "online" });
     });
@@ -159,7 +166,7 @@ describe("CloudSaver integration probe", () => {
           },
         })
       );
-      const result = await probeCloudSaver(configPath, async () => {
+      const result = await probeSavedIntegration(configPath, async () => {
         return new Response(
           JSON.stringify({
             success: false,
@@ -322,6 +329,32 @@ describe("Integrations & Security HTTP routes", () => {
     expect(typeof body.remoteBashAllowed).toBe("boolean");
     expect(typeof body.mcpWritesAllowed).toBe("boolean");
     expect(typeof body.isolation.commandGuard).toBe("boolean");
+  });
+
+  it("checks saved qBittorrent credentials without requiring a reusable session cookie", async () => {
+    await withConfigDir(async (_dir, configPath) => {
+      await writeFile(
+        configPath,
+        configWith({
+          qbittorrent: {
+            baseUrl: "https://torrent.example",
+            username: "owner",
+            password: "secret",
+          },
+        })
+      );
+      const result = await probeSavedIntegration(
+        configPath,
+        async () => new Response("Ok."),
+        "qbittorrent"
+      );
+      expect(result).toMatchObject({
+        service: "qbittorrent",
+        ok: true,
+        status: "online",
+      });
+      expect(JSON.stringify(result)).not.toContain("secret");
+    });
   });
 
   it("returns offline status instead of throwing when qBittorrent credential login fails network probe", async () => {

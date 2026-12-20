@@ -7,7 +7,7 @@ import {
   type DownloadHubOptions,
 } from "../../plugins/storage/pipeline/download-hub.ts";
 import { createProwlarrSearchProviderFromEnv } from "../../plugins/storage/pipeline/prowlarr-search.ts";
-import { createQBittorrentDownloadProviderFromEnv } from "../../plugins/storage/pipeline/qbittorrent-downloads.ts";
+import { createQBittorrentDownloadProviderFromEnv } from "../../plugins/storage/qbittorrent/downloads.ts";
 import type { SqMusicProvider } from "../../agent/capabilities/music-sources.ts";
 import type {
   DownloadProvider,

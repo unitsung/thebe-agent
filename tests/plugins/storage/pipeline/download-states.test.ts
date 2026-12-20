@@ -5,7 +5,7 @@ import {
   DOWNLOAD_STATE_CASES,
 } from "../../../../src/agent/capabilities/contracts/download-states-contract.ts";
 import { Aria2DownloadProvider } from "../../../../src/plugins/storage/pipeline/aria2-downloads.ts";
-import { QBittorrentDownloadProvider } from "../../../../src/plugins/storage/pipeline/qbittorrent-downloads.ts";
+import { QBittorrentDownloadProvider } from "../../../../src/plugins/storage/qbittorrent/downloads.ts";
 
 const hash = "c".repeat(40);
 
