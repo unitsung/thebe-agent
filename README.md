@@ -4,8 +4,9 @@
 
 **Thebe Agent** is an open-source, self-hosted homelab AI agent server with approval gates, an append-only audit log, an MCP server, a terminal TUI, and an HTTP API. It connects to the services you already run (NAS, Docker/Arcane, media library, photos, music, files, downloads, notifications) and lets an agent operate them safely: reads run freely, risky actions wait for your approval, and every call is recorded.
 
-Run it on a NAS, a mini PC, a Raspberry Pi, or a cloud server. Use it four ways:
+Run it on a NAS, a mini PC, a Raspberry Pi, or a cloud server. Use it five ways:
 
+- **In your browser.** Open `/web/` to chat with the same Agent as the App, configure providers, test a model and check usage. See the [Web sign-in guide](docs/CORE-WEB-TUI.md).
 - **As an MCP server** for the agent you already use. Clients can call the HTTP `/mcp` endpoint with a scoped token or spawn the dedicated `thebe-mcp` stdio binary.
 - **As an ACP agent.** A harness with ACP client support can launch `thebe-acp` and delegate a multi-turn conversation to Thebe.
 - **As a terminal agent.** The TUI and CLI use embedded [Pi](https://www.npmjs.com/package/@earendil-works/pi-coding-agent) by default to read files, edit files and run commands in your workspace. Set `THEBE_RUNTIME=dsh` to opt into experimental [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness).
@@ -13,7 +14,7 @@ Run it on a NAS, a mini PC, a Raspberry Pi, or a cloud server. Use it four ways:
 
 The name comes from Thebe, a moon of Jupiter (Jupiter XIV), pronounced /ˈθiːbi/.
 
-> **[v0.1.1](https://github.com/unitsung/thebe-agent/releases/tag/v0.1.1)** · Upgrading from 0.1.0? Review the [breaking changes](CHANGELOG.md#breaking-changes) and [security guidance](SECURITY.md) before deployment.
+> **[v0.1.2](https://github.com/unitsung/thebe-agent/releases/tag/v0.1.2)** · Upgrading from 0.1.0? Review the [breaking changes](CHANGELOG.md#breaking-changes) and [security guidance](SECURITY.md) before deployment.
 
 ## What it can do
 

@@ -6,6 +6,32 @@ Dates use YYYY-MM-DD.
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-20
+
+### Fixed
+
+- Use the HTTPS API address for phone invitations when the Web console runs on a separate port. Pending or revoked push registrations no longer count as paired devices.
+- Accept passwords of at least eight characters during first sign-in and account resets. Existing accounts continue to work.
+- Keep runtime files readable in container images built with restrictive file permissions.
+- Reuse matching inspection results within a turn, distinguish unavailable sources from healthy services, and report observed download counts separately from limits.
+
+### Added
+
+- Chat with the main Agent at `/web/`. Follow streaming replies and tool activity, stop generation, search history, copy formatted replies and code, or attach a text log up to 12 KiB.
+- Configure providers, select a shared model, or preview a single prompt without tools or conversation history. Preview requests count toward model usage.
+- View token totals, cache hit rates and cost estimates in the console or with `/usage`.
+- Connect local ACP clients through `thebe-acp`, resume named conversations and delegate homelab checks with the Thebe skill.
+- Search for skills and Pi plugins, inspect ACP sessions, and manage phone access separately from push delivery.
+
+### Changed
+
+- Web account sessions survive refreshes and Core restarts for the remainder of their eight-hour lifetime. Signing out, resetting the account or rotating the owner key invalidates access.
+- Use `THEBE_WEB_PORT` with `THEBE_WEB_ORIGIN` to serve the console separately from the API.
+
+### Upgrade
+
+Back up your data directory, upgrade to `v0.1.2` and check that authenticated `GET /v1/health` reports `0.1.2`. For a new installation, sign in at `/web/` as `admin` with the password from `THEBE_WEB_INITIAL_PASSWORD_FILE` in the startup log, then choose a different password. See the [Web sign-in guide](docs/CORE-WEB-TUI.md) for recovery.
+
 ## [0.1.1] - 2026-12-18
 
 The main session can now follow a service incident from the first alert through
@@ -79,6 +105,7 @@ First public release of Thebe Core.
 
 [Original release notes](https://github.com/unitsung/thebe-agent/releases/tag/v0.1.0) · [Detailed 0.1.0 changelog](https://github.com/unitsung/thebe-agent/blob/v0.1.0/CHANGELOG.md)
 
-[Unreleased]: https://github.com/unitsung/thebe-agent/compare/v0.1.1...dev
+[Unreleased]: https://github.com/unitsung/thebe-agent/compare/v0.1.2...dev
+[0.1.2]: https://github.com/unitsung/thebe-agent/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/unitsung/thebe-agent/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/unitsung/thebe-agent/releases/tag/v0.1.0

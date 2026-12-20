@@ -4,8 +4,9 @@
 
 **Thebe Agent** 是一个开源、可自托管的 Homelab AI Agent 服务端，内置审批门控、只追加审计日志、MCP 服务器、终端 TUI 和 HTTP API。它连接你已经在跑的服务（NAS、Docker/Arcane、影视库、照片、音乐、文件、下载、通知），让 Agent 能安全地操作它们：读操作直接执行，有风险的操作等你批准，每次调用都有记录。
 
-可以跑在 NAS、迷你主机、树莓派或云服务器上。有四种用法：
+可以跑在 NAS、迷你主机、树莓派或云服务器上。有五种用法：
 
+- **在浏览器中使用**。打开 `/web/`，和 App 里的同一个 Agent 聊天，配置模型服务商、试聊模型或查看用量。首次登录请看[网页登录指南](docs/CORE-WEB-TUI.md)。
 - **作为 MCP 服务器**，给你已经在用的 Agent 使用。MCP 客户端既可以带 scoped token 调用 HTTP `/mcp` 端点，也可以直接 spawn 独立的 `thebe-mcp` stdio 入口。
 - **作为 ACP Agent**，让支持 ACP 客户端模式的 harness 启动 `thebe-acp`，把完整的多轮对话交给 Thebe。
 - **作为终端 Agent。** TUI 和 CLI 默认使用内嵌的 [Pi](https://www.npmjs.com/package/@earendil-works/pi-coding-agent)，可在指定工作区读写文件、执行命令。手动设置 `THEBE_RUNTIME=dsh` 可启用实验性的 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)。
@@ -13,7 +14,7 @@
 
 名字来自木星的卫星 Thebe（木卫十四），读作 /ˈθiːbi/。
 
-> **[v0.1.1](https://github.com/unitsung/thebe-agent/releases/tag/v0.1.1)** · 从 0.1.0 升级前，请先查看[不兼容变更](CHANGELOG.md#breaking-changes)和[安全指南](SECURITY.md)。
+> **[v0.1.2](https://github.com/unitsung/thebe-agent/releases/tag/v0.1.2)** · 从 0.1.0 升级前，请先查看[不兼容变更](CHANGELOG.md#breaking-changes)和[安全指南](SECURITY.md)。
 
 ## 能做什么
 
