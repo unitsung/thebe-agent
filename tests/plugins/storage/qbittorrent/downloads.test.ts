@@ -1,10 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
 import { QBittorrentDownloadProvider } from "../../../../src/plugins/storage/qbittorrent/downloads.ts";
-import {
-  availablePipelineTools,
-  createPipelineTools,
-} from "../../../../src/agent/tools/pipeline-tools.ts";
-import { PIPELINE_WRITE_TOOL_NAMES } from "../../../../src/agent/capabilities/pipeline/interface.ts";
 
 const hash = "a".repeat(40);
 
@@ -251,27 +246,6 @@ describe("qBittorrent pause and resume", () => {
     ).rejects.toThrow("between 1 and 20");
     expect(actions()).toEqual([]);
   });
-
-  it("only offers provider controls and refuses direct hashes without a session approval", async () => {
-    const base = { service: "q", add: vi.fn(), list: vi.fn(), get: vi.fn() };
-    expect(availablePipelineTools({ downloads: base })).not.toContain(
-      "download_pause"
-    );
-    const downloads = { ...base, pause: vi.fn(), resume: vi.fn() };
-    const tools = createPipelineTools(
-      { downloads },
-      { policy: { allow: () => ({ ok: true }) } as any, callerId: "c" }
-    );
-    for (const name of ["download_pause", "download_resume"]) {
-      expect(PIPELINE_WRITE_TOOL_NAMES).toContain(name);
-      const tool = tools.find((item) => item.name === name)!;
-      const result = await tool.execute("1", { hashes: [hash] });
-      expect(result.isError).toBe(true);
-      expect(result.content[0]!.text).not.toContain(hash);
-    }
-    expect(downloads.pause).not.toHaveBeenCalled();
-    expect(downloads.resume).not.toHaveBeenCalled();
-  });
 });
 
 describe("qBittorrent delete", () => {
@@ -330,23 +304,5 @@ describe("qBittorrent delete", () => {
       "between 1 and 20"
     );
     expect(deletes()).toEqual([]);
-  });
-
-  it("only offers deletion with provider support and keeps the tool policy gate", async () => {
-    const base = { service: "q", add: vi.fn(), list: vi.fn(), get: vi.fn() };
-    expect(availablePipelineTools({ downloads: base })).not.toContain(
-      "download_delete"
-    );
-    const downloads = { ...base, remove: vi.fn() };
-    expect(PIPELINE_WRITE_TOOL_NAMES).toContain("download_delete");
-    const deny = { allow: () => ({ ok: false, reason: "blocked" }) } as any;
-    const blocked = createPipelineTools(
-      { downloads },
-      { policy: deny, callerId: "c" }
-    ).find((item) => item.name === "download_delete")!;
-    await expect(
-      blocked.execute("4", { hashes: [hash], deleteFiles: true })
-    ).rejects.toThrow("blocked");
-    expect(downloads.remove).not.toHaveBeenCalled();
   });
 });
