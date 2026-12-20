@@ -10,8 +10,8 @@ import { IconArrowUp, IconPaperclip, IconStop } from "@douyinfe/semi-icons";
 import type { RuntimeModel } from "../../../../src/agent/runtime/interface.ts";
 import { useAdminLocale } from "../../shared/locale.tsx";
 import type { Skill } from "../../shared/types.ts";
-import { modelKey } from "../model-settings.ts";
-import { fileAccept, readDiagnosticFile } from "../chat-input.ts";
+import { modelKey } from "../models/model-settings.ts";
+import { fileAccept, readDiagnosticFile } from "./chat-input.ts";
 import { errorMessage } from "../../shared/api.ts";
 
 export type Draft = {

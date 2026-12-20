@@ -1,4 +1,4 @@
-import { errorMessage } from "../shared/api.ts";
+import { errorMessage } from "../../shared/api.ts";
 import { ExtensionDirectory } from "./ExtensionDirectory.tsx";
 import { useMemo, useRef, useState } from "react";
 import {
@@ -14,9 +14,9 @@ import {
   Form,
 } from "@douyinfe/semi-ui-19";
 import { IconPlus, IconSearch } from "@douyinfe/semi-icons";
-import type { AdminAction, AdminApi, Skill } from "../shared/types.ts";
-import { pathName } from "../shared/types.ts";
-import { useAdminLocale } from "../shared/locale.tsx";
+import type { AdminAction, AdminApi, Skill } from "../../shared/types.ts";
+import { pathName } from "../../shared/types.ts";
+import { useAdminLocale } from "../../shared/locale.tsx";
 
 export function Skills({
   skills,

@@ -47,20 +47,20 @@ import {
   forgetSession,
 } from "./shared/session.ts";
 import { followMainSession } from "./pages/chat/stream.ts";
-import { AgentChat } from "./pages/AgentChat.tsx";
-import { Models } from "./pages/Models.tsx";
-import { ExtensionDirectory } from "./pages/ExtensionDirectory.tsx";
-import { Acp } from "./pages/Acp.tsx";
-import { AgentAccess } from "./pages/AgentAccess.tsx";
-import { Connectors } from "./pages/Connectors.tsx";
-import { Mcp } from "./pages/Mcp.tsx";
-import { Operations } from "./pages/Operations.tsx";
-import { Audit } from "./pages/Audit.tsx";
+import { AgentChat } from "./pages/chat/AgentChat.tsx";
+import { Models } from "./pages/models/Models.tsx";
+import { ExtensionDirectory } from "./pages/extensions/ExtensionDirectory.tsx";
+import { Acp } from "./pages/extensions/Acp.tsx";
+import { AgentAccess } from "./pages/access/AgentAccess.tsx";
+import { Connectors } from "./pages/access/Connectors.tsx";
+import { Mcp } from "./pages/extensions/Mcp.tsx";
+import { Operations } from "./pages/operations/Operations.tsx";
+import { Audit } from "./pages/operations/Audit.tsx";
 import { Overview } from "./pages/Overview.tsx";
-import { Usage } from "./pages/Usage.tsx";
-import { Push } from "./pages/Push.tsx";
-import { Schedules } from "./pages/Schedules.tsx";
-import { Skills } from "./pages/Skills.tsx";
+import { Usage } from "./pages/usage/Usage.tsx";
+import { Push } from "./pages/access/Push.tsx";
+import { Schedules } from "./pages/operations/Schedules.tsx";
+import { Skills } from "./pages/extensions/Skills.tsx";
 import { AdminLocaleProvider, useAdminLocale } from "./shared/locale.tsx";
 import {
   isPairedForPush,
@@ -69,35 +69,27 @@ import {
 } from "./shared/status.ts";
 import type { AdminApi } from "./shared/types.ts";
 
-type AdminSection =
-  | "Overview"
-  | "Chat"
-  | "Providers & models"
-  | "ACP"
-  | "Usage"
-  | "Schedules"
-  | "Skills"
-  | "Pi plugins"
-  | "MCP"
-  | "App push"
-  | "Operations"
-  | "Audit"
-  | "Connectors";
-const sectionKeys: AdminSection[] = [
-  "Overview",
-  "Chat",
-  "Providers & models",
-  "ACP",
-  "Usage",
-  "Schedules",
-  "Skills",
-  "Pi plugins",
-  "MCP",
-  "App push",
-  "Connectors",
-  "Operations",
-  "Audit",
-];
+const sections = [
+  { key: "Overview", icon: <IconHome /> },
+  { key: "Chat", icon: <IconComment /> },
+  { key: "Providers & models", icon: <IconAIStrokedLevel1 /> },
+  { key: "Usage", icon: <IconHistogram /> },
+  { key: "Operations", icon: <IconSetting /> },
+  { key: "Audit", icon: <IconHistory /> },
+  { key: "Schedules", icon: <IconCalendar /> },
+  { key: "Skills", icon: <IconPuzzle /> },
+  { key: "Pi plugins", icon: <IconApps /> },
+  { key: "MCP", icon: <IconServer /> },
+  { key: "ACP", icon: <IconTerminal /> },
+  { key: "App push", icon: <IconBell /> },
+  { key: "Connectors", icon: <IconLink /> },
+] as const;
+
+type AdminSection = (typeof sections)[number]["key"];
+
+function sectionKey(value: unknown) {
+  return sections.find(({ key }) => key === value)?.key;
+}
 
 type LoginFields = {
   username: string;
@@ -168,10 +160,7 @@ function App() {
     loadAdminStatus((path) => request(pendingSession.token, path))
       .then((snapshot) => {
         if (!active) return;
-        setSection(
-          sectionKeys.find((key) => key === pendingSession.section) ??
-            "Overview"
-        );
+        setSection(sectionKey(pendingSession.section) ?? "Overview");
         connect(pendingSession.token, snapshot);
         setPendingSession(null);
       })
@@ -340,25 +329,15 @@ function App() {
       {zh ? (connected ? "EN" : "English") : "中文"}
     </Button>
   );
-  const navItems = [
-    { itemKey: "Overview", text: t("Overview"), icon: <IconHome /> },
-    { itemKey: "Chat", text: t("Chat"), icon: <IconComment /> },
-    {
-      itemKey: "Providers & models",
-      text: t("Providers & models"),
-      icon: <IconAIStrokedLevel1 />,
-    },
-    { itemKey: "Usage", text: t("Usage"), icon: <IconHistogram /> },
-    { itemKey: "Operations", text: t("Operations"), icon: <IconSetting /> },
-    { itemKey: "Audit", text: t("Audit"), icon: <IconHistory /> },
-    { itemKey: "Schedules", text: t("Schedules"), icon: <IconCalendar /> },
-    { itemKey: "Skills", text: t("Skills"), icon: <IconPuzzle /> },
-    { itemKey: "Pi plugins", text: t("Pi plugins"), icon: <IconApps /> },
-    { itemKey: "MCP", text: t("MCP"), icon: <IconServer /> },
-    { itemKey: "ACP", text: t("ACP"), icon: <IconTerminal /> },
-    { itemKey: "App push", text: t("App push"), icon: <IconBell /> },
-    { itemKey: "Connectors", text: t("Connectors"), icon: <IconLink /> },
-  ];
+  const navItems = sections.map(({ key, icon }) => ({
+    itemKey: key,
+    text: t(key),
+    icon,
+  }));
+  function selectSection(value: unknown) {
+    const next = sectionKey(value);
+    if (next) navigate(next);
+  }
 
   if (pendingSession) {
     return (
@@ -661,10 +640,7 @@ function App() {
           <Nav
             className="admin-nav"
             selectedKeys={[section]}
-            onSelect={({ itemKey }) => {
-              const next = sectionKeys.find((key) => key === itemKey);
-              if (next) navigate(next);
-            }}
+            onSelect={({ itemKey }) => selectSection(itemKey)}
             items={navItems}
           />
           <Select
@@ -675,10 +651,7 @@ function App() {
               value: item.itemKey,
               label: item.text,
             }))}
-            onChange={(value) => {
-              const next = sectionKeys.find((key) => key === value);
-              if (next) navigate(next);
-            }}
+            onChange={selectSection}
           />
         </Layout.Sider>
         <Layout.Content className="page-content">

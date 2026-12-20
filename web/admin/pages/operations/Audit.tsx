@@ -11,10 +11,10 @@ type AuditPage = {
   }>;
   nextCursor?: string;
 };
-import type { AdminApi } from "../shared/types.ts";
-import { when } from "../shared/types.ts";
-import { useAdminLocale } from "../shared/locale.tsx";
-import { errorMessage } from "../shared/api.ts";
+import type { AdminApi } from "../../shared/types.ts";
+import { when } from "../../shared/types.ts";
+import { useAdminLocale } from "../../shared/locale.tsx";
+import { errorMessage } from "../../shared/api.ts";
 import { auditPath } from "./operations-input.ts";
 
 export function Audit({ apiCall }: { apiCall: AdminApi }) {

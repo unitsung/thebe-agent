@@ -1,9 +1,9 @@
-import { httpUrl } from "../shared/validation.ts";
+import { httpUrl } from "../../shared/validation.ts";
 import {
   connectionStatus,
   loadMcpTools,
   mcpConnectionStatus,
-} from "../shared/status.ts";
+} from "../../shared/status.ts";
 import { useEffect, useMemo, useState } from "react";
 import {
   Button,
@@ -23,9 +23,9 @@ import type {
   MachineService,
   McpServer,
   McpTool,
-} from "../shared/types.ts";
-import { pathName } from "../shared/types.ts";
-import { useAdminLocale } from "../shared/locale.tsx";
+} from "../../shared/types.ts";
+import { pathName } from "../../shared/types.ts";
+import { useAdminLocale } from "../../shared/locale.tsx";
 
 export function Mcp({
   servers,

@@ -10,10 +10,10 @@ import {
   Typography,
 } from "@douyinfe/semi-ui-19";
 import { IconSearch } from "@douyinfe/semi-icons";
-import type { PluginsOverview } from "../../../src/agent/extensions/plugins.ts";
-import type { AdminApi, AdminAction } from "../shared/types.ts";
-import { errorMessage } from "../shared/api.ts";
-import { useAdminLocale } from "../shared/locale.tsx";
+import type { PluginsOverview } from "../../../../src/agent/extensions/plugins.ts";
+import type { AdminApi, AdminAction } from "../../shared/types.ts";
+import { errorMessage } from "../../shared/api.ts";
+import { useAdminLocale } from "../../shared/locale.tsx";
 
 type SkillDirectoryHit = {
   name: string;

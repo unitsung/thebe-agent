@@ -1,8 +1,8 @@
-import { httpUrl } from "../shared/validation.ts";
+import { httpUrl } from "../../shared/validation.ts";
 import type {
   RuntimeModelRef,
   RuntimeProviderConfiguration,
-} from "../../../src/agent/runtime/interface.ts";
+} from "../../../../src/agent/runtime/interface.ts";
 
 export function modelKey(model: RuntimeModelRef) {
   return JSON.stringify([model.providerId, model.modelId]);

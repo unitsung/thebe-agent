@@ -13,9 +13,9 @@ import type {
   AdminAction,
   AdminApi,
   OAuthConnection,
-} from "../shared/types.ts";
-import { expiryDelay, pathName, when } from "../shared/types.ts";
-import { useAdminLocale } from "../shared/locale.tsx";
+} from "../../shared/types.ts";
+import { expiryDelay, pathName, when } from "../../shared/types.ts";
+import { useAdminLocale } from "../../shared/locale.tsx";
 
 export function Connectors({
   enabled,

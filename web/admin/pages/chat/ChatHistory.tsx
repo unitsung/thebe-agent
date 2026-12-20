@@ -9,12 +9,12 @@ import {
   Typography,
 } from "@douyinfe/semi-ui-19";
 import { IconSearch } from "@douyinfe/semi-icons";
-import { errorMessage } from "../shared/api.ts";
-import { useAdminLocale } from "../shared/locale.tsx";
-import type { AdminApi } from "../shared/types.ts";
+import { errorMessage } from "../../shared/api.ts";
+import { useAdminLocale } from "../../shared/locale.tsx";
+import type { AdminApi } from "../../shared/types.ts";
 
-import type { Entry } from "./chat/Thread.tsx";
-import { Markdown } from "./chat/Markdown.tsx";
+import type { Entry } from "./Thread.tsx";
+import { Markdown } from "./Markdown.tsx";
 
 export const messagesPath = "/v1/main-session/messages";
 type Page = { messages: Entry[]; before?: string };

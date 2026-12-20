@@ -1,5 +1,8 @@
 import { expect, it } from "vitest";
-import { modelKey, providerPayload } from "../admin/pages/model-settings.ts";
+import {
+  modelKey,
+  providerPayload,
+} from "../admin/pages/models/model-settings.ts";
 
 const previous = {
   providerId: "gateway",

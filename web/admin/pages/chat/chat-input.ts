@@ -1,6 +1,16 @@
-import { MAX_INLINE_FILE_BYTES } from "../../../src/agent/runtime/interface.ts";
+import { MAX_INLINE_FILE_BYTES } from "../../../../src/agent/runtime/interface.ts";
 
-export const fileAccept = ".txt,.log,.md,.json,.yaml,.yml,.csv";
+const diagnosticExtensions = [
+  ".txt",
+  ".log",
+  ".md",
+  ".json",
+  ".yaml",
+  ".yml",
+  ".csv",
+];
+export const fileAccept = diagnosticExtensions.join(",");
+const fileError = `Choose a text log or configuration file up to ${MAX_INLINE_FILE_BYTES / 1024} KB.`;
 
 export function promptText(
   input: string,
@@ -19,11 +29,13 @@ export function promptText(
 
 export async function readDiagnosticFile(file: File) {
   if (
-    !file.name.toLowerCase().match(/\.(txt|log|md|json|yaml|yml|csv)$/) ||
+    !diagnosticExtensions.some((suffix) =>
+      file.name.toLowerCase().endsWith(suffix)
+    ) ||
     !file.size ||
     file.size > MAX_INLINE_FILE_BYTES
   )
-    throw new Error("Choose a text log or configuration file up to 12 KB.");
+    throw new Error(fileError);
   const bytes = await file.arrayBuffer();
   let content: string;
   try {
@@ -31,7 +43,6 @@ export async function readDiagnosticFile(file: File) {
   } catch {
     throw new Error("Save text as UTF-8 before attaching it.");
   }
-  if (content.includes("\0") || !content.trim())
-    throw new Error("Choose a text log or configuration file up to 12 KB.");
+  if (content.includes("\0") || !content.trim()) throw new Error(fileError);
   return { name: file.name.replace(/[\r\n]/g, " "), content };
 }

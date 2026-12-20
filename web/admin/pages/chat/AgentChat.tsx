@@ -12,16 +12,16 @@ import { ChatHistory, historyPage, messagesPath } from "./ChatHistory.tsx";
 import type {
   RuntimeModel,
   RuntimeModelRef,
-} from "../../../src/agent/runtime/interface.ts";
-import { errorMessage } from "../shared/api.ts";
-import type { AdminApi, Skill } from "../shared/types.ts";
-import { useAdminLocale } from "../shared/locale.tsx";
-import { modelKey } from "./model-settings.ts";
+} from "../../../../src/agent/runtime/interface.ts";
+import { errorMessage } from "../../shared/api.ts";
+import type { AdminApi, Skill } from "../../shared/types.ts";
+import { useAdminLocale } from "../../shared/locale.tsx";
+import { modelKey } from "../models/model-settings.ts";
 import { promptText } from "./chat-input.ts";
-import { Composer, type Draft } from "./chat/Composer.tsx";
-import { Thread, type Entry } from "./chat/Thread.tsx";
-import type { Progress } from "./chat/stream.ts";
-import "./chat/chat.css";
+import { Composer, type Draft } from "./Composer.tsx";
+import { Thread, type Entry } from "./Thread.tsx";
+import type { Progress } from "./stream.ts";
+import "./chat.css";
 
 type Props = {
   skills: Skill[];

@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { newPasswordError, httpUrl } from "../admin/shared/validation.ts";
-import { providerUrl } from "../admin/pages/model-settings.ts";
+import { providerUrl } from "../admin/pages/models/model-settings.ts";
 
 it("counts password code points and rejects whitespace and initial password reuse", () => {
   expect(newPasswordError("🌍".repeat(7))).toBe("Use at least 8 characters");
