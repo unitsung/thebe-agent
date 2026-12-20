@@ -1,5 +1,6 @@
 import { expect, it, vi } from "vitest";
 import {
+  isPairedForPush,
   loadAdminStatus,
   mcpConnectionStatus,
   loadMcpTools,
@@ -7,6 +8,15 @@ import {
 import type { Json } from "../admin/shared/types.ts";
 
 import { AdminApiError } from "../admin/shared/api.ts";
+
+it("counts only active relay registrations as paired for notifications", () => {
+  const device = { registrationId: "phone", platform: "ios", categories: [] };
+  expect(isPairedForPush(device)).toBe(false);
+  const registered = { ...device, relayDeviceId: "relay" };
+  expect(isPairedForPush(registered)).toBe(true);
+  expect(isPairedForPush({ ...registered, revocation: "pending" })).toBe(false);
+});
+
 it("rejects the entire snapshot if a section loses authentication", async () => {
   const failure = new AdminApiError(401, "Unauthorized");
   await expect(
@@ -113,7 +123,9 @@ it("keeps MCP servers and connection checks available when the tool list fails",
     machineServices: [{ id: "mcp:notes", canCheck: true }],
     errors: [],
   });
-  await expect(loadMcpTools(api)).rejects.toThrow("Core did not return tools");
+  await expect(loadMcpTools(api)).rejects.toThrow(
+    "The server did not return tools"
+  );
 });
 
 it("distinguishes failed push discovery from configured test delivery", async () => {

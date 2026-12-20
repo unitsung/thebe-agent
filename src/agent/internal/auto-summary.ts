@@ -8,6 +8,7 @@ import type {
   RuntimeSession,
 } from "../runtime/index.ts";
 import type { OpenedSession } from "./session-state.ts";
+import type { createTokenUsage } from "../usage/tokens.ts";
 import {
   DEFAULT_AGENT_AUTO_SUMMARY_DELAY_MS,
   MAX_AGENT_AUTO_SUMMARY_DELAY_MS,
@@ -47,6 +48,7 @@ export function summaryTranscript(
 
 /** Schedules quiet-period summaries without making them part of the transcript. */
 export function createAutoSummary(input: {
+  tokenUsage: ReturnType<typeof createTokenUsage>;
   runtime: AgentRuntime;
   model?: RuntimeModelRef;
   audit?: ReturnType<typeof createAuditLog>;
@@ -163,7 +165,10 @@ export function createAutoSummary(input: {
         .catch(() => {});
       void error;
     } finally {
-      summarySession?.dispose();
+      if (summarySession) {
+        await input.tokenUsage.record(summarySession);
+        summarySession.dispose();
+      }
       runs.delete(thebeSessionId);
     }
   }

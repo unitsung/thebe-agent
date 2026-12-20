@@ -314,6 +314,7 @@ export async function openPiSession(
   ];
   const hasMcp = Boolean(create.mcp);
   const hasDiscovery = hasMcp || create.customTools.length > 0;
+  const { turnToolHints } = create;
   const userConfig = loadThebeUserConfig() as Record<string, unknown>;
   const pluginsCfg =
     userConfig.plugins && typeof userConfig.plugins === "object"
@@ -325,12 +326,13 @@ export async function openPiSession(
   const nasCodemodeEnabled =
     hasDiscovery && pluginsCfg?.builtin?.["nas-codemode"] !== false;
   const codemodeMode = pluginsCfg?.codemodeMode === "only" ? "only" : "on";
-  const packageResources = args.agentDir
-    ? await resolveInstalledPackageResources({
-        cwd: create.cwd ?? cwd,
-        agentDir: args.agentDir,
-      })
-    : { extensionPaths: [], skillPaths: [] };
+  const packageResources =
+    args.agentDir && !create.disablePackages
+      ? await resolveInstalledPackageResources({
+          cwd: create.cwd ?? cwd,
+          agentDir: args.agentDir,
+        })
+      : { extensionPaths: [], skillPaths: [] };
   const listeners = new Set<(event: NormalizedEvent) => void>();
   const initialWorkspacePath = create.cwd ?? cwd;
   const initialEntry: PiSessionWrapperEntry = {
@@ -459,7 +461,11 @@ export async function openPiSession(
     if (hasDiscovery) {
       permissionExtension.push(
         await sdk.loadExtensionFromFactory(
-          createRelevantToolSearchExtension() as never,
+          createRelevantToolSearchExtension(
+            turnToolHints &&
+              ((prompt) => turnToolHints(prompt).map(toolNames.toWire)),
+            create.recallMethods
+          ) as never,
           create.cwd ?? cwd,
           sdk.createEventBus(),
           extensionRuntime,

@@ -69,6 +69,62 @@ const queryParameter = (
 const operations: Operation[] = [
   {
     method: "get",
+    path: "/v1/access",
+    tag: "system",
+    summary: "List paired phones and account enrollment status",
+  },
+  {
+    method: "post",
+    path: "/v1/access/account",
+    tag: "system",
+    summary: "Set a Web account with the shared owner key",
+    requestBody: { required: true },
+  },
+  {
+    method: "post",
+    path: "/v1/access/login",
+    tag: "system",
+    summary:
+      "Sign in with username and password. If mustChangePassword is true, repeat with newPassword to start a Web session",
+    requestBody: { required: true },
+  },
+  {
+    method: "post",
+    path: "/v1/access/logout",
+    tag: "system",
+    summary: "End a Web session",
+    requestBody: { required: true },
+  },
+  {
+    method: "post",
+    path: "/v1/access/invite",
+    tag: "system",
+    summary: "Create a single-use phone pairing code",
+    requestBody: { required: true },
+  },
+  {
+    method: "post",
+    path: "/v1/access/cancel",
+    tag: "system",
+    summary: "Cancel a phone pairing",
+    requestBody: { required: true },
+  },
+  {
+    method: "post",
+    path: "/v1/access/redeem",
+    tag: "system",
+    summary: "Exchange a pairing code for a device token",
+    requestBody: { required: true },
+  },
+  {
+    method: "post",
+    path: "/v1/access/revoke",
+    tag: "system",
+    summary: "Revoke a paired phone",
+    requestBody: { required: true },
+  },
+  {
+    method: "get",
     path: "/v1/system/telemetry",
     tag: "system",
     summary: "Read host telemetry",
@@ -341,6 +397,21 @@ const operations: Operation[] = [
   },
   {
     method: "get",
+    path: "/v1/files/inspection",
+    tag: "resources",
+    summary: "Inspect configured folders or storage capacity",
+    parameters: [
+      {
+        ...queryParameter("scope", {
+          type: "string",
+          enum: ["files", "space"],
+        }),
+        required: true,
+      },
+    ],
+  },
+  {
+    method: "get",
     path: "/v1/files/list",
     tag: "resources",
     summary: "List directory entries",
@@ -591,6 +662,21 @@ const operations: Operation[] = [
     path: "/v1/homelab/overview",
     tag: "capabilities",
     summary: "Read infrastructure status",
+  },
+  {
+    method: "get",
+    path: "/v1/homelab/inspection",
+    tag: "capabilities",
+    summary: "Inspect configured services without starting an agent",
+    parameters: [
+      {
+        ...queryParameter("scope", {
+          type: "string",
+          enum: ["dns", "beszel", "proxmox", "media", "disks"],
+        }),
+        required: true,
+      },
+    ],
   },
   {
     method: "get",
@@ -1103,6 +1189,22 @@ const operations: Operation[] = [
       }),
     ],
     responseSchema: "MetricsSummary",
+  },
+  {
+    method: "get",
+    path: PRODUCT_HTTP_PATH.tokenUsage,
+    summary:
+      "Read recorded model usage by UTC day and provider/model, including chat and background work",
+    tag: "metrics",
+    parameters: [
+      queryParameter("days", {
+        type: "integer",
+        minimum: 1,
+        maximum: 365,
+        default: 30,
+      }),
+    ],
+    responseSchema: "TokenUsageReport",
   },
   {
     method: "get",
@@ -1892,6 +1994,27 @@ const operations: Operation[] = [
     responseSchema: "MainSession",
   },
   {
+    method: "get",
+    path: `${PRODUCT_HTTP_PATH.mainSession}/model`,
+    summary: "Read the selected main session model without starting a turn",
+    tag: "main-session",
+  },
+  {
+    method: "put",
+    path: `${PRODUCT_HTTP_PATH.mainSession}/model`,
+    summary: "Select an available main session model by providerId and modelId",
+    tag: "main-session",
+    requestBody: { required: true },
+  },
+  {
+    method: "get",
+    path: `${PRODUCT_HTTP_PATH.mainSession}/${PRODUCT_HTTP_SEGMENT.messages}`,
+    summary:
+      "Read up to 50 matching user and assistant messages before an optional cursor",
+    parameters: [queryParameter("q"), queryParameter("before")],
+    tag: "main-session",
+  },
+  {
     method: "post",
     path: `${PRODUCT_HTTP_PATH.mainSession}/${PRODUCT_HTTP_SEGMENT.messages}`,
     summary:
@@ -2211,6 +2334,14 @@ const operations: Operation[] = [
     tag: "providers",
   },
   {
+    method: "post",
+    path: "/v1/model/preview",
+    summary:
+      "Send one isolated Pi test prompt with providerId, modelId and text",
+    tag: "models",
+    requestBody: { required: true },
+  },
+  {
     method: "get",
     path: "/v1/model",
     summary: "List models",
@@ -2249,7 +2380,7 @@ const operations: Operation[] = [
     path: "/v1/provider/{providerId}/test",
     summary: "Test a provider",
     tag: "providers",
-    parameters: [idParameter("providerId")],
+    parameters: [idParameter("providerId"), queryParameter("model")],
   },
   {
     method: "post",
@@ -2475,10 +2606,10 @@ export function createOpenApiDocument(version: string): OpenApiDocument {
   return {
     openapi: "3.0.3",
     info: {
-      title: "Thebe Core HTTP API",
+      title: "Thebe Agent HTTP API",
       version,
       description:
-        "Thebe Core session, prompt, runtime, provider, and MCP API. The JSON document is generated by the running server.",
+        "Thebe Agent session, prompt, runtime, provider, and MCP API. The JSON document is generated by the running server.",
     },
     servers: [{ url: "/" }],
     // Token auth is optional in development and required in production; the
@@ -3625,6 +3756,74 @@ export function createOpenApiDocument(version: string): OpenApiDocument {
           required: ["action"],
           properties: {
             action: { type: "string", enum: ["accept", "ignore"] },
+          },
+        },
+        TokenTotals: {
+          type: "object",
+          required: [
+            "input",
+            "output",
+            "cacheRead",
+            "cacheWrite",
+            "total",
+            "runs",
+            "cost",
+          ],
+          properties: {
+            input: { type: "integer", description: "Uncached input tokens." },
+            output: { type: "integer" },
+            cacheRead: { type: "integer" },
+            cacheWrite: { type: "integer" },
+            total: {
+              type: "integer",
+              description: "Input, output, cache reads and cache writes.",
+            },
+            runs: {
+              type: "integer",
+              description: "Runs reporting a positive token delta.",
+            },
+            cost: {
+              type: "number",
+              description:
+                "Estimated USD reported by runtimes. Unpriced runs contribute zero.",
+            },
+          },
+        },
+        TokenUsageReport: {
+          type: "object",
+          required: ["generatedAt", "totals", "history", "models"],
+          properties: {
+            generatedAt: { type: "string", format: "date-time" },
+            totals: { $ref: "#/components/schemas/TokenTotals" },
+            history: {
+              type: "array",
+              items: {
+                allOf: [
+                  { $ref: "#/components/schemas/TokenTotals" },
+                  {
+                    type: "object",
+                    required: ["day"],
+                    properties: { day: { type: "string", format: "date" } },
+                  },
+                ],
+              },
+            },
+            models: {
+              type: "array",
+              items: {
+                allOf: [
+                  { $ref: "#/components/schemas/TokenTotals" },
+                  {
+                    type: "object",
+                    required: ["providerId", "modelId"],
+                    properties: {
+                      providerId: { type: "string" },
+                      modelId: { type: "string" },
+                    },
+                  },
+                ],
+              },
+            },
           },
         },
         BackgroundUsageTokens: {
@@ -6267,7 +6466,7 @@ export function swaggerUiHtml(version: string): string {
         "'": "&#39;",
       })[character] ?? character
   );
-  const title = `Thebe Core API ${safeVersion}`;
+  const title = `Thebe Agent API ${safeVersion}`;
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${title}</title><link rel="stylesheet" href="/docs/swagger-ui.css"></head>

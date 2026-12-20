@@ -1,5 +1,6 @@
+import { fieldError } from "../shared/validation.ts";
 import { useEffect, useState } from "react";
-import { Banner, Button, Card, Modal } from "@douyinfe/semi-ui-19";
+import { Banner, Button, Card, Modal, Form } from "@douyinfe/semi-ui-19";
 import { errorMessage } from "../shared/api.ts";
 import { useAdminLocale } from "../shared/locale.tsx";
 import type { AdminApi, AdminAction, Json } from "../shared/types.ts";
@@ -87,11 +88,9 @@ function Panel({
       false
     );
   }
-  function submit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  function submit(fields: Json) {
     if (!data || busy || quiesced) return;
-    const fields = new FormData(event.currentTarget);
-    const field = (key: string) => String(fields.get(key) ?? "");
+    const field = (key: string) => String(fields[key] ?? "");
     setError("");
     try {
       switch (section) {
@@ -100,14 +99,17 @@ function Panel({
           break;
         case "Eval policy":
           void save(
-            policyInput(field("acceptMode"), fields.getAll("rule").map(String))
+            policyInput(
+              field("acceptMode"),
+              Array.isArray(fields.rules) ? fields.rules.map(String) : []
+            )
           );
           break;
         case "Agent defaults": {
           const patch = Object.fromEntries(
             flags
-              .filter((key) => data[key] !== fields.has(key))
-              .map((key) => [key, fields.has(key)])
+              .filter((key) => data[key] !== Boolean(fields[key]))
+              .map((key) => [key, Boolean(fields[key])])
           );
           if (Object.keys(patch).length) void save(patch);
           break;
@@ -159,24 +161,19 @@ function Panel({
               <br />
               {t("Resets")} · {when(String(budget.resetsAt), language)}
             </p>
-            <label>
-              {t("Daily tokens (0 pauses automatic work)")}
-              <input
-                type="number"
-                name="dailyTokens"
-                min="0"
-                step="1"
-                required
-                defaultValue={budget.dailyTokens}
-              />
-            </label>
-            <label>
-              {t("Alert ratios (comma separated, up to 1)")}
-              <input
-                name="thresholds"
-                defaultValue={budget.thresholds.join(", ")}
-              />
-            </label>
+            <Form.Input
+              field="dailyTokens"
+              label={t("Daily tokens (0 pauses automatic work)")}
+              inputMode="numeric"
+              validate={(v) => fieldError(t, () => budgetInput(v ?? "", ""))}
+              initValue={String(budget.dailyTokens)}
+            />
+            <Form.Input
+              field="thresholds"
+              validate={(v) => fieldError(t, () => budgetInput("0", v ?? ""))}
+              label={t("Alert ratios (comma separated, up to 1)")}
+              initValue={budget.thresholds.join(", ")}
+            />
           </>
         );
       }
@@ -185,23 +182,17 @@ function Panel({
           return null;
         return (
           <>
-            <label>
-              {t("Evaluation mode")}
-              <select name="acceptMode" defaultValue={value.acceptMode}>
-                {["off", "observe", "auto"].map((mode) => (
-                  <option key={mode} value={mode}>
-                    {t(
-                      mode === "off"
-                        ? "Off"
-                        : mode === "observe"
-                          ? "Observe only"
-                          : "Automatic"
-                    )}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <p className="help">
+            <Form.Select
+              field="acceptMode"
+              label={t("Evaluation mode")}
+              initValue={value.acceptMode}
+              optionList={[
+                { value: "off", label: t("Off") },
+                { value: "observe", label: t("Observe only") },
+                { value: "auto", label: t("Automatic") },
+              ]}
+            />
+            <p>
               {t("Automatic mode can start work. Clear a rule to remove it.")}
             </p>
             <Rules initial={value.rules.map((rule) => String(rule.text))} />
@@ -211,14 +202,14 @@ function Panel({
       case "Agent defaults":
         if (!flags.every((key) => typeof value[key] === "boolean")) return null;
         return flags.map((key) => (
-          <label className="check" key={key}>
-            <input
-              name={key}
-              type="checkbox"
-              defaultChecked={value[key] === true}
-            />
+          <Form.Checkbox
+            noLabel
+            key={key}
+            field={key}
+            initValue={value[key] === true}
+          >
             {t(labels[key])}
-          </label>
+          </Form.Checkbox>
         ));
       case "Default permissions":
         if (
@@ -227,16 +218,15 @@ function Panel({
         )
           return null;
         return (
-          <label>
-            {t("Permission mode")}
-            <select name="mode" defaultValue={value.mode}>
-              {permissionModes.map((mode) => (
-                <option value={mode} key={mode}>
-                  {t(permissionLabels[mode] ?? mode)}
-                </option>
-              ))}
-            </select>
-          </label>
+          <Form.Select
+            field="mode"
+            label={t("Permission mode")}
+            initValue={value.mode}
+            optionList={permissionModes.map((mode) => ({
+              value: mode,
+              label: t(permissionLabels[mode] ?? mode),
+            }))}
+          />
         );
       case "Runtime":
         if (value.active !== "pi" && value.active !== "dsh") return null;
@@ -246,44 +236,43 @@ function Panel({
               {t("Active runtime")} · {value.active}
             </p>
             {value.source === "env" && (
-              <p className="help">
-                {t("THEBE_RUNTIME overrides the saved runtime.")}
-              </p>
+              <p>{t("THEBE_RUNTIME overrides the saved runtime.")}</p>
             )}
-            <label>
-              {t("Runtime")}
-              <select
-                name="runtime"
-                defaultValue={
-                  value.configured === "pi" || value.configured === "dsh"
-                    ? value.configured
-                    : value.active
-                }
-              >
-                <option value="pi">Pi</option>
-                <option value="dsh">DSH</option>
-              </select>
-            </label>
+            <Form.Select
+              field="runtime"
+              label={t("Runtime")}
+              initValue={
+                value.configured === "pi" || value.configured === "dsh"
+                  ? value.configured
+                  : value.active
+              }
+              optionList={[
+                { value: "pi", label: "Pi" },
+                { value: "dsh", label: "DSH" },
+              ]}
+            />
           </>
         );
     }
   }
   const inputs = data && controls(data);
   return (
-    <Card className="admin-card" title={t(section)}>
+    <Card title={t(section)}>
       {error && <Banner type="danger" description={error} />}
       {inputs ? (
-        <form key={revision} onSubmit={submit}>
-          <fieldset
-            disabled={busy || quiesced}
-            className="dialog-form operation-fields"
-          >
-            {inputs}
+        <Form
+          trigger="blur"
+          key={revision}
+          onSubmit={submit}
+          disabled={busy || quiesced}
+        >
+          {inputs}
+          <div className="dialog-actions">
             <Button theme="solid" htmlType="submit" disabled={busy || quiesced}>
               {t("Save")}
             </Button>
-          </fieldset>
-        </form>
+          </div>
+        </Form>
       ) : (
         !error && <p>{data ? t("Unavailable") : t("Loading…")}</p>
       )}
@@ -297,14 +286,13 @@ function Rules({ initial }: { initial: string[] }) {
   return (
     <>
       {Array.from({ length: count }, (_, index) => (
-        <label key={index}>
-          {t("Rule")} {index + 1}
-          <textarea
-            name="rule"
-            maxLength={500}
-            defaultValue={initial[index] ?? ""}
-          />
-        </label>
+        <Form.TextArea
+          key={index}
+          field={`rules[${index}]`}
+          label={`${t("Rule")} ${index + 1}`}
+          maxLength={500}
+          initValue={initial[index] ?? ""}
+        />
       ))}
       {count < 20 && (
         <Button htmlType="button" onClick={() => setCount(count + 1)}>

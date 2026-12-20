@@ -288,6 +288,29 @@ adapter. List and configure them from the TUI settings or through
 `GET /v1/provider`; credentials are kept in the agent directory, never in
 `config.json`. `POST /v1/provider/{id}/test` checks a provider with a real probe.
 
+## Thebe skill for external agents
+
+Codex, Claude Code and DeepSeek Harness (DSH) can delegate a homelab task to Thebe from their shell. They select the skill from the request and use acpx as the ACP client. Use this for a conversation with Thebe. For a single tool call managed by the host, use MCP.
+
+Configure Thebe's model and [ACP workspace](../README.md) first. Put `thebe-acp` and `acpx` (tested with 0.27.0) on the host's PATH. The launcher defaults to `~/.local/share/thebe/workspace`. For another workspace, set `THEBE_WORKSPACE_DIR` to its absolute path in the host environment. It must match Thebe's configured workspace.
+
+From the source checkout, install only the missing entries. Keep an existing deployment-specific launcher.
+
+```sh
+mkdir -p ~/.local/bin ~/.agents/skills ~/.codex/skills ~/.claude/skills
+test -e ~/.local/bin/thebe-call || install -m 700 skills/thebe-nas-homelab/scripts/thebe-call ~/.local/bin/thebe-call
+test -e ~/.agents/skills/thebe-nas-homelab || cp -R skills/thebe-nas-homelab ~/.agents/skills/thebe-nas-homelab
+for dir in ~/.codex/skills ~/.claude/skills; do
+  test -e "$dir/thebe-nas-homelab" || ln -s "$HOME/.agents/skills/thebe-nas-homelab" "$dir/thebe-nas-homelab"
+done
+```
+
+Start a new host session and ask “Which containers failed my latest home NAS inspection?” Check for a `thebe-call` invocation and a result from the configured service. Selection depends on the model. The host may need permission to run the command and access the local acpx socket. The launcher disables ACP client filesystem and terminal tools and denies noninteractive approval requests beyond reads. Thebe retains its own tools and permission policy.
+
+With DSH headless in `workspace-write` mode, allow the state directories with one `--add-dir` per path. Our isolated deployment needed the acpx client home, `THEBE_AGENT_DIR`, `THEBE_AGENT_STORE_DIR` and `THEBE_SESSION_DIR`. Use dedicated directories because the host can write to them. Without permission or an approval channel, the call fails.
+
+Follow-ups reuse a session name. Keep acpx's home and Thebe's session storage across restarts. To continue from a different host conversation, supply the previous name explicitly. Use separate names for unrelated tasks.
+
 ## MCP OAuth gateway
 
 OAuth is optional and stays disabled until `THEBE_OAUTH_ISSUER` names the stable

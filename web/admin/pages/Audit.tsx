@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Banner, Button, Card } from "@douyinfe/semi-ui-19";
+import { Banner, Button, Card, Form, Table, Empty } from "@douyinfe/semi-ui-19";
 type AuditPage = {
   entries: Array<{
     id: string;
@@ -52,45 +52,36 @@ export function Audit({ apiCall }: { apiCall: AdminApi }) {
   }, [apiCall, filters, cursors, t]);
   return (
     <>
-      <Card className="admin-card">
-        <form
-          className="dialog-form"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const values = new FormData(event.currentTarget);
+      <Card>
+        <Form<typeof filters>
+          className="audit-filters"
+          initValues={filters}
+          onSubmit={(values) => {
             setCursors([]);
             setFilters({
-              identity: String(values.get("identity") ?? ""),
-              method: String(values.get("method") ?? ""),
-              result: String(values.get("result") ?? ""),
+              identity: values.identity ?? "",
+              method: values.method ?? "",
+              result: values.result ?? "",
             });
           }}
         >
-          <label>
-            {t("Identity")}
-            <input name="identity" />
-          </label>
-          <label>
-            {t("Method")}
-            <input name="method" />
-          </label>
-          <label>
-            {t("Result")}
-            <select name="result">
-              <option value="">{t("All statuses")}</option>
-              {["ok", "denied", "error"].map((key) => (
-                <option key={key} value={key}>
-                  {t(key)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <div className="form-actions">
-            <Button htmlType="submit" theme="solid">
-              {t("Filter")}
-            </Button>
-          </div>
-        </form>
+          <Form.Input field="identity" label={t("Identity")} />
+          <Form.Input field="method" label={t("Method")} />
+          <Form.Select
+            field="result"
+            label={t("Result")}
+            optionList={[
+              { label: t("All statuses"), value: "" },
+              ...["ok", "denied", "error"].map((value) => ({
+                label: t(value),
+                value,
+              })),
+            ]}
+          />
+          <Button htmlType="submit" theme="solid">
+            {t("Filter")}
+          </Button>
+        </Form>
       </Card>
       {error ? (
         <Banner type="danger" description={error} />
@@ -99,30 +90,40 @@ export function Audit({ apiCall }: { apiCall: AdminApi }) {
       ) : (
         <>
           <div className="table-wrap">
-            <table className="audit-table">
-              <thead>
-                <tr>
-                  {["Time", "Identity", "Method", "Result", "Summary"].map(
-                    (label) => (
-                      <th key={label}>{t(label)}</th>
-                    )
-                  )}
-                </tr>
-              </thead>
-              <tbody>
-                {page.entries.map((row) => (
-                  <tr key={row.id}>
-                    <td>{when(row.timestamp, language)}</td>
-                    <td>{row.identity ?? "—"}</td>
-                    <td>{row.method}</td>
-                    <td>{t(row.result ?? "—")}</td>
-                    <td>{row.summary ?? "—"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <Table
+              showHeader={page.entries.length > 0}
+              scroll={
+                page.entries.length ? { x: "max(100%, 680px)" } : undefined
+              }
+              rowKey="id"
+              dataSource={page.entries}
+              pagination={false}
+              empty={<Empty description={t("No matching items")} />}
+              columns={[
+                {
+                  title: t("Time"),
+                  dataIndex: "timestamp",
+                  render: (value: string) => when(value, language),
+                },
+                {
+                  title: t("Identity"),
+                  dataIndex: "identity",
+                  render: (value?: string) => value ?? "—",
+                },
+                { title: t("Method"), dataIndex: "method" },
+                {
+                  title: t("Result"),
+                  dataIndex: "result",
+                  render: (value?: string) => t(value ?? "—"),
+                },
+                {
+                  title: t("Summary"),
+                  dataIndex: "summary",
+                  render: (value?: string) => value ?? "—",
+                },
+              ]}
+            />
           </div>
-          {!page.entries.length && <p>{t("No matching items")}</p>}
           <div className="row-actions">
             <Button
               disabled={!cursors.length}

@@ -9,6 +9,7 @@ import type {
 } from "../../agent/capabilities/containers.ts";
 import { createDeviceRegistry } from "../../delivery/http/devices.ts";
 import { createThebeHttpHandler } from "../../delivery/http/handler.ts";
+import { splitAdminListeners } from "../../delivery/http/admin-web.ts";
 import { createThebeApp } from "../create.ts";
 import { createFakeRuntime } from "../../testing/runtime/index.ts";
 import { createPushIdentity, pushEventMessage } from "./identity.ts";
@@ -42,6 +43,37 @@ function publicKeyOf(raw: string) {
 }
 
 describe("push identity", () => {
+  it("pairs through the HTTPS API address when the admin UI uses a separate port", async () => {
+    const app = createThebeApp({
+      runtime: createFakeRuntime().runtime,
+      provider: emptyContainers(),
+      token: "owner",
+      pushRelayUrl: "https://relay.example",
+      pushPairingRequired: true,
+      allowedHosts: ["core.example"],
+    });
+    apps.push(app);
+    const web = "https://core.example:8789";
+    const { main } = splitAdminListeners(app.handler, "", [], web, 8787);
+    const invite = (origin: string, host = "core.example:8787") =>
+      main.handle(
+        new Request("http://core.example:8787/v1/push/invitations", {
+          method: "POST",
+          headers: { origin, host, "x-thebe-token": "owner" },
+          body: "{}",
+        })
+      );
+    expect((await invite("https://core.example:8888")).status).toBe(403);
+    expect((await invite(web, "other.example:8787")).status).toBe(403);
+    const result = await invite(web);
+    expect(result.status).toBe(201);
+    expect(result.headers.get("access-control-allow-origin")).toBe(web);
+    const { url } = (await result.json()) as { url: string };
+    expect(new URL(url).searchParams.get("core")).toBe(
+      "https://core.example:8787"
+    );
+  });
+
   it("issues an HTTPS-only invite that rejects expiry, fingerprint mismatch, and concurrent replay", async () => {
     let now = new Date("2026-12-04T00:00:00Z");
     const app = createThebeApp({

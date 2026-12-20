@@ -65,7 +65,7 @@ function codemodeTool(
   return {
     name: "codemode",
     description:
-      "Run a read-only program to collect status evidence from all pages of the selected sources.",
+      "Call once with all instanceIds. Reads all pages internally and returns complete evidence for each source. Do not call again.",
     parameters: {
       type: "object",
       properties: {
@@ -88,20 +88,30 @@ function codemodeTool(
         throw new Error("Invalid selection");
       // Compile only trusted inventory constants. A model never supplies executable source.
       const program = `
-        const pages=[];
+        const results=[];
         for (const {instanceId,name} of ${JSON.stringify(selected)}) {
+          const result={instanceId};
+          const flags=new Set();
           let offset=0;
           do {
             const page=JSON.parse(await tools[name]({instanceId,offset}));
-            pages.push({
-              instanceId,coverage:page.coverage,
-              containers:page.containers?.map(({id,state,health})=>({id,state,health})),
-              downloads:page.downloads?.map(({id,phase,badges})=>({id,phase,badges})),
-            });
+            if (page.coverage) {
+              result.coverage=page.coverage;
+              for (const flag of page.coverage.flags) flags.add(flag);
+            }
+            for (const {id,state,health} of page.containers ?? [])
+              (result.containers ??= []).push({id,state,health});
+            for (const {id,phase,badges} of page.downloads ?? [])
+              (result.downloads ??= []).push({id,phase,badges});
             offset=page.page?.nextOffset;
           } while(offset!==undefined);
+          if (result.coverage) {
+            flags.delete("truncated_paginated");
+            result.coverage.flags=[...flags];
+          }
+          results.push(result);
         }
-        return JSON.stringify(pages);
+        return JSON.stringify(results);
       `;
       return runCodemode(program, tools, signal);
     },
@@ -131,11 +141,12 @@ export async function runSample({
   }));
   const task = [
     scenario === "status"
-      ? "Inspect container web and report its state."
-      : "Inspect all listed services. Follow page.nextOffset until exhausted. Report only anomalies.",
-    "Return only a JSON array with one {instanceId, status, findings:[{id,state}]} per source.",
-    "Use offline for partial_offline, checked_empty for checked_empty, otherwise online.",
-    "Use container health when running, otherwise its state. Use download phase or no_progress when indicated by badges.",
+      ? "Inspect web once. Return its id and state in findings even when healthy."
+      : "Inspect all listed services. Each returned row is a finding. Empty rows mean findings:[] even when total is positive.",
+    "Read each instance exactly once, following only explicit nextOffset values. No nextOffset means that source is complete. Empty rows and offline reports are final evidence. Never repeat a completed read.",
+    'Once all instances are covered, stop calling tools. Return only a JSON array, no markdown. One record per source with this shape: {"instanceId":"...","status":"...","findings":[{"id":"...","state":"..."}]}. Copy ids exactly.',
+    "status depends only on coverage.flags. If it contains partial_offline use offline. If it contains checked_empty use checked_empty. In all other cases use online.",
+    "For each container copy state if it is not running. For running containers always copy health into the finding state, including the literal missing. For each download use no_progress if that badge is present, otherwise copy phase. Never translate values.",
     JSON.stringify(inventory),
   ].join("\n");
   let toolCalls = 0;
@@ -150,7 +161,7 @@ export async function runSample({
     (name) => ({
       name,
       description:
-        "Read a page of inspection evidence from the specified instance. The initial offset is zero.",
+        "Read one instance once at offset zero. Request another page only when page.nextOffset is present.",
       parameters: {
         type: "object",
         properties: {
@@ -221,7 +232,9 @@ export async function runSample({
   const failure = signal.aborted
     ? String(signal.reason)
     : !answer
-      ? "model_error"
+      ? metrics.stopReason === "length"
+        ? "output_limit"
+        : "model_error"
       : [...required].some((key) => !observed.has(key))
         ? "incomplete_reads"
         : null;
@@ -231,6 +244,7 @@ export async function runSample({
     runtime,
     task: scenario === "status" ? "single" : "two-nas",
     fixtureVersion: 1,
+    protocolVersion: 2,
     ...metrics,
     toolCalls,
     latencyMs,
@@ -274,7 +288,11 @@ export async function runBenchmark(live?: LiveSample) {
     })
   );
   return {
-    provider: live ? "openai" : "faux",
+    provider: live?.completionsBaseUrl
+      ? "openai-completions"
+      : live
+        ? "openai"
+        : "faux",
     cacheRetentionRequested: "none",
     summary,
     samples,

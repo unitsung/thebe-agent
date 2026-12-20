@@ -1049,6 +1049,8 @@ describe("Thebe TUI agent slash commands", () => {
       .join("\n");
 
     expect(allText).toContain("Token & Usage Details");
+    expect(allText).toContain("All sessions (UTC");
+    expect(allText).toContain("30 days");
     expect(allText).toContain(meta.thebeSessionId);
     expect(allText).toContain("Context Bar:");
     expect(allText).toContain("Total Turns:");

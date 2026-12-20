@@ -1,10 +1,11 @@
 {
   "name": "thebe-core",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Headless homelab agent on a replaceable coding-agent runtime.",
   "license": "Apache-2.0",
   "bin": {
     "thebe": "./dist/cli.js",
+    "thebe-acp": "./dist/acp-stdio.js",
     "thebe-mcp": "./dist/mcp-stdio.js"
   },
   "files": [
@@ -18,6 +19,7 @@
     "build": "tsdown && vite build web",
     "start": "npm run build && node dist/serve.js",
     "mcp": "npm run build >&2 && node dist/mcp-stdio.js",
+    "acp": "npm run build >&2 && node dist/acp-stdio.js",
     "token": "npm run build >&2 && node dist/token.js",
     "start:build": "npm start",
     "start:lan": "node scripts/start-lan.mjs",
@@ -42,6 +44,7 @@
     "check:pack": "npm run pack:core -- --check"
   },
   "dependencies": {
+    "@agentclientprotocol/sdk": "1.4.0",
     "@anthropic-ai/sandbox-runtime": "0.0.83",
     "@deepseek-ai/dsh-sdk-client": "^0.2.3-alpha.4",
     "@earendil-works/pi-coding-agent": "^1.10.0",
@@ -65,6 +68,7 @@
     "@earendil-works/pi-agent-core": "1.10.0",
     "@earendil-works/pi-ai": "^1.10.0",
     "@earendil-works/pi-codemode": "1.10.0",
+    "@types/mdast": "4.0.4",
     "@types/node": "^24.19.5",
     "@types/oidc-provider": "^9.16.1",
     "@types/react": "^19.3.4",
@@ -72,6 +76,9 @@
     "husky": "^9.1.7",
     "jiti": "2.7.0",
     "lint-staged": "^17.7.0",
+    "mdast-util-from-markdown": "2.0.3",
+    "mdast-util-gfm": "3.1.0",
+    "micromark-extension-gfm": "3.0.0",
     "oxfmt": "^0.83.0",
     "oxlint": "^1.98.0",
     "react": "19.3.1",

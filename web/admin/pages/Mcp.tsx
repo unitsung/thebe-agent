@@ -1,11 +1,21 @@
+import { httpUrl } from "../shared/validation.ts";
 import {
   connectionStatus,
   loadMcpTools,
   mcpConnectionStatus,
 } from "../shared/status.ts";
 import { useEffect, useMemo, useState } from "react";
-import { Button, Card, Input, Modal, Table, Tag } from "@douyinfe/semi-ui-19";
-import { IconSearch } from "@douyinfe/semi-icons";
+import {
+  Button,
+  Card,
+  Empty,
+  Form,
+  Input,
+  Modal,
+  Table,
+  Tag,
+} from "@douyinfe/semi-ui-19";
+import { IconPlus, IconSearch } from "@douyinfe/semi-icons";
 import type {
   AdminAction,
   AdminApi,
@@ -53,12 +63,12 @@ export function Mcp({
     ? [probe, ...(machineServices ?? [])]
     : machineServices;
   const [search, setSearch] = useState("");
-  const [draft, setDraft] = useState({
-    name: "",
-    url: "",
-    description: "",
-    readTools: "",
-  });
+  const [form] = Form.useForm<{
+    name: string;
+    url: string;
+    description?: string;
+    readTools?: string;
+  }>();
 
   const filteredServers = useMemo(() => {
     const normalized = search.trim().toLocaleLowerCase();
@@ -78,14 +88,13 @@ export function Mcp({
     );
   }, [search, tools]);
 
-  async function save(event: React.FormEvent) {
-    event.preventDefault();
+  async function save(draft: ReturnType<typeof form.getValues>) {
     const input: Json = {
       name: draft.name.trim(),
       url: draft.url.trim(),
     };
-    if (draft.description.trim()) input.description = draft.description.trim();
-    const readTools = draft.readTools
+    if (draft.description?.trim()) input.description = draft.description.trim();
+    const readTools = (draft.readTools ?? "")
       .split("\n")
       .map((value) => value.trim())
       .filter(Boolean);
@@ -96,7 +105,7 @@ export function Mcp({
         t("MCP server added. Enable it to connect.")
       )
     ) {
-      setDraft({ name: "", url: "", description: "", readTools: "" });
+      form.reset();
     }
   }
 
@@ -237,163 +246,178 @@ export function Mcp({
 
   return (
     <>
-      <Card className="admin-card mcp-form-card" title={t("Add MCP server")}>
-        <form className="form-grid" onSubmit={(event) => void save(event)}>
-          <label>
-            {t("Server name")}
-            <Input
-              required
-              value={draft.name}
-              onChange={(name) => setDraft({ ...draft, name })}
-            />
-          </label>
-          <label>
-            {t("Server URL")}
-            <Input
-              type="url"
-              required
-              value={draft.url}
-              onChange={(url) => setDraft({ ...draft, url })}
-              placeholder="https://mcp.example.com/mcp"
-            />
-          </label>
-          <label>
-            {t("Description")}
-            <Input
-              value={draft.description}
-              onChange={(description) => setDraft({ ...draft, description })}
-            />
-          </label>
-          <label className="field-wide">
-            {t("Tools confirmed read only, one per line")}
-            <textarea
-              value={draft.readTools}
-              onChange={(event) =>
-                setDraft({ ...draft, readTools: event.target.value })
-              }
-            />
-          </label>
-          <div className="form-actions field-wide">
+      <Card title={t("Add MCP server")}>
+        <Form form={form} className="mcp-form" trigger="blur" onSubmit={save}>
+          <Form.Input
+            field="name"
+            label={t("Server name")}
+            validate={(v) =>
+              !v?.trim()
+                ? t("Enter a server name.")
+                : /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(v.trim())
+                  ? ""
+                  : t("Invalid MCP server name")
+            }
+          />
+          <Form.Input
+            field="url"
+            label={t("Server URL")}
+            placeholder="https://mcp.example.com/mcp"
+            validate={(v) =>
+              !v?.trim()
+                ? t("Enter a server URL.")
+                : httpUrl(v)
+                  ? ""
+                  : t(
+                      "MCP URL must use HTTP or HTTPS without embedded credentials"
+                    )
+            }
+          />
+          <Form.TextArea
+            field="description"
+            maxLength={300}
+            rows={2}
+            label={t("Description")}
+          />
+          <Form.TextArea
+            field="readTools"
+            rows={2}
+            label={t("Tools confirmed read only, one per line")}
+          />
+          <div className="mcp-form-footer">
             <Button
-              type="primary"
               theme="solid"
+              icon={<IconPlus />}
               htmlType="submit"
               disabled={busy}
             >
-              + {t("Add server")}
+              {t("Add server")}
             </Button>
           </div>
-        </form>
-        <p className="help">
-          {t(
-            "Server credentials and environment managed entries are not shown here. Writes still follow Core permissions and approval policy."
-          )}
-        </p>
+        </Form>
       </Card>
 
-      <div className="toolbar">
-        <div>
-          <p>
-            {t("Review server availability and the tools Core has discovered.")}
-          </p>
-          <span className="toolbar-count">
-            {t("Total")}: {filteredServers.length} {t("servers")} ·{" "}
-            {visibleTools
-              ? `${visibleTools.length} ${t("tools")}`
-              : t("Tools unavailable")}
-          </span>
-        </div>
-        <Input
-          prefix={<IconSearch aria-hidden="true" />}
-          showClear
-          value={search}
-          placeholder={t("Search server or tool")}
-          onChange={setSearch}
-          aria-label={t("Search server or tool")}
-        />
-      </div>
-      <div className="table-wrap">
-        <Table
-          rowKey="name"
-          columns={columns}
-          dataSource={filteredServers}
-          loading={busy}
-          pagination={{ pageSize: 8 }}
-          empty={
-            <p className="empty">
-              {servers.length
-                ? t("No matching items")
-                : t("No MCP servers configured.")}
+      {servers.length === 0 && tools?.length === 0 ? (
+        <Card>
+          <Empty
+            title={t("No MCP servers configured.")}
+            description={t("Add an MCP server to run a connection check.")}
+          />
+        </Card>
+      ) : (
+        <>
+          <div className="toolbar">
+            <div>
+              <span>
+                {t("Total")}: {filteredServers.length} {t("servers")} ·{" "}
+                {visibleTools
+                  ? `${visibleTools.length} ${t("tools")}`
+                  : t("Tools unavailable")}
+              </span>
+            </div>
+            <Input
+              prefix={<IconSearch aria-hidden="true" />}
+              showClear
+              value={search}
+              placeholder={t("Search server or tool")}
+              onChange={setSearch}
+              aria-label={t("Search server or tool")}
+            />
+          </div>
+          <div className="table-wrap">
+            <Table
+              showHeader={filteredServers.length > 0}
+              scroll={
+                filteredServers.length ? { x: "max(100%, 680px)" } : undefined
+              }
+              rowKey="name"
+              columns={columns}
+              dataSource={filteredServers}
+              loading={busy}
+              pagination={filteredServers.length > 8 ? { pageSize: 8 } : false}
+              empty={
+                <Empty
+                  description={
+                    servers.length
+                      ? t("No matching items")
+                      : t("No MCP servers configured.")
+                  }
+                />
+              }
+            />
+          </div>
+          <Card title={t("Connection checks")}>
+            {!machineServices ? (
+              <p>{t("Connection test status is unavailable.")}</p>
+            ) : filteredServers.length ? (
+              <ul className="tool-list">
+                {filteredServers.map((server) => {
+                  const result = services?.find(
+                    (item) => item.id === `mcp:${server.name}`
+                  );
+                  const check = result?.check;
+                  const status = server.disabled ? "disabled" : check?.status;
+                  return (
+                    <li key={server.name}>
+                      <strong>{server.name}</strong> ·{" "}
+                      {t(connectionStatus(status))}
+                      {check && typeof check.checkedAt === "string" && (
+                        <small>
+                          {t("Checked")}:{" "}
+                          {new Date(check.checkedAt).toLocaleString(language)}
+                        </small>
+                      )}
+                      {check && Array.isArray(check.capabilities) && (
+                        <small>
+                          {check.capabilities.length}{" "}
+                          {t("capabilities discovered")}
+                        </small>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p>
+                {t(
+                  servers.length
+                    ? "No matching items"
+                    : "Add an MCP server to run a connection check."
+                )}
+              </p>
+            )}
+          </Card>
+          <Card title={t("Available tools")}>
+            <p>
+              {t(
+                "Tool names and permission metadata only. The public Web page does not execute tools."
+              )}
             </p>
-          }
-        />
-      </div>
-      <Card className="admin-card" title={t("Connection checks")}>
-        {!machineServices ? (
-          <p className="empty">{t("Connection test status is unavailable.")}</p>
-        ) : filteredServers.length ? (
-          <ul className="tool-list">
-            {filteredServers.map((server) => {
-              const result = services?.find(
-                (item) => item.id === `mcp:${server.name}`
-              );
-              const check = result?.check;
-              const status = server.disabled ? "disabled" : check?.status;
-              return (
-                <li key={server.name}>
-                  <strong>{server.name}</strong> · {t(connectionStatus(status))}
-                  {check && typeof check.checkedAt === "string" && (
-                    <small>
-                      {t("Checked")}:{" "}
-                      {new Date(check.checkedAt).toLocaleString(language)}
-                    </small>
-                  )}
-                  {check && Array.isArray(check.capabilities) && (
-                    <small>
-                      {check.capabilities.length} {t("capabilities discovered")}
-                    </small>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        ) : (
-          <p className="empty">
-            {t(
-              servers.length
-                ? "No matching items"
-                : "Add an MCP server to run a connection check."
+            {tools === undefined ? (
+              <p>{t("Loading…")}</p>
+            ) : !visibleTools ? (
+              <p>{t("Unavailable")}</p>
+            ) : visibleTools.length ? (
+              <ul className="tool-list tool-catalog">
+                {visibleTools.map((tool) => (
+                  <li key={tool.id}>
+                    <strong>{tool.name}</strong> · {t(tool.permission)}
+                    {tool.description && <small>{tool.description}</small>}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p>
+                {t(
+                  tools?.length
+                    ? "No matching tools"
+                    : "No tools discovered yet."
+                )}
+              </p>
             )}
-          </p>
-        )}
-      </Card>
-      <Card className="admin-card" title={t("Available tools")}>
-        <p className="card-description">
-          {t(
-            "Tool names and permission metadata only. The public Web page does not execute tools."
-          )}
-        </p>
-        {tools === undefined ? (
-          <p>{t("Loading…")}</p>
-        ) : !visibleTools ? (
-          <p className="empty">{t("Unavailable")}</p>
-        ) : visibleTools.length ? (
-          <ul className="tool-list tool-catalog">
-            {visibleTools.map((tool) => (
-              <li key={tool.id}>
-                <strong>{tool.name}</strong> · {t(tool.permission)}
-                {tool.description && <small>{tool.description}</small>}
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="empty">
-            {t(
-              tools?.length ? "No matching tools" : "No tools discovered yet."
-            )}
-          </p>
-        )}
-      </Card>
+          </Card>
+        </>
+      )}
     </>
   );
 }

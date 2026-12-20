@@ -67,6 +67,7 @@ export type DnsBlockerStatus = {
 
 export interface ProxmoxProvider {
   overview(options?: {
+    inspection?: true;
     status?: "running" | "stopped";
     query?: string;
     limit?: number;
@@ -83,6 +84,7 @@ export interface PortainerProvider {
 
 export interface BeszelProvider {
   listSystems(query?: string): Promise<BeszelSystem[]>;
+  inspectSystems(): Promise<{ items: BeszelSystem[]; limited: boolean }>;
 }
 
 export interface UnifiProvider {

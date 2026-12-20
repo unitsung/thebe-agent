@@ -1,3 +1,4 @@
+import { containerInspectionSummary } from "../../../agent/inspections/containers.ts";
 import { PRODUCT_HTTP_PATH, json, readJson } from "../http-helpers.ts";
 import { quiescedWrite, type ThebeHttpContext } from "../context.ts";
 
@@ -17,6 +18,22 @@ export async function handleHomelabRoutes(
     return json({ ok: false, error: "homelab service unavailable" }, 503);
   }
 
+  if (
+    context.path === `${base}/inspection` &&
+    context.request.method === "GET"
+  ) {
+    const scope = context.url.searchParams.get("scope");
+    if (
+      scope !== "dns" &&
+      scope !== "beszel" &&
+      scope !== "proxmox" &&
+      scope !== "media" &&
+      scope !== "disks"
+    )
+      return badRequest("Unsupported inspection scope");
+    return json({ checks: await service.inspectServices(scope) });
+  }
+
   if (context.path === `${base}/overview` && context.request.method === "GET") {
     return json({ ok: true, ...(await service.overview()) });
   }
@@ -26,8 +43,33 @@ export async function handleHomelabRoutes(
     context.request.method === "GET"
   ) {
     try {
+      if (context.url.searchParams.get("view") === "inspection") {
+        const rows = await service.inspectContainers();
+        if (context.url.searchParams.get("format") === "summary") {
+          return json({
+            ok: true,
+            inspection: true,
+            summary: containerInspectionSummary(rows),
+          });
+        }
+        return json({
+          ok: true,
+          inspection: true,
+          containers: rows.map(({ name, state, health }) => ({
+            name,
+            state,
+            health,
+          })),
+        });
+      }
       return json({ ok: true, ...(await service.listContainers()) });
     } catch (error) {
+      if (context.url.searchParams.get("view") === "inspection") {
+        return json(
+          { ok: false, error: "Container inspection unavailable" },
+          502
+        );
+      }
       return badRequest(error instanceof Error ? error.message : String(error));
     }
   }

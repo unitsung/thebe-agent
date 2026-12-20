@@ -1,45 +1,83 @@
 import "@douyinfe/semi-ui-19/react19-adapter";
-import React, { useCallback, useRef, useState } from "react";
+import { newPasswordError } from "./shared/validation.ts";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   Banner,
   Button,
   Card,
-  Input,
+  Form,
+  Radio,
+  RadioGroup,
   Layout,
   Modal,
   Nav,
-  Tag,
+  Select,
+  Divider,
+  Space,
+  Typography,
+  Tooltip,
+  Spin,
 } from "@douyinfe/semi-ui-19";
 import {
   IconBell,
+  IconLanguage,
+  IconAlertTriangle,
   IconLink,
   IconHistogram,
+  IconCalendar,
   IconHome,
   IconHistory,
-  IconShield,
-  IconLive,
+  IconPuzzle,
+  IconApps,
+  IconComment,
+  IconAIStrokedLevel1,
+  IconTerminal,
+  IconRefresh,
+  IconServer,
   IconSetting,
 } from "@douyinfe/semi-icons";
 import "@douyinfe/semi-ui-19/dist/css/semi.css";
 import "./admin.css";
+import thebeIcon from "./thebe-icon.png";
 import { AdminApiError, errorMessage, request } from "./shared/api.ts";
+import {
+  readSession,
+  rememberSession,
+  forgetSession,
+} from "./shared/session.ts";
+import { followMainSession } from "./pages/chat/stream.ts";
+import { AgentChat } from "./pages/AgentChat.tsx";
+import { Models } from "./pages/Models.tsx";
+import { ExtensionDirectory } from "./pages/ExtensionDirectory.tsx";
+import { Acp } from "./pages/Acp.tsx";
+import { AgentAccess } from "./pages/AgentAccess.tsx";
 import { Connectors } from "./pages/Connectors.tsx";
 import { Mcp } from "./pages/Mcp.tsx";
 import { Operations } from "./pages/Operations.tsx";
 import { Audit } from "./pages/Audit.tsx";
 import { Overview } from "./pages/Overview.tsx";
+import { Usage } from "./pages/Usage.tsx";
 import { Push } from "./pages/Push.tsx";
 import { Schedules } from "./pages/Schedules.tsx";
 import { Skills } from "./pages/Skills.tsx";
 import { AdminLocaleProvider, useAdminLocale } from "./shared/locale.tsx";
-import { loadAdminStatus, type AdminStatus } from "./shared/status.ts";
+import {
+  isPairedForPush,
+  loadAdminStatus,
+  type AdminStatus,
+} from "./shared/status.ts";
 import type { AdminApi } from "./shared/types.ts";
 
 type AdminSection =
   | "Overview"
+  | "Chat"
+  | "Providers & models"
+  | "ACP"
+  | "Usage"
   | "Schedules"
   | "Skills"
+  | "Pi plugins"
   | "MCP"
   | "App push"
   | "Operations"
@@ -47,8 +85,13 @@ type AdminSection =
   | "Connectors";
 const sectionKeys: AdminSection[] = [
   "Overview",
+  "Chat",
+  "Providers & models",
+  "ACP",
+  "Usage",
   "Schedules",
   "Skills",
+  "Pi plugins",
   "MCP",
   "App push",
   "Connectors",
@@ -56,10 +99,26 @@ const sectionKeys: AdminSection[] = [
   "Audit",
 ];
 
+type LoginFields = {
+  username: string;
+  password: string;
+  newPassword: string;
+  confirmation: string;
+  key: string;
+};
+
 function App() {
   const { language, setLanguage, t } = useAdminLocale();
+  const [pendingSession, setPendingSession] = useState(readSession);
+  const [retry, setRetry] = useState(0);
   const [token, setToken] = useState("");
-  const [draft, setDraft] = useState("");
+  const [accountMode, setAccountMode] = useState(true);
+  const [challenge, setChallenge] = useState<Pick<
+    LoginFields,
+    "username" | "password"
+  > | null>(null);
+  const changingPassword = !!challenge;
+  const zh = language === "zh-CN";
   const [connected, setConnected] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -80,11 +139,13 @@ function App() {
   const expired = t("Session expired. Sign in again.");
   const resetSession = useCallback((message = "") => {
     generation.current++;
+    forgetSession();
+    setPendingSession(null);
     actionLock.current = false;
     Modal.destroyAll();
     setRestartMode(null);
     setToken("");
-    setDraft("");
+    setChallenge(null);
     setConnected(false);
     setStatus(null);
     setBusy(false);
@@ -95,6 +156,36 @@ function App() {
     setNotice("");
     setWarning("");
   }, []);
+  const connect = useCallback((value: string, snapshot: AdminStatus) => {
+    setToken(value);
+    setStatus(snapshot);
+    setLastUpdated(new Date());
+    setConnected(true);
+  }, []);
+  useEffect(() => {
+    if (!pendingSession) return;
+    let active = true;
+    loadAdminStatus((path) => request(pendingSession.token, path))
+      .then((snapshot) => {
+        if (!active) return;
+        setSection(
+          sectionKeys.find((key) => key === pendingSession.section) ??
+            "Overview"
+        );
+        connect(pendingSession.token, snapshot);
+        setPendingSession(null);
+      })
+      .catch((reason) => {
+        if (!active) return;
+        if (reason instanceof AdminApiError && reason.status === 401)
+          resetSession(expired);
+        else setError(errorMessage(reason));
+      });
+    return () => {
+      active = false;
+    };
+  }, [pendingSession, retry, connect, resetSession, expired]);
+
   const apiCall: AdminApi = useCallback(
     async (path, method, body) => {
       try {
@@ -142,26 +233,42 @@ function App() {
   }
   function navigate(next: AdminSection) {
     clearMessages();
+    if (accountMode) rememberSession(token, next);
     setSection(next);
   }
-  async function login(event: React.FormEvent) {
-    event.preventDefault();
-    const value = draft.trim();
-    if (!value || loginLock.current) return;
+  async function login(fields: LoginFields) {
+    if (loginLock.current) return;
+    const { username, password } = challenge ?? fields;
+    let value = fields.key?.trim() ?? "";
     loginLock.current = true;
     setSigningIn(true);
     clearMessages();
     try {
+      if (accountMode) {
+        const result = await request("", "/v1/access/login", "POST", {
+          username,
+          password,
+          ...(changingPassword ? { newPassword: fields.newPassword } : {}),
+        });
+        if (result.mustChangePassword === true) {
+          setChallenge({ username, password });
+          return;
+        }
+        if (typeof result.token !== "string" || !result.token)
+          throw new Error("Invalid login response");
+        value = result.token;
+        setChallenge(null);
+      }
       const snapshot = await loadAdminStatus((path, method, body) =>
         request(value, path, method, body)
       );
-      setToken(value);
-      setDraft("");
-      setStatus(snapshot);
-      setLastUpdated(new Date());
-      setConnected(true);
+      if (accountMode && !rememberSession(value, section))
+        setWarning(
+          t("Tab storage is blocked. Refreshing will require signing in again.")
+        );
+      connect(value, snapshot);
     } catch (reason) {
-      resetSession(errorMessage(reason));
+      resetSession(t(errorMessage(reason)));
     } finally {
       loginLock.current = false;
       setSigningIn(false);
@@ -225,219 +332,385 @@ function App() {
     <Button
       theme="borderless"
       className="language-switch"
+      icon={connected ? undefined : <IconLanguage />}
       aria-label={t("Switch language")}
       htmlType="button"
       onClick={() => setLanguage(language === "zh-CN" ? "en-US" : "zh-CN")}
     >
-      {language === "zh-CN" ? "EN" : "中文"}
+      {zh ? (connected ? "EN" : "English") : "中文"}
     </Button>
   );
   const navItems = [
     { itemKey: "Overview", text: t("Overview"), icon: <IconHome /> },
-    { itemKey: "Operations", text: t("Operations"), icon: <IconShield /> },
+    { itemKey: "Chat", text: t("Chat"), icon: <IconComment /> },
+    {
+      itemKey: "Providers & models",
+      text: t("Providers & models"),
+      icon: <IconAIStrokedLevel1 />,
+    },
+    { itemKey: "Usage", text: t("Usage"), icon: <IconHistogram /> },
+    { itemKey: "Operations", text: t("Operations"), icon: <IconSetting /> },
     { itemKey: "Audit", text: t("Audit"), icon: <IconHistory /> },
-    { itemKey: "Schedules", text: t("Schedules"), icon: <IconHistogram /> },
-    { itemKey: "Skills", text: t("Skills"), icon: <IconLive /> },
-    { itemKey: "MCP", text: t("MCP"), icon: <IconSetting /> },
+    { itemKey: "Schedules", text: t("Schedules"), icon: <IconCalendar /> },
+    { itemKey: "Skills", text: t("Skills"), icon: <IconPuzzle /> },
+    { itemKey: "Pi plugins", text: t("Pi plugins"), icon: <IconApps /> },
+    { itemKey: "MCP", text: t("MCP"), icon: <IconServer /> },
+    { itemKey: "ACP", text: t("ACP"), icon: <IconTerminal /> },
     { itemKey: "App push", text: t("App push"), icon: <IconBell /> },
     { itemKey: "Connectors", text: t("Connectors"), icon: <IconLink /> },
   ];
 
-  if (!connected) {
+  if (pendingSession) {
     return (
       <main className="login-shell">
-        <section className="login-brand">
-          <div aria-hidden="true" className="brand-mark">
-            T
-          </div>
-          <p className="login-kicker">THEBE AGENT</p>
-          <h1>{t("Core administration")}</h1>
-          <p>{t("Core status and essential operations")}</p>
-          <div className="login-rule" />
-          <span>{t("Core administration only")}</span>
-        </section>
-        <Card className="login-card">
-          <form onSubmit={(event) => void login(event)}>
-            {languageSwitch}
-            {location.protocol === "http:" &&
-              !["localhost", "127.0.0.1", "[::1]"].includes(
-                location.hostname
-              ) && (
-                <Banner
-                  type="warning"
-                  description={t(
-                    "HTTP sends your token without encryption. Use HTTPS on shared networks."
-                  )}
-                />
-              )}
-            <div className="login-heading">
-              <h2>{t("Administration")}</h2>
-              <p>
-                {t(
-                  "Sign in with a full access Core token. The token stays in this page session."
-                )}
-              </p>
-            </div>
-            <label className="field-label" htmlFor="core-token">
-              {t("Core token")}
-            </label>
-            <Input
-              id="core-token"
-              autoComplete="off"
-              mode="password"
-              value={draft}
-              onChange={(value) => setDraft(value)}
-              required
-            />
-            <Button
-              className="login-submit"
-              type="primary"
-              theme="solid"
-              htmlType="submit"
-              loading={signingIn}
-              disabled={signingIn || !draft.trim()}
-              block
-            >
-              {t("Sign in")}
-            </Button>
-            {error && (
-              <Banner
-                className="login-error"
-                fullMode={false}
-                type="danger"
-                description={error}
-              />
+        {error ? (
+          <Space vertical>
+            <Banner type="warning" description={error} closeIcon={null} />
+            <Space>
+              <Button
+                onClick={() => {
+                  setError("");
+                  setRetry((n) => n + 1);
+                }}
+              >
+                {t("Retry")}
+              </Button>
+              <Button
+                onClick={() => {
+                  void request(
+                    pendingSession.token,
+                    "/v1/access/logout",
+                    "POST",
+                    {}
+                  ).catch(() => {});
+                  resetSession();
+                }}
+              >
+                {t("Sign out")}
+              </Button>
+            </Space>
+          </Space>
+        ) : (
+          <Spin tip={t("Loading…")} />
+        )}
+      </main>
+    );
+  }
+  if (!connected) {
+    const required = (value?: string) =>
+      value?.trim() ? "" : t("Required field");
+    const warningIcon =
+      location.protocol === "http:" &&
+      !["localhost", "127.0.0.1", "[::1]"].includes(location.hostname) ? (
+        <Tooltip
+          content={t(
+            "HTTP sends credentials without encryption. Use HTTPS on shared networks."
+          )}
+        >
+          <IconAlertTriangle
+            tabIndex={0}
+            aria-label={t(
+              "HTTP sends credentials without encryption. Use HTTPS on shared networks."
             )}
-          </form>
-        </Card>
+          />
+        </Tooltip>
+      ) : undefined;
+    return (
+      <main className="login-shell">
+        <section className="login-panel" aria-labelledby="login-title">
+          <Typography.Title heading={3} id="login-title">
+            <img src={thebeIcon} alt="" width="44" height="44" />
+            {changingPassword ? (
+              t("Set a new password")
+            ) : (
+              <>
+                {zh ? "登录" : "Sign in to"} <span>Thebe</span>
+              </>
+            )}
+          </Typography.Title>
+          <Card className="login-card">
+            {!changingPassword && (
+              <RadioGroup
+                type="button"
+                buttonSize="large"
+                className="login-method"
+                aria-label={t("Sign-in method")}
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(2,minmax(0,1fr))",
+                  gap: 4,
+                  paddingInline: 4,
+                }}
+                disabled={signingIn}
+                value={accountMode ? "account" : "key"}
+                onChange={(event) => {
+                  setAccountMode(event.target.value === "account");
+                  clearMessages();
+                }}
+              >
+                <Radio
+                  value="account"
+                  style={{ display: "grid", paddingInline: 0 }}
+                  addonStyle={{ justifyContent: "center", paddingInline: 4 }}
+                >
+                  {t("Account")}
+                </Radio>
+                <Radio
+                  value="key"
+                  style={{ display: "grid", paddingInline: 0 }}
+                  addonStyle={{ justifyContent: "center", paddingInline: 4 }}
+                >
+                  {t("Access key")}
+                </Radio>
+              </RadioGroup>
+            )}
+            <Form<LoginFields>
+              key={
+                changingPassword ? "change" : accountMode ? "account" : "key"
+              }
+              trigger="blur"
+              disabled={signingIn}
+              onSubmit={login}
+            >
+              {({ formState: { values } }) => (
+                <>
+                  {challenge ? (
+                    <>
+                      <Form.Input
+                        field="newPassword"
+                        id="new-password"
+                        label={t("New password")}
+                        mode="password"
+                        autoComplete="new-password"
+                        maxLength={512}
+                        validate={(v) =>
+                          t(newPasswordError(v, challenge.password))
+                        }
+                      />
+                      <Form.Input
+                        field="confirmation"
+                        id="confirm-password"
+                        label={t("Confirm password")}
+                        mode="password"
+                        autoComplete="new-password"
+                        maxLength={512}
+                        validate={(v, all) =>
+                          !v
+                            ? t("Required field")
+                            : v !== all.newPassword
+                              ? t("Passwords do not match")
+                              : ""
+                        }
+                      />
+                    </>
+                  ) : accountMode ? (
+                    <>
+                      <Form.Input
+                        field="username"
+                        id="agent-username"
+                        label={t("Username")}
+                        autoComplete="username"
+                        maxLength={64}
+                        initValue="admin"
+                        validate={required}
+                      />
+                      <Form.Input
+                        field="password"
+                        id="agent-password"
+                        label={t("Password")}
+                        mode="password"
+                        autoComplete="current-password"
+                        maxLength={512}
+                        validate={required}
+                      />
+                    </>
+                  ) : (
+                    <Form.Input
+                      field="key"
+                      id="core-token"
+                      label={t("Access key")}
+                      autoComplete="off"
+                      mode="password"
+                      validate={required}
+                    />
+                  )}
+                  <div className="login-actions">
+                    {error && (
+                      <Banner
+                        type="danger"
+                        fullMode={false}
+                        closeIcon={null}
+                        description={<span role="alert">{error}</span>}
+                      />
+                    )}
+                    <Button
+                      type="primary"
+                      theme="solid"
+                      htmlType="submit"
+                      loading={signingIn}
+                      disabled={
+                        signingIn ||
+                        (changingPassword
+                          ? !values?.newPassword || !values?.confirmation
+                          : accountMode
+                            ? !values?.username || !values?.password
+                            : !values?.key)
+                      }
+                      block
+                    >
+                      {changingPassword ? t("Save and sign in") : t("Sign in")}
+                    </Button>
+                    {changingPassword ? (
+                      <Button
+                        theme="borderless"
+                        htmlType="button"
+                        disabled={signingIn}
+                        onClick={() => resetSession()}
+                      >
+                        {t("Back to sign in")}
+                      </Button>
+                    ) : accountMode ? (
+                      <div>
+                        <Typography.Text type="secondary">
+                          {t(
+                            "For the initial admin password, open this file in the Thebe configuration directory."
+                          )}
+                        </Typography.Text>
+                        <br />
+                        <code>web-initial-password</code>
+                      </div>
+                    ) : (
+                      <Typography.Text type="secondary">
+                        {t(
+                          "Use a full-access key. It stays in this page session."
+                        )}
+                      </Typography.Text>
+                    )}
+                  </div>
+                </>
+              )}
+            </Form>
+          </Card>
+          <Space className="language-switch">
+            {warningIcon}
+            {languageSwitch}
+          </Space>
+        </section>
       </main>
     );
   }
 
   return (
     <Layout className="admin-shell">
-      <Layout.Sider className="admin-sider">
-        <Nav
-          className="admin-nav"
-          selectedKeys={[section]}
-          onSelect={({ itemKey }) => {
-            const next = sectionKeys.find((key) => key === itemKey);
-            if (next) navigate(next);
-          }}
-          items={navItems}
-          header={{
-            logo: (
-              <span aria-hidden="true" className="brand-mark brand-mark-small">
-                T
-              </span>
-            ),
-            text: (
-              <span className="nav-brand">
-                Thebe <b>Agent</b>
-              </span>
-            ),
-          }}
-          footer={{
-            collapseButton: false,
-          }}
-        />
-        <div className="sider-caption">
-          <span aria-hidden="true" className="sider-caption-dot" />
-          {t("Core administration only")}
-        </div>
-      </Layout.Sider>
-      <Layout className="admin-workspace">
-        <Layout.Header className="topbar">
-          <div className="topbar-context">
-            <span className="topbar-overline">THEBE AGENT</span>
-            <span aria-hidden="true" className="topbar-divider">
-              /
-            </span>
-            <span>{t(section)}</span>
-          </div>
-          <div className="topbar-actions">
-            <span className="last-updated">
-              {t("Last updated")}:{" "}
-              {lastUpdated
-                ? lastUpdated.toLocaleTimeString(language)
-                : t("Not refreshed yet")}
-            </span>
-            <Tag
-              color={restartMode ? "orange" : "green"}
-              size="small"
-              className="connection-tag"
-            >
-              <span
-                className={restartMode ? "status-dot paused" : "status-dot"}
-              />{" "}
-              {t(restartMode ? "Restarting" : "Connected")}
-            </Tag>
-            {languageSwitch}
-            <Button
-              theme="light"
-              type="tertiary"
-              loading={refreshing}
-              disabled={busy}
-              onClick={() => {
-                clearMessages();
-                void refresh();
-              }}
-            >
-              {t("Refresh")}
-            </Button>
+      <Layout.Header className="topbar">
+        <Space>
+          <img width="32" height="32" src={thebeIcon} alt="" />
+          <Typography.Title heading={5}>Thebe</Typography.Title>
+        </Space>
+        <Space spacing="tight">
+          {languageSwitch}
+          <Tooltip
+            content={[
+              t("Refresh data"),
+              lastUpdated?.toLocaleTimeString(language),
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          >
             <Button
               theme="borderless"
               type="tertiary"
-              onClick={() => resetSession()}
-            >
-              {t("Sign out")}
-            </Button>
-          </div>
-        </Layout.Header>
+              icon={<IconRefresh />}
+              aria-label={t("Refresh data")}
+              loading={refreshing}
+              disabled={busy || refreshing}
+              onClick={() => {
+                const reload = () => {
+                  clearMessages();
+                  void refresh();
+                };
+                if (section === "Operations")
+                  Modal.confirm({
+                    title: t("Refresh data"),
+                    content: t("Reload settings and discard unsaved edits?"),
+                    okText: t("Refresh data"),
+                    cancelText: t("Cancel"),
+                    onOk: reload,
+                  });
+                else reload();
+              }}
+            />
+          </Tooltip>
+          <Button
+            theme="borderless"
+            type="tertiary"
+            onClick={() => {
+              void request(token, "/v1/access/logout", "POST", {}).catch(
+                () => {}
+              );
+              resetSession();
+            }}
+          >
+            {t("Sign out")}
+          </Button>
+        </Space>
+      </Layout.Header>
+      <Divider />
+      <Layout className="admin-body">
+        <Layout.Sider className="admin-sider">
+          <Nav
+            className="admin-nav"
+            selectedKeys={[section]}
+            onSelect={({ itemKey }) => {
+              const next = sectionKeys.find((key) => key === itemKey);
+              if (next) navigate(next);
+            }}
+            items={navItems}
+          />
+          <Select
+            className="mobile-nav"
+            aria-label={t("Administration")}
+            value={section}
+            optionList={navItems.map((item) => ({
+              value: item.itemKey,
+              label: item.text,
+            }))}
+            onChange={(value) => {
+              const next = sectionKeys.find((key) => key === value);
+              if (next) navigate(next);
+            }}
+          />
+        </Layout.Sider>
         <Layout.Content className="page-content">
-          <div className="page-heading">
-            <div>
-              <p className="section-eyebrow">{t("Agent administration")}</p>
-              <h1>{t(section)}</h1>
-              <p className="page-description">
-                {section === "Overview"
-                  ? t(
-                      "Monitor and manage the services connected to this Core instance."
-                    )
-                  : t(
-                      "Manage runtime configuration, scheduled tasks, and extensions."
-                    )}
-              </p>
+          {section !== "Chat" && (
+            <div className="toolbar">
+              <Typography.Title className="page-title" heading={4}>
+                {t(section)}
+              </Typography.Title>
             </div>
-          </div>
+          )}
           {restartMode && (
             <Banner
               type="warning"
               description={t(
                 restartMode === "exit"
-                  ? "Waiting for the host to restart Core. Refresh to reconnect."
-                  : "Core is restarting. Refresh to reconnect."
+                  ? "Waiting for the host to restart Thebe. Refresh to reconnect."
+                  : "Thebe is restarting. Refresh to reconnect."
               )}
             />
           )}
           {status?.version.quiesced === true && (
-            <Banner
-              type="warning"
-              className="page-banner"
-              description={maintenance}
-            />
+            <Banner type="warning" description={maintenance} />
           )}
           {warning && (
             <Banner
               type="warning"
-              className="page-banner"
               description={[warning, ...(status?.errors ?? [])].join(" ")}
               onClose={() => setWarning("")}
             />
           )}
           {error && (
             <Banner
-              className="page-banner"
               fullMode={false}
               type="danger"
               title={t("Request failed")}
@@ -447,7 +720,6 @@ function App() {
           )}
           {notice && (
             <Banner
-              className="page-banner"
               fullMode={false}
               type="success"
               title={t("Operation complete")}
@@ -457,10 +729,9 @@ function App() {
           )}
           {!warning && status && status.errors.length > 0 && (
             <Banner
-              className="page-banner"
               fullMode={false}
               type="warning"
-              title={t("Some Core data could not be loaded")}
+              title={t("Some data could not be loaded")}
               description={
                 <ul>
                   {status.errors.map((message) => (
@@ -471,6 +742,34 @@ function App() {
             />
           )}
           {!status && refreshing && <p>{t("Loading…")}</p>}
+          {section === "Chat" && (
+            <AgentChat
+              openModels={() => navigate("Providers & models")}
+              follow={(signal, update) =>
+                followMainSession(token, signal, update)
+              }
+              skills={status?.skills ?? []}
+              apiCall={apiCall}
+              updatedAt={lastUpdated}
+              paused={status?.version.quiesced === true || !!restartMode}
+            />
+          )}
+          {section === "Providers & models" && (
+            <Models
+              apiCall={apiCall}
+              updatedAt={lastUpdated}
+              action={action}
+              busy={
+                busy ||
+                refreshing ||
+                status?.version.quiesced === true ||
+                !!restartMode
+              }
+            />
+          )}
+          {section === "ACP" && (
+            <Acp apiCall={apiCall} updatedAt={lastUpdated} />
+          )}
           {section === "Operations" && (
             <Operations
               key={lastUpdated?.getTime()}
@@ -480,8 +779,19 @@ function App() {
               quiesced={status?.version.quiesced === true}
             />
           )}
+          {section === "Usage" && (
+            <Usage apiCall={apiCall} updatedAt={lastUpdated} />
+          )}
           {section === "Audit" && (
             <Audit key={lastUpdated?.getTime()} apiCall={apiCall} />
+          )}
+          {(section === "Overview" || section === "App push") && status && (
+            <AgentAccess
+              key={section}
+              apiCall={apiCall}
+              manageAccount={section === "Overview"}
+              updatedAt={lastUpdated}
+            />
           )}
           {section === "Overview" && status && (
             <Overview
@@ -498,8 +808,7 @@ function App() {
                 skills: status.skills?.filter((skill) => skill.enabled).length,
                 servers: status.servers?.filter((server) => !server.disabled)
                   .length,
-                devices: status.devices?.filter((device) => !device.revocation)
-                  .length,
+                devices: status.devices?.filter(isPairedForPush).length,
               }}
               onNavigate={navigate}
             />
@@ -510,6 +819,20 @@ function App() {
               apiCall={apiCall}
               action={action}
               busy={busy}
+            />
+          )}
+          {section === "Pi plugins" && (
+            <ExtensionDirectory
+              panel="Pi plugins"
+              action={action}
+              key={lastUpdated?.getTime()}
+              apiCall={apiCall}
+              disabled={
+                busy ||
+                refreshing ||
+                status?.version.quiesced === true ||
+                !!restartMode
+              }
             />
           )}
           {section === "Skills" && status?.skills && (
@@ -553,19 +876,6 @@ function App() {
               busy={busy}
             />
           )}
-          <Layout.Footer className="admin-footer">
-            <span>
-              {t(
-                "Administration actions are authenticated by Core. Keep this page on a trusted network."
-              )}
-            </span>
-            <span>
-              THEBE AGENT ·{" "}
-              {status?.version.version
-                ? String(status.version.version)
-                : "Core"}
-            </span>
-          </Layout.Footer>
         </Layout.Content>
       </Layout>
     </Layout>
@@ -589,7 +899,7 @@ class ErrorBoundary extends React.Component<React.PropsWithChildren> {
     return this.state.failed ? (
       <main role="alert">
         <p>无法加载管理台 / Administration unavailable</p>
-        <button onClick={() => location.reload()}>重新加载 / Reload</button>
+        <Button onClick={() => location.reload()}>重新加载 / Reload</Button>
       </main>
     ) : (
       this.props.children

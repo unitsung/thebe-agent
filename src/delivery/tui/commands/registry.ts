@@ -103,7 +103,7 @@ export const SLASH_COMMANDS: ThebeSlashCommand[] = [
     name: "session",
     category: "Session",
     aliases: ["usage", "status"],
-    description: "Show current session details and token usage",
+    description: "Show session details and token usage across sessions",
   },
   {
     name: "export",

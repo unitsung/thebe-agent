@@ -149,7 +149,7 @@ describe("container diagnosis service", () => {
     const agent = createThebeAgent({
       runtime: fake.runtime,
       provider: embyProvider(),
-      now: () => new Date(`2026-09-21T00:00:0${tick++}.000Z`),
+      now: () => new Date(Date.UTC(2026, 8, 21, 0, 0, tick++)),
     });
     const initial = await agent.diagnose({
       resource: {

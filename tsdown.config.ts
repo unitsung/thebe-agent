@@ -14,6 +14,7 @@ export default defineConfig({
     cli: "src/delivery/cli/main.ts",
     token: "src/delivery/cli/token.ts",
     "mcp-stdio": "src/delivery/mcp/main.ts",
+    "acp-stdio": "src/delivery/acp/main.ts",
   },
   format: ["esm"],
   platform: "node",

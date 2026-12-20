@@ -697,7 +697,7 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
     onProactiveMessage: options.onProactiveMessage,
     sessions,
     prompts,
-    model: options.mainSessionModel,
+    model: ctx.options.mainSessionModel,
   });
   residentMainSession = createResidentMainSession({
     dir: options.agentStoreDir
@@ -761,6 +761,8 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
     writePlans: ctx.writePlans,
     mainSessionId: mainSession.mainSessionId,
     getMainSession: mainSession.getMainSession,
+    getMainSessionModel: mainSession.getMainSessionModel,
+    setMainSessionModel: mainSession.setMainSessionModel,
     askMainSession: mainSession.askMainSession,
     onProactiveMessage: options.onProactiveMessage,
     async listClientToolRequests(thebeSessionId: string) {
@@ -794,6 +796,7 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
     async setPolicy(input) {
       return withModes(await policyStore.set(input));
     },
+    getTokenUsage: async (days) => ctx.tokenUsage.report(days),
     getBackgroundBudgetSummary: () => backgroundBudget.summary(),
     recordBackgroundUsage: (input) => backgroundBudget.record(input),
     setDailyBackgroundTokenBudget: (dailyTokens, thresholds) => {
