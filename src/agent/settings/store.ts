@@ -10,6 +10,7 @@ import type { AgentSettingsStore, AgentSettingsValues } from "./product.ts";
 import type { McpServerState } from "../extensions/mcp.ts";
 
 const SETTING_KEYS = [
+  "mainSessionModel",
   "autoCompact",
   "autoSummary",
   "autoSummaryDelayMs",
@@ -95,6 +96,19 @@ function readConfigForUpdate(path: string): Record<string, unknown> {
 
 function pickSettings(config: Record<string, unknown>): AgentSettingsValues {
   const values: AgentSettingsValues = {};
+  const model = config.mainSessionModel;
+  if (
+    isRecord(model) &&
+    typeof model.providerId === "string" &&
+    model.providerId &&
+    typeof model.modelId === "string" &&
+    model.modelId
+  ) {
+    values.mainSessionModel = {
+      providerId: model.providerId,
+      modelId: model.modelId,
+    };
+  }
   if (typeof config.autoCompact === "boolean")
     values.autoCompact = config.autoCompact;
   if (typeof config.autoSummary === "boolean")

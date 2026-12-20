@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { writeFileAtomic } from "../../atomic-write.ts";
+import { PI_RUNTIME_ID } from "../runtime/interface.ts";
 import type { AgentContext } from "../internal/context.ts";
 import type { PublishListing } from "../inspections/listing-cards.ts";
 import type {
@@ -173,8 +174,8 @@ export function createMainSessionApi(dependencies: MainSessionDependencies) {
     experts,
     artifacts,
     backgroundBudget,
-    model,
   } = dependencies;
+  let initialModel = dependencies.model;
   const usageFile = dependencies.usageDir
     ? join(dependencies.usageDir, "usage.json")
     : undefined;
@@ -481,7 +482,7 @@ export function createMainSessionApi(dependencies: MainSessionDependencies) {
         title: "Thebe",
         labels: { kind: "main", "thebe.main": "true" },
         builtinTools: [],
-        model: requestedModel ?? model,
+        model: requestedModel ?? initialModel,
       });
       if (requestedModel && !ensured.created) {
         await sessions.setModel(MAIN_SESSION_ID, requestedModel);
@@ -551,6 +552,34 @@ export function createMainSessionApi(dependencies: MainSessionDependencies) {
   return {
     mainSessionId: MAIN_SESSION_ID,
     getMainSession,
+    async getMainSessionModel() {
+      return (
+        (await getMainSession())?.model ?? initialModel ?? ctx.options.model
+      );
+    },
+    async setMainSessionModel(selection: RuntimeModelRef) {
+      ctx.checkNotQuiesced();
+      if (ctx.options.runtime.runtimeId !== PI_RUNTIME_ID)
+        throw httpError(400, "Main model selection requires Pi");
+      const available = await ctx.options.runtime.listAvailableModels({
+        providerId: selection.providerId,
+      });
+      if (
+        !available.some(
+          (item) =>
+            item.providerId === selection.providerId &&
+            item.modelId === selection.modelId
+        )
+      )
+        throw httpError(400, "Model unavailable", "model_not_found");
+      if (await getMainSession()) {
+        await sessions.setModel(MAIN_SESSION_ID, selection);
+        return;
+      }
+      // Choosing a model must not create a resident session or start a turn.
+      await ctx.options.settingsStore?.save({ mainSessionModel: selection });
+      initialModel = selection;
+    },
     askMainSession,
     askResidentMainSession,
     setResidentWake(wake: (() => void) | undefined): void {

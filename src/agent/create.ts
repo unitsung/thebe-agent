@@ -697,7 +697,7 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
     onProactiveMessage: options.onProactiveMessage,
     sessions,
     prompts,
-    model: options.mainSessionModel,
+    model: ctx.options.mainSessionModel,
   });
   residentMainSession = createResidentMainSession({
     dir: options.agentStoreDir
@@ -761,6 +761,8 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
     writePlans: ctx.writePlans,
     mainSessionId: mainSession.mainSessionId,
     getMainSession: mainSession.getMainSession,
+    getMainSessionModel: mainSession.getMainSessionModel,
+    setMainSessionModel: mainSession.setMainSessionModel,
     askMainSession: mainSession.askMainSession,
     onProactiveMessage: options.onProactiveMessage,
     async listClientToolRequests(thebeSessionId: string) {

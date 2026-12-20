@@ -335,6 +335,8 @@ export interface ThebeAgent {
   ): Promise<ThebePromptResult>;
   /** The one durable entry point; undefined until the person first speaks to it. */
   getMainSession(): Promise<MainSessionInfo | undefined>;
+  getMainSessionModel(): Promise<RuntimeModelRef | undefined>;
+  setMainSessionModel(model: RuntimeModelRef): Promise<void>;
   /** Start or resume the main Session and send it one person-facing turn. */
   askMainSession(
     input: string | PromptInput,
@@ -588,7 +590,7 @@ export interface ThebeAgent {
   }): Promise<RuntimeModel[]>;
   testModel(
     model: RuntimeModelRef,
-    query?: { timeoutMs?: number }
+    query?: { timeoutMs?: number; previewText?: string }
   ): Promise<{
     providerId: string;
     modelId: string;

@@ -1,4 +1,8 @@
-import type { EnabledResource, PermissionMode } from "../runtime/interface.ts";
+import type {
+  EnabledResource,
+  PermissionMode,
+  RuntimeModelRef,
+} from "../runtime/interface.ts";
 import type { McpServerState } from "../extensions/mcp.ts";
 
 export const DEFAULT_AGENT_AUTO_COMPACT = true;
@@ -77,6 +81,7 @@ export type AgentSettingsPatch = Partial<
 >;
 
 export type AgentSettingsValues = Partial<{
+  mainSessionModel: RuntimeModelRef;
   autoCompact: boolean;
   autoSummary: boolean;
   autoSummaryDelayMs: number;

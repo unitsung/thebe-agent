@@ -257,6 +257,19 @@ Model discovery with `/v1/model?provider=…&refresh=true` queries that configur
 provider's model endpoint. Explicit custom definitions remain editable, and
 deleting a custom provider removes its stored credentials and legacy overrides.
 
+`GET /v1/main-session/model` returns `{model: {providerId, modelId}}` or
+`{model: null}` when no choice is available. `PUT` accepts `{providerId, modelId}`
+from the available catalog. Before the first message, this saves the selection
+without creating a session. Later changes update the existing session. Maintenance
+blocks writes. `POST /v1/provider/{providerId}/test?model=…` probes that exact
+URL-encoded model ID in memory and requires a nonempty reply. The response
+includes `latencyMs`. Omitting the query preserves the provider-level test.
+
+`POST /v1/model/preview` accepts `{providerId, modelId, text}` with at most
+24 KiB of UTF-8 text. Pi answers in an isolated, tool-free session without
+installed packages. The result contains `text` and `latencyMs`. Usage is
+metered. The request does not access or modify the main conversation.
+
 Optional personal music sources are read-only and enabled by environment variables:
 `THEBE_NETEASE_API_URL` (a NeteaseCloudMusicApi service, no login) registers
 `netease_music` (search, lyrics, comments, playlist, toplist), and
@@ -928,6 +941,11 @@ Fetch details through the existing
 `GET /v1/activity/{id}` route. Runtime pending permissions are not included.
 
 ## Main Session
+
+`GET /v1/main-session/messages` returns the latest 50 matching user and assistant
+text messages in chronological order. Optional `q` matches text case-insensitively.
+Pass the response's optional `before` cursor with the same query for earlier
+messages. A stale cursor returns 409. Reading history never starts a conversation.
 
 `GET /v1/main-session` reads the one durable person-facing Session without
 creating it. Before first use it returns

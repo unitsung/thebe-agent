@@ -326,12 +326,13 @@ export async function openPiSession(
   const nasCodemodeEnabled =
     hasDiscovery && pluginsCfg?.builtin?.["nas-codemode"] !== false;
   const codemodeMode = pluginsCfg?.codemodeMode === "only" ? "only" : "on";
-  const packageResources = args.agentDir
-    ? await resolveInstalledPackageResources({
-        cwd: create.cwd ?? cwd,
-        agentDir: args.agentDir,
-      })
-    : { extensionPaths: [], skillPaths: [] };
+  const packageResources =
+    args.agentDir && !create.disablePackages
+      ? await resolveInstalledPackageResources({
+          cwd: create.cwd ?? cwd,
+          agentDir: args.agentDir,
+        })
+      : { extensionPaths: [], skillPaths: [] };
   const listeners = new Set<(event: NormalizedEvent) => void>();
   const initialWorkspacePath = create.cwd ?? cwd;
   const initialEntry: PiSessionWrapperEntry = {

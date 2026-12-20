@@ -1994,6 +1994,27 @@ const operations: Operation[] = [
     responseSchema: "MainSession",
   },
   {
+    method: "get",
+    path: `${PRODUCT_HTTP_PATH.mainSession}/model`,
+    summary: "Read the selected main session model without starting a turn",
+    tag: "main-session",
+  },
+  {
+    method: "put",
+    path: `${PRODUCT_HTTP_PATH.mainSession}/model`,
+    summary: "Select an available main session model by providerId and modelId",
+    tag: "main-session",
+    requestBody: { required: true },
+  },
+  {
+    method: "get",
+    path: `${PRODUCT_HTTP_PATH.mainSession}/${PRODUCT_HTTP_SEGMENT.messages}`,
+    summary:
+      "Read up to 50 matching user and assistant messages before an optional cursor",
+    parameters: [queryParameter("q"), queryParameter("before")],
+    tag: "main-session",
+  },
+  {
     method: "post",
     path: `${PRODUCT_HTTP_PATH.mainSession}/${PRODUCT_HTTP_SEGMENT.messages}`,
     summary:
@@ -2313,6 +2334,14 @@ const operations: Operation[] = [
     tag: "providers",
   },
   {
+    method: "post",
+    path: "/v1/model/preview",
+    summary:
+      "Send one isolated Pi test prompt with providerId, modelId and text",
+    tag: "models",
+    requestBody: { required: true },
+  },
+  {
     method: "get",
     path: "/v1/model",
     summary: "List models",
@@ -2351,7 +2380,7 @@ const operations: Operation[] = [
     path: "/v1/provider/{providerId}/test",
     summary: "Test a provider",
     tag: "providers",
-    parameters: [idParameter("providerId")],
+    parameters: [idParameter("providerId"), queryParameter("model")],
   },
   {
     method: "post",

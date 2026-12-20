@@ -198,6 +198,45 @@ export async function handleProviderModelAuth(
   if (parts[0] === "v1" && parts[1] === "provider" && parts[3] === "oauth") {
     return handleOAuth(context, parts[2] ?? "");
   }
+  if (request.method === "POST" && path === "/v1/model/preview") {
+    const blocked = quiescedWrite(context);
+    if (blocked) return blocked;
+    const { providerId, modelId, text } = await readJson(request);
+    if (
+      typeof providerId !== "string" ||
+      !providerId.trim() ||
+      typeof modelId !== "string" ||
+      !modelId.trim() ||
+      typeof text !== "string" ||
+      !text.trim()
+    )
+      return json({ error: "providerId, modelId and text required" }, 400);
+    if (Buffer.byteLength(text) > 24576)
+      return json({ error: "Preview is limited to 24 KB." }, 413);
+    const models = await agent.listAvailableModels({ providerId });
+    if (
+      !models.some((m) => m.providerId === providerId && m.modelId === modelId)
+    )
+      return json({ error: "Model unavailable" }, 400);
+    try {
+      const result = await agent.testModel(
+        { providerId, modelId },
+        { previewText: text }
+      );
+      if (!result.text.trim())
+        return json({ error: "No reply received." }, 502);
+      return json({ text: result.text, latencyMs: result.latencyMs }, 200, {
+        "cache-control": "no-store",
+      });
+    } catch {
+      return json(
+        {
+          error: "Model test failed. Check the endpoint, API key and model ID.",
+        },
+        502
+      );
+    }
+  }
   if (request.method === "GET" && path === "/v1/model") {
     const all = url.searchParams.get("all") === "true";
     const providerId = url.searchParams.get("provider") ?? undefined;
@@ -336,7 +375,15 @@ async function handleProviderAction(
       return json({ ok: false, message: authResult.message }, 400);
     }
     const models = await agent.listAvailableModels({ providerId });
-    const model = models[0];
+    const requested = context.url.searchParams.get("model");
+    const model =
+      requested === null
+        ? models[0]
+        : models.find(
+            (m) => m.modelId === requested && m.providerId === providerId
+          );
+    if (requested !== null && !model)
+      return json({ error: "Model unavailable" }, 400);
     if (!model) {
       // The auth-level probe already reached the provider (that is how
       // providers that own their sessions report health); with no
@@ -351,6 +398,8 @@ async function handleProviderAction(
         providerId: model.providerId,
         modelId: model.modelId,
       });
+      if (requested !== null && !probed.text.trim())
+        return json({ error: "No reply received." }, 502);
       return json({
         ok: true,
         message: `probed ${model.modelId}`,

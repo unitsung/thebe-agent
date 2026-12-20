@@ -9,6 +9,7 @@ import type { EnabledResource } from "../../agent/runtime/interface.ts";
 import { createArtifactStore } from "../../agent/artifacts/store.ts";
 import { createThebeApp } from "../../app/create.ts";
 import { createFakeRuntime } from "../../testing/runtime/index.ts";
+import { createJsonAgentSettingsStore } from "../../agent/settings/store.ts";
 import { downloadItem } from "../../testing/download-item.ts";
 import type { AgentMemoryStore } from "../../agent/memory/store.ts";
 import type {
@@ -35,6 +36,7 @@ function open(
   agentStoreDir?: string,
   fake = createFakeRuntime(),
   extra: {
+    settingsStore?: ReturnType<typeof createJsonAgentSettingsStore>;
     pipeline?: { downloads?: DownloadProvider; files?: FilesProvider };
     memoryStore?: AgentMemoryStore;
     mcp?: McpRegistry;
@@ -66,6 +68,144 @@ function open(
 }
 
 describe("main Session", () => {
+  it("isolates Web preview text from the main conversation, packages and tools", async () => {
+    const { fake, call, app } = open();
+    const create = vi.spyOn(fake.runtime, "createSession");
+    const preview = (text: string, modelId = "fake-2") =>
+      call("/v1/model/preview", {
+        method: "POST",
+        body: JSON.stringify({ providerId: "fake", modelId, text }),
+      });
+    expect((await preview("test", "unknown")).status).toBe(400);
+    expect((await preview("a".repeat(24577))).status).toBe(413);
+    expect(create).not.toHaveBeenCalled();
+    fake.queueTurns([{ kind: "text", text: "preview reply" }]);
+    expect((await preview("test")).body.text).toBe("preview reply");
+    expect(create.mock.calls[0]?.[0]).toMatchObject({
+      model: { providerId: "fake", modelId: "fake-2" },
+      inMemory: true,
+      builtinTools: [],
+      customTools: [],
+      disablePackages: true,
+    });
+    expect(await app.agent.listSessions()).toEqual([]);
+    expect(await app.agent.getMainSession()).toBeUndefined();
+    await app.agent.quiesce();
+    expect((await preview("test")).status).toBe(503);
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+  it("tests the selected model without falling back or creating a conversation", async () => {
+    const { app, call } = open();
+    await app.agent.auth().setApiKey("fake", "sample");
+    const probe = vi.spyOn(app.agent, "testModel").mockResolvedValue({
+      providerId: "fake",
+      modelId: "fake-2",
+      text: "ok",
+      latencyMs: 35,
+    });
+    const test = (id: string) =>
+      call("/v1/provider/fake/test?model=" + encodeURIComponent(id), {
+        method: "POST",
+      });
+    expect((await test("missing/model")).status).toBe(400);
+    expect(probe).not.toHaveBeenCalled();
+    expect((await test("fake-2")).body.latencyMs).toBe(35);
+    expect(probe).toHaveBeenCalledWith({
+      providerId: "fake",
+      modelId: "fake-2",
+    });
+    probe.mockResolvedValueOnce({
+      providerId: "fake",
+      modelId: "fake-2",
+      text: " ",
+      latencyMs: 10,
+    });
+    expect((await test("fake-2")).status).toBe(502);
+    expect(await app.agent.getMainSession()).toBeUndefined();
+  });
+  it("persists a model choice before first use and switches the existing session without a prompt", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thebe-main-model-"));
+    const settingsStore = createJsonAgentSettingsStore(
+      join(dir, "config.json")
+    );
+    const path = "/v1/main-session/model";
+    const first = open(undefined, createFakeRuntime(), { settingsStore });
+    const select = (modelId: string) => ({
+      method: "PUT",
+      body: JSON.stringify({ providerId: "fake", modelId }),
+    });
+    expect((await first.call(path, select("unknown"))).status).toBe(400);
+    expect((await first.call(path, select("fake-2"))).status).toBe(200);
+    expect(await first.app.agent.getMainSession()).toBeUndefined();
+    const { call, fake, app } = open(undefined, createFakeRuntime(), {
+      settingsStore,
+    });
+    expect((await call(path)).body.model.modelId).toBe("fake-2");
+    fake.queueTurns([{ kind: "text", text: "ready" }]);
+    expect(
+      (
+        await call("/v1/main-session/messages", {
+          method: "POST",
+          body: JSON.stringify({ text: "hi" }),
+        })
+      ).status
+    ).toBe(200);
+    expect((await app.agent.getMainSession())?.model?.modelId).toBe("fake-2");
+    expect((await call(path, select("fake-1"))).status).toBe(200);
+    expect((await app.agent.getMainSession())?.model?.modelId).toBe("fake-1");
+    await app.agent.quiesce();
+    expect((await call(path, select("fake-2"))).status).toBe(503);
+    expect((await call(path)).body.model.modelId).toBe("fake-1");
+  });
+  it("loads recent chat text without initializing a session or returning tool details", async () => {
+    const { call, app, fake } = open();
+    const path = "/v1/main-session/messages";
+    expect((await call(path)).body).toEqual({ messages: [] });
+    expect(await app.agent.getMainSession()).toBeUndefined();
+    fake.queueTurns([{ kind: "text", text: "Hello" }]);
+    expect(
+      (
+        await call(path, {
+          method: "POST",
+          body: JSON.stringify({ text: "Hi" }),
+        })
+      ).status
+    ).toBe(200);
+    vi.spyOn(app.agent, "loadMessages").mockResolvedValue([
+      ...Array.from({ length: 50 }, (_, i) => ({
+        id: String(i),
+        role: "user" as const,
+        text: "Hi",
+      })),
+      { id: "tool", role: "tool", text: "private data" },
+      { id: "empty", role: "assistant", text: " " },
+      {
+        id: "last",
+        role: "assistant",
+        text: "Hello",
+        thinking: "private reasoning",
+      },
+    ]);
+    const { body } = await call(path);
+    expect(body.messages).toHaveLength(50);
+    expect(body.messages[0].id).toBe("1");
+    expect(body.before).toBe("1");
+    expect((await call(path + "?before=1")).body).toEqual({
+      messages: [{ id: "0", role: "user", text: "Hi" }],
+    });
+    expect(
+      (await call(path + "?q=HELLO")).body.messages.map(
+        (m: { id: string }) => m.id
+      )
+    ).toEqual(["last"]);
+    expect((await call(path + "?q=private")).body.messages).toEqual([]);
+    expect((await call(path + "?before=missing")).status).toBe(409);
+    expect(body.messages.at(-1)).toEqual({
+      id: "last",
+      role: "assistant",
+      text: "Hello",
+    });
+  });
   it("keeps the main policy and skips workspace and worker instructions", async () => {
     const fake = createFakeRuntime();
     const create = vi.spyOn(fake.runtime, "createSession");

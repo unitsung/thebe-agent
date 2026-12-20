@@ -382,6 +382,8 @@ export type CreateRuntimeSessionOptions = {
   /** Official Pi auto-compaction. Default true when omitted. */
   autoCompact?: boolean;
   inMemory?: boolean;
+  /** Keep model probes independent of user-installed tools and skills. */
+  disablePackages?: boolean;
   workspacePath?: string;
   /**
    * Session-scoped full-access preset. Evaluated when a bash command is about

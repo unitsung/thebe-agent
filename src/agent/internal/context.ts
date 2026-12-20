@@ -1,3 +1,4 @@
+import { PI_RUNTIME_ID } from "../runtime/interface.ts";
 import {
   isPromptContext,
   promptEvidence,
@@ -165,6 +166,11 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
   const storedSettings = inputOptions.settingsStore?.load() ?? {};
   const options: CreateThebeAgentOptions = {
     ...inputOptions,
+    mainSessionModel:
+      inputOptions.mainSessionModel ??
+      (inputOptions.runtime.runtimeId === PI_RUNTIME_ID
+        ? storedSettings.mainSessionModel
+        : undefined),
     autoCompact: inputOptions.autoCompact ?? storedSettings.autoCompact,
     autoSummary: inputOptions.autoSummary ?? storedSettings.autoSummary,
     autoSummaryDelayMs:
