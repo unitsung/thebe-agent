@@ -210,6 +210,8 @@ describe("resident main Session integration", () => {
   it("attaches a recovered Source event to the open Ticket", async () => {
     const state = await harness();
     try {
+      // Main Session and worker share the fake runtime's turn queue.
+      await initializeMainSession(state.fake, state.agent);
       state.fake.queueTurns([{ kind: "hang" }]);
       const ticket = await state.agent.delegateTicket({
         task: "Watch the media server",
@@ -224,8 +226,6 @@ describe("resident main Session integration", () => {
       });
 
       await state.agent.setDailyBackgroundTokenBudget(0);
-      // Startup recovery must not consume the worker's hanging turn.
-      await initializeMainSession(state.fake, state.agent);
       await emitContainerChanges(state.world, ["emby"]);
       await vi.waitFor(async () => {
         expect(
