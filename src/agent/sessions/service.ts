@@ -9,19 +9,11 @@ import type {
 import { httpError, type SessionRunStatus } from "../types.ts";
 import type { AgentSessionMeta } from "../store.ts";
 import type { AgentContext } from "../internal/context.ts";
+import type { CreateSessionInput } from "../interface.ts";
 import {
   toProductPendingPermission,
   type ProductPendingPermission,
 } from "../security/permissions.ts";
-
-type SessionCreateInput = {
-  title?: string;
-  labels?: Record<string, string>;
-  selectedContext?: AgentSessionMeta["selectedContext"];
-  model?: RuntimeModelRef;
-  builtinTools?: readonly string[];
-  setActive?: boolean;
-};
 
 export function createSessionApi(
   ctx: AgentContext,
@@ -40,9 +32,7 @@ export function createSessionApi(
     withRunState,
     stamp,
     streaming,
-    abortRequested,
     appendEvent,
-    sessionLog,
     pendingPermissions,
     memory,
     logs,
@@ -57,17 +47,18 @@ export function createSessionApi(
 
   async function createSessionAt(
     thebeSessionId: string,
-    init?: SessionCreateInput,
+    init?: CreateSessionInput,
   ): Promise<AgentSessionMeta> {
     checkNotQuiesced();
     const effectiveModel = init?.model ?? options.model;
     const session = await options.runtime.createSession(
-      sessionOptions(thebeSessionId, init?.builtinTools, effectiveModel),
+      sessionOptions(thebeSessionId, init, effectiveModel),
     );
     const meta = touchMeta({
       thebeSessionId,
       runtimeId: options.runtime.runtimeId,
       runtimeSessionId: session.runtimeSessionId,
+      acpWorkspaceId: init?.acpWorkspaceId,
       title: init?.title,
       labels: init?.labels,
       selectedContext: init?.selectedContext,
@@ -101,12 +92,12 @@ export function createSessionApi(
   }
 
   return {
-    async createSession(init?: SessionCreateInput): Promise<AgentSessionMeta> {
+    async createSession(init?: CreateSessionInput): Promise<AgentSessionMeta> {
       return createSessionAt(randomUUID(), init);
     },
     async ensureSession(
       thebeSessionId: string,
-      init?: SessionCreateInput,
+      init?: CreateSessionInput,
     ): Promise<{ created: boolean; meta: AgentSessionMeta }> {
       const pending = ensureFlights.get(thebeSessionId);
       if (pending) return pending;
@@ -290,7 +281,7 @@ export function createSessionApi(
       const childThebeId = randomUUID();
       const child = await options.runtime.forkSession(
         source.runtimeSessionId,
-        sessionOptions(childThebeId, source.builtinTools),
+        sessionOptions(childThebeId, { builtinTools: source.builtinTools }),
         forkOpts,
       );
       const inPlace = forkOpts.mode === "branch_in_place";
@@ -369,17 +360,7 @@ export function createSessionApi(
       return ctx.autoSummaryDelayMs();
     },
     async interrupt(thebeSessionId?: string): Promise<void> {
-      const opened = await openSession(thebeSessionId);
-      const id = opened.meta.thebeSessionId;
-      abortRequested.add(id);
-      ctx.rejectPendingFor(id);
-      await opened.session.abort();
-      // The runtime emits `interrupted` on the aborted handle only; a resume
-      // handle has no listeners, so ensure the session log sees exactly one.
-      const tail = sessionLog(id).events.at(-1);
-      if (!tail || tail.type !== "interrupted") {
-        appendEvent(id, { type: "interrupted" });
-      }
+      await ctx.interruptSession(await openSession(thebeSessionId));
     },
     /**
      * History-only revert to the last user turn. External side effects

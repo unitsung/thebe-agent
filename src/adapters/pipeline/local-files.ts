@@ -9,6 +9,7 @@ import {
   rename,
   rm,
   stat,
+  statfs,
 } from "node:fs/promises";
 import {
   basename,
@@ -34,6 +35,28 @@ export class LocalFilesProvider implements FilesProvider {
       throw new Error("LocalFilesProvider needs at least one root");
     this.roots = options.roots.map((root) => resolve(root));
     this.service = options.service ?? "local";
+  }
+
+  inspectionRoots() {
+    return this.roots.map((path) => ({
+      name: basename(path) || "/",
+      path,
+      space: async () => {
+        const dir = await this.existing(path);
+        if (!(await stat(dir)).isDirectory())
+          throw new Error("Not a directory");
+        const { bsize, blocks, bavail } = await statfs(dir);
+        const totalBytes = bsize * blocks;
+        const availableBytes = bsize * bavail;
+        if (!(
+          totalBytes > 0 &&
+          availableBytes >= 0 &&
+          availableBytes <= totalBytes
+        ))
+          throw new Error("Unknown capacity");
+        return { totalBytes, availableBytes };
+      },
+    }));
   }
 
   async list(input: {

@@ -10,9 +10,14 @@ import { PRODUCT_HTTP_PATH } from "../http-helpers.ts";
 export async function handleUsageRoutes(
   context: ThebeHttpContext
 ): Promise<Response | undefined> {
-  const { usageSummary, backgroundBudget, backgroundBudgetSuggestion } =
-    PRODUCT_HTTP_PATH;
+  const {
+    tokenUsage,
+    usageSummary,
+    backgroundBudget,
+    backgroundBudgetSuggestion,
+  } = PRODUCT_HTTP_PATH;
   if (
+    context.path !== tokenUsage &&
     context.path !== usageSummary &&
     context.path !== backgroundBudget &&
     context.path !== backgroundBudgetSuggestion
@@ -22,11 +27,17 @@ export async function handleUsageRoutes(
   if (!context.agent) return agentUnavailable();
   const { agent, request } = context;
 
-  if (context.path === usageSummary) {
+  if (context.path === usageSummary || context.path === tokenUsage) {
     if (request.method !== "GET") {
       return methodNotAllowed("Use GET for usage summary");
     }
     try {
+      if (context.path === tokenUsage) {
+        const days = context.url.searchParams.get("days");
+        return json(
+          await agent.getTokenUsage(days === null ? undefined : Number(days))
+        );
+      }
       return json(await agent.getBackgroundBudgetSummary());
     } catch (error) {
       return agentError(error);

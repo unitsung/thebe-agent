@@ -55,7 +55,9 @@ export function createProxmoxProvider(options: {
   return {
     async overview(opts) {
       const [nodesBody, resBody] = (await Promise.all([
-        fetchJson(fetchImpl, `${baseUrl}/api2/json/nodes`, { headers }),
+        opts?.inspection
+          ? { data: [] }
+          : fetchJson(fetchImpl, `${baseUrl}/api2/json/nodes`, { headers }),
         fetchJson(fetchImpl, `${baseUrl}/api2/json/cluster/resources`, {
           headers,
         }),
@@ -64,10 +66,13 @@ export function createProxmoxProvider(options: {
         { data?: Array<Record<string, unknown>> },
       ];
 
+      if (opts?.inspection && !Array.isArray(resBody.data))
+        throw new Error("Invalid Proxmox inventory");
       const nodes = Array.isArray(nodesBody.data) ? nodesBody.data : [];
       const resources = Array.isArray(resBody.data) ? resBody.data : [];
       let guests: ProxmoxGuest[] = resources
         .filter((r) => r.type === "qemu" || r.type === "lxc")
+        .filter((r) => !opts?.inspection || Number(r.template) !== 1)
         .map((r) => ({
           vmid: Number(r.vmid ?? 0),
           name: String(r.name ?? `vm-${r.vmid ?? "?"}`),
@@ -87,7 +92,10 @@ export function createProxmoxProvider(options: {
         guests = guests.filter((g) => g.name.toLowerCase().includes(q));
       }
       const limit = Math.min(100, Math.max(1, opts?.limit ?? 40));
-      return { nodes, guests: guests.slice(0, limit) };
+      return {
+        nodes,
+        guests: opts?.inspection ? guests : guests.slice(0, limit),
+      };
     },
   };
 }
@@ -187,27 +195,41 @@ export function createBeszelProvider(options: {
     ...(options.token ? { Authorization: options.token } : {}),
   };
 
+  async function page(inspection = false) {
+    const body = (await fetchJson(
+      fetchImpl,
+      `${baseUrl}/api/collections/systems/records?perPage=100${inspection ? "&sort=-updated" : ""}`,
+      { headers }
+    )) as {
+      items?: Array<Record<string, unknown>>;
+      totalItems?: number;
+      perPage?: number;
+    };
+    if (!Array.isArray(body.items)) throw new Error("Invalid Beszel inventory");
+    const items: BeszelSystem[] = body.items.map((row) => {
+      const info = (row.info ?? {}) as Record<string, unknown>;
+      return {
+        id: String(row.id ?? ""),
+        name: String(row.name ?? row.host ?? "unknown"),
+        status: String(row.status ?? "unknown"),
+        ...(typeof row.host === "string" ? { host: row.host } : {}),
+        ...(typeof info.cpu === "number" ? { cpuPercent: info.cpu } : {}),
+        ...(typeof info.mp === "number" ? { memPercent: info.mp } : {}),
+        ...(typeof info.dp === "number" ? { diskPercent: info.dp } : {}),
+        ...(typeof info.t === "number" ? { temperatureC: info.t } : {}),
+        ...(typeof info.u === "number" ? { uptimeSeconds: info.u } : {}),
+      };
+    });
+    const limited =
+      typeof body.totalItems === "number"
+        ? body.totalItems > items.length
+        : items.length >= (body.perPage ?? 100);
+    return { items, limited };
+  }
   return {
+    inspectSystems: () => page(true),
     async listSystems(query?: string): Promise<BeszelSystem[]> {
-      const body = (await fetchJson(
-        fetchImpl,
-        `${baseUrl}/api/collections/systems/records?perPage=100`,
-        { headers }
-      )) as { items?: Array<Record<string, unknown>> };
-      let items: BeszelSystem[] = (body.items ?? []).map((row) => {
-        const info = (row.info ?? {}) as Record<string, unknown>;
-        return {
-          id: String(row.id ?? ""),
-          name: String(row.name ?? row.host ?? "unknown"),
-          status: String(row.status ?? "unknown"),
-          ...(typeof row.host === "string" ? { host: row.host } : {}),
-          ...(typeof info.cpu === "number" ? { cpuPercent: info.cpu } : {}),
-          ...(typeof info.mp === "number" ? { memPercent: info.mp } : {}),
-          ...(typeof info.dp === "number" ? { diskPercent: info.dp } : {}),
-          ...(typeof info.t === "number" ? { temperatureC: info.t } : {}),
-          ...(typeof info.u === "number" ? { uptimeSeconds: info.u } : {}),
-        };
-      });
+      let { items } = await page();
       if (query?.trim()) {
         const q = query.trim().toLowerCase();
         items = items.filter((s) => s.name.toLowerCase().includes(q));
@@ -284,6 +306,8 @@ export function createPiholeProvider(options: {
       const data = (await fetchJson(fetchImpl, `${baseUrl}/api/dns/blocking`, {
         headers,
       })) as { blocking?: string; timer?: number | null };
+      if (data.blocking !== "enabled" && data.blocking !== "disabled")
+        throw new Error("Unknown Pi-hole blocking status");
       return {
         service: "pihole",
         enabled: data.blocking === "enabled",
@@ -328,6 +352,8 @@ export function createAdguardProvider(options: {
       const data = (await fetchJson(fetchImpl, `${baseUrl}/control/status`, {
         headers,
       })) as { protection_enabled?: boolean };
+      if (typeof data.protection_enabled !== "boolean")
+        throw new Error("Unknown AdGuard protection status");
       return {
         service: "adguard",
         enabled: data.protection_enabled === true,

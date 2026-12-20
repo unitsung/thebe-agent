@@ -210,6 +210,12 @@ export type GoalRun = {
 export type ThebeReply = ThebePromptResult;
 
 export type ThebePromptOptions = {
+  signal?: AbortSignal;
+  /** Fires after registration, when an immediate reply can resolve this request. */
+  onPermissionPending?: (
+    permission: import("./security/permissions.ts").ProductPendingPermission,
+    toolCallId: string
+  ) => void;
   /** Set only by an authenticated delivery boundary, never from prompt content. */
   writePlanOwner?: import("./pipeline/write-plans.ts").WritePlanOwner | null;
   context?: import("./conversations/prompt-context.ts").PromptContext;

@@ -4,6 +4,7 @@ import { DockerEngineAdapter } from "../../adapters/docker/adapter.ts";
 import { Aria2DownloadProvider } from "../../adapters/pipeline/aria2-downloads.ts";
 import { createDownloadHub } from "../../adapters/pipeline/download-hub.ts";
 import { QBittorrentDownloadProvider } from "../../adapters/pipeline/qbittorrent-downloads.ts";
+import { downloadItem } from "../../testing/download-item.ts";
 import { createFakeRuntime } from "../../testing/runtime/index.ts";
 import type {
   ContainerInfoProvider,
@@ -62,6 +63,88 @@ function conversation(options: {
 }
 
 describe("Read-only inspections in a conversation", () => {
+  it("reports observed aria2 page sizes separately from limits and distinguishes paused from downloading", async () => {
+    const aria = new Aria2DownloadProvider({
+      baseUrl: "https://aria.example",
+      fetch: async (_, init) => {
+        const { method } = JSON.parse(String(init?.body));
+        const result =
+          method === "aria2.tellWaiting"
+            ? [{ gid: "a".repeat(16), status: "paused" }]
+            : method === "aria2.tellStopped"
+              ? [{ gid: "b".repeat(16), status: "complete" }]
+              : [];
+        return Response.json({ jsonrpc: "2.0", id: "thebe", result });
+      },
+    });
+    const call = conversation({ downloads: createDownloadHub([aria]) });
+    const { value } = await call("download_list", {});
+    expect(value).toMatchObject({
+      total: 2,
+      anomalies: 0,
+      counts: { paused: 1, downloading: 0 },
+      coverage: {
+        checked: 2,
+        flags: ["window_limited"],
+        windows: [
+          {
+            source: "aria2",
+            waiting: 100,
+            recentStopped: 100,
+            observed: { active: 0, waiting: 1, recentStopped: 1 },
+          },
+        ],
+      },
+    });
+  });
+
+  it("keeps phase totals separate from overlapping stall badges and same-name queues", async () => {
+    const item = { hash: "a".repeat(40), name: "same", progress: 0.1 };
+    const call = conversation({
+      downloads: createDownloadHub([
+        {
+          service: "qbittorrent",
+          add: vi.fn(),
+          get: vi.fn(),
+          list: async () => [
+            downloadItem({
+              ...item,
+              state: "downloading",
+              badges: ["no_progress"],
+            }),
+          ],
+        },
+        {
+          service: "aria2",
+          add: vi.fn(),
+          get: vi.fn(),
+          list: async () => [
+            downloadItem({
+              ...item,
+              engine: "aria2",
+              hash: "b".repeat(16),
+              state: "error",
+            }),
+          ],
+        },
+      ]),
+    });
+    const { value } = await call("download_list", {
+      view: "summary",
+      limit: 1,
+    });
+    expect(value).toMatchObject({
+      total: 2,
+      anomalies: 2,
+      page: { count: 1, hasMore: true },
+      counts: { downloading: 1, error: 1, noProgress: 1 },
+      byEngine: {
+        qbittorrent: { downloading: 1, error: 0, noProgress: 1 },
+        aria2: { downloading: 0, error: 1, noProgress: 0 },
+      },
+    });
+  });
+
   it("counts status across pages without treating missing health as failure or success", async () => {
     const call = conversation({
       containers: [
@@ -80,6 +163,8 @@ describe("Read-only inspections in a conversation", () => {
       counts: {
         running: 4,
         nonRunning: 2,
+        exited: 2,
+        paused: 0,
         healthy: 1,
         unhealthy: 1,
         starting: 1,
@@ -358,6 +443,8 @@ describe("Read-only inspections in a conversation", () => {
     const first = await call("download_list", { filter: "errored", limit: 1 });
     expect(first.value).toMatchObject({
       total: 2,
+      filter: "errored",
+      byEngine: { aria2: { error: 2 } },
       downloads: [{ engine: "aria2", phase: "error", ref: expect.any(String) }],
       unreachable: ["qbittorrent: timeout"],
       page: { hasMore: true, nextOffset: 1 },
@@ -369,6 +456,7 @@ describe("Read-only inspections in a conversation", () => {
         ],
       },
     });
+    expect(first.value.byEngine).not.toHaveProperty("qbittorrent");
     const empty = await call("download_list", {
       engine: "aria2",
       filter: "no_progress",

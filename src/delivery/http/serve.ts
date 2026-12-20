@@ -7,11 +7,16 @@ import {
   buildIsolationReport,
   coreRunsInContainer,
 } from "../../agent/security/isolation.ts";
+import { prepareInitialWebAccount } from "./agent-access.ts";
 import { resolveThebeListen } from "./bind.ts";
 import { drainThebeHttpServer } from "./http-helpers.ts";
 import { listenThebeHttp } from "./index.ts";
 import { createMcpOnlyHandler } from "./http-helpers.ts";
-import { withAdminWeb, withWebFrontDoor } from "./admin-web.ts";
+import {
+  splitAdminListeners,
+  withAdminWeb,
+  withWebFrontDoor,
+} from "./admin-web.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 loadEnvLocal(here);
@@ -36,6 +41,7 @@ const {
   token,
   tokenGenerated,
   tokenPath,
+  configDir,
   workspacePath,
   quiesce,
   disposeSandboxVms,
@@ -44,6 +50,7 @@ const {
 } = await bootstrapThebe({
   fromDir: here,
   allowedHosts: listen.allowedHosts,
+  webOrigin: listen.webOrigin,
   restartMode,
   onRestart: () => restartCallback?.(),
 });
@@ -59,7 +66,25 @@ if (isolation.sandbox.reason) {
   console.warn(`SECURITY: ${isolation.sandbox.reason}`);
 }
 
-const main = withAdminWeb(app, join(here, "web"), allowedHosts);
+try {
+  const path = await prepareInitialWebAccount(configDir, token);
+  if (path) console.log(`THEBE_WEB_INITIAL_PASSWORD_FILE ${path} (admin)`);
+} catch {
+  console.warn(
+    "Could not provision the initial Web password. Use the shared owner key for setup."
+  );
+}
+
+const split = listen.webOrigin
+  ? splitAdminListeners(
+      app,
+      join(here, "web"),
+      allowedHosts,
+      listen.webOrigin,
+      listen.port
+    )
+  : undefined;
+const main = split?.main ?? withAdminWeb(app, join(here, "web"), allowedHosts);
 const { server, url, bind } = await listenThebeHttp(main, {
   host: listen.host,
   port: listen.port,
@@ -72,10 +97,10 @@ const { server, url, bind } = await listenThebeHttp(main, {
 });
 console.log(`THEBE_LISTEN ${url} (${version}) bind=${bind}`);
 console.log(`THEBE_DOCS ${url}/docs`);
-console.log(`THEBE_WEB ${url}/web/`);
+if (!split) console.log(`THEBE_WEB ${url}/web/`);
 const web = listen.webPort
   ? await listenThebeHttp(
-      withWebFrontDoor(app, join(here, "web"), allowedHosts),
+      split?.browser ?? withWebFrontDoor(app, join(here, "web"), allowedHosts),
       { host: listen.host, port: listen.webPort }
     )
   : undefined;

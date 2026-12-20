@@ -364,6 +364,9 @@ export type RuntimeMcpOptions = {
 
 export type CreateRuntimeSessionOptions = {
   customTools: CustomToolDefinition[];
+  /** Seed discovery per prompt. Hints change visibility only, never permissions. */
+  turnToolHints?: (prompt: string) => readonly string[];
+  recallMethods?: (prompt: string) => string;
   /**
    * External MCP servers for the runtime's own MCP client. The runtime connects them, so Core
    * supplies configuration and guards, not a second client.
@@ -379,6 +382,8 @@ export type CreateRuntimeSessionOptions = {
   /** Official Pi auto-compaction. Default true when omitted. */
   autoCompact?: boolean;
   inMemory?: boolean;
+  /** Keep model probes independent of user-installed tools and skills. */
+  disablePackages?: boolean;
   workspacePath?: string;
   /**
    * Session-scoped full-access preset. Evaluated when a bash command is about

@@ -42,6 +42,7 @@ import { envLocalCandidates, loadEnvLocal } from "./config/env.ts";
 import { resolveThebeToken } from "../delivery/http/bind.ts";
 import {
   createTokenVerifier,
+  fileTokenSource,
   parseTokenScope,
   readDeviceTokens,
   tokenFilePath,
@@ -102,6 +103,7 @@ export type ThebeBootstrap = {
   quiesce: () => Promise<void>;
   version: string;
   model?: { providerId: string; modelId: string };
+  configDir: string;
   workspacePath: string;
   outputDirectory: string;
   /** Shared token for HTTP clients; generated and persisted when unset. */
@@ -123,6 +125,7 @@ export type BootstrapOptions = {
   requireArcane?: boolean;
   model?: { providerId: string; modelId: string };
   allowedHosts?: string[];
+  webOrigin?: string;
   onRestart?: () => Promise<void> | void;
   restartMode?: "respawn" | "exit";
 };
@@ -463,6 +466,7 @@ export async function bootstrapThebe(
   const homelabService = createHomelabService({
     containers: () => provider,
     homelab: resolveHomelab,
+    media: { ...(emby ? { emby } : {}), ...(jellyfin ? { jellyfin } : {}) },
   });
   const pluginsService = createPluginsService({
     configPath: configFilePath,
@@ -525,6 +529,13 @@ export async function bootstrapThebe(
       },
       // The token file, `THEBE_TOKEN` and the per-device tokens are read as they change, so
       // `thebe token` commands apply without a restart.
+      access: {
+        dir: configDir,
+        webOrigin: options?.webOrigin,
+        owner: tokenResolution.path
+          ? fileTokenSource(tokenResolution.path)
+          : () => tokenResolution.token,
+      },
       token: createTokenVerifier({
         configDir,
         fallback: tokenResolution.path ? undefined : tokenResolution.token,
@@ -775,6 +786,7 @@ export async function bootstrapThebe(
     get model() {
       return current.model;
     },
+    configDir,
     workspacePath,
     outputDirectory,
     token: tokenResolution.token,

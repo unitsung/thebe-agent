@@ -72,6 +72,87 @@ async function call(
   };
 }
 
+describe("token usage reports", () => {
+  it("meters prompt deltas across days and processes without charging the autonomous budget", async () => {
+    const agentStoreDir = await mkdtemp(join(tmpdir(), "thebe-token-report-"));
+    let clock = START;
+    const fake = createFakeRuntime();
+    const options = {
+      agentStoreDir,
+      provider: provider(),
+      runtime: fake.runtime,
+      now: () => new Date(clock),
+    };
+    const app = createThebeApp(options);
+    const reader = createThebeApp({
+      ...options,
+      runtime: createFakeRuntime().runtime,
+    });
+    const { thebeSessionId, runtimeSessionId } =
+      await app.agent.createSession();
+    const usage = {
+      input: 100,
+      output: 20,
+      cacheRead: 300,
+      cacheWrite: 0,
+      cost: 1,
+    };
+    fake.setUsage(runtimeSessionId, usage);
+    const unsubscribe = app.agent.subscribeLog(thebeSessionId, (event) => {
+      if (event.type === "turn_end") {
+        usage.input += 5;
+        usage.output += 2;
+        usage.cacheRead += 8;
+        usage.cacheWrite += 1;
+        usage.cost += 0.125;
+        fake.setUsage(runtimeSessionId, usage);
+      }
+    });
+    for (const day of [0, 2, 2]) {
+      clock = START + day * DAY;
+      fake.queueTurns([{ kind: "text", text: "private reply" }]);
+      await app.agent.prompt("private prompt", { thebeSessionId });
+    }
+    unsubscribe();
+    const { status, body } = await call(reader, "/v1/usage/tokens?days=3");
+    expect(status).toBe(200);
+    expect(body.totals).toEqual({
+      input: 15,
+      output: 6,
+      cacheRead: 24,
+      cacheWrite: 3,
+      total: 48,
+      cost: 0.375,
+      runs: 3,
+    });
+    expect(body.history.map((row: { total: number }) => row.total)).toEqual([
+      16, 0, 32,
+    ]);
+    expect(body.models).toMatchObject([{ runs: 3, total: 48 }]);
+    expect(JSON.stringify(body)).not.toContain("private");
+    expect((await call(app, "/v1/usage/tokens?days=1")).body.totals.total).toBe(
+      32
+    );
+    expect((await call(app, "/v1/usage/summary")).body.usage.counted).toBe(0);
+  });
+
+  it("rejects writes and invalid windows, and returns empty days before the first run", async () => {
+    const { app } = await setup();
+    expect(
+      (await call(app, "/v1/usage/tokens", { method: "POST" })).status
+    ).toBe(405);
+    for (const days of ["0", "366", "1.2", "x"]) {
+      expect((await call(app, "/v1/usage/tokens?days=" + days)).status).toBe(
+        400
+      );
+    }
+    const { body } = await call(app, "/v1/usage/tokens");
+    expect(body.history).toHaveLength(30);
+    expect(body.models).toEqual([]);
+    expect(body.totals.total).toBe(0);
+  });
+});
+
 describe("background usage routes", () => {
   it("returns usage, estimated cost and a pending 15-day suggestion", async () => {
     const { app } = await setup();

@@ -7,6 +7,11 @@ export const INSPECTION_FLAGS = [
 export type InspectionFlag = (typeof INSPECTION_FLAGS)[number];
 
 export const inspectionFields = {
+  refresh: {
+    type: "boolean",
+    description:
+      "Read live data again instead of reusing this turn's inspection.",
+  },
   view: {
     type: "string",
     enum: ["summary", "full"],

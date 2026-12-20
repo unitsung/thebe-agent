@@ -81,6 +81,8 @@ export class MediaBrowserAdapter implements MediaLibraryProvider {
 
   async listLibraries(): Promise<MediaLibrary[]> {
     const body = await this.requestJson(`/Users/${this.userId}/Views`);
+    if (!Array.isArray(body) && !Array.isArray(body.Items))
+      throw new ProviderError("CONTRACT_DRIFT", "Invalid library response");
     return mapMediaLibraries(body);
   }
 
@@ -88,6 +90,8 @@ export class MediaBrowserAdapter implements MediaLibraryProvider {
     const body = await this.requestJson(
       `/Users/${this.userId}/Items/Latest?Limit=20`
     );
+    if (!Array.isArray(body) && !Array.isArray(body.Items))
+      throw new ProviderError("CONTRACT_DRIFT", "Invalid recent response");
     return mapMediaItems(body);
   }
 

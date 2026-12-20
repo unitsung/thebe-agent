@@ -55,6 +55,8 @@ export type AgentSessionMeta = {
   thebeSessionId: string;
   runtimeId: string;
   runtimeSessionId: string;
+  /** Set only at ACP session creation. Bind reconnects to the original workspace. */
+  acpWorkspaceId?: string;
   title?: string;
   createdAt?: string;
   /** Last metadata write (create, patch, remember, share). */

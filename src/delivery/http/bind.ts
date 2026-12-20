@@ -14,6 +14,8 @@ export type ThebeListenConfig = {
   mcpHost: string;
   /** A dedicated port where `/` opens the browser shell and API paths are forwarded. */
   webPort?: number;
+  /** Explicit browser origin opts into separate API and static Web listeners. */
+  webOrigin?: string;
   token?: string;
   allowedHosts: string[];
 };
@@ -49,6 +51,20 @@ export function resolveThebeListen(
     parsedWebPort !== mcpPort
       ? parsedWebPort
       : undefined;
+  const webOrigin = env.THEBE_WEB_ORIGIN?.trim() || undefined;
+  if (webOrigin) {
+    const url = new URL(webOrigin);
+    if (
+      !webPort ||
+      !["http:", "https:"].includes(url.protocol) ||
+      url.origin !== webOrigin ||
+      Number(url.port) !== webPort
+    ) {
+      throw new Error(
+        "THEBE_WEB_ORIGIN must be an HTTP(S) origin with the configured THEBE_WEB_PORT"
+      );
+    }
+  }
   const token = env.THEBE_TOKEN?.trim() || undefined;
   const extra = (env.THEBE_ALLOWED_HOSTS ?? "")
     .split(",")
@@ -59,6 +75,7 @@ export function resolveThebeListen(
     port,
     mcpPort,
     webPort,
+    webOrigin,
     mcpHost: env.THEBE_MCP_HOST?.trim() || host,
     token,
     allowedHosts: resolveAllowedHosts(host, extra),

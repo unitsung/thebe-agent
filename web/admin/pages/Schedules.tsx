@@ -1,15 +1,23 @@
+import { fieldError, requiredField } from "../shared/validation.ts";
+import {
+  parseCron,
+  isValidTimeZone,
+} from "../../../src/agent/schedules/cron.ts";
 import { useMemo, useState } from "react";
 import { errorMessage } from "../shared/api.ts";
 import {
   Banner,
   Button,
+  Empty,
+  Space,
+  Form,
   Input,
   Modal,
   Select,
   Table,
   Tag,
 } from "@douyinfe/semi-ui-19";
-import { IconSearch } from "@douyinfe/semi-icons";
+import { IconPlus, IconSearch } from "@douyinfe/semi-icons";
 import {
   buildAdminScheduleInput,
   localScheduleDate,
@@ -65,11 +73,21 @@ export function Schedules({
     });
   }, [filter, schedules, search]);
 
-  async function save(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function save(fields: Record<string, unknown>) {
     if (!draft || busy) return;
     setFormError("");
-    const values = new FormData(event.currentTarget);
+    const values = new FormData();
+    for (const [key, value] of Object.entries(fields)) {
+      if (value == null || value === false) continue;
+      values.set(
+        key,
+        value instanceof Date
+          ? localScheduleDate(value.toISOString())
+          : value === true
+            ? "on"
+            : String(value)
+      );
+    }
     const saved = await action(async () => {
       try {
         const input = buildAdminScheduleInput(values, draft);
@@ -101,7 +119,7 @@ export function Schedules({
       title: t("State"),
       dataIndex: "enabled",
       render: (_value: unknown, row: Schedule) => (
-        <div className="state-stack">
+        <div>
           <Tag color={row.enabled ? "green" : "grey"}>
             {row.enabled ? t("Enabled") : t("Paused")}
           </Tag>
@@ -211,8 +229,7 @@ export function Schedules({
     <>
       <div className="toolbar">
         <div>
-          <p>{t("Manage recurring and one time jobs.")}</p>
-          <span className="toolbar-count">
+          <span>
             {t("Total")}: {filtered.length}
           </span>
         </div>
@@ -243,151 +260,194 @@ export function Schedules({
             type="primary"
             theme="solid"
             onClick={() => edit({ title: "", goal: "", enabled: true })}
+            icon={<IconPlus />}
           >
-            + {t("New schedule")}
+            {t("New schedule")}
           </Button>
         </div>
       </div>
       <div className="table-wrap">
         <Table
+          showHeader={filtered.length > 0}
+          scroll={filtered.length ? { x: "max(100%, 680px)" } : undefined}
           rowKey="id"
           columns={columns}
           dataSource={filtered}
           loading={busy}
-          pagination={{ pageSize: 8 }}
+          pagination={filtered.length > 8 ? { pageSize: 8 } : false}
           empty={
-            <p className="empty">
-              {schedules.length
-                ? t("No matching items")
-                : t("No schedules yet.")}
-            </p>
+            <Empty
+              description={
+                schedules.length
+                  ? t("No matching items")
+                  : t("No schedules yet.")
+              }
+            />
           }
         />
       </div>
       <Modal
+        centered
         visible={Boolean(draft)}
         title={draft?.id ? t("Edit schedule") : t("New schedule")}
         onCancel={() => {
           if (!busy) setDraft(null);
         }}
-        footer={null}
-        width={720}
+        footer={
+          <Space>
+            <Button
+              disabled={busy}
+              type="tertiary"
+              onClick={() => setDraft(null)}
+            >
+              {t("Cancel")}
+            </Button>
+            <Button
+              disabled={busy}
+              loading={busy}
+              form="schedule-editor"
+              htmlType="submit"
+              theme="solid"
+            >
+              {t("Save schedule")}
+            </Button>
+          </Space>
+        }
+        width="min(720px, 96vw)"
       >
         {draft && (
-          <form
+          <Form
             key={draft.id ?? "new"}
+            id="schedule-editor"
+            trigger="blur"
             className="dialog-form"
-            onSubmit={(event) => void save(event)}
+            disabled={busy}
+            onSubmit={save}
           >
-            <label className="field-wide">
-              {t("Name")}
-              <input name="title" defaultValue={draft.title} required />
-            </label>
-            <label className="field-wide">
-              {t("Goal")}
-              <textarea name="goal" defaultValue={draft.goal} required />
-            </label>
-            <label className="field-wide">
-              {t("Acceptance criteria, one per line")}
-              <textarea
-                name="criteria"
-                defaultValue={draft.criteria?.join("\n") ?? ""}
+            <div className="field-wide">
+              <Form.Input
+                field="title"
+                label={t("Name")}
+                initValue={draft.title}
+                rules={requiredField(t)}
               />
-            </label>
-            <label>
-              {t("First run")}
-              <input
-                type="datetime-local"
-                name="startAt"
-                defaultValue={localScheduleDate(draft.startAt)}
-                required
+              <Form.TextArea
+                field="goal"
+                label={t("Goal")}
+                initValue={draft.goal}
+                rows={2}
+                rules={requiredField(t)}
               />
-            </label>
-            <label>
-              {t("Repeat")}
-              <select
-                name="repeat"
-                value={repeat}
-                onChange={(e) => setRepeat(e.target.value)}
-              >
-                <option value="once">{t("Once")}</option>
-                <option value="interval">{t("Interval")}</option>
-                <option value="cron">Cron</option>
-              </select>
-            </label>
+              <Form.TextArea
+                field="criteria"
+                label={t("Acceptance criteria, one per line")}
+                initValue={draft.criteria?.join("\n") ?? ""}
+                rows={2}
+              />
+            </div>
+            <Form.DatePicker
+              field="startAt"
+              type="dateTime"
+              format="yyyy-MM-dd HH:mm"
+              style={{ width: "100%" }}
+              label={t("First run")}
+              initValue={new Date(localScheduleDate(draft.startAt))}
+              validate={(v) =>
+                v instanceof Date && Number.isFinite(v.getTime())
+                  ? ""
+                  : t("Enter a valid first run time.")
+              }
+            />
+            <Form.Select
+              field="repeat"
+              label={t("Repeat")}
+              initValue={repeat}
+              onChange={(value) => setRepeat(String(value))}
+              optionList={[
+                { value: "once", label: t("Once") },
+                { value: "interval", label: t("Interval") },
+                { value: "cron", label: "Cron" },
+              ]}
+            />
             {repeat === "interval" && (
-              <label>
-                {t("Repeat interval in minutes")}
-                <input
-                  name="intervalMinutes"
-                  type="number"
-                  min="5"
-                  max="525600"
-                  step="1"
-                  required
-                  defaultValue={draft.intervalMinutes}
-                />
-              </label>
+              <Form.Input
+                field="intervalMinutes"
+                label={t("Repeat interval in minutes")}
+                inputMode="numeric"
+                validate={(v) =>
+                  Number.isInteger(Number(v)) &&
+                  Number(v) >= 5 &&
+                  Number(v) <= 525600
+                    ? ""
+                    : t("Interval must be an integer from 5 to 525600.")
+                }
+                initValue={draft.intervalMinutes?.toString()}
+              />
             )}
             {repeat === "cron" && (
               <>
-                <label>
-                  {t("Cron schedule")}
-                  <input
-                    name="cron"
-                    required
-                    defaultValue={draft.cron ?? ""}
-                    placeholder="0 3 * * *"
-                  />
-                </label>
-                <label>
-                  {t("Time zone")}
-                  <input
-                    name="timeZone"
-                    defaultValue={
-                      draft.timeZone ??
-                      Intl.DateTimeFormat().resolvedOptions().timeZone
-                    }
-                  />
-                </label>
+                <Form.Input
+                  field="cron"
+                  label={t("Cron schedule")}
+                  validate={(v) =>
+                    fieldError(
+                      t,
+                      () => parseCron(v ?? ""),
+                      "Invalid cron expression."
+                    )
+                  }
+                  initValue={draft.cron ?? ""}
+                  placeholder="0 3 * * *"
+                />
+                <Form.Input
+                  field="timeZone"
+                  validate={(v) =>
+                    !v?.trim() || isValidTimeZone(v.trim())
+                      ? ""
+                      : t("Invalid time zone.")
+                  }
+                  label={t("Time zone")}
+                  initValue={
+                    draft.timeZone ??
+                    Intl.DateTimeFormat().resolvedOptions().timeZone
+                  }
+                />
               </>
             )}
-            <label>
-              {t("Maximum iterations")}
-              <input
-                name="maxIterations"
-                type="number"
-                min="1"
-                step="1"
-                defaultValue={draft.maxIterations}
-              />
-            </label>
-            <label>
-              {t("Run mode")}
-              <select
-                name="acceptMode"
-                defaultValue={draft.acceptMode ?? "auto"}
-              >
-                <option value="auto">{t("Automatic")}</option>
-                <option value="observe">{t("Observe only")}</option>
-              </select>
-            </label>
-            <label className="check">
-              <input
-                type="checkbox"
-                name="allowAsk"
-                defaultChecked={Boolean(draft.allowAsk)}
-              />
+            <Form.Input
+              field="maxIterations"
+              label={t("Maximum iterations")}
+              inputMode="numeric"
+              validate={(v) =>
+                !v?.trim() || (Number.isSafeInteger(Number(v)) && Number(v) > 0)
+                  ? ""
+                  : t("Maximum iterations must be a positive integer.")
+              }
+              initValue={draft.maxIterations?.toString()}
+            />
+            <Form.Select
+              field="acceptMode"
+              label={t("Run mode")}
+              initValue={draft.acceptMode ?? "auto"}
+              optionList={[
+                { value: "auto", label: t("Automatic") },
+                { value: "observe", label: t("Observe only") },
+              ]}
+            />
+            <Form.Checkbox
+              noLabel
+              field="allowAsk"
+              initValue={Boolean(draft.allowAsk)}
+            >
               {t("Allow the worker to ask a question")}
-            </label>
-            <label className="check">
-              <input
-                type="checkbox"
-                name="reviewBeforeDone"
-                defaultChecked={Boolean(draft.reviewBeforeDone)}
-              />
+            </Form.Checkbox>
+            <Form.Checkbox
+              noLabel
+              field="reviewBeforeDone"
+              initValue={Boolean(draft.reviewBeforeDone)}
+            >
               {t("Require review before completion")}
-            </label>
+            </Form.Checkbox>
             {formError && (
               <Banner
                 className="field-wide"
@@ -395,25 +455,7 @@ export function Schedules({
                 description={formError}
               />
             )}
-            <div className="dialog-actions">
-              <Button
-                disabled={busy}
-                theme="borderless"
-                onClick={() => setDraft(null)}
-              >
-                {t("Cancel")}
-              </Button>
-              <Button
-                disabled={busy}
-                type="primary"
-                theme="solid"
-                htmlType="submit"
-                loading={busy}
-              >
-                {t("Save schedule")}
-              </Button>
-            </div>
-          </form>
+          </Form>
         )}
       </Modal>
     </>

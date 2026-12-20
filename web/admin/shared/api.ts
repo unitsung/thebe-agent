@@ -17,13 +17,23 @@ export class AdminApiError extends Error {
   }
 }
 
+export function apiOrigin(): string {
+  if (typeof document === "undefined") return "";
+  const url = new URL(location.origin);
+  const port = document.querySelector<HTMLMetaElement>(
+    'meta[name="thebe-api-port"]'
+  );
+  if (port) url.port = port.content;
+  return url.origin;
+}
+
 export async function request(
   token: string,
   path: string,
   method = "GET",
   body?: unknown
 ): Promise<Json> {
-  const response = await fetch(path, {
+  const response = await fetch(apiOrigin() + path, {
     method,
     cache: "no-store",
     headers: {
@@ -51,7 +61,7 @@ export async function request(
     throw new AdminApiError(response.status, error, code);
   }
   if (!data || typeof data !== "object" || Array.isArray(data)) {
-    throw new Error("Core returned an invalid response");
+    throw new Error("The server returned an invalid response");
   }
   return data as Json;
 }
