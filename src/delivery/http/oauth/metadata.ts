@@ -1,4 +1,4 @@
-import { parseTokenScope, TOKEN_SCOPES } from "../token-store.ts";
+import { parseTokenScope, TOKEN_SCOPES } from "../access/token-store.ts";
 
 export const MCP_OAUTH_SCOPES = TOKEN_SCOPES;
 export const OAUTH_GLOBAL_SCOPES = ["offline_access"] as const;

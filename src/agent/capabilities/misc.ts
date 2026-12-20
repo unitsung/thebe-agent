@@ -76,7 +76,7 @@ export const STRM_REPAIR_DESCRIPTION =
 
 /**
  * The fenced cards a reply may carry, as example payloads. One list feeds the system prompt and the
- * contract a client can check (`contracts/cards.json`), so the model is never taught a card a client
+ * contract a client can check (`src/agent/capabilities/contracts/cards.json`), so the model is never taught a card a client
  * cannot read. Library, table and file listings from tool results are drawn by the client on its own.
  */
 export const CARD_EXAMPLES = {
@@ -96,8 +96,6 @@ export const CARD_EXAMPLES = {
     ],
   },
 } as const;
-
-export const CARDS_CONTRACT_PATH = "contracts/cards.json";
 
 export function buildCardsContract() {
   return { version: 1, cards: CARD_EXAMPLES };

@@ -95,7 +95,7 @@ export {
   AGENT_RUNTIME_NAMES,
   selectRuntimeName,
   type AgentRuntimeName,
-} from "./app/runtime-registry.ts";
+} from "./app/runtime/runtime-registry.ts";
 export {
   DSH_RUNTIME_ID,
   PI_BUILTIN_TOOLS,
@@ -106,39 +106,39 @@ export {
   type PromptInput,
   type RuntimeSession,
 } from "./agent/runtime/index.ts";
-export { ArcaneAdapter } from "./adapters/arcane/adapter.ts";
+export { ArcaneAdapter } from "./plugins/infrastructure/arcane/adapter.ts";
 export {
   ArcaneBackgroundTaskProvider,
   arcaneEnvironmentIdFromEnv,
   createArcaneBackgroundTaskProviderFromEnv,
-} from "./adapters/arcane/tasks.ts";
-export type { ArcaneBackgroundTaskProviderOptions } from "./adapters/arcane/tasks.ts";
-export { MediaBrowserAdapter } from "./adapters/media-browser/adapter.ts";
+} from "./plugins/infrastructure/arcane/tasks.ts";
+export type { ArcaneBackgroundTaskProviderOptions } from "./plugins/infrastructure/arcane/tasks.ts";
+export { MediaBrowserAdapter } from "./plugins/media/media-browser/adapter.ts";
 export {
   createMediaBrowserProviderFromEnv,
   mediaBrowserOptionsFromEnv,
-} from "./adapters/media-browser/env.ts";
-export { ImmichAdapter } from "./adapters/immich/adapter.ts";
+} from "./plugins/media/media-browser/env.ts";
+export { ImmichAdapter } from "./plugins/media/immich/adapter.ts";
 export {
   createImmichProviderFromEnv,
   immichOptionsFromEnv,
-} from "./adapters/immich/env.ts";
+} from "./plugins/media/immich/env.ts";
 export {
   NavidromeAdapter,
   createNavidromeProviderFromEnv,
   navidromeOptionsFromEnv,
-} from "./adapters/navidrome/index.ts";
-export type { NavidromeAdapterOptions } from "./adapters/navidrome/index.ts";
+} from "./plugins/media/navidrome/index.ts";
+export type { NavidromeAdapterOptions } from "./plugins/media/navidrome/index.ts";
 export {
   createOpenListStrmRepairProviderFromEnv,
   createOpenListBackgroundTaskProviderFromEnv,
   OpenListBackgroundTaskProvider,
   OpenListStrmRepairProvider,
-} from "./adapters/openlist/index.ts";
+} from "./plugins/storage/openlist/index.ts";
 export type {
   OpenListBackgroundTaskProviderOptions,
   OpenListStrmRepairProviderOptions,
-} from "./adapters/openlist/index.ts";
+} from "./plugins/storage/openlist/index.ts";
 export {
   createThebeHttpHandler,
   listenThebeHttp,

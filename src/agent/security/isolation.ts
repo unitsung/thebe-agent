@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import type { DockerProxyPolicy } from "./docker-api-guard.ts";
+import type { DockerProxyPolicy } from "./commands/docker-api-guard.ts";
 import {
   coreRunsInContainer,
   resolveHostSecurity,

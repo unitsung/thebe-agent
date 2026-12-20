@@ -2,9 +2,9 @@ import type { PermissionRequest } from "../runtime/index.ts";
 import {
   commandGuardPreflight,
   type AssessToolCallOptions,
-} from "./command-risk.ts";
-import { dangerousCommand } from "./dangerous-command.ts";
-import { literalCommands } from "./shell-parse.ts";
+} from "./commands/command-risk.ts";
+import { dangerousCommand } from "./commands/dangerous-command.ts";
+import { literalCommands } from "./commands/shell-parse.ts";
 import { isAutoEditablePath } from "./permissions.ts";
 
 // --- full-access.ts ---

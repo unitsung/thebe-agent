@@ -628,7 +628,7 @@ download engine behind the same `download_*` tools. `download_add` sends magnets
 qBittorrent and every other link to aria2 unless `engine` names one; `download_list` merges both and names an
 engine that did not answer in `unreachable`. Every download carries `engine`, `phase` (`queued`,
 `downloading`, `paused`, `error`, `completed`), `badges` and `capabilities`, the same vocabulary clients
-use (`contracts/download-states.json`). aria2's RPC cannot delete files: an unfinished
+use (`src/agent/capabilities/contracts/download-states.json`). aria2's RPC cannot delete files: an unfinished
 aria2 download offers `remove_with_files` because removing it makes the owner's own `on-download-stop` script
 clean up; a finished one cannot have its files deleted through aria2 and offers only `remove`.
 
@@ -821,7 +821,7 @@ both runtimes are `mcp__<server>__<tool>`.
 - Newly added servers are disabled. Enable, disable, or delete them with `/v1/extensions/mcp/servers`; sessions pick up the change on the next reload.
 - From the terminal: `thebe mcp add <name> --url <url> --header K=V` (repeat `--header`, `--env`, `--arg`), then `thebe mcp enable <name>`; `thebe mcp list` and `thebe mcp tools` show the inventory, and `thebe mcp remove <name>` deletes a server Thebe wrote.
 - Web search without running SearXNG: point Core at a search MCP server. Parallel's keyless endpoint works as `{"mcpServers": {"parallel": {"url": "https://search.parallel.ai/mcp", "description": "Web search and page fetch", "exposure": "deferred"}}}` and gives `mcp__parallel__web_search` and `mcp__parallel__web_fetch` after `tool_search` loads them. Queries and fetched URLs go to Parallel, and its free tier is limited. In a 2026-10-14 check, adding `"permission": "read"` to this entry stopped its tools appearing in `tool_search`, so leave `permission` out; calls ran without an approval prompt in that check.
-- Which services ship their own MCP server (Home Assistant, Grafana, Docker, GitHub, Kubernetes today) is recorded in `PROVIDER-MCP.md`; an opt-in live check connects to real servers with `THEBE_MCP_LIVE=1 npx vitest run src/adapters/mcp/live.test.ts`.
+- Which services ship their own MCP server (Home Assistant, Grafana, Docker, GitHub, Kubernetes today) is recorded in `PROVIDER-MCP.md`; an opt-in live check connects to real servers with `THEBE_MCP_LIVE=1 npx vitest run tests/plugins/integrations/mcp/live.test.ts`.
 
 ## Skills
 
@@ -844,7 +844,7 @@ they need are not configured instead of inventing results.
 ## Command risk guard (homelab and NAS heuristics)
 
 Before approval, `bash`, `write`, and `edit` pass through a command risk guard
-(`src/agent/security/command-risk.ts`) with four levels:
+(`src/agent/security/commands/command-risk.ts`) with four levels:
 
 | Risk        | Behavior                                                                         | Examples                                                                                                                                                                                                                                                                                                              |
 | ----------- | -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

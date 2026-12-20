@@ -12,9 +12,9 @@ import type {
   PhotoLibraryProvider,
 } from "../agent/capabilities/media.ts";
 import type { AgentRuntime, PromptInput } from "../agent/runtime/interface.ts";
-import { resolveAllowedHosts } from "../delivery/http/bind.ts";
+import { resolveAllowedHosts } from "../delivery/http/server/bind.ts";
 import { createThebeHttpHandler } from "../delivery/http/handler.ts";
-import { createDeviceRegistry } from "../delivery/http/devices.ts";
+import { createDeviceRegistry } from "../delivery/http/access/devices.ts";
 import { createPushIdentity } from "./push/identity.ts";
 import { createPushInvitations } from "./push/invitations.ts";
 import { createPushRevocations } from "./push/revocations.ts";
@@ -25,7 +25,7 @@ import {
 } from "./push/quiet-notifier.ts";
 import { createPushNotifier, type PushNotice } from "./push/notifier.ts";
 import { createThebeAgent, type ThebeAgent } from "../agent/index.ts";
-import { createMcpClientRegistry } from "../adapters/mcp/index.ts";
+import { createMcpClientRegistry } from "../plugins/integrations/mcp/index.ts";
 import type { McpRegistry } from "../agent/extensions/mcp.ts";
 import type { AgentSettingsStore } from "../agent/settings/product.ts";
 import type { AgentMemoryStore } from "../agent/memory/store.ts";
@@ -48,9 +48,9 @@ import type {
 } from "../agent/notifications/types.ts";
 import { priorityForGoalNotice } from "../agent/notifications/types.ts";
 import type { ChannelRef } from "../agent/sources/types.ts";
-import { createChannelNotificationAdapter } from "../adapters/notifications/channel.ts";
-import { createImNotificationAdapter } from "../adapters/notifications/im.ts";
-import { createImIntegration } from "./im.ts";
+import { createChannelNotificationAdapter } from "../plugins/communication/notifications/channel.ts";
+import { createImNotificationAdapter } from "../plugins/communication/notifications/im.ts";
+import { createImIntegration } from "./channels/im.ts";
 import type { ImGateway } from "../agent/im/gateway.ts";
 import type { ImAdapterFactory } from "../agent/im/types.ts";
 import { isPendingApproval } from "../agent/activity/types.ts";
@@ -58,7 +58,7 @@ import {
   containerBinding,
   createMachineServices,
   type ContainerConnection,
-} from "./machines.ts";
+} from "./instances/machines.ts";
 
 const APPROVAL_PUSH_CATEGORY = "thebe.permission";
 const APPROVAL_PUSH_ID_PREFIX = "approval-";
@@ -87,21 +87,21 @@ export function createThebeApp(options: {
   /** Reads history owned by a runtime other than the active one; see `CreateThebeAgentOptions`. */
   foreignSessionMessages?: import("../agent/interface.ts").CreateThebeAgentOptions["foreignSessionMessages"];
   /** Next-start runtime preference; absent when the host does not persist one. */
-  runtimeSettings?: import("./runtime-settings.ts").RuntimeSettings;
+  runtimeSettings?: import("./runtime/runtime-settings.ts").RuntimeSettings;
   onRestart?: () => Promise<void> | void;
   restartMode?: "respawn" | "exit";
   extraTools?: () => import("../agent/runtime/interface.ts").CustomToolDefinition[];
-  plugins?: import("./plugins-service.ts").PluginsService;
-  files?: import("./files-service.ts").FilesService;
+  plugins?: import("./services/plugins-service.ts").PluginsService;
+  files?: import("./services/files-service.ts").FilesService;
   homelab?: () => import("../agent/capabilities/homelab.ts").HomelabProviders;
-  homelabService?: import("./homelab-service.ts").HomelabService;
+  homelabService?: import("./services/homelab-service.ts").HomelabService;
   version?: string;
-  access?: import("../delivery/http/agent-access.ts").AccessOptions;
+  access?: import("../delivery/http/access/agent-access.ts").AccessOptions;
   token?:
     | string
-    | import("../delivery/http/token-store.ts").TokenSource
-    | import("../delivery/http/token-store.ts").TokenVerifier
-    | import("../delivery/http/token-store.ts").AsyncTokenVerifier;
+    | import("../delivery/http/access/token-store.ts").TokenSource
+    | import("../delivery/http/access/token-store.ts").TokenVerifier
+    | import("../delivery/http/access/token-store.ts").AsyncTokenVerifier;
   auditPath?: string;
   agentStoreDir?: string;
   /** Sources Core watches for events; see `CreateThebeAgentOptions.sources`. Off unless given. */
@@ -201,7 +201,7 @@ export function createThebeApp(options: {
   machines?: {
     configDir: string;
     env?: NodeJS.ProcessEnv;
-    integrations?: import("./integrations-config.ts").LoadedIntegrationsConfig;
+    integrations?: import("./config/integrations-config.ts").LoadedIntegrationsConfig;
     probeTimeoutMs?: number;
     containerConnection?: ContainerConnection;
   };

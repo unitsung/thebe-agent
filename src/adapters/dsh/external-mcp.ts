@@ -18,7 +18,7 @@ import {
   summarizeArgs,
 } from "../../agent/security/redaction.ts";
 import { fenceToolOutput } from "../../agent/security/session-policies.ts";
-import { mcpServerEnv } from "../mcp/support.ts";
+import { mcpServerEnv } from "../../plugins/integrations/mcp/support.ts";
 
 type ToolList = {
   tools: Array<{

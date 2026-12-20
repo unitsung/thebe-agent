@@ -1,0 +1,381 @@
+/** A count with the median and 95th percentile of what was counted. */
+const SPREAD = {
+  type: "object",
+  required: ["count"],
+  properties: {
+    count: { type: "integer" },
+    p50: { type: "number" },
+    p95: { type: "number" },
+  },
+} as const;
+
+export function usageSchemas() {
+  return {
+    OAuthAuthorizeRequest: {
+      type: "object",
+      properties: {
+        force: {
+          type: "boolean",
+          description:
+            "Start a new OAuth flow even when the current credential is connected.",
+        },
+      },
+    },
+    OAuthAuthorizeResult: {
+      type: "object",
+      required: ["ok", "providerId"],
+      properties: {
+        ok: { type: "boolean" },
+        providerId: { type: "string" },
+        connected: { type: "boolean" },
+        pending: { type: "boolean" },
+        url: { type: "string", format: "uri" },
+        instructions: { type: "string" },
+        deviceCode: { type: "object", additionalProperties: true },
+      },
+    },
+    OAuthPairingCode: {
+      type: "object",
+      required: ["ok", "code", "expiresAt", "issuer", "resource"],
+      properties: {
+        issuer: { type: "string" },
+        resource: { type: "string" },
+        ok: { type: "boolean" },
+        code: { type: "string" },
+        expiresAt: { type: "string", format: "date-time" },
+      },
+    },
+    OAuthConnection: {
+      type: "object",
+      required: [
+        "id",
+        "clientId",
+        "clientName",
+        "scopes",
+        "createdAt",
+        "refreshToken",
+      ],
+      properties: {
+        id: { type: "string" },
+        clientId: { type: "string" },
+        clientName: { type: "string" },
+        scopes: {
+          type: "array",
+          items: { type: "string" },
+        },
+        createdAt: { type: "string", format: "date-time" },
+        expiresAt: { type: "string", format: "date-time" },
+        refreshToken: { type: "boolean" },
+      },
+    },
+    OAuthConnectionList: {
+      type: "object",
+      required: ["connections"],
+      properties: {
+        connections: {
+          type: "array",
+          items: { $ref: "#/components/schemas/OAuthConnection" },
+        },
+      },
+    },
+    AuditRecord: {
+      type: "object",
+      required: [
+        "id",
+        "timestamp",
+        "method",
+        "parameterHash",
+        "responseBytes",
+        "budgetConsumed",
+        "redactionFired",
+      ],
+      properties: {
+        id: { type: "string" },
+        timestamp: { type: "string" },
+        method: { type: "string" },
+        parameterHash: { type: "string" },
+        summary: {
+          type: "string",
+          description:
+            "For a call that changes something: its arguments, redacted and shortened.",
+        },
+        responseBytes: { type: "number" },
+        budgetConsumed: { type: "number" },
+        redactionFired: { type: "boolean" },
+        identity: { type: "string" },
+        version: { type: "string" },
+        source: { type: "string" },
+        sessionId: { type: "string" },
+        result: { type: "string", enum: ["ok", "error", "denied"] },
+        durationMs: { type: "number" },
+      },
+    },
+    BackgroundBudgetUpdate: {
+      type: "object",
+      properties: {
+        dailyTokens: {
+          type: "integer",
+          minimum: 0,
+          description:
+            "Autonomous input + output + cache-write tokens per UTC day. Zero pauses autonomous work.",
+        },
+        thresholds: {
+          type: "array",
+          items: {
+            type: "number",
+            minimum: 0,
+            exclusiveMinimum: true,
+            maximum: 1,
+          },
+          description:
+            "Threshold ratios greater than 0 and at most 1 at which to alert the owner.",
+        },
+      },
+    },
+    BackgroundBudgetSuggestionDecision: {
+      type: "object",
+      required: ["action"],
+      properties: {
+        action: { type: "string", enum: ["accept", "ignore"] },
+      },
+    },
+    TokenTotals: {
+      type: "object",
+      required: [
+        "input",
+        "output",
+        "cacheRead",
+        "cacheWrite",
+        "total",
+        "runs",
+        "cost",
+      ],
+      properties: {
+        input: { type: "integer", description: "Uncached input tokens." },
+        output: { type: "integer" },
+        cacheRead: { type: "integer" },
+        cacheWrite: { type: "integer" },
+        total: {
+          type: "integer",
+          description: "Input, output, cache reads and cache writes.",
+        },
+        runs: {
+          type: "integer",
+          description: "Runs reporting a positive token delta.",
+        },
+        cost: {
+          type: "number",
+          description:
+            "Estimated USD reported by runtimes. Unpriced runs contribute zero.",
+        },
+      },
+    },
+    TokenUsageReport: {
+      type: "object",
+      required: ["generatedAt", "totals", "history", "models"],
+      properties: {
+        generatedAt: { type: "string", format: "date-time" },
+        totals: { $ref: "#/components/schemas/TokenTotals" },
+        history: {
+          type: "array",
+          items: {
+            allOf: [
+              { $ref: "#/components/schemas/TokenTotals" },
+              {
+                type: "object",
+                required: ["day"],
+                properties: { day: { type: "string", format: "date" } },
+              },
+            ],
+          },
+        },
+        models: {
+          type: "array",
+          items: {
+            allOf: [
+              { $ref: "#/components/schemas/TokenTotals" },
+              {
+                type: "object",
+                required: ["providerId", "modelId"],
+                properties: {
+                  providerId: { type: "string" },
+                  modelId: { type: "string" },
+                },
+              },
+            ],
+          },
+        },
+      },
+    },
+    BackgroundUsageTokens: {
+      type: "object",
+      required: [
+        "input",
+        "output",
+        "cacheWrite",
+        "cacheRead",
+        "counted",
+        "cost",
+      ],
+      properties: {
+        input: { type: "integer" },
+        output: { type: "integer" },
+        cacheWrite: { type: "integer" },
+        cacheRead: {
+          type: "integer",
+          description: "Reported but not counted against the budget.",
+        },
+        counted: {
+          type: "integer",
+          description: "input + output + cacheWrite.",
+        },
+        cost: {
+          type: "number",
+          description: "Estimated USD cost reported by the runtime.",
+        },
+      },
+    },
+    BackgroundBudgetSummary: {
+      type: "object",
+      required: ["generatedAt", "day", "budget", "usage", "history"],
+      properties: {
+        generatedAt: { type: "string", format: "date-time" },
+        day: { type: "string", format: "date" },
+        budget: {
+          type: "object",
+          required: [
+            "dailyTokens",
+            "remainingTokens",
+            "paused",
+            "resetsAt",
+            "thresholds",
+            "notifiedThresholds",
+          ],
+          properties: {
+            dailyTokens: { type: "integer" },
+            remainingTokens: { type: "integer" },
+            paused: { type: "boolean" },
+            resetsAt: { type: "string", format: "date-time" },
+            pausedNotice: { type: "string" },
+            thresholds: {
+              type: "array",
+              items: { type: "number" },
+            },
+            notifiedThresholds: {
+              type: "array",
+              items: { type: "number" },
+            },
+          },
+        },
+        usage: { $ref: "#/components/schemas/BackgroundUsageTokens" },
+        history: {
+          type: "array",
+          items: {
+            allOf: [
+              { $ref: "#/components/schemas/BackgroundUsageTokens" },
+              {
+                type: "object",
+                required: ["day"],
+                properties: {
+                  day: { type: "string", format: "date" },
+                },
+              },
+            ],
+          },
+        },
+        suggestion: {
+          type: "object",
+          required: [
+            "id",
+            "status",
+            "basedOnDays",
+            "p95Tokens",
+            "dailyTokens",
+            "createdAt",
+          ],
+          properties: {
+            id: { type: "string" },
+            status: {
+              type: "string",
+              enum: ["pending", "accepted", "ignored"],
+            },
+            basedOnDays: { type: "integer" },
+            p95Tokens: { type: "integer" },
+            dailyTokens: { type: "integer" },
+            createdAt: { type: "string", format: "date-time" },
+            resolvedAt: { type: "string", format: "date-time" },
+          },
+        },
+      },
+    },
+    MetricsSummary: {
+      type: "object",
+      required: ["windowDays", "generatedAt", "goals", "approvals", "gateway"],
+      properties: {
+        windowDays: { type: "integer" },
+        generatedAt: { type: "string" },
+        goals: {
+          type: "object",
+          required: ["started", "outcomes", "observeOnly", "completionSeconds"],
+          properties: {
+            started: { type: "integer" },
+            outcomes: {
+              type: "object",
+              properties: {
+                succeeded: { type: "integer" },
+                failed: { type: "integer" },
+                blocked: { type: "integer" },
+                cancelled: { type: "integer" },
+                running: { type: "integer" },
+                paused: { type: "integer" },
+              },
+            },
+            observeOnly: { type: "integer" },
+            completionSeconds: SPREAD,
+          },
+        },
+        approvals: {
+          type: "object",
+          required: ["decided", "pending", "waitSeconds"],
+          properties: {
+            decided: { type: "integer" },
+            pending: { type: "integer" },
+            waitSeconds: SPREAD,
+          },
+        },
+        gateway: {
+          type: "object",
+          required: ["calls", "denied", "errors", "byCaller"],
+          properties: {
+            calls: { type: "integer" },
+            denied: { type: "integer" },
+            errors: { type: "integer" },
+            byCaller: {
+              type: "array",
+              items: {
+                type: "object",
+                properties: {
+                  identity: { type: "string" },
+                  calls: { type: "integer" },
+                  denied: { type: "integer" },
+                  errors: { type: "integer" },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+    AuditList: {
+      type: "object",
+      required: ["entries"],
+      properties: {
+        entries: {
+          type: "array",
+          items: { $ref: "#/components/schemas/AuditRecord" },
+        },
+        nextCursor: { type: "string" },
+      },
+    },
+  };
+}

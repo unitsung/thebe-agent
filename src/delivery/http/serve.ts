@@ -7,8 +7,8 @@ import {
   buildIsolationReport,
   coreRunsInContainer,
 } from "../../agent/security/isolation.ts";
-import { prepareInitialWebAccount } from "./agent-access.ts";
-import { resolveThebeListen } from "./bind.ts";
+import { prepareInitialWebAccount } from "./access/agent-access.ts";
+import { resolveThebeListen } from "./server/bind.ts";
 import { drainThebeHttpServer } from "./http-helpers.ts";
 import { listenThebeHttp } from "./index.ts";
 import { createMcpOnlyHandler } from "./http-helpers.ts";
@@ -16,7 +16,7 @@ import {
   splitAdminListeners,
   withAdminWeb,
   withWebFrontDoor,
-} from "./admin-web.ts";
+} from "./server/admin-web.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 loadEnvLocal(here);

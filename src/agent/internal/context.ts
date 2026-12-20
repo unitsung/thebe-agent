@@ -32,7 +32,7 @@ import {
   type RuntimeSession,
 } from "../runtime/index.ts";
 import { createStreamGuard } from "../../agent/security/stream-guard/stream-guard.ts";
-import { commandGuardPreflight } from "../security/command-risk.ts";
+import { commandGuardPreflight } from "../security/commands/command-risk.ts";
 import { acceptEditsApproves } from "../security/session-policies.ts";
 import { buildIsolationReport } from "../security/isolation.ts";
 import { remoteBashAllowed as remoteBashHostAllowed } from "../security/session-policies.ts";

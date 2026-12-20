@@ -7,7 +7,7 @@ import {
   storageConfigView,
   upsertStorageBackend,
   type StorageConfigView,
-} from "../../../app/storage-config.ts";
+} from "../../../app/config/storage-config.ts";
 import type { CliCommand } from "../args.ts";
 
 export type StorageCliCommand = Extract<
