@@ -1,4 +1,3 @@
-import { PI_RUNTIME_ID } from "./runtime/interface.ts";
 import {
   createPromptRunner,
   createPromptTurns,
@@ -7,17 +6,9 @@ import {
   buildSystemPrompt,
   isolatedBasePrompt,
 } from "./conversation/system-prompt.ts";
-import {
-  isUnattended,
-  mandateAllows,
-  mandateRefusal,
-} from "./orchestration/tickets/mandate.ts";
 import { createHomelabTools } from "./tools/homelab-tools.ts";
-import type { TicketMandate } from "./orchestration/tickets/types.ts";
-import { join, resolve } from "node:path";
 import { createTokenUsage } from "./observability/usage/tokens.ts";
-import { realpath } from "node:fs/promises";
-import { createAuditLog, hashParameters } from "./security/audit-log.ts";
+import { createAuditLog } from "./security/audit-log.ts";
 import { createPolicyEngine } from "./security/policy-engine.ts";
 import {
   PI_BUILTIN_TOOLS,
@@ -25,30 +16,8 @@ import {
   type CustomToolDefinition,
   type EnabledResource,
   type NormalizedEvent,
-  type PermissionPreflightDecision,
-  type PermissionRequest,
   type RuntimeModelRef,
 } from "./runtime/index.ts";
-import { commandGuardPreflight } from "./security/commands/command-risk.ts";
-import { acceptEditsApproves } from "./security/session-policies.ts";
-import { buildIsolationReport } from "./security/isolation.ts";
-import { remoteBashAllowed as remoteBashHostAllowed } from "./security/session-policies.ts";
-import {
-  mcpWritesAllowed as mcpWritesHostAllowed,
-  mcpWritesNeedApproval as mcpWritesHostNeedApproval,
-} from "./security/session-policies.ts";
-import {
-  resolveHostSecurity,
-  sandboxForcedOff,
-  setConfiguredSandboxEnabled,
-} from "./security/host-security.ts";
-import {
-  configureNetworkAllowlist,
-  networkAllowedDomains,
-  networkDeniedDomains,
-  parseNetworkHostList,
-  setNetworkAllowlist,
-} from "./security/network-policy.ts";
 import { createContainerTools } from "./tools/container-tools.ts";
 import { createNavidromeTools } from "./tools/navidrome-tools.ts";
 import {
@@ -64,11 +33,6 @@ import {
 import type { PlacementContext } from "./capabilities/pipeline/job-runner.ts";
 import type { SessionDownloadControls } from "./capabilities/pipeline/download-controls.ts";
 import { setupPipeline } from "./capabilities/pipeline/setup.ts";
-import {
-  serviceCallContext,
-  SERVICE_API_OPERATION_PREFIX,
-  SERVICE_API_WRITE_TOOL_NAME,
-} from "./capabilities/service-api.ts";
 import {
   createImmichSearchTools,
   createMediaLibraryTools,
@@ -95,7 +59,8 @@ import {
   createListingCards,
   type PublishListing,
 } from "./capabilities/inspections/listing-cards.ts";
-import { createPermissionControl } from "./security/permission-control.ts";
+import { WORKSPACE_READ_TOOLS } from "./security/permissions.ts";
+import { createSessionPermissions } from "./security/session-permissions.ts";
 import {
   createSessionRegistry,
   DEFAULT_SESSION_IDLE_TIMEOUT_MS,
@@ -105,216 +70,24 @@ import {
   type OpenedSession,
 } from "./conversation/sessions/state.ts";
 import {
-  createWorkspaceAccessPolicy,
-  toProductPendingPermission,
-  WORKSPACE_READ_TOOLS,
-} from "./security/permissions.ts";
-import {
   emptyMemory,
   withMemory,
   recallMethods,
 } from "./conversation/memory/entries.ts";
 import { createMemoryService } from "./conversation/memory/service.ts";
 import { createMemoryTools } from "./tools/memory-tool.ts";
+import { withUserInstructions } from "./settings/instructions.ts";
 import {
-  checkAgentInstructions,
-  clampStoredInstructions,
-  withUserInstructions,
-} from "./settings/instructions.ts";
-import {
-  DEFAULT_AGENT_AUTO_COMPACT,
-  DEFAULT_AGENT_MAX_SUBAGENT_CONCURRENCY,
-  DEFAULT_AGENT_MAX_SUBAGENTS_PER_PARENT,
-  normalizeAgentAutoSummaryDelay,
-  normalizeAgentSubagentLimit,
-  type AgentSettingKey,
-  type AgentSettingSource,
-  type AgentSettings,
-  type AgentSettingsPatch,
-} from "./settings/product.ts";
+  createSettingsService,
+  loadAgentSettings,
+} from "./settings/service.ts";
 
 export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
-  const storedSettings = inputOptions.settingsStore?.load() ?? {};
-  const options: CreateThebeAgentOptions = {
-    ...inputOptions,
-    mainSessionModel:
-      inputOptions.mainSessionModel ??
-      (inputOptions.runtime.runtimeId === PI_RUNTIME_ID
-        ? storedSettings.mainSessionModel
-        : undefined),
-    autoCompact: inputOptions.autoCompact ?? storedSettings.autoCompact,
-    autoSummary: inputOptions.autoSummary ?? storedSettings.autoSummary,
-    autoSummaryDelayMs:
-      inputOptions.autoSummaryDelayMs ?? storedSettings.autoSummaryDelayMs,
-    permissionMode:
-      inputOptions.permissionMode ?? storedSettings.permissionMode,
-    maxSubagentConcurrency:
-      inputOptions.maxSubagentConcurrency ??
-      storedSettings.maxSubagentConcurrency,
-    maxSubagentsPerParent:
-      inputOptions.maxSubagentsPerParent ??
-      storedSettings.maxSubagentsPerParent,
-    workspacePath: inputOptions.workspacePath ?? storedSettings.workspacePath,
-    outputDirectory:
-      inputOptions.outputDirectory ?? storedSettings.outputDirectory,
-    instructions: inputOptions.instructions ?? storedSettings.instructions,
-    enabledResources:
-      inputOptions.enabledResources ?? storedSettings.enabledResources,
-  };
+  const loaded = loadAgentSettings(inputOptions);
+  const { options, workspacePath, outputDirectory } = loaded;
   const now = options.now ?? (() => new Date());
   const tokenUsage = createTokenUsage(options.agentStoreDir, now);
   const callerId = options.callerId ?? "default";
-  const workspacePath = (() => {
-    const configured =
-      options.workspacePath?.trim() || process.env.THEBE_WORKSPACE_DIR?.trim();
-    return configured ? resolve(configured) : undefined;
-  })();
-  const outputDirectory = (() => {
-    const configured =
-      options.outputDirectory?.trim() || process.env.THEBE_OUTPUT_DIR?.trim();
-    return configured
-      ? resolve(configured)
-      : workspacePath
-        ? join(workspacePath, ".thebe", "outputs")
-        : undefined;
-  })();
-  const settingSources: Record<AgentSettingKey, AgentSettingSource> = {
-    autoCompact:
-      inputOptions.autoCompact !== undefined ||
-      storedSettings.autoCompact !== undefined
-        ? "configured"
-        : "default",
-    autoSummary:
-      inputOptions.autoSummary !== undefined ||
-      storedSettings.autoSummary !== undefined
-        ? "configured"
-        : "default",
-    autoSummaryDelayMs:
-      inputOptions.autoSummaryDelayMs !== undefined ||
-      storedSettings.autoSummaryDelayMs !== undefined
-        ? "configured"
-        : "default",
-    permissionMode:
-      inputOptions.permissionMode !== undefined ||
-      storedSettings.permissionMode !== undefined
-        ? "configured"
-        : "default",
-    maxSubagentConcurrency:
-      inputOptions.maxSubagentConcurrency !== undefined ||
-      storedSettings.maxSubagentConcurrency !== undefined
-        ? "configured"
-        : "default",
-    maxSubagentsPerParent:
-      inputOptions.maxSubagentsPerParent !== undefined ||
-      storedSettings.maxSubagentsPerParent !== undefined
-        ? "configured"
-        : "default",
-    workspacePath:
-      inputOptions.workspacePath || storedSettings.workspacePath
-        ? "configured"
-        : process.env.THEBE_WORKSPACE_DIR?.trim()
-          ? "environment"
-          : "default",
-    outputDirectory:
-      inputOptions.outputDirectory || storedSettings.outputDirectory
-        ? "configured"
-        : process.env.THEBE_OUTPUT_DIR?.trim()
-          ? "environment"
-          : workspacePath
-            ? "derived"
-            : "default",
-    instructions:
-      inputOptions.instructions !== undefined ||
-      storedSettings.instructions !== undefined
-        ? "configured"
-        : "default",
-    sandboxEnabled: sandboxForcedOff()
-      ? sandboxForcedOff()!.source
-      : storedSettings.sandboxEnabled !== undefined
-        ? "configured"
-        : "default",
-  };
-  setConfiguredSandboxEnabled(storedSettings.sandboxEnabled);
-  let sandboxEnabledSetting = storedSettings.sandboxEnabled;
-  configureNetworkAllowlist({
-    allowedDomains: storedSettings.sandboxAllowedDomains ?? [],
-    deniedDomains: storedSettings.sandboxDeniedDomains ?? [],
-    persist: (patch) => options.settingsStore?.save(patch),
-  });
-  const workspaceAccess = workspacePath
-    ? createWorkspaceAccessPolicy(workspacePath)
-    : {
-        workspacePath: undefined,
-        async preflight(): Promise<"ask"> {
-          return "ask";
-        },
-      };
-  // The guard is always on and files stay in the workspace; the host only picks the sandbox.
-  const hostSecurity = resolveHostSecurity();
-  const commandGuard = hostSecurity.commandGuard;
-  // Host-only gate for running a client-supplied command (THEBE_REMOTE_BASH).
-  const remoteBashAllowed =
-    options.remoteBashAllowed ?? remoteBashHostAllowed();
-  // Host-only gate for write tools over /mcp (THEBE_MCP_WRITES).
-  const mcpWritesAllowed = options.mcpWritesAllowed ?? mcpWritesHostAllowed();
-  // THEBE_MCP_WRITES=approval: each /mcp write waits for a person at /v1/mcp-approvals.
-  const mcpWritesApproval =
-    mcpWritesAllowed &&
-    (options.mcpWritesApproval ?? mcpWritesHostNeedApproval());
-  // Critical commands (storage destruction, disk writes, container breakouts)
-  // never reach approval: policy denies them. Dangerous ones still ask, with the
-  // risk raised for the approval UI, and everything else falls through to the
-  // workspace policy.
-  const preflight = async (
-    request: PermissionRequest,
-    fullAccess = false
-  ): Promise<PermissionPreflightDecision> => {
-    if (
-      request.toolName === "read" &&
-      request.args &&
-      typeof request.args === "object"
-    ) {
-      const path = (request.args as { path?: unknown }).path;
-      if (typeof path === "string") {
-        const candidate = await realpath(
-          resolve(workspacePath ?? process.cwd(), path)
-        ).catch(() => undefined);
-        for (const resource of enabledResources) {
-          if (resource.kind !== "skill") continue;
-          const selected = await realpath(resource.source).catch(
-            () => undefined
-          );
-          if (candidate && candidate === selected) return "allow";
-        }
-      }
-    }
-    if (commandGuard && !fullAccess) {
-      const guarded = commandGuardPreflight(request.toolName, request.args, {
-        workspacePath,
-        allowGlobalEscapes: hostSecurity.workspaceEscapes,
-        dockerGuard: hostSecurity.dockerGuard,
-      });
-      if (guarded) return guarded;
-    }
-    return workspaceAccess.preflight(request);
-  };
-  /**
-   * Whether a command the client already had approved may run. The command guard applies even if
-   * the host switched it off for model tool calls: this route never runs an unguarded command, and
-   * a command the guard would only ask about (dangerous) is refused, not left to the client.
-   */
-  const remoteCommandDecision = (command: string): "allow" | "deny" =>
-    commandGuardPreflight(
-      "bash",
-      { command },
-      {
-        workspacePath,
-        allowGlobalEscapes: hostSecurity.workspaceEscapes,
-        dockerGuard: hostSecurity.dockerGuard,
-      }
-    )
-      ? "deny"
-      : "allow";
   const policy = createPolicyEngine({
     now,
     maxToolCalls: options.maxToolCalls,
@@ -337,14 +110,10 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
     outputDirectory,
     options.pipeline ? allPipelineToolNames(options.pipeline) : []
   );
-  // Read when a session is opened, so a change reaches new sessions and an open one keeps the
-  // prompt it started with (its provider cache stays valid).
-  let instructions = clampStoredInstructions(options.instructions ?? "");
-  // Memory is read the same way: when a session is opened, so writes during a session reach the
-  // next one and never change the prefix the open session's provider cache holds.
+  // Keep the prompt prefix stable while the runtime session is open. Refresh it on create or resume.
   const currentSystemPrompt = (base = baseSystemPrompt) =>
     withMemory(
-      withUserInstructions(base, instructions),
+      withUserInstructions(base, settings.instructions()),
       options.memoryStore?.load() ?? emptyMemory()
     );
   type SessionOptionsDecoration = {
@@ -380,7 +149,7 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
     },
   });
   const turns = createPromptTurns();
-  const { interactiveTurns, inspectionTurns, planOwners, legacyLists } = turns;
+  const { inspectionTurns, planOwners, legacyLists } = turns;
   const eventLog = createEventLog();
   const listingCards = createListingCards(now);
   const clientToolBridge = createClientToolBridge({ now });
@@ -396,148 +165,16 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
     hasPending: (thebeSessionId) => permissions.hasPendingFor(thebeSessionId),
   });
 
-  /**
-   * Whether this session is in bypass. Read from live metadata, so a toggle
-   * takes effect on the next tool call without reopening the session.
-   */
-  function isSessionFullAccess(thebeSessionId?: string): boolean {
-    return permissions.modeFor(thebeSessionId) === "bypassPermissions";
-  }
-
-  /** The mode a session set for itself. */
-  function sessionModeOf(
-    thebeSessionId?: string
-  ): import("./runtime/interface.ts").PermissionMode | undefined {
-    if (!thebeSessionId) return undefined;
-    const meta = state.memory.get(thebeSessionId);
-    return (
-      meta?.permissionMode ??
-      (meta?.fullAccess === true ? "bypassPermissions" : undefined)
-    );
-  }
-
-  let sandboxChecked: { at: number; enforced: boolean } | undefined;
-  /** Whether a sandbox that really confines commands will run them (probed, then kept for a minute). */
-  function sandboxEnforced(): boolean {
-    if (resolveHostSecurity().sandboxMode !== "os") return false;
-    const now = Date.now();
-    if (!sandboxChecked || now - sandboxChecked.at > 60_000) {
-      const { sandbox } = buildIsolationReport({
-        workspacePath,
-        runtimeId: options.runtime.runtimeId,
-      });
-      sandboxChecked = {
-        at: now,
-        enforced: sandbox.enforced && !sandbox.fallback,
-      };
-    }
-    return sandboxChecked.enforced;
-  }
-
-  async function lookupRemembered(
-    thebeSessionId: string
-  ): Promise<Record<string, "allow" | "deny"> | undefined> {
-    try {
-      return (await state.lookup(thebeSessionId)).rememberedPermissions;
-    } catch {
-      return undefined;
-    }
-  }
-
-  /**
-   * The same classification context the `/mcp` gate resolves for a service call: the operation's
-   * method and the operator's mark. A provider tool keeps its server's own hint, which the runtime
-   * applies to it; a Mandate does not cover it by name.
-   */
-  async function mandateCallContext(request: PermissionRequest) {
-    const { toolName } = request;
-    if (
-      toolName !== SERVICE_API_WRITE_TOOL_NAME &&
-      !toolName.startsWith(SERVICE_API_OPERATION_PREFIX)
-    ) {
-      return undefined;
-    }
-    const args =
-      request.args &&
-      typeof request.args === "object" &&
-      !Array.isArray(request.args)
-        ? (request.args as Record<string, unknown>)
-        : {};
-    return serviceCallContext(
-      options.serviceAPIProviders ?? [],
-      toolName,
-      args
-    );
-  }
-
-  const permissions = createPermissionControl({
-    initialMode: options.permissionMode,
-    onPending(pending) {
-      if (!pending.thebeSessionId) return;
-      const turn = interactiveTurns.get(pending.thebeSessionId);
-      if (turn?.signal?.aborted) {
-        permissions.rejectPendingPermission(pending.request.permissionId);
-        return;
-      }
-      turn?.onPermissionPending?.(
-        toProductPendingPermission(pending),
-        pending.request.toolCallId
-      );
-    },
-    async recordDecision(pending, result) {
-      const { permissionId, toolName } = pending.request;
-      await audit
-        ?.append({
-          method: "runtime.approval_resolved",
-          subjectId: permissionId,
-          sessionId: pending.thebeSessionId,
-          parameterHash: hashParameters({ permissionId }),
-          summary: toolName,
-          source: result,
-          responseBytes: 0,
-          budgetConsumed: 0,
-          redactionFired: false,
-          result: result === "allow" ? "ok" : "denied",
-        })
-        .catch(() => {});
-    },
-    sessionMode: sessionModeOf,
-    autoApprove: (request) =>
-      acceptEditsApproves(request, {
-        workspacePath,
-        sandboxEnforced,
-        commandGuard,
-        guard: {
-          workspacePath,
-          allowGlobalEscapes: hostSecurity.workspaceEscapes,
-          dockerGuard: hostSecurity.dockerGuard,
-        },
-      }),
-    mandateAllows: async (thebeSessionId, request) =>
-      mandateAllows(
-        await mandateLookup?.(thebeSessionId),
-        request.toolName,
-        request.args,
-        await mandateCallContext(request)
-      ),
-    unattended: async (thebeSessionId) =>
-      isUnattended(await mandateLookup?.(thebeSessionId)),
-    mandateRefusal: async (thebeSessionId, request) =>
-      mandateRefusal(
-        await mandateLookup?.(thebeSessionId),
-        request.toolName,
-        request.args,
-        await mandateCallContext(request)
-      ),
-    preflight,
-    workspaceReadTools: WORKSPACE_READ_TOOLS,
-    lookupRemembered,
+  const permissions = createSessionPermissions({
+    options,
+    runtimeId: options.runtime.runtimeId,
+    workspacePath,
+    enabledResources,
+    state,
+    turns,
+    audit,
     active: () => getActive(),
-    openedSessions: state.openedSessions,
-    lookup: state.lookup,
-    persist: state.persist,
-    updateMeta: state.updateMeta,
-    touchMeta: state.touchMeta,
+    checkNotQuiesced,
   });
 
   const autoSummary = createAutoSummary({
@@ -556,239 +193,12 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
     delayMs: options.autoSummaryDelayMs,
   });
 
-  let autoCompactOverride = options.autoCompact;
-
-  function getAgentSettings(): AgentSettings {
-    const maxSubagentConcurrency = normalizeAgentSubagentLimit(
-      options.maxSubagentConcurrency,
-      DEFAULT_AGENT_MAX_SUBAGENT_CONCURRENCY
-    );
-    const maxSubagentsPerParent = Math.min(
-      maxSubagentConcurrency,
-      normalizeAgentSubagentLimit(
-        options.maxSubagentsPerParent,
-        DEFAULT_AGENT_MAX_SUBAGENTS_PER_PARENT
-      )
-    );
-    return {
-      autoCompact: autoCompactOverride ?? DEFAULT_AGENT_AUTO_COMPACT,
-      autoSummary: autoSummary.enabled(),
-      autoSummaryDelayMs: normalizeAgentAutoSummaryDelay(autoSummary.delayMs()),
-      permissionMode: permissions.permissionMode(),
-      maxSubagentConcurrency,
-      maxSubagentsPerParent,
-      workspacePath,
-      outputDirectory,
-      instructions,
-      sandboxEnabled: sandboxForcedOff()
-        ? false
-        : (sandboxEnabledSetting ?? true),
-      sandboxAllowedDomains: [...networkAllowedDomains()],
-      sandboxDeniedDomains: [...networkDeniedDomains()],
-      sources: {
-        ...settingSources,
-        sandboxEnabled: sandboxForcedOff()
-          ? sandboxForcedOff()!.source
-          : sandboxEnabledSetting !== undefined
-            ? "configured"
-            : "default",
-      },
-      persistence: { enabled: Boolean(options.settingsStore) },
-      mutable: sandboxForcedOff()
-        ? [
-            "autoCompact",
-            "autoSummary",
-            "autoSummaryDelayMs",
-            "instructions",
-            "sandboxAllowedDomains",
-            "sandboxDeniedDomains",
-          ]
-        : [
-            "autoCompact",
-            "autoSummary",
-            "autoSummaryDelayMs",
-            "instructions",
-            "sandboxEnabled",
-            "sandboxAllowedDomains",
-            "sandboxDeniedDomains",
-          ],
-    };
-  }
-
-  async function updateAgentSettings(
-    patch: AgentSettingsPatch
-  ): Promise<AgentSettings> {
-    checkNotQuiesced();
-    const normalizedPatch: AgentSettingsPatch = {
-      ...(patch.autoCompact !== undefined
-        ? { autoCompact: patch.autoCompact }
-        : {}),
-      ...(patch.autoSummary !== undefined
-        ? { autoSummary: patch.autoSummary }
-        : {}),
-      ...(patch.autoSummaryDelayMs !== undefined
-        ? {
-            autoSummaryDelayMs: normalizeAgentAutoSummaryDelay(
-              patch.autoSummaryDelayMs
-            ),
-          }
-        : {}),
-    };
-    let nextInstructions: string | undefined;
-    if (patch.instructions !== undefined) {
-      const checked = checkAgentInstructions(patch.instructions);
-      if (!checked.ok) throw httpError(400, checked.message, "invalid_body");
-      nextInstructions = checked.value;
-      normalizedPatch.instructions = nextInstructions;
-    }
-    if (patch.sandboxEnabled !== undefined) {
-      const forced = sandboxForcedOff();
-      if (forced) throw httpError(400, forced.message, "invalid_body");
-      normalizedPatch.sandboxEnabled = patch.sandboxEnabled;
-    }
-    if (patch.sandboxAllowedDomains !== undefined) {
-      const parsed = parseNetworkHostList(
-        patch.sandboxAllowedDomains,
-        "sandboxAllowedDomains"
-      );
-      if (!parsed.ok) throw httpError(400, parsed.message, "invalid_body");
-      normalizedPatch.sandboxAllowedDomains = parsed.hosts;
-    }
-    if (patch.sandboxDeniedDomains !== undefined) {
-      const parsed = parseNetworkHostList(
-        patch.sandboxDeniedDomains,
-        "sandboxDeniedDomains"
-      );
-      if (!parsed.ok) throw httpError(400, parsed.message, "invalid_body");
-      normalizedPatch.sandboxDeniedDomains = parsed.hosts;
-    }
-    await options.settingsStore?.save(normalizedPatch);
-    if (normalizedPatch.sandboxEnabled !== undefined) {
-      sandboxEnabledSetting = normalizedPatch.sandboxEnabled;
-      setConfiguredSandboxEnabled(normalizedPatch.sandboxEnabled);
-      settingSources.sandboxEnabled = "configured";
-    }
-    if (
-      normalizedPatch.sandboxAllowedDomains !== undefined ||
-      normalizedPatch.sandboxDeniedDomains !== undefined
-    ) {
-      setNetworkAllowlist({
-        ...(normalizedPatch.sandboxAllowedDomains !== undefined
-          ? { allowedDomains: normalizedPatch.sandboxAllowedDomains }
-          : {}),
-        ...(normalizedPatch.sandboxDeniedDomains !== undefined
-          ? { deniedDomains: normalizedPatch.sandboxDeniedDomains }
-          : {}),
-      });
-    }
-    if (nextInstructions !== undefined) {
-      instructions = nextInstructions;
-      settingSources.instructions = "configured";
-      await audit?.append({
-        method: "settings.instructions",
-        parameterHash: hashParameters({ instructions: nextInstructions }),
-        responseBytes: Buffer.byteLength(nextInstructions, "utf8"),
-        budgetConsumed: 0,
-        redactionFired: false,
-        result: "ok",
-      });
-    }
-    if (normalizedPatch.autoCompact !== undefined) {
-      autoCompactOverride = normalizedPatch.autoCompact;
-      settingSources.autoCompact = "configured";
-    }
-    if (normalizedPatch.autoSummary !== undefined) {
-      setAutoSummaryEnabled(normalizedPatch.autoSummary);
-    }
-    if (normalizedPatch.autoSummaryDelayMs !== undefined) {
-      setAutoSummaryDelayMs(normalizedPatch.autoSummaryDelayMs);
-    }
-    return getAgentSettings();
-  }
-
-  async function updatePermissionMode(
-    value: import("./runtime/interface.ts").PermissionMode
-  ): Promise<import("./runtime/interface.ts").PermissionMode> {
-    checkNotQuiesced();
-    await options.settingsStore?.save({ permissionMode: value });
-    setPermissionMode(value);
-    return permissions.permissionMode();
-  }
-
-  function setPermissionMode(
-    value: import("./runtime/interface.ts").PermissionMode
-  ): void {
-    permissions.setPermissionMode(value);
-    for (const turn of inspectionTurns.values()) turn.clear();
-    settingSources.permissionMode = "configured";
-  }
-
-  /** Whether this host permits the full-access preset at all (read-only). */
-  function getFullAccessSupport(): { allowed: boolean } {
-    return { allowed: true };
-  }
-
-  /**
-   * Set the permission mode of one session, or return it to the host's default with `undefined`.
-   * The mode belongs to the single session and never changes the host default, so schedules,
-   * background goals, subagents and `/mcp` callers are unaffected.
-   */
-  async function setSessionPermissionMode(
-    thebeSessionId: string,
-    mode: import("./runtime/interface.ts").PermissionMode | undefined
-  ): Promise<{
-    thebeSessionId: string;
-    mode: import("./runtime/interface.ts").PermissionMode;
-  }> {
-    checkNotQuiesced();
-    await state.updateMeta(thebeSessionId, (current) =>
-      state.touchMeta({
-        ...current,
-        permissionMode: mode,
-        fullAccess: undefined,
-      })
-    );
-    inspectionTurns.get(thebeSessionId)?.clear();
-    return { thebeSessionId, mode: mode ?? permissions.permissionMode() };
-  }
-
-  /** The permission mode a session runs in now. */
-  async function sessionPermissionMode(thebeSessionId: string): Promise<{
-    thebeSessionId: string;
-    mode: import("./runtime/interface.ts").PermissionMode;
-    inherited: boolean;
-  }> {
-    const meta = await state.lookup(thebeSessionId);
-    state.memory.set(thebeSessionId, meta);
-    const own = sessionModeOf(thebeSessionId);
-    return {
-      thebeSessionId,
-      mode: own ?? permissions.permissionMode(),
-      inherited: own === undefined,
-    };
-  }
-
-  /** The older on/off switch for `bypassPermissions`; kept for clients that still send it. */
-  async function setSessionFullAccess(
-    thebeSessionId: string,
-    enabled: boolean
-  ): Promise<{ thebeSessionId: string; fullAccess: boolean }> {
-    await setSessionPermissionMode(
-      thebeSessionId,
-      enabled ? "bypassPermissions" : undefined
-    );
-    return { thebeSessionId, fullAccess: enabled };
-  }
-
-  function setAutoSummaryEnabled(value: boolean): void {
-    autoSummary.setEnabled(value);
-    settingSources.autoSummary = "configured";
-  }
-
-  function setAutoSummaryDelayMs(value: number): void {
-    autoSummary.setDelayMs(value);
-    settingSources.autoSummaryDelayMs = "configured";
-  }
+  const settings = createSettingsService(loaded, {
+    autoSummary,
+    audit,
+    checkNotQuiesced,
+    permissions,
+  });
 
   function checkNotQuiesced(): void {
     if (options.runtime.isQuiesced()) {
@@ -799,11 +209,6 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
     }
   }
 
-  // Bound by the composition root once the Ticket store exists. Until then a session has no Ticket, and
-  // no Mandate covers a write.
-  let mandateLookup:
-    | ((thebeSessionId: string) => Promise<TicketMandate | undefined>)
-    | undefined;
   let pipelinePlacementLookup:
     | ((sessionId: string) => Promise<PlacementContext | undefined>)
     | undefined;
@@ -1126,9 +531,10 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
       enabledResources: isChatOnly || usesIsolatedTools ? [] : enabledResources,
       ...(workspacePath ? { cwd: workspacePath, workspacePath } : {}),
       permissionHandler: controls?.guard(handler) ?? handler,
-      fullAccess: () => isSessionFullAccess(explicitSessionId),
+      fullAccess: () =>
+        permissions.modeFor(explicitSessionId) === "bypassPermissions",
       toolsRequiringApproval,
-      autoCompact: autoCompactOverride,
+      autoCompact: settings.autoCompactOverride(),
     };
   }
 
@@ -1205,7 +611,6 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
     enabledResources,
     workspacePath,
     outputDirectory,
-    workspaceAccess,
     builtinTools,
     get systemPrompt() {
       return currentSystemPrompt();
@@ -1214,31 +619,17 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
     listingCards,
     ...state,
     ...permissions,
-    setPermissionMode,
-    get autoCompactOverride() {
-      return autoCompactOverride;
-    },
-    set autoCompactOverride(value: boolean | undefined) {
-      autoCompactOverride = value;
-      if (value !== undefined) settingSources.autoCompact = "configured";
-    },
+    setPermissionMode: settings.setPermissionMode,
+    updatePermissionMode: settings.updatePermissionMode,
+    getAgentSettings: settings.getAgentSettings,
+    updateAgentSettings: settings.updateAgentSettings,
+    setAutoCompact: settings.setAutoCompact,
+    setAutoSummaryEnabled: settings.setAutoSummaryEnabled,
+    setAutoSummaryDelayMs: settings.setAutoSummaryDelayMs,
     autoSummaryEnabled: autoSummary.enabled,
     autoSummaryDelayMs: autoSummary.delayMs,
-    setAutoSummaryEnabled,
-    setAutoSummaryDelayMs,
-    getAgentSettings,
-    updateAgentSettings,
     memoryView,
     applyMemory,
-    updatePermissionMode,
-    getFullAccessSupport,
-    remoteBashAllowed,
-    mcpWritesAllowed,
-    mcpWritesApproval,
-    remoteCommandDecision,
-    setSessionFullAccess,
-    setSessionPermissionMode,
-    sessionPermissionMode,
     cancelAutoSummary: autoSummary.cancel,
     nonActiveSessions: state.nonActiveSessions,
     registerSession: registry.registerSession,
@@ -1257,11 +648,6 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
     clientToolBridge,
     resourcesNeedingReload,
     baseTools,
-    setMandateLookup(
-      lookup: (thebeSessionId: string) => Promise<TicketMandate | undefined>
-    ): void {
-      mandateLookup = lookup;
-    },
     sessionOptions,
     setSessionOptionsDecorator(
       decorator:
@@ -1278,8 +664,6 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
     setPipelinePlacementLookup(lookup: typeof pipelinePlacementLookup) {
       pipelinePlacementLookup = lookup;
     },
-    lookupRemembered,
-    takeMandateDenial: permissions.takeMandateDenial,
     registerSubagentParentCanceller,
     cancelSubagentsForParent,
   };

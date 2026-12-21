@@ -343,7 +343,7 @@ export function createSessionApi(
       thebeSessionId: string | undefined,
       enabled: boolean,
     ): Promise<void> {
-      ctx.autoCompactOverride = enabled;
+      ctx.setAutoCompact(enabled);
       const opened = await openSession(thebeSessionId);
       opened.session.setAutoCompactionEnabled?.(enabled);
     },

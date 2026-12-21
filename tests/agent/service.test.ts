@@ -44,6 +44,67 @@ function emptyProvider(): ContainerInfoProvider {
 }
 
 describe("Thebe agent service (fake runtime)", () => {
+  it("keeps live settings and permissions intact when persistence fails", async () => {
+    const agent = createThebeAgent({
+      runtime: createFakeRuntime().runtime,
+      provider: emptyProvider(),
+      settingsStore: {
+        load: () => ({ instructions: "original", autoSummary: true }),
+        async save() {
+          throw new Error("disk full");
+        },
+      },
+    });
+    const before = agent.getAgentSettings();
+    await expect(
+      agent.updateAgentSettings({
+        instructions: "unsaved",
+        autoCompact: false,
+        autoSummary: false,
+        sandboxAllowedDomains: ["example.org"],
+      })
+    ).rejects.toThrow("disk full");
+    await expect(agent.updatePermissionMode("plan")).rejects.toThrow(
+      "disk full"
+    );
+    expect(agent.getAgentSettings()).toEqual(before);
+    expect(agent.permissionMode()).toBe("manual");
+    expect(agent.autoSummaryEnabled()).toBe(true);
+    await agent.quiesce();
+  });
+
+  it("keeps session overrides separate from persisted defaults and live settings", async () => {
+    const save = vi.fn();
+    const agent = createThebeAgent({
+      runtime: createFakeRuntime().runtime,
+      provider: emptyProvider(),
+      autoCompact: false,
+      settingsStore: { load: () => ({ autoCompact: true }), save },
+    });
+    const { thebeSessionId } = await agent.createSession();
+    expect(agent.getAgentSettings().autoCompact).toBe(false);
+    await agent.setSessionPermissionMode(thebeSessionId, "plan");
+    await agent.updatePermissionMode("acceptEdits");
+    expect(await agent.sessionPermissionMode(thebeSessionId)).toMatchObject({
+      mode: "plan",
+      inherited: false,
+    });
+    await agent.setSessionPermissionMode(thebeSessionId, undefined);
+    expect(await agent.sessionPermissionMode(thebeSessionId)).toMatchObject({
+      mode: "acceptEdits",
+      inherited: true,
+    });
+    await agent.setAutoCompactionEnabled(thebeSessionId, true);
+    await agent.setAutoSummaryEnabled(false);
+    expect(agent.getAgentSettings()).toMatchObject({
+      autoCompact: true,
+      autoSummary: false,
+      sources: { permissionMode: "configured", autoSummary: "configured" },
+    });
+    expect(save.mock.calls).toEqual([[{ permissionMode: "acceptEdits" }]]);
+    await agent.quiesce();
+  });
+
   it("does not send an already approved or denied command to the approval UI", async () => {
     const fake = createFakeRuntime();
     let handler: Parameters<
