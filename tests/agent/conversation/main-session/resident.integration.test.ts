@@ -1,4 +1,4 @@
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -9,6 +9,7 @@ import type {
 import type { AgentRuntime } from "../../../../src/agent/runtime/interface.ts";
 import { createFakeRuntime } from "../../../support/runtime/index.ts";
 import { createThebeAgent } from "../../../../src/agent/create.ts";
+import { createTriggerStore } from "../../../../src/agent/events/sources/store.ts";
 
 type World = Record<string, ContainerState>;
 type HarnessState = {
@@ -148,6 +149,59 @@ afterEach(() => {
 vi.setConfig({ testTimeout: 15_000 });
 
 describe("resident main Session integration", () => {
+  it("drains startup replay in event order before an immediate shutdown", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thebe-replay-"));
+    try {
+      const store = createTriggerStore({ dir: join(dir, "triggers") });
+      const base = {
+        source: "container-health",
+        kind: "container.went_down",
+        threads: ["resource:container:emby"],
+        payload: {},
+      };
+      const explicit = "a".repeat(32);
+      const inferred = "b".repeat(32);
+      await store.add([
+        {
+          ...base,
+          id: inferred,
+          admission: "inferred",
+          at: "2026-01-01T00:02:00Z",
+        },
+        {
+          ...base,
+          id: explicit,
+          admission: "explicit",
+          at: "2026-01-01T00:01:00Z",
+        },
+        {
+          ...base,
+          id: "c".repeat(32),
+          admission: "ignore",
+          at: "2026-01-01T00:00:00Z",
+        },
+      ]);
+      const agent = createThebeAgent({
+        runtime: createFakeRuntime().runtime,
+        provider: provider({}),
+        agentStoreDir: dir,
+        sources: { containerHealth: true },
+      });
+      await agent.quiesce();
+
+      const saved = await readFile(
+        join(dir, "main-session", "resident.json"),
+        "utf8"
+      );
+      expect(JSON.parse(saved)).toMatchObject({
+        pendingTriggerIds: [explicit, inferred],
+        recoveryPending: true,
+      });
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it("merges one Source batch into one Main Session turn", async () => {
     const state = await harness();
     try {

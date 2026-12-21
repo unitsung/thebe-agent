@@ -4,12 +4,12 @@ import { join } from "node:path";
 import { createActionApi } from "./capabilities/action/service.ts";
 import { createTicketStore } from "./orchestration/tickets/store.ts";
 import { createTicketControlApi } from "./orchestration/tickets/control.ts";
-import {
-  createTicketExecutionLog,
-  ticketIdFor,
-} from "./orchestration/tickets/helpers.ts";
+import { createTicketExecutionLog } from "./orchestration/tickets/helpers.ts";
 import { isTerminalGoalStatus } from "./orchestration/executors/product.ts";
-import { recoverTicketExecution } from "./orchestration/tickets/recovery.ts";
+import {
+  isTicketLive,
+  recoverTicketExecution,
+} from "./orchestration/tickets/recovery.ts";
 import type { Ticket } from "./orchestration/tickets/types.ts";
 import {
   createTicketChannelNotifier,
@@ -20,24 +20,21 @@ import {
   createDownloadCompletedSource,
   createUnconfiguredDownloadCompletedSource,
 } from "./events/sources/download-completed.ts";
+import { createTriggerDispatch } from "./events/sources/dispatch.ts";
 import { createSourceRunner } from "./events/sources/runner.ts";
 import { createTriggerStore } from "./events/sources/store.ts";
-import type { Trigger } from "./events/sources/types.ts";
+import type { Source, Trigger } from "./events/sources/types.ts";
 import { createCorrelationStore } from "./events/correlations.ts";
 import { createDecisionStore } from "./events/eval/decision-store.ts";
 import { createEvalDispositionStore } from "./events/eval/disposition-store.ts";
 import { createPolicyStore } from "./events/eval/policy-store.ts";
-import type { Decision, Policy } from "./events/eval/types.ts";
-import {
-  createEvalService,
-  DEFAULT_BACKLOG_AGE_MS,
-} from "./events/eval/service.ts";
+import type { Policy } from "./events/eval/types.ts";
+import { createEvalService } from "./events/eval/service.ts";
 import { createCandidateApi } from "./events/eval/candidates.ts";
 import { createEvalRoutingApi } from "./events/eval/routing.ts";
-import { executorTask } from "./events/eval/executor-task.ts";
+import { createEvalTickets } from "./events/eval/tickets.ts";
 import { prepareForEval } from "./events/eval/preparation.ts";
 import {
-  inferScope,
   mandateAllows,
   revalidateMandate,
 } from "./orchestration/tickets/mandate.ts";
@@ -56,7 +53,10 @@ import { createScheduleApi } from "./orchestration/schedules/service.ts";
 import { createRecipeRunner } from "./orchestration/schedules/recipes.ts";
 import { canRunPipelineJobs } from "./capabilities/pipeline/providers.ts";
 import { createMainSessionApi } from "./conversation/main-session/service.ts";
-import { createResidentMainSession } from "./conversation/main-session/resident.ts";
+import {
+  createResidentMainSession,
+  startResidentRecovery,
+} from "./conversation/main-session/resident.ts";
 import { createBackgroundBudgetService } from "./observability/usage/budget.ts";
 
 /** Authoritative composition root for the agent layer. */
@@ -118,11 +118,24 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
       : await ticketStore.getByGoal(goalId).catch(() => undefined);
     return ticket?.channels ?? [];
   };
-  const enabledSources = [
-    ...(options.sources?.containerHealth ? ["container-health"] : []),
-    ...(options.sources?.downloadCompleted ? ["download-completed"] : []),
-    ...(options.sourceAdapters ?? []).map((source) => source.id),
-  ];
+  const sources: Source[] = [];
+  if (options.sources?.containerHealth) {
+    sources.push(
+      createContainerHealthSource({ provider: options.provider, now: ctx.now })
+    );
+  }
+  if (options.sources?.downloadCompleted) {
+    sources.push(
+      options.pipeline?.downloads
+        ? createDownloadCompletedSource({
+            downloads: options.pipeline.downloads,
+            now: ctx.now,
+          })
+        : createUnconfiguredDownloadCompletedSource()
+    );
+  }
+  sources.push(...(options.sourceAdapters ?? []));
+  const enabledSources = sources.map((source) => source.id);
   const policyStore = createPolicyStore({
     dir: options.agentStoreDir
       ? join(options.agentStoreDir, "eval")
@@ -337,28 +350,13 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
     ),
     backgroundBudget,
     maxPerHour: options.evalMaxPerHour,
-    threadTickets: async (thread) => {
-      // The work taken on for this thread that the Eval could still be looking at: nothing older than the
-      // oldest event it weighs.
-      const since = ctx.now().getTime() - DEFAULT_BACKLOG_AGE_MS;
-      const rows = (await ticketStore.list()).filter(
-        (ticket) =>
-          ticket.subscriptions.some(
-            (s) =>
-              s === thread ||
-              (s.startsWith("resource:") ? s : `resource:${s}`) ===
-                (thread.startsWith("resource:") ? thread : `resource:${thread}`)
-          ) && Date.parse(ticket.createdAt) >= since
-      );
-      return rows.map((ticket) => ({
-        title: ticket.title,
-        at: ticket.createdAt,
-        state:
-          (ticket.links.legacyGoalId
-            ? goals.getGoal(ticket.links.legacyGoalId)?.status
-            : undefined) ?? "unknown",
-      }));
-    },
+    ...createEvalTickets({
+      tickets: ticketStore,
+      goals,
+      createSession: sessions.createSession,
+      servicesForResource,
+      now: ctx.now,
+    }),
     prepare: ({ triggers }) =>
       prepareForEval(triggers, {
         diagnosis,
@@ -373,81 +371,6 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
             : []),
         ],
       }),
-    accept: async (input) => {
-      const ticketId = ticketIdFor(input.evalId);
-      const intent = input.assessment.intent ?? `Handle ${input.thread}`;
-      const scope = inferScope(input.triggers, servicesForResource);
-      // Made again after a crash: the same Eval is the same Ticket, and its Goal already started.
-      const existing = await ticketStore.get(ticketId);
-      if (existing?.links.legacyGoalId) {
-        const goalId = existing.links.legacyGoalId;
-        const goal =
-          goals.getGoal(goalId) ??
-          (await goals.listGoals()).find(
-            (run) => run.thebeSessionId === goalId
-          );
-        // A crash between recording the Ticket and starting its executor leaves the accepted work
-        // without a Goal; start it now instead of reporting success forever without running it.
-        if (!goal) {
-          await goals.startGoal({
-            thebeSessionId: goalId,
-            goal: executorTask({
-              intent,
-              rules: input.policy.rules.filter((rule) =>
-                input.assessment.matchedRuleIds.includes(rule.id)
-              ),
-              triggers: input.triggers,
-              scope,
-              ...(input.preparation ? { preparation: input.preparation } : {}),
-            }),
-            criteria: [
-              "The situation the event describes is resolved, checked with the read tools after any action; or you reported why it cannot be (blocked), or that nothing needed doing (dropped).",
-            ],
-            executor: "ticket",
-          });
-        }
-        return { ticketId, goalId };
-      }
-      // The Goal's session exists first and the Ticket is made before the executor runs: the executor's
-      // writes are judged by the Ticket's Mandate, found from this session.
-      const session = await sessions.createSession({
-        title: intent,
-        labels: { kind: "goal", ticketId },
-        setActive: false,
-      });
-      await ticketStore.recordAccepted({
-        evalId: input.evalId,
-        decisionId: input.decisionId,
-        thread: input.thread,
-        at: input.at,
-        title: intent,
-        // Whoever saw the event is who asked.
-        requester: input.triggers[0]?.source ?? input.thread,
-        policyVersion: input.policyVersion,
-        matchedRuleIds: input.assessment.matchedRuleIds,
-        scope,
-        triggers: input.triggers,
-        intent,
-        goalId: session.thebeSessionId,
-      });
-      await goals.startGoal({
-        thebeSessionId: session.thebeSessionId,
-        goal: executorTask({
-          intent,
-          rules: input.policy.rules.filter((rule) =>
-            input.assessment.matchedRuleIds.includes(rule.id)
-          ),
-          triggers: input.triggers,
-          scope,
-          ...(input.preparation ? { preparation: input.preparation } : {}),
-        }),
-        criteria: [
-          "The situation the event describes is resolved, checked with the read tools after any action; or you reported why it cannot be (blocked), or that nothing needed doing (dropped).",
-        ],
-        executor: "ticket",
-      });
-      return { ticketId, goalId: session.thebeSessionId };
-    },
     now: ctx.now,
     onError: () => {
       // A failed Eval leaves no Decision; the next start weighs it again.
@@ -511,132 +434,32 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
     checkWritable: ctx.checkNotQuiesced,
     now: ctx.now,
   });
-  let residentMainSession:
-    | ReturnType<typeof createResidentMainSession>
-    | undefined;
-
-  async function isTicketLive(ticket: Ticket): Promise<boolean> {
-    if (!ticket.links.legacyGoalId) return false;
-    const goal =
-      goals.getGoal(ticket.links.legacyGoalId) ??
-      (await goals.listGoals()).find(
-        (g) => g.thebeSessionId === ticket.links.legacyGoalId
-      );
-    if (!goal) return false;
-    return (
-      goal.status === "running" ||
-      goal.status === "pausing" ||
-      goal.status === "paused"
-    );
+  function attachTrigger(trigger: Trigger) {
+    return ticketStore.attachTrigger({
+      trigger,
+      isLive: (ticket) => isTicketLive(ticket, goals),
+      attachedAt: ctx.now().toISOString(),
+    });
   }
-
-  let ticketRecovery: Promise<void> = Promise.resolve();
-
-  async function dispatchTriggers(triggers: readonly Trigger[]): Promise<void> {
-    await ticketRecovery.catch(() => {});
-    await correlationStore.record(triggers);
-    const unattached: Trigger[] = [];
-    const explicit: Trigger[] = [];
-    for (const trigger of triggers) {
-      if (trigger.admission === "ignore") continue;
-      // An explicitly addressed request belongs to the resident Main Session. It must not be
-      // swallowed as a follow-up to an unrelated open Ticket or weighed as inferred work.
-      if (trigger.admission === "explicit") {
-        explicit.push(trigger);
-        continue;
-      }
-      const attachedTo = await ticketStore.attachTrigger({
-        trigger,
-        isLive: isTicketLive,
-        attachedAt: ctx.now().toISOString(),
-      });
-      if (attachedTo.length === 0) {
-        unattached.push(trigger);
-      }
-    }
-    if (unattached.length > 0) {
-      evalService.enqueue(unattached);
-    }
-    const residentTriggers = [...unattached, ...explicit].sort((a, b) =>
-      a.at.localeCompare(b.at)
-    );
-    if (residentTriggers.length > 0) {
-      await residentMainSession?.enqueue(residentTriggers).catch(() => {});
-    }
-  }
-
+  const { dispatch, recoverRequeues } = createTriggerDispatch({
+    triggers: triggerStore,
+    correlations: correlationStore,
+    dispositions: evalDispositions,
+    eval: evalService,
+    ticketsReady: () => ticketRecovery,
+    attachTrigger,
+    enqueueResident: (triggers) => residentMainSession.enqueue(triggers),
+  });
   const sourceRunner = createSourceRunner({
-    sources: [
-      ...(options.sources?.containerHealth
-        ? [
-            createContainerHealthSource({
-              provider: options.provider,
-              now: ctx.now,
-            }),
-          ]
-        : []),
-      ...(options.sources?.downloadCompleted
-        ? [
-            options.pipeline?.downloads
-              ? createDownloadCompletedSource({
-                  downloads: options.pipeline.downloads,
-                  now: ctx.now,
-                })
-              : createUnconfiguredDownloadCompletedSource(),
-          ]
-        : []),
-      ...(options.sourceAdapters ?? []),
-    ],
+    sources,
     store: triggerStore,
     intervalMs: options.sources?.intervalMs,
     now: ctx.now,
-    onTriggers: dispatchTriggers,
-    onError: () => {
-      // A Source that cannot be read this time (for example Docker is down) is tried again next tick.
-    },
+    onTriggers: dispatch,
   });
-  async function recoverSourceTriggers(): Promise<void> {
-    if (enabledSources.length === 0) return;
-    await ticketRecovery.catch(() => {});
-    const rows = await triggerStore.list();
-    await correlationStore.record(rows);
-    const unattached: Trigger[] = [];
-    const explicit: Trigger[] = [];
-    for (const trigger of rows) {
-      if (trigger.admission === "ignore") continue;
-      if (trigger.admission === "explicit") {
-        explicit.push(trigger);
-        continue;
-      }
-      const attachedTo = await ticketStore.attachTrigger({
-        trigger,
-        isLive: isTicketLive,
-        attachedAt: ctx.now().toISOString(),
-      });
-      if (attachedTo.length === 0) {
-        unattached.push(trigger);
-      }
-    }
-    await evalService.recover(unattached);
-    const residentTriggers = [...unattached, ...explicit].sort((a, b) =>
-      a.at.localeCompare(b.at)
-    );
-    await residentMainSession?.enqueue(residentTriggers);
-  }
-  void evalDispositions
-    .listTriggerRequeues()
-    .then(async (requeues) => {
-      for (const requeue of requeues) {
-        const trigger = await triggerStore.get(requeue.triggerId);
-        if (trigger) {
-          await correlationStore.record([trigger]);
-          evalService.requeue(trigger, requeue.id);
-        }
-      }
-    })
-    .catch(() => {
-      // A later explicit requeue retries; restart recovery must not block Core.
-    });
+  void recoverRequeues().catch(() => {
+    // A later explicit requeue retries; restart recovery must not block Core.
+  });
   // All Ticket entry points wait for the same startup recovery.
   const ticketControl = createTicketControlApi({
     store: ticketStore,
@@ -655,13 +478,13 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
   checkTicketActive = (ticket) => {
     const latest = ticket.assignments.at(-1);
     if (!latest || latest.state !== "ended") return true;
-    return isTicketLive(ticket);
+    return isTicketLive(ticket, goals);
   };
   syncGoalTicket = (run) => ticketControl.syncGoal(run);
   recordScheduledGoal = async (run) => {
     await ticketControl.recordGoal(run, { requester: "schedule" });
   };
-  ticketRecovery = recoverTicketExecution({
+  const ticketRecovery = recoverTicketExecution({
     tickets: ticketStore,
     pipeline: ctx.pipelineBook,
     goals,
@@ -688,6 +511,9 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
   void ticketControl.backfillGoals().catch(() => {
     // The next Ticket read retries; a migration failure must not prevent Core from starting.
   });
+  const mainSessionDir = options.agentStoreDir
+    ? join(options.agentStoreDir, "main-session")
+    : undefined;
   const mainSession = createMainSessionApi({
     ctx,
     candidates,
@@ -696,24 +522,20 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
     experts: subagents,
     artifacts: artifactStore,
     backgroundBudget,
-    usageDir: options.agentStoreDir
-      ? join(options.agentStoreDir, "main-session")
-      : undefined,
+    usageDir: mainSessionDir,
     maxProactiveWords: options.maxProactiveWords,
     onProactiveMessage: options.onProactiveMessage,
     sessions,
     prompts,
     model: ctx.options.mainSessionModel,
   });
-  residentMainSession = createResidentMainSession({
-    dir: options.agentStoreDir
-      ? join(options.agentStoreDir, "main-session")
-      : undefined,
+  const residentMainSession = createResidentMainSession({
+    dir: mainSessionDir,
     triggers: triggerStore,
     tickets: ticketControl,
     getMainSession: mainSession.getMainSession,
-    waitForEval: () => evalService.idle(),
-    prompt: (input) => mainSession.askResidentMainSession(input),
+    waitForEval: evalService.idle,
+    prompt: mainSession.askResidentMainSession,
     budget: backgroundBudget,
     abort: async () => {
       if (!ctx.openedSessions.has(mainSession.mainSessionId)) return;
@@ -721,46 +543,13 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
     },
     maxProactiveWords: options.maxProactiveWords,
     onProactiveMessage: options.onProactiveMessage,
-    onError: () => {
-      // A failed resident turn stays pending and is retried without blocking new Source reads.
-    },
   });
-  mainSession.setResidentWake(() => {
-    residentMainSession?.start();
-    residentMainSession?.kick();
-  });
-  mainSession.setResidentLifecycle({
-    pauseForPerson: async () => {
-      await residentMainSession?.pauseForPerson();
-    },
-    resumeAfterPerson: () => residentMainSession?.resumeAfterPerson(),
-  });
-  let residentRecoveryPromise: Promise<unknown> | undefined;
-  if (enabledSources.length > 0) {
-    residentMainSession.start();
-    residentRecoveryPromise = recoverSourceTriggers()
-      .then(() => residentMainSession?.enqueueRecovery())
-      .catch(() => residentMainSession?.enqueueRecovery())
-      .catch(() => {
-        // A later Source poll uses the same durable Trigger store.
-      });
-  } else {
-    residentRecoveryPromise = residentMainSession
-      .enqueueRecovery()
-      .then(() => mainSession.getMainSession())
-      .then(async (existing) => {
-        if (!existing) return;
-        residentMainSession?.start();
-        residentMainSession?.kick();
-      })
-      .catch(() => {
-        // A later main-Session message starts recovery.
-      });
-  }
+  const residentRecovery = startResidentRecovery(
+    residentMainSession,
+    mainSession,
+    sources.length ? () => dispatch("replay") : undefined
+  );
   sourceRunner.start();
-  async function projectDecisions(rows: Decision[]): Promise<Decision[]> {
-    return candidates.project(rows);
-  }
   return {
     runtime: options.runtime,
     workspacePath: ctx.workspacePath,
@@ -817,12 +606,12 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
     resolveBackgroundBudgetSuggestion: (action) =>
       backgroundBudget.resolveSuggestion(action),
     async listDecisions(query) {
-      return projectDecisions(await decisionStore.list(query));
+      return candidates.project(await decisionStore.list(query));
     },
     async getDecision(id) {
       const decision = await decisionStore.get(id);
       if (!decision) return undefined;
-      return (await projectDecisions([decision]))[0];
+      return (await candidates.project([decision]))[0];
     },
     async acceptDecision(decisionId) {
       return candidates.accept(decisionId);
@@ -968,13 +757,7 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
         subscriptions: goalOptions?.threads,
       });
     },
-    async attachTrigger(trigger) {
-      return ticketStore.attachTrigger({
-        trigger,
-        isLive: isTicketLive,
-        attachedAt: ctx.now().toISOString(),
-      });
-    },
+    attachTrigger,
     listSchedules: schedules.listSchedules,
     getSchedule: schedules.getSchedule,
     createSchedule: schedules.createSchedule,
@@ -988,8 +771,8 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
       evalService.stop();
       await sourceRunner.stop();
       await evalService.idle();
-      await residentRecoveryPromise?.catch(() => {});
-      await residentMainSession?.stop();
+      await residentRecovery;
+      await residentMainSession.stop();
       await channelNotifier.stop();
       ctx.pipelineAdvancer?.stop();
       await schedules.stop();
@@ -1004,7 +787,7 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
       goalWatchdog.start();
       schedules.start();
       evalService.start();
-      residentMainSession?.start();
+      residentMainSession.start();
       channelNotifier.start();
       sourceRunner.start();
       ctx.pipelineAdvancer?.start();

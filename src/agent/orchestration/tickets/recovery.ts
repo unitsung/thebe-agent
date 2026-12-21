@@ -4,6 +4,36 @@ import type { GoalRun } from "../../types.ts";
 import type { StoredGoalEvent } from "../../store.ts";
 import type { MandateRevalidation } from "./mandate.ts";
 import type { TicketStore } from "./store.ts";
+import type { Ticket } from "./types.ts";
+
+type GoalLookup = Pick<
+  ReturnType<typeof createGoalApi>,
+  "getGoal" | "listGoals"
+>;
+
+export async function findTicketGoal(
+  ticket: Ticket,
+  goals: GoalLookup
+): Promise<GoalRun | undefined> {
+  const id = ticket.links.legacyGoalId;
+  if (!id) return undefined;
+  return (
+    goals.getGoal(id) ??
+    (await goals.listGoals()).find((run) => run.thebeSessionId === id)
+  );
+}
+
+export async function isTicketLive(
+  ticket: Ticket,
+  goals: GoalLookup
+): Promise<boolean> {
+  const goal = await findTicketGoal(ticket, goals);
+  return (
+    goal?.status === "running" ||
+    goal?.status === "pausing" ||
+    goal?.status === "paused"
+  );
+}
 
 type TicketRecoveryLookup = (goalId: string) => Promise<{
   goalRun?: GoalRun;
