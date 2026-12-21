@@ -6,7 +6,7 @@ import type { TriggerStore } from "../../events/sources/store.ts";
 import type { Trigger } from "../../events/sources/types.ts";
 import type { TicketControlApi } from "../../orchestration/tickets/control.ts";
 import type { BackgroundBudgetService } from "../../observability/usage/budget.ts";
-import type { MainSessionInfo } from "./service.ts";
+import type { createMainSessionApi, MainSessionInfo } from "./service.ts";
 import {
   isNoActionNeeded,
   sanitizeProactiveMessage,
@@ -329,6 +329,40 @@ export function createResidentMainSession(options: {
       while (running) await running;
     },
   };
+}
+
+export function startResidentRecovery(
+  resident: ResidentMainSession,
+  main: Pick<
+    ReturnType<typeof createMainSessionApi>,
+    "setResidentWake" | "setResidentLifecycle" | "getMainSession"
+  >,
+  recoverSources?: () => Promise<void>
+): Promise<void> {
+  function wake() {
+    resident.start();
+    resident.kick();
+  }
+  main.setResidentWake(wake);
+  main.setResidentLifecycle(resident);
+  if (recoverSources) {
+    resident.start();
+    return recoverSources()
+      .then(() => resident.enqueueRecovery())
+      .catch(() => resident.enqueueRecovery())
+      .catch(() => {
+        // A later Source poll uses the same durable Trigger store.
+      });
+  }
+  return resident
+    .enqueueRecovery()
+    .then(() => main.getMainSession())
+    .then((existing) => {
+      if (existing) wake();
+    })
+    .catch(() => {
+      // A later main-Session message starts recovery.
+    });
 }
 
 export function buildResidentBatchPrompt(

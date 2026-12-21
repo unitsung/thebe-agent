@@ -8,6 +8,7 @@ import { httpError } from "../../types.ts";
 import type { GoalRun } from "../../types.ts";
 import type { Placement } from "../../capabilities/pipeline/job-runner.ts";
 import { redactToolOutput } from "../../security/redaction.ts";
+import { findTicketGoal } from "./recovery.ts";
 import { directTicketId, key } from "./helpers.ts";
 import type { TicketStore } from "./store.ts";
 import {
@@ -195,16 +196,6 @@ export function createTicketControlApi(options: {
 
   async function readyToRead(): Promise<void> {
     await options.ready?.();
-  }
-
-  async function goalFor(ticket: Ticket): Promise<GoalRun | undefined> {
-    const id = ticket.links.legacyGoalId;
-    if (!id) return undefined;
-    const live = options.goals.getGoal(id);
-    if (live) return live;
-    return (await options.goals.listGoals()).find(
-      (run) => run.thebeSessionId === id
-    );
   }
 
   function pendingFor(goalId: string): ProductPendingPermission[] {
@@ -645,7 +636,7 @@ export function createTicketControlApi(options: {
     await readyToRead();
     const ticket = await options.store.get(ticketId);
     if (!ticket) return undefined;
-    const goal = await goalFor(ticket);
+    const goal = await findTicketGoal(ticket, options.goals);
     const pending = goal
       ? pendingFor(goal.thebeSessionId)
       : ticket.links.legacyGoalId
@@ -1023,7 +1014,7 @@ export function createTicketControlApi(options: {
       return (await get(ticketId))!;
     }
 
-    const attention = (await goalFor(ticket))?.attention;
+    const attention = (await findTicketGoal(ticket, options.goals))?.attention;
     if (!attention) {
       throw httpError(
         409,
@@ -1066,7 +1057,7 @@ export function createTicketControlApi(options: {
     }
     const ticket = await options.store.get(ticketId);
     if (!ticket) throw httpError(404, "ticket not found", "not_found");
-    const goal = await goalFor(ticket);
+    const goal = await findTicketGoal(ticket, options.goals);
     if (!goal) {
       throw httpError(
         409,
@@ -1138,7 +1129,7 @@ export function createTicketControlApi(options: {
   ): Promise<TicketTaskView> {
     const ticket = await options.store.get(ticketId);
     if (!ticket) throw httpError(404, "ticket not found", "not_found");
-    const goal = await goalFor(ticket);
+    const goal = await findTicketGoal(ticket, options.goals);
     if (!goal) {
       throw httpError(
         409,
@@ -1190,7 +1181,7 @@ export function createTicketControlApi(options: {
     if (action === "retry") {
       return restartAssignment(ticket, goal, options.goals.retryGoal);
     }
-    const nextGoal = await goalFor(ticket);
+    const nextGoal = await findTicketGoal(ticket, options.goals);
     await ensureAssignmentFor(ticket, nextGoal);
     return (await get(ticketId))!;
   }
@@ -1238,7 +1229,7 @@ export function createTicketControlApi(options: {
     const ticket = await options.store.getByGoal(executorId);
     if (!ticket) throw httpError(404, "ticket not found", "not_found");
     await restartOnce(ticket.id, async () => {
-      const goal = await goalFor(ticket);
+      const goal = await findTicketGoal(ticket, options.goals);
       if (
         !goal ||
         goal.status === "cancelled" ||

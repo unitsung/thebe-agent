@@ -12,7 +12,7 @@ import type {
   DecisionDismissal,
   EvalDispositionStore,
 } from "./disposition-store.ts";
-import { executorTask } from "./executor-task.ts";
+import { executorTask, EXECUTOR_CRITERION } from "./executor-task.ts";
 import {
   DECISION_ACCEPT_TOOL_NAME,
   DECISION_ATTACH_TOOL_NAME,
@@ -28,8 +28,6 @@ const MAX_DECISION_LIST_LIMIT = 50;
 const MAX_DISMISSAL_REASON_CHARS = 500;
 
 const EXECUTOR_GOAL = "Handle the event that matched the person's rules.";
-const EXECUTOR_CRITERION =
-  "The situation the event describes is resolved, checked with the read tools after any action; or you reported why it cannot be (blocked), or that nothing needed doing (dropped).";
 
 export type CandidateView = Decision & {
   /** Positive and not yet accepted by any Ticket. A manual acceptance stops it being a candidate. */
