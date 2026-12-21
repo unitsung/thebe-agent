@@ -2,6 +2,9 @@ import { fenceToolOutput } from "../../security/session-policies.ts";
 import type { Trigger } from "../sources/types.ts";
 import type { PolicyRule, SpeculativePreparation } from "./types.ts";
 
+export const EXECUTOR_CRITERION =
+  "The situation the event describes is resolved, checked with the read tools after any action; or you reported why it cannot be (blocked), or that nothing needed doing (dropped).";
+
 /**
  * The task an executor is given for a Ticket: what happened, the person's rules that call for acting, what
  * the work is, and what it may touch. The rules are the person's own words and the events are data inside

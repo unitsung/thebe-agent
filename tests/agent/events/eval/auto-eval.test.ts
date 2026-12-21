@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Trigger } from "../../../../src/agent/events/sources/types.ts";
+import { createEvalTickets } from "../../../../src/agent/events/eval/tickets.ts";
+import { createTicketStore } from "../../../../src/agent/orchestration/tickets/store.ts";
+import type { GoalRun } from "../../../../src/agent/types.ts";
 import {
   buildAssessmentPrompt,
   parseAssessment,
@@ -11,6 +14,7 @@ import {
   policyVersion,
 } from "../../../../src/agent/events/eval/policy-store.ts";
 import {
+  type AcceptEval,
   createEvalService,
   DEFAULT_ACCEPTS_PER_THREAD_PER_HOUR,
 } from "../../../../src/agent/events/eval/service.ts";
@@ -28,14 +32,13 @@ const down = (n: number, thread = "resource:container:emby"): Trigger => ({
   payload: { from: "running", to: "exited" },
 });
 
-type Accept = NonNullable<Parameters<typeof createEvalService>[0]["accept"]>;
-type AcceptInput = Parameters<Accept>[0];
+type AcceptInput = Parameters<AcceptEval>[0];
 
 async function setup(
   options: {
     mode?: "observe" | "auto";
     verdict?: "accept" | "ignore";
-    accept?: Accept;
+    accept?: AcceptEval;
     withAccept?: boolean;
     maxAccepts?: number;
     clock?: { now: number };
@@ -58,7 +61,7 @@ async function setup(
   const decisions = createDecisionStore({});
   const accepted: AcceptInput[] = [];
   const prompts: string[] = [];
-  const accept: Accept =
+  const accept: AcceptEval =
     options.accept ??
     (async (input) => {
       accepted.push(input);
@@ -111,6 +114,48 @@ async function run(
 }
 
 describe("auto in Eval: a positive assessment becomes a Ticket", () => {
+  it("reuses the recorded session after a failed start and never restarts a persisted goal", async () => {
+    const s = await setup();
+    await run(s);
+    const input = s.accepted[0]!;
+    const tickets = createTicketStore({});
+    const stored: GoalRun[] = [];
+    let sessions = 0;
+    let attempts = 0;
+    const { accept } = createEvalTickets({
+      tickets,
+      goals: {
+        getGoal: () => undefined,
+        listGoals: async () => stored,
+        async startGoal({ thebeSessionId, goal }) {
+          if (++attempts === 1) throw new Error("interrupted before start");
+          const run: GoalRun = {
+            thebeSessionId,
+            goal,
+            status: "completed",
+            iteration: 1,
+            maxIterations: 1,
+            createdAt: input.at,
+            subagentRunIds: [],
+          };
+          stored.push(run);
+          return run;
+        },
+      },
+      createSession: async () => ({ thebeSessionId: hex(++sessions) }),
+      servicesForResource: () => [],
+      now: () => new Date(s.clock.now),
+    });
+    await expect(accept(input)).rejects.toThrow("interrupted before start");
+    const [recorded] = await tickets.list();
+    expect(recorded?.links.legacyGoalId).toBe(hex(1));
+    const resumed = await accept(input);
+    expect(resumed).toEqual({ ticketId: recorded?.id, goalId: hex(1) });
+    expect(await accept(input)).toEqual(resumed);
+    expect(sessions).toBe(1);
+    expect(attempts).toBe(2);
+  });
+
   it("takes it on through the executor, with the Eval's own id and what the assessment said", async () => {
     const s = await setup();
     const decision = await run(s);

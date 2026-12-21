@@ -60,6 +60,18 @@ export type EvalUnavailableNotice = {
   message: string;
 };
 
+export type AcceptEval = (input: {
+  evalId: string;
+  decisionId: string;
+  thread: string;
+  triggers: Trigger[];
+  policy: Policy;
+  assessment: Assessment;
+  preparation?: SpeculativePreparation;
+  at: string;
+  policyVersion: string;
+}) => Promise<{ ticketId: string; goalId?: string }>;
+
 export function createEvalService(options: {
   policy: PolicyStore;
   decisions: DecisionStore;
@@ -78,17 +90,7 @@ export function createEvalService(options: {
    * What `auto` does with a positive assessment: make the Ticket and hand it to an executor. It is given
    * the Eval's own id, so a Decision made again after a crash gets the same Ticket and not a second.
    */
-  accept?: (input: {
-    evalId: string;
-    decisionId: string;
-    thread: string;
-    triggers: Trigger[];
-    policy: Policy;
-    assessment: Assessment;
-    preparation?: SpeculativePreparation;
-    at: string;
-    policyVersion: string;
-  }) => Promise<{ ticketId: string; goalId?: string }>;
+  accept?: AcceptEval;
   /** Work already taken on for a thread, shown to the assessment so it does not start the same work twice. */
   threadTickets?: (thread: string) => Promise<ThreadTicket[]>;
   /**
