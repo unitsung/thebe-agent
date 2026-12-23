@@ -14,7 +14,7 @@ Run it on a NAS, a mini PC, a Raspberry Pi, or a cloud server. Use it five ways:
 
 The name comes from Thebe, a moon of Jupiter (Jupiter XIV), pronounced /ˈθiːbi/.
 
-> **[v0.1.2](https://github.com/unitsung/thebe-agent/releases/tag/v0.1.2)** · Upgrading from 0.1.0? Review the [breaking changes](CHANGELOG.md#breaking-changes) and [security guidance](SECURITY.md) before deployment.
+> **[v0.2.0](https://github.com/unitsung/thebe-agent/releases/tag/v0.2.0)** · Export DSH conversations before upgrading. Review the [migration steps](CHANGELOG.md#upgrade-from-012) and [security guidance](SECURITY.md).
 
 ## What it can do
 
