@@ -14,7 +14,7 @@
 
 名字来自木星的卫星 Thebe（木卫十四），读作 /ˈθiːbi/。
 
-> **[v0.1.2](https://github.com/unitsung/thebe-agent/releases/tag/v0.1.2)** · 从 0.1.0 升级前，请先查看[不兼容变更](CHANGELOG.md#breaking-changes)和[安全指南](SECURITY.md)。
+> **[v0.2.0](https://github.com/unitsung/thebe-agent/releases/tag/v0.2.0)** · 升级前请导出需要保留的 DSH 会话，移除旧运行时配置。详见[迁移步骤](CHANGELOG.md#upgrade-from-012)和[安全指南](SECURITY.md)。
 
 ## 能做什么
 
