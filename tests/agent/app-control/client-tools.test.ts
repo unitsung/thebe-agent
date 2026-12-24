@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { createClientToolBridge } from "../../../src/agent/app-control/client-tools.ts";
 import type { CreateRuntimeSessionOptions } from "../../../src/agent/runtime/interface.ts";
 import { createThebeApp } from "../../../src/app/create.ts";
 import { createFakeRuntime } from "../../support/runtime/index.ts";
@@ -31,6 +32,37 @@ function captureCreates(fake: ReturnType<typeof createFakeRuntime>) {
 }
 
 describe("App control on the Core route", () => {
+  it("keeps the service MFA code in the pending request and out of the Session event", async () => {
+    const bridge = createClientToolBridge({ id: () => "pair" });
+    const args = {
+      type: "proxmox",
+      url: "https://nas.test",
+      mfa_code: "123456",
+    };
+    let summary = "";
+    const request = bridge.request({
+      sessionId: "main",
+      toolName: "app_service_add",
+      arguments: args,
+      requiresApproval: true,
+      emit(event) {
+        if (event.type === "client_tool_requested") {
+          summary = event.argsSummary ?? "";
+        }
+      },
+    });
+    const pending = bridge.get("main", "pair");
+    bridge.resolve("main", "pair", { ok: true });
+    await request;
+
+    expect(pending?.arguments.mfa_code).toBe("123456");
+    expect(JSON.parse(summary)).toEqual({
+      type: "proxmox",
+      url: "https://nas.test",
+      mfa_code: "***REDACTED***",
+    });
+  });
+
   it("gives both the main and ordinary Sessions the App-control tools", async () => {
     const fake = createFakeRuntime();
     const captured = captureCreates(fake);
