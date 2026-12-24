@@ -49,6 +49,7 @@ describe("App control on the Core route", () => {
 
     const names = (options: CreateRuntimeSessionOptions) =>
       options.customTools.map((tool) => tool.name);
+    expect(captured.rows).toHaveLength(2);
     for (const options of captured.rows) {
       expect(names(options)).toEqual(
         expect.arrayContaining([
@@ -58,11 +59,17 @@ describe("App control on the Core route", () => {
           "app_open",
         ])
       );
+      const write = options.customTools.find(
+        (tool) => tool.name === "app_settings_update"
+      );
+      expect(write?.requiresApproval).toBe(true);
+      expect(write?.parameters).toMatchObject({
+        properties: { setting: { enum: expect.arrayContaining(["theme"]) } },
+      });
+      expect(JSON.stringify(write?.parameters)).not.toContain(
+        "hidden_services"
+      );
     }
-    const write = captured.rows[0]!.customTools.find(
-      (tool) => tool.name === "app_settings_update"
-    );
-    expect(write?.requiresApproval).toBe(true);
   });
 
   it("lets the App fetch a pending call and returns its result to the model", async () => {

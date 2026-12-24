@@ -45,7 +45,6 @@ const SETTINGS = [
   "home_media_source",
   "home_files_instance",
   "home_docker_instance",
-  "hidden_services",
   "ask_route",
   "show_message_stats",
   "expand_reasoning",
@@ -102,7 +101,7 @@ const TOOL_DEFINITIONS: Array<{
         value: {
           type: "string",
           description:
-            "The new value. Booleans accept true/false. hidden_services accepts comma-separated service type ids. An empty string clears an optional instance or source.",
+            "The new value. Booleans accept true/false. An empty string clears an optional instance or source.",
         },
       },
       required: ["setting", "value"],
