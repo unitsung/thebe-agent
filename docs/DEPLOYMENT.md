@@ -594,43 +594,55 @@ docker compose logs --tail=50 thebe-core
 
 ## 7. Upgrade and rollback
 
-Run from `deploy/`. Before rebuilding, give the current image a separate rollback tag and set `PREVIOUS_IMAGE` to that tag.
+Run from the existing `deploy/` directory. Record the running image's pinned tag
+or digest with `docker compose images` and back up the installation (§8).
+Give a local build a separate rollback tag before rebuilding it.
+
+For a published image, check [Docker Hub](https://hub.docker.com/r/unitsung/thebe-agent/tags)
+for the target tag and your CPU architecture. Set `THEBE_IMAGE` in the existing
+`.env` to the full image name, for example `unitsung/thebe-agent:v0.2.0`.
+Keep the current mounts and other settings.
 
 ```bash
-# 1. back up (§8) and note the running image tag
-docker compose images
-
-# 2. build/pull the new tag, then recreate
-docker compose build && docker compose up -d
-
-# 3. verify
-docker compose ps                                    # healthy
-node ../scripts/smoke.mjs --base-url http://127.0.0.1:8787 --token "$THEBE_TOKEN"
-
-# 4. To roll back, use a previously saved image with the same Compose mounts.
-THEBE_IMAGE="${PREVIOUS_IMAGE:?Set the previous image tag or digest}" docker compose up -d --no-build
+docker compose pull thebe-core && docker compose up -d --no-build --pull never thebe-core
+docker compose ps
 ```
 
-Upgrades keep `/data`. The store is additive and readers ignore unknown fields
-and unreadable snapshots, so an older bundle tolerates newer files for the
-current store set. Before a production upgrade, keep a `/data` copy so rollback
-can restore the directory, not just the image.
+For a source build, leave `THEBE_IMAGE` unset and run `docker compose up -d --build`.
+Once the container is healthy, use the owner token to check the running version.
+The `version` field in `GET /v1/health` must match the target release without
+the `v` prefix. Check settings and sessions in the Web console.
+
+```bash
+node ../scripts/smoke.mjs --base-url http://127.0.0.1:8787 --token "$THEBE_TOKEN"
+```
+
+To roll back, restore the previous pinned tag or digest in `.env`. If the image
+is still local, run `docker compose up -d --no-build --pull never thebe-core`.
+Otherwise repeat the pull and start commands above. If you need the matching
+backup, stop the service before restoring it. Verify the running version again.
 
 ## 8. Backup and restore
 
-Everything durable is under `/data`:
+Run from `deploy/`. Back up workspace files separately.
 
 ```bash
 # backup (stop the container so the store is quiescent)
 docker compose stop -t 15
-tar -czf thebe-core-$(date +%Y%m%d).tgz -C deploy data
+umask 077
+tar -czf thebe-core-$(date +%Y%m%d-%H%M%S).tgz data .env
 docker compose start
+```
 
-# restore (same layout; keep the container stopped while replacing)
+To restore, use the timestamp of the saved archive and keep the existing data
+and environment file until you have verified the restored installation.
+
+```bash
 docker compose down
-mv deploy/data deploy/data.broken
-tar -xzf thebe-core-YYYYMMDD.tgz -C deploy      # recreates deploy/data
-docker compose up -d
+mv data data.broken
+mv .env .env.broken
+tar -xzf thebe-core-YYYYMMDD-HHMMSS.tgz
+docker compose up -d --no-build
 ```
 
 The archive contains `config.json`, runtime credentials and state under `data/agent`,

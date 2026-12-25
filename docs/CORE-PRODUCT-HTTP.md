@@ -357,7 +357,9 @@ OpenAPI named schemas (not generic objects) for the new product types: `HomelabC
 
 Core masks complete credential values in JSON tool results, tool details,
 approval and audit summaries, and newly saved Artifacts. A masked number,
-boolean, object, array or null becomes the string `***REDACTED***`. Fields
+boolean, object, array or null becomes the string `***REDACTED***`. This includes
+`mfa_code`, `mfaCode` and `otp` in tool arguments. The approved, pending App
+request retains the original arguments until completion or expiry. Fields
 such as `bypass` and `idempotencyKey` retain their values. Credential patterns
 in text, including 40-digit hexadecimal strings, are still masked in logs,
 errors and external MCP results, including values under `id` and `hash`.
@@ -922,6 +924,12 @@ arguments. Core permission modes are `plan`, `manual`, `acceptEdits`, and `bypas
 | --------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
 | Activity Approval / Receipt | `GET /v1/activity`, `POST /v1/action`, `POST /v1/activity/{id}/deny` | Diagnose-restart; one id mutates Approval → Receipt                            |
 | Runtime pending permission  | `GET /v1/permissions`, session permission resolve                    | In-prompt tool confirmation (`bash` / `write` / `edit`, …); redacted args; TTL |
+
+For `POST /v1/action`, send one stable `idempotencyKey` per restart decision.
+Concurrent retries for the same container and key share one operation on a
+Core instance. A retry after completion returns the recorded receipt, including
+a failed or rejected result. Use a new key for a separately approved restart.
+If Core stopped before saving a receipt, check the container before retrying.
 
 `GET /v1/approval-events` uses Core's existing HTTP token gate and opens a
 bounded SSE connection for Activity approvals. It emits one `approval` event

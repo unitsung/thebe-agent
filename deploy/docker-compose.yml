@@ -11,7 +11,7 @@ services:
   thebe-core:
     # By default this builds from the local source. To run the published image
     # instead, set THEBE_IMAGE in deploy/.env (see .env.example) and pull:
-    #   docker login ghcr.io && docker compose pull && docker compose up -d
+    #   docker compose pull && docker compose up -d --no-build
     image: ${THEBE_IMAGE:-thebe-core:0.1.0}
     build:
       context: ..
