@@ -115,6 +115,25 @@ describe("mapPiEvent", () => {
 });
 
 describe("mapPiMessages", () => {
+  it("masks service sign-in codes in tool events and Session history", () => {
+    const call = { toolName: "app_service_add", toolCallId: "add" };
+    const args = {
+      type: "proxmox",
+      url: "https://nas.test",
+      mfa_code: "123456",
+    };
+    const event = mapPiEvent({ ...call, type: "tool_execution_start", args });
+    const messages = mapPiMessages([
+      {
+        role: "assistant",
+        content: [{ type: "toolCall", id: call.toolCallId, arguments: args }],
+      },
+      { ...call, role: "toolResult", content: "added" },
+    ]);
+    const masked = { ...call, args: { ...args, mfa_code: "***REDACTED***" } };
+    expect([event, messages[1]]).toMatchObject([masked, masked]);
+  });
+
   it("preserves the SDK image MIME type without exposing its base64 data", () => {
     const messages = mapPiMessages([
       {
