@@ -44,6 +44,7 @@ export function createActionApi(options: {
 }): ActionApi {
   const receipts = new Map<string, ActionReceipt>();
   const byIdempotency = new Map<string, string>();
+  const inFlight = new Map<string, Promise<ActionReceipt>>();
 
   async function remember(receipt: ActionReceipt): Promise<ActionReceipt> {
     let stored = receipt;
@@ -59,7 +60,7 @@ export function createActionApi(options: {
       stored = { ...receipt, artifactId: artifact.artifactId };
     }
     receipts.set(stored.receiptId, stored);
-    byIdempotency.set(idempotencyKey(stored), stored.receiptId);
+    byIdempotency.set(idempotencyIndexKey(stored), stored.receiptId);
     if (receipts.size > MAX_RECEIPTS) {
       const oldest = receipts.keys().next().value;
       if (oldest) receipts.delete(oldest);
@@ -96,20 +97,40 @@ export function createActionApi(options: {
         .catch(() => {});
       return true;
     },
-    async executeApprovedAction(
-      request: ActionRequest
-    ): Promise<ActionReceipt> {
+    executeApprovedAction,
+  };
+
+  async function executeApprovedAction(
+    request: ActionRequest
+  ): Promise<ActionReceipt> {
+    const resource = request.resource;
+    const idempotency =
+      request.idempotencyKey?.trim() ||
+      `auto:${resource.id}:${CONTAINER_RESTART_ACTION_ID}`;
+    const key = idempotencyIndexKey({
+      actionId: CONTAINER_RESTART_ACTION_ID,
+      resource,
+      idempotencyKey: idempotency,
+    });
+    const pending = inFlight.get(key);
+    if (pending) return pending;
+    const existingId = byIdempotency.get(key);
+    if (existingId) {
+      const existing = receipts.get(existingId);
+      if (existing) return existing;
+    }
+
+    // Register the promise before the activity lookup can yield to a retry.
+    const execution = Promise.resolve()
+      .then(executeOnce)
+      .finally(() => {
+        inFlight.delete(key);
+      });
+    inFlight.set(key, execution);
+    return execution;
+
+    async function executeOnce(): Promise<ActionReceipt> {
       const finishedAt = options.now().toISOString();
-      const resource = request.resource;
-      const idempotency =
-        request.idempotencyKey?.trim() ||
-        `auto:${resource.id}:${CONTAINER_RESTART_ACTION_ID}`;
-      const key = `${CONTAINER_RESTART_ACTION_ID}:${resource.id}:${idempotency}`;
-      const existingId = byIdempotency.get(key);
-      if (existingId) {
-        const existing = receipts.get(existingId);
-        if (existing) return existing;
-      }
       const persisted = await options.activityStore?.getByIdempotency(key);
       if (persisted) {
         const existing = receiptFromActivity(persisted);
@@ -271,8 +292,8 @@ export function createActionApi(options: {
       });
       await auditWrite(options.audit, done);
       return await remember(done);
-    },
-  };
+    }
+  }
 }
 
 function receipt(input: {
@@ -301,10 +322,6 @@ function receipt(input: {
     tokenUsed: input.tokenUsed ?? false,
     error: input.error,
   };
-}
-
-function idempotencyKey(receipt: ActionReceipt): string {
-  return idempotencyIndexKey(receipt);
 }
 
 function receiptFromActivity(activity: ActivityRecord): ActionReceipt {
