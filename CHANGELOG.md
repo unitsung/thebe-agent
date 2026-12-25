@@ -6,6 +6,13 @@ Dates use YYYY-MM-DD.
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-25
+
+### Fixed
+
+- Retrying the same restart while it is running now returns one receipt and issues one write.
+- Hide one-time sign-in codes in event summaries while keeping them available for sign-in.
+
 ## [0.2.0] - 2026-12-23
 
 ### Breaking changes
@@ -131,7 +138,8 @@ First public release of Thebe Core.
 
 [Original release notes](https://github.com/unitsung/thebe-agent/releases/tag/v0.1.0) · [Detailed 0.1.0 changelog](https://github.com/unitsung/thebe-agent/blob/v0.1.0/CHANGELOG.md)
 
-[Unreleased]: https://github.com/unitsung/thebe-agent/compare/v0.2.0...dev
+[Unreleased]: https://github.com/unitsung/thebe-agent/compare/v0.2.1...dev
+[0.2.1]: https://github.com/unitsung/thebe-agent/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/unitsung/thebe-agent/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/unitsung/thebe-agent/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/unitsung/thebe-agent/compare/v0.1.0...v0.1.1
