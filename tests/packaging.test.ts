@@ -31,14 +31,19 @@ describe("Node packaging", () => {
     ) as {
       packages: Record<string, { version?: string }>;
     };
-    const version = "1.10.0";
+    const version = "1.12.0";
     for (const name of ["pi-coding-agent", "pi-mcp", "pi-tui", "pi-ai"]) {
       const id = "@earendil-works/" + name;
       const deps = name === "pi-ai" ? pkg.devDependencies : pkg.dependencies;
       expect(deps[id], id).toBe("^" + version);
       expect(lock.packages["node_modules/" + id]?.version, id).toBe(version);
     }
-    expect(pkg.dependencies["@earendil-works/pi-agent-core"]).toBeUndefined();
+    for (const name of ["pi-agent-core", "pi-codemode"]) {
+      const id = "@earendil-works/" + name;
+      expect(pkg.dependencies[id], id).toBeUndefined();
+      expect(pkg.devDependencies[id], id).toBe(version);
+      expect(lock.packages["node_modules/" + id]?.version, id).toBe(version);
+    }
     expect(pkg.dependencies["@earendil-works/pi-ai"]).toBeUndefined();
   });
 
