@@ -636,15 +636,29 @@ Use a home directory outside the checkout. Each backup and each set of
 previous files gets a new private directory under `$HOME` so Git cannot
 stage these credentials from the checkout. Record the printed paths.
 
+Run these commands in Bash. They use `-ef` to compare the home directory
+and each of its parents with the checkout (`..`) by directory identity.
+Before restoring, `gzip -t` checks the compressed archive for corruption.
+If a check fails, resolve the problem before continuing.
+
 ```bash
 umask 077
-checkout=$(cd .. && pwd -P) &&
-  home=$(cd "$HOME" && pwd -P) &&
-  [[ "$home/" != "$checkout/"* ]] &&
+home=$(cd -P -- "$HOME" && pwd -P) &&
+  [[ "$home" -ef "$HOME" ]] &&
+  (
+    dir=$home
+    while :; do
+      [[ -d "$dir" && -d .. && ! "$dir" -ef .. ]] || exit 1
+      [[ "$dir" -ef / ]] && break
+      dir=${dir%/*}
+      dir=${dir:-/}
+    done
+  ) &&
   backup=$(mktemp -d "$home/thebe-backup.XXXXXXXX") &&
   archive="$backup/core.tgz" &&
   docker compose stop -t 15 &&
   tar -czf "$archive" data .env &&
+  gzip -t "$archive" &&
   tar -tzf "$archive" &&
   printf 'Archive: %s\n' "$archive"
 ```
@@ -659,15 +673,26 @@ The `-k` flag prevents tar from overwriting existing files.
 
 ```bash
 archive="$HOME/thebe-backup.XXXXXXXX/core.tgz"
-tar -tzf "$archive"
+gzip -t "$archive" && tar -tzf "$archive"
 ```
 
 ```bash
 umask 077
-checkout=$(cd .. && pwd -P) &&
-  home=$(cd "$HOME" && pwd -P) &&
-  [[ "$home/" != "$checkout/"* ]] &&
-  tar -tzf "$archive" >/dev/null &&
+home=$(cd -P -- "$HOME" && pwd -P) &&
+  [[ "$home" -ef "$HOME" ]] &&
+  (
+    dir=$home
+    while :; do
+      [[ -d "$dir" && -d .. && ! "$dir" -ef .. ]] || exit 1
+      [[ "$dir" -ef / ]] && break
+      dir=${dir%/*}
+      dir=${dir:-/}
+    done
+  ) &&
+  gzip -t "$archive" &&
+  members=$(tar -tzf "$archive") &&
+  grep -Fxq 'data/' <<<"$members" &&
+  grep -Fxq '.env' <<<"$members" &&
   test -d data && test -f .env &&
   docker compose stop -t 15 &&
   previous=$(mktemp -d "$home/before-restore.XXXXXXXX") &&
