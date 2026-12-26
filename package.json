@@ -44,7 +44,7 @@
     "check:pack": "npm run pack:core -- --check"
   },
   "dependencies": {
-    "@agentclientprotocol/sdk": "1.4.0",
+    "@agentclientprotocol/sdk": "2.16.1",
     "@anthropic-ai/sandbox-runtime": "0.0.83",
     "@earendil-works/pi-coding-agent": "^1.10.0",
     "@earendil-works/pi-mcp": "^1.10.0",
