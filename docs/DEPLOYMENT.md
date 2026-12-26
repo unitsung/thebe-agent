@@ -632,32 +632,48 @@ contains `.env`, account and IM credentials, transcripts and OAuth state.
 Limit access to the operator and keep the OAuth files together with their
 original issuer settings.
 
+Use a home directory outside the checkout. Each backup and each set of
+previous files gets a new private directory under `$HOME` so Git cannot
+stage these credentials from the checkout. Record the printed paths.
+
 ```bash
 umask 077
-archive="thebe-core-$(date +%Y%m%d-%H%M%S).tgz"
-docker compose stop -t 15 &&
-  test ! -e "$archive" &&
+checkout=$(cd .. && pwd -P) &&
+  home=$(cd "$HOME" && pwd -P) &&
+  [[ "$home/" != "$checkout/"* ]] &&
+  backup=$(mktemp -d "$home/thebe-backup.XXXXXXXX") &&
+  archive="$backup/core.tgz" &&
+  docker compose stop -t 15 &&
   tar -czf "$archive" data .env &&
-  tar -tzf "$archive"
+  tar -tzf "$archive" &&
+  printf 'Archive: %s\n' "$archive"
 ```
 
 Check the exit status and the listing. Store a protected copy off the host.
 For a backup only, run `docker compose start`. For an upgrade, return to §7.
 
-To restore, use a trusted archive. Replace the example filename in both blocks.
-Check that the listing contains only `data/` and `.env` before continuing.
+To restore, replace the example path with the path to a trusted archive.
+Check that the listing contains only `data/` and `.env`, then run the next
+block in the same shell. It moves the current files out of the checkout.
+The `-k` flag prevents tar from overwriting existing files.
 
 ```bash
-archive=thebe-core-YYYYMMDD-HHMMSS.tgz
+archive="$HOME/thebe-backup.XXXXXXXX/core.tgz"
 tar -tzf "$archive"
 ```
 
 ```bash
-archive=thebe-core-YYYYMMDD-HHMMSS.tgz
-docker compose stop -t 15 &&
-  previous=$(mktemp -d ./before-restore.XXXXXX) &&
+umask 077
+checkout=$(cd .. && pwd -P) &&
+  home=$(cd "$HOME" && pwd -P) &&
+  [[ "$home/" != "$checkout/"* ]] &&
+  tar -tzf "$archive" >/dev/null &&
+  test -d data && test -f .env &&
+  docker compose stop -t 15 &&
+  previous=$(mktemp -d "$home/before-restore.XXXXXXXX") &&
+  printf 'Previous files: %s\n' "$previous" &&
   mv data .env "$previous/" &&
-  tar -xzf "$archive" &&
+  tar -xkzf "$archive" &&
   test -d data && test -f .env
 ```
 
