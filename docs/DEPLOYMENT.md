@@ -5,20 +5,29 @@ Shape: **one container** that runs `node dist/serve.js` against a mounted data
 directory. A host service is
 possible for development, but the container is the supported release shape.
 
-> 中文速览：Core 以单个容器交付；所有持久状态在 `deploy/data`（配置、运行时数据、
-> 会话元数据、输出），工作区默认挂 `./workspace` 到 `/workspace`；token 首次启动
-> 自动生成并打印，本机 / 私网 / `.local` / Tailscale `.ts.net` 的 Host 自动放行；
-> 对外只发布 loopback 端口，用 Tailscale Serve 或反向代理终止 TLS；需要接
-> claude.ai / ChatGPT connector 时，在网关端口启用 OAuth；升级 = 换镜像
->
-> - 保留 `data/`；发布前跑 `bash scripts/check-release.sh`（typecheck/lint/format/build/test/smoke 一步到位）。
+> 首次启动前，确认容器内的 `node` 用户可写入宿主机的 `data` 和工作区。
+> 从 v0.1.2 升级前，先导出需要的 DSH 对话，备份 `data` 和 `.env`，
+> 另存工作区。移除环境变量和配置文件中的 DSH 选择，详见第 7、8 节。
 
 ## 1. Quick start (container)
 
+For a new installation, use the [v0.2.0 checkout](https://github.com/unitsung/thebe-agent/tree/v0.2.0).
+Prepare the bind mounts before starting Compose. See §1.2 for NAS permissions.
+
 ```bash
 cd deploy
+umask 077
 cp .env.example .env
-docker compose up -d --build
+mkdir -p data workspace
+```
+
+After checking both mounts, select the published image in `.env` and start it.
+For a local build, skip this block and follow §1.1.
+
+```bash
+echo 'THEBE_IMAGE=ghcr.io/unitsung/thebe-agent:0.2.0' >> .env
+docker compose pull
+docker compose up -d --no-build
 docker compose ps  # wait for the health check to report healthy
 ```
 
@@ -30,8 +39,7 @@ deploy/data      → /data      config.json, runtime data, session metadata, out
 $THEBE_WORKSPACE → /workspace the Core file-tool boundary
 ```
 
-Everything durable lives under `/data`, so backup, upgrade, and rollback all
-operate on that one directory.
+Back up `data` and `.env` together. Back up workspace files separately.
 
 ### 1.1 Development builds
 
@@ -43,14 +51,12 @@ branch with `docker compose up -d --build`. Leave `THEBE_IMAGE` unset in
 
 - **Architecture.** Build on the target NAS or build for its architecture with Docker Buildx.
   The Dockerfile supports `linux/amd64` and `linux/arm64`.
-- **Workspace ownership.** The container runs as uid/gid 1000 (`node`), but the
-  bind-mounted workspace keeps the host's ownership. On Linux,
-  `chown -R 1000:1000 $THEBE_WORKSPACE` (or grant group write), or the agent
-  cannot write. On macOS + colima/Docker Desktop the virtiofs mount cannot be
-  chowned: use a Docker named volume for `/workspace`, or run the container as
-  your host uid. `/data` is created and owned by the container on first start.
-- **Mounts.** Keep both mounts on the same host. `deploy/data` is the only
-  durable state — back it up (§8). Never mount the Docker socket.
+- **Mount permissions.** The image sets ownership at build time. Bind mounts
+  hide those directories and keep their host permissions. Before first start,
+  check the NAS user mapping and grant the container's `node` user write access
+  to both `./data` and the workspace (default `./workspace`). The image uses
+  UID and GID `1000`. Verify the mapped IDs or ACLs on the host. Restrict
+  access to the data directory and never mount the Docker socket.
 - **Exposure.** Publish the port on loopback only; reach Core over Tailscale or a
   reverse proxy (§4), never directly over the LAN or internet.
 - **Skills.** The image intentionally ships no built-in skills. Put them in the
@@ -72,10 +78,10 @@ some registry mirrors lack an audit endpoint.
 
 Extract the archive into a clean directory on the target host. Install there
 so npm applies Core's overrides and selects the native packages for that host.
-For example, for the 0.1.2 archive, run
+For example, for the 0.2.0 archive, run
 
 ```bash
-tar -xzf thebe-core-0.1.2.tar.gz
+tar -xzf thebe-core-0.2.0.tar.gz
 cd thebe-core/app
 npm ci --omit=dev
 npm start
@@ -105,15 +111,16 @@ launches, so `dist/` matches the checked-out branch. `npm run start:build` is an
 alias for the same command:
 
 ```bash
-THEBE_TOKEN="$(openssl rand -hex 32)" \
-THEBE_ALLOWED_HOSTS=thebe.local \
 THEBE_WORKSPACE_DIR=/path/to/work \
   npm start
 ```
 
-`dist/serve.js` prints `THEBE_LISTEN <url>`, then serves. When `THEBE_TOKEN` is
-unset it generates one, persists it under the config dir, and prints it once
-(`THEBE_TOKEN ...`).
+`dist/serve.js` prints `THEBE_LISTEN <url>`. Even in production, Core checks
+`THEBE_TOKEN`, then `$THEBE_CONFIG_DIR/token`. If neither supplies a token,
+Core generates one, prints it and tries to save it with mode `0600`. Restrict
+access to startup logs. Verify the saved file and authenticated `GET /v1/health`.
+Startup precedence does not revoke an existing file token. API requests
+can still use that token when `THEBE_TOKEN` is set.
 
 ### 2.1 Build the container image on this host
 
@@ -135,22 +142,22 @@ enable it by default. This never pushes.
 
 | Variable                                                                           | Required                 | Meaning                                                                                                                                                                                                             |
 | ---------------------------------------------------------------------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `NODE_ENV=production`                                                              | yes                      | Enables the production token check and hardens defaults                                                                                                                                                             |
-| `THEBE_TOKEN`                                                                      | no                       | Shared secret; clients send it as `X-Thebe-Token` or `Authorization: Bearer`. Generated and persisted on first start when unset, then printed once                                                                  |
+| `NODE_ENV=production`                                                              | set by Compose           | Production mode. The token lookup order is the same as in development.                                                                                                                                              |
+| `THEBE_TOKEN`                                                                      | no                       | Shared key. If unset, Core reads the token file or generates a key as described in §2.                                                                                                                              |
 | `THEBE_RUNTIME`                                                                    | no                       | Only `pi` is supported. Remove any obsolete runtime setting before upgrading.                                                                                                                                       |
 | `THEBE_HOST`                                                                       | container: `0.0.0.0`     | Bind address; default `127.0.0.1`                                                                                                                                                                                   |
 | `THEBE_MCP_PORT` / `THEBE_MCP_HOST`                                                | no (off)                 | A second listener for `/mcp` and, when OAuth is enabled, its public protocol endpoints (`/v1`, `/openapi.json`, `/docs` answer `404`). Expose this one, not `THEBE_PORT`; `THEBE_MCP_HOST` defaults to `THEBE_HOST` |
 | `THEBE_PORT`                                                                       | no (8787)                | Bind port                                                                                                                                                                                                           |
 | `THEBE_WEB_PORT`                                                                   | no (off)                 | A dedicated listener where `/` opens the browser shell and API routes are forwarded on the same origin. `npm run start:lan` enables it on 8789 so the API and the Web UI use separate ports                         |
 | `THEBE_ALLOWED_HOSTS`                                                              | no                       | Extra Host-header names. Loopback, private addresses, `.local`, and Tailscale `.ts.net` names are trusted automatically; `*` accepts any Host (disables the DNS-rebinding check)                                    |
-| `THEBE_WORKSPACE_DIR`                                                              | container: `/workspace`  | Core file-tool authorization boundary. Runtime processes also see the writable `/data` mount; see §5.                                                                                                               |
+| `THEBE_WORKSPACE_DIR`                                                              | container: `/workspace`  | Used when `config.json` has no nonempty `workspacePath`. File access still follows the approval policy.                                                                                                             |
 | `THEBE_CONFIG_DIR`, `THEBE_AGENT_DIR`, `THEBE_AGENT_STORE_DIR`, `THEBE_OUTPUT_DIR` | container: under `/data` | Durable state locations                                                                                                                                                                                             |
 | `THEBE_OAUTH_ISSUER`                                                               | no (OAuth off)           | Stable public origin of the embedded authorization server, with no path. Enables OAuth; HTTPS is required except on loopback                                                                                        |
 | `THEBE_MCP_RESOURCE_URL`                                                           | no (`${issuer}/mcp`)     | Public OAuth resource identifier; its path must be exactly `/mcp`, and it must use HTTPS outside loopback                                                                                                           |
 | `THEBE_OAUTH_CLIENTS`, `THEBE_OAUTH_CLIENTS_FILE`                                  | until a client exists    | Inline JSON or a file of pre-registered clients. The default file is `$THEBE_CONFIG_DIR/oauth-clients.json`; a relative custom path is resolved there                                                               |
 | `THEBE_OAUTH_DYNAMIC_REGISTRATION` / `THEBE_OAUTH_REGISTRATION_TOKEN`              | no                       | Dynamic Client Registration is off unless the first is true. The optional registration token becomes its initial access token                                                                                       |
 | `THEBE_OAUTH_PAIRING_TTL_SECONDS`                                                  | no (300)                 | Lifetime of a one-time pairing code, constrained to 60–900 seconds                                                                                                                                                  |
-| Provider credentials (`ARCANE_BASE_URL`, `ARCANE_API_KEY`, …)                      | per provider             | `deploy/.env`                                                                                                                                                                                                       |
+| Service credentials                                                                | per service              | Inspect `serviceSources` in `GET /v1/settings/integrations`. Saved settings take precedence over environment fallbacks.                                                                                             |
 
 Request contract (verified by `scripts/smoke.mjs`):
 
@@ -178,14 +185,19 @@ Open `/web/` on the main Agent listener (or the bare `THEBE_WEB_PORT` origin) an
 On first startup, read `deploy/data/config/web-initial-password` on the Compose host and
 [change the initial password](CORE-WEB-TUI.md). Existing accounts stay in place.
 Use the shared owner key under **Access key** for recovery.
-The administration page keeps the session in memory until sign out or reload. It exposes
-runtime and redacted deployment status, schedules, skills, MCP server
-configuration, App push pairing and OAuth connector grants. Core remains the
-authority for permissions and approval; this page does not execute MCP tools.
-Pair an App over HTTPS with its five-minute invitation while the App remains
-authenticated to the same Core and confirms the Core fingerprint.
-Test push reports Core queue acceptance, not device receipt. Use an HTTPS origin
-when connecting from another device.
+The tab saves account sessions in `sessionStorage` for up to eight hours.
+On reload, Core verifies the session before restoring access. A manually
+entered owner key stays in memory. Sign out on shared devices.
+
+1. To connect a phone, open **Overview** and choose **Show pairing QR**.
+   The phone exchanges the single-use code at the API address within two
+   minutes. For separate ports, use the API port. Revoke phone access in
+   **Overview**.
+2. For optional push, keep the App connected to the same Agent. On the HTTPS
+   console, open **App push** and create a five-minute invitation. Use HTTPS
+   for the API and Relay too. Check the Agent fingerprint in the App and allow
+   notifications. Revoke push separately in **App push**. Restarting Core
+   invalidates unused codes and invitations.
 
 Secret handling:
 
@@ -198,46 +210,30 @@ Secret handling:
 
 ### 3.1 Push notifications: registration here, delivery by a relay
 
-Core stores push device registrations (`GET/POST /v1/devices`, `DELETE
-/v1/devices/{registrationId}`) with a redacted token. Core holds **no** APNs
-credentials. Delivery is optional and goes through a separately deployed official Push
-Relay (`thebe-relay`, maintained privately for official APNs credentials; legacy `relay/` in this repository is deprecated), so a self-hosted Core never embeds Thebe's APNs key.
+Self-hosting needs no Relay or Apple credentials. Use the built-in notification
+channels directly. For official push, set `THEBE_PUSH_RELAY_URL` to the HTTPS
+Relay address and `THEBE_PUSH_RELAY_PAIRING=required`. A URL alone selects
+legacy registration and omits the proofs required by the official Relay.
 
-Set `THEBE_PUSH_RELAY_URL` to the relay's HTTPS address to turn it on. Core then
-creates an Ed25519 signing key next to its device state (`push-signing-key.pem`,
-owner-only), publishes the public half at `GET /v1/push/identity`, and sends a
-signed, minimal event (a generic line, a category and a `thebe://` deep link) for
-each approval that starts waiting. A device registers its APNs token with the relay
-using that public key, and the relay delivers only events signed by it. Unset, Core
-sends nothing and behaves as before. A relay that is down never fails a request.
+The App needs notification permission and an eligible build on a device that
+supports App Attest. It obtains a Relay challenge and a signed Agent proof via
+`POST /v1/push/pairing-proof`. The Relay checks both proofs on registration.
+When migrating, preserve device state and `push-signing-key.pem`, update the
+Agent and App, then enroll each device again. Keep the public Host header
+when proxying the HTTPS console.
 
-For the official approval relay, also set `THEBE_PUSH_RELAY_PAIRING=required`.
-The app reads the pairing requirement from Core, requests a relay challenge,
-and obtains Core's proof using a full-access Core token. In this mode Core
-sends Activity approvals and can send device tests and opted-in Ticket alerts
-with an updated Relay. The `thebe-push-v3` signature covers the
-original approval creation time as epoch seconds; retries sign with a fresh
-`ts` and preserve `createdAt` and the event id. Leave this setting unset for
-legacy registration and signing with `thebe-push-v2`.
+Check which features the deployed Relay supports before enabling them.
 
-In the HTTPS Lite Admin, open **App push** to display a five-minute pairing QR
-code. Preserve the public browser Host header at the reverse proxy.
-Core discards outstanding invitations at restart. The App still needs an
-authenticated connection to that Core and must confirm its Ed25519 fingerprint.
-Deploy the updated Relay before enabling new device categories in Core. Roll
-out the updated App last. Keep existing in-App pairing available during rollout.
+| Go Relay capabilities | Approval reminders | Test push, opted-in Ticket alerts and Agent-initiated revocation |
+| --------------------- | ------------------ | ---------------------------------------------------------------- |
+| Approval-only         | Yes                | No                                                               |
+| Extended              | Yes                | Yes                                                              |
 
-The delivery history reports provider acceptance, failures, uncertain results,
-skips, and queued work. A provider acceptance does not confirm receipt on the
-device. Device revocation stops Core queueing immediately and retries Relay
-synchronization after restart until the Relay confirms it.
-
-When migrating to the official relay, preserve Core's device state and signing
-key. Update Core and the iOS app before switching the relay URL and enabling
-required pairing. Each iOS device must enroll again from its push settings.
-Legacy relay registrations lack the App Attest identity required by official
-pairing. To roll back, restore the previous relay URL, unset required pairing,
-and let devices register with the legacy relay again.
+`testPushAvailable` describes Core's local capability. A test returning HTTP
+`202` has entered the queue. Check delivery history for provider acceptance
+and the phone for receipt. Revoking push stops local queueing immediately.
+Core retries pending revocations after restart. Without remote support, the
+registration can remain `pending`. Check the deployed version separately.
 
 Notices go through a durable outbox kept next to the device state
 (`push-outbox.json`), so eligible notices survive relay outages and Core restarts.
@@ -252,16 +248,18 @@ malformed event) drops it at once. The reason for each drop is recorded and
 `GET /v1/health` shows `push.pending`, `push.consecutiveFailures`,
 `push.dropped`, and the latest failure or drop.
 
-A retry keeps the notice's id. The legacy relay remembers successfully delivered ids
-for 24 hours across its own restarts and passes the id to APNs as the collapse
-id, so a device shows the notice once. Upgrade the relay before Core: event
-signatures are now `thebe-push-v2` and sign `ticket` and `seq` as well as the
-visible message. Keep the relay's `RELAY_DATA_DIR` across upgrades so its
-`registrations.json` and `seen.json` survive.
+Retries keep the event ID in the payload. For approvals, the Go Relay
+deduplicates by device and approval ID for 24 hours. It uses the hex-encoded
+SHA-256 hash of the approval ID as `apns-collapse-id`. The deprecated Node
+relay used the event ID instead.
 
 ### 3.2 Background Sources, Eval, and the Goal Watchdog
 
-To enable the built-in Sources through the environment:
+A nonempty `THEBE_SOURCES` list overrides both `sources.containerHealth` and
+`sources.downloadCompleted` in `config.json`. Restart after changing settings.
+Check subscriptions, rules, mode and background budget first. Evaluation can
+use model tokens and automatic mode can start a Ticket. This example enables
+both Sources.
 
 ```bash
 export THEBE_SOURCES=container-health,download-completed
@@ -366,13 +364,13 @@ server {
 Rules:
 
 - Loopback, private-network addresses, `.local`, and `.ts.net` host names are
-  trusted automatically; only a public reverse-proxy name must be added.
+  trusted automatically. Add any other untrusted API host names.
   `THEBE_ALLOWED_HOSTS=*` accepts any Host, but disables the DNS-rebinding Host
-  check (the shared token is still required). Otherwise mutating requests from
-  an unlisted public Host get `403`.
+  check. Protected routes still require credentials. Mutating requests from
+  an untrusted Host outside the allowlist get `403`.
 - Do not publish `8787` on `0.0.0.0`, and do not put Core behind a proxy that
   strips the `Host` header.
-- Clients: point them at the TLS endpoint and give them `THEBE_TOKEN` in an
+- Point clients at the TLS endpoint and send a valid device key in an
   `X-Thebe-Token` header. Confirm `GET /v1/health` succeeds and `/docs` opens,
   then `GET /v1/activity` with the token.
 
@@ -549,7 +547,7 @@ container is the supported release boundary:
 - `read_only: true` root filesystem, `cap_drop: ALL`,
   `no-new-privileges:true`, `/tmp` on tmpfs.
 - Only `/data` and `/workspace` are writable. Core file tools use
-  `/workspace` as their authorization boundary. A process started by the
+  the configured workspace as their boundary (`/workspace` by default). A process started by the
   runtime can still see both mounts, so `/data` confidentiality depends on the
   container, OS account, approvals and the runtime sandbox.
 - Leave `THEBE_SANDBOX` unset in the container. Core sees `/.dockerenv` or
@@ -594,52 +592,74 @@ docker compose logs --tail=50 thebe-core
 
 ## 7. Upgrade and rollback
 
-Run from `deploy/`. Before rebuilding, give the current image a separate rollback tag and set `PREVIOUS_IMAGE` to that tag.
+Run the following commands in `deploy/`. Before upgrading from v0.1.2,
+export any DSH conversations you need. Save the running image under a rollback
+tag, record its name and follow §8 to back up the matching data and configuration.
+Keep the service stopped while changing settings.
+
+1. Remove `THEBE_RUNTIME=dsh` from the environment and `.env`. Remove
+   `"runtime": "dsh"` from `data/config/config.json` or set both selections to
+   `pi`. An effective DSH selection prevents startup. Pi hides DSH transcripts
+   on disk. Sending a message to a former DSH main chat starts a fresh Pi
+   session under the same chat ID.
+2. Remove calls to `PATCH /v1/runtime` and `POST /v1/plugins/dsh/toggle`.
+   Configure a compatible provider to use DeepSeek models with Pi.
+3. Set `THEBE_IMAGE=ghcr.io/unitsung/thebe-agent:0.2.0` in `.env`. Check for
+   shell overrides. Supply the active owner key as `THEBE_TOKEN` in the
+   verification shell. Compose does not export `.env` into that shell.
 
 ```bash
-# 1. back up (§8) and note the running image tag
-docker compose images
-
-# 2. build/pull the new tag, then recreate
-docker compose build && docker compose up -d
-
-# 3. verify
-docker compose ps                                    # healthy
+docker compose pull && docker compose up -d --no-build
+docker compose ps
+# Once healthy, expect version 0.2.0 and active runtime pi.
+curl -fsS -H "X-Thebe-Token: $THEBE_TOKEN" http://127.0.0.1:8787/v1/health
+curl -fsS -H "X-Thebe-Token: $THEBE_TOKEN" http://127.0.0.1:8787/v1/runtime
 node ../scripts/smoke.mjs --base-url http://127.0.0.1:8787 --token "$THEBE_TOKEN"
-
-# 4. To roll back, use a previously saved image with the same Compose mounts.
-THEBE_IMAGE="${PREVIOUS_IMAGE:?Set the previous image tag or digest}" docker compose up -d --no-build
 ```
 
-Upgrades keep `/data`. The store is additive and readers ignore unknown fields
-and unreadable snapshots, so an older bundle tolerates newer files for the
-current store set. Before a production upgrade, keep a `/data` copy so rollback
-can restore the directory, not just the image.
+For rollback, restore the matching backup in §8. Select the saved image in
+`.env` before starting. Check its version and repeat the smoke test.
 
 ## 8. Backup and restore
 
-Everything durable is under `/data`:
+Run each step in `deploy/`. Back up the workspace separately. The archive
+contains `.env`, account and IM credentials, transcripts and OAuth state.
+Limit access to the operator and keep the OAuth files together with their
+original issuer settings.
 
 ```bash
-# backup (stop the container so the store is quiescent)
-docker compose stop -t 15
-tar -czf thebe-core-$(date +%Y%m%d).tgz -C deploy data
-docker compose start
-
-# restore (same layout; keep the container stopped while replacing)
-docker compose down
-mv deploy/data deploy/data.broken
-tar -xzf thebe-core-YYYYMMDD.tgz -C deploy      # recreates deploy/data
-docker compose up -d
+umask 077
+archive="thebe-core-$(date +%Y%m%d-%H%M%S).tgz"
+docker compose stop -t 15 &&
+  test ! -e "$archive" &&
+  tar -czf "$archive" data .env &&
+  tar -tzf "$archive"
 ```
 
-The archive contains `config.json`, runtime credentials and state under `data/agent`,
-session metadata, and when OAuth is enabled `data/config/oauth-keys.json`,
-`oauth-state.json`, and `oauth-pairing.json`, so treat it as a secret
-(`chmod 600`). Restoring without the agent directory would silently log the
-agent out. Restoring OAuth state without its matching issuer preserves existing
-clients and grants; restoring only the key file can make every persisted grant
-unreadable, so keep the OAuth files together.
+Check the exit status and the listing. Store a protected copy off the host.
+For a backup only, run `docker compose start`. For an upgrade, return to §7.
+
+To restore, use a trusted archive. Replace the example filename in both blocks.
+Check that the listing contains only `data/` and `.env` before continuing.
+
+```bash
+archive=thebe-core-YYYYMMDD-HHMMSS.tgz
+tar -tzf "$archive"
+```
+
+```bash
+archive=thebe-core-YYYYMMDD-HHMMSS.tgz
+docker compose stop -t 15 &&
+  previous=$(mktemp -d ./before-restore.XXXXXX) &&
+  mv data .env "$previous/" &&
+  tar -xzf "$archive" &&
+  test -d data && test -f .env
+```
+
+If a command fails, keep the service stopped and inspect `$previous`.
+Verify the restored files, mount permissions and matching image before running
+`docker compose up -d --no-build`. Keep the previous files until verification
+succeeds.
 
 ## 9. Data-directory compatibility policy
 
@@ -650,16 +670,16 @@ unreadable, so keep the OAuth files together.
 - Terminal capability runs, Goals, and Workers survive recreation as
   `restored`; work that was active when the previous instance stopped is
   reported as `interrupted` and is never silently replayed.
-- If a future release changes a store layout, it must ship a migration note here
-  and a version check. Until then, "keep `/data`, swap the image" is the whole
-  policy — with a backup first.
+- Check release notes for configuration changes before starting the new image.
+  Keep the old image and its matching backup until verification succeeds.
 
 ## 10. Release smoke test and the release gate
 
 `scripts/smoke.mjs` is the operator-verifiable smoke test. Default mode spawns
 `dist/serve.js` on a free port with a throwaway data directory and checks
 health, token auth, the Host allowlist, a settings write, graceful SIGTERM, and
-that the setting survives a restart:
+that the setting survives a restart. Run the Node commands from the repository
+root and the Compose command from `deploy/`.
 
 ```bash
 node scripts/smoke.mjs                                    # local, spawns Core
@@ -681,15 +701,15 @@ check.
 
 ## 11. Troubleshooting
 
-| Symptom                                                  | Cause                                                                     | Fix                                                                                                                                       |
-| -------------------------------------------------------- | ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `401` on every route                                     | Missing/incorrect `X-Thebe-Token`                                         | Send the token from `deploy/.env`; `/docs` is the only token-free route                                                                   |
-| `403` with `token_scope` on a route other than `/mcp`    | The token was made with `--scope`, which limits it to `/mcp`              | Use a token made without `--scope` for `/v1`; keep scoped tokens for agents on `/mcp`                                                     |
-| `403` on writes, reads fine                              | `Host` header not in the allowlist and not a local/private name           | Add the client's host name to `THEBE_ALLOWED_HOSTS` and restart. Loopback, private IPs, `.local`, and `.ts.net` are trusted automatically |
-| Client needs the token                                   | First start generated one                                                 | Read it from the startup logs (`THEBE_TOKEN ...`) or `deploy/data/config/token`                                                           |
-| `docker build` fails with `--mount requires BuildKit`    | Legacy (pre-BuildKit) builder                                             | Use Docker 23+/Compose v2, or `DOCKER_BUILDKIT=1 docker build`                                                                            |
-| `Could not find @earendil-works/pi-ai dist`              | Pruned install lost the nested copy                                       | Reinstall with `npm ci --omit=dev`                                                                                                        |
-| Agent cannot write files                                 | `/workspace` not writable by uid 1000                                     | `chown 1000:1000` the host folder, or grant group write                                                                                   |
-| OAuth startup says no pre-registered client              | Issuer is set without clients and DCR is off                              | Create `$THEBE_CONFIG_DIR/oauth-clients.json`, set `THEBE_OAUTH_CLIENTS`, or deliberately enable DCR                                      |
-| OAuth rejects the issuer or redirect URI                 | Public URLs need HTTPS, the issuer needs no path, redirects match exactly | Use the connector's exact callback and a stable HTTPS origin; HTTP is accepted only on loopback                                           |
-| Connector shows the authorization page but no code works | Pairing codes are one-time and expire                                     | Issue a new code from the main listener and enter it before `expiresAt`                                                                   |
+| Symptom                                                  | Cause                                                                     | Fix                                                                                                                                            |
+| -------------------------------------------------------- | ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `401` on a protected route                               | Missing or invalid credentials                                            | Check the active token or sign in again if the Web session expired.                                                                            |
+| `403` with `token_scope` on a route other than `/mcp`    | The token was made with `--scope`, which limits it to `/mcp`              | Use a token made without `--scope` for `/v1`; keep scoped tokens for agents on `/mcp`                                                          |
+| `403` on writes, reads fine                              | `Host` header not in the allowlist and not a local/private name           | Add the untrusted API host name to `THEBE_ALLOWED_HOSTS` and restart. Loopback, private IPs, `.local`, and `.ts.net` are trusted automatically |
+| Client needs the token                                   | First start generated one                                                 | Read it from the startup logs (`THEBE_TOKEN ...`) or `deploy/data/config/token`                                                                |
+| `docker build` fails with `--mount requires BuildKit`    | Legacy (pre-BuildKit) builder                                             | Use Docker 23+/Compose v2, or `DOCKER_BUILDKIT=1 docker build`                                                                                 |
+| `Could not find @earendil-works/pi-ai dist`              | Pruned install lost the nested copy                                       | Reinstall with `npm ci --omit=dev`                                                                                                             |
+| Agent cannot write files                                 | Host permissions block the mapped container user                          | Check the NAS user mapping and ACLs for both mounts (§1.2).                                                                                    |
+| OAuth startup says no pre-registered client              | Issuer is set without clients and DCR is off                              | Create `$THEBE_CONFIG_DIR/oauth-clients.json`, set `THEBE_OAUTH_CLIENTS`, or deliberately enable DCR                                           |
+| OAuth rejects the issuer or redirect URI                 | Public URLs need HTTPS, the issuer needs no path, redirects match exactly | Use the connector's exact callback and a stable HTTPS origin; HTTP is accepted only on loopback                                                |
+| Connector shows the authorization page but no code works | Pairing codes are one-time and expire                                     | Issue a new code from the main listener and enter it before `expiresAt`                                                                        |

@@ -18,12 +18,21 @@ if you can.
 
 Thebe Agent (Thebe Core) is designed to run on your own hardware:
 
-- **Token-gated.** `NODE_ENV=production` refuses to start without `THEBE_TOKEN`,
-  and every route except `/docs` and `/openapi.json` requires it as
-  `X-Thebe-Token` or `Authorization: Bearer`.
-- **Loopback by default.** The supported container publishes `127.0.0.1:8787`
-  only. Put non-loopback access behind TLS (Tailscale Serve/Funnel or a reverse
-  proxy) and add every host name to `THEBE_ALLOWED_HOSTS`.
+- **Access.** Protected routes require a valid credential in `X-Thebe-Token`
+  or `Authorization: Bearer`. The Web shell and API docs are public on the main
+  listener. `POST /v1/access/login` verifies a username and password.
+  `POST /v1/access/redeem` verifies a one-time phone code.
+- **Owner key.** Even in production, Core checks `THEBE_TOKEN` first, then
+  `$THEBE_CONFIG_DIR/token`. If neither supplies a key, Core generates one,
+  prints it and tries to save it with mode `0600`. Restrict startup logs.
+  Verify the saved file and authenticated `GET /v1/health`. Setting
+  `THEBE_TOKEN` does not revoke an existing file token. Both can authorize
+  API requests. Protect backups of `.env` and `/data`, including
+  IM credentials in `/data/store/im/im-secrets.json` under Compose.
+- **Network.** Compose publishes the API on `127.0.0.1:8787` by default.
+  Use TLS for remote access. Binding to `0.0.0.0` inside the container does
+  not require an extra Host entry. Loopback, private IPs, `.local` and
+  `.ts.net` are trusted. Add other names to `THEBE_ALLOWED_HOSTS`.
 - **One container boundary.** Run Core in its container with a read-only root,
   no capabilities, `no-new-privileges`, and only `/data` plus
   `THEBE_WORKSPACE_DIR` writable. Core file tools use the workspace as their
