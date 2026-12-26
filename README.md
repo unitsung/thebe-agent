@@ -44,7 +44,7 @@ docker compose up -d --build
 docker compose ps
 ```
 
-From source, without Docker (Node.js `^24.22.3` or `>=26.13.1`; npm is bundled, and a workspace directory is required):
+From source, without Docker (Node.js `^24.24.0` or `>=26.15.0`; npm is bundled, and a workspace directory is required):
 
 ```bash
 npm ci

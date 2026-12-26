@@ -61,7 +61,7 @@ branch with `docker compose up -d --build`. Leave `THEBE_IMAGE` unset in
 
 | What    | Pin                                                                                                                           |
 | ------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| Node    | `^24.22.3` or `>=26.13.1` (package `engines`); the Dockerfile pins `node:24.22.3-bookworm-slim` plus its manifest-list digest |
+| Node    | `^24.24.0` or `>=26.15.0` (package `engines`); the Dockerfile pins `node:24.24.0-bookworm-slim` plus its manifest-list digest |
 | Install | `npm ci`; runtime images add `--omit=dev`                                                                                     |
 
 To move a build between development hosts, run `npm run pack:core` from an
