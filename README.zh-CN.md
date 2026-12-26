@@ -44,7 +44,7 @@ docker compose up -d --build
 docker compose ps
 ```
 
-不使用 Docker 时，从源码运行（需要 Node.js `^24.22.3` 或 `>=26.13.1`，自带 npm；必须指定工作区目录）：
+不使用 Docker 时，从源码运行（需要 Node.js `^24.24.0` 或 `>=26.15.0`，自带 npm；必须指定工作区目录）：
 
 ```bash
 npm ci
