@@ -78,16 +78,21 @@ some registry mirrors lack an audit endpoint.
 
 Extract the archive into a clean directory on the target host. Install there
 so npm applies Core's overrides and selects the native packages for that host.
-For example, for the 0.2.0 archive, run
+In the 0.2.0 archive, `package.json` can have mode `000`. The second command
+writes it separately so the installing user can read it.
 
 ```bash
-tar -xzf thebe-core-0.2.0.tar.gz
+tar --exclude=thebe-core/app/package.json -xzf thebe-core-0.2.0.tar.gz
+tar -xOzf thebe-core-0.2.0.tar.gz thebe-core/app/package.json > thebe-core/app/package.json
 cd thebe-core/app
 npm ci --omit=dev
-npm start
+mkdir -p "$HOME/thebe-workspace"
+THEBE_WORKSPACE_DIR="$HOME/thebe-workspace" npm start
 ```
 
-The archive starts the prebuilt server. Installing Core as a dependency
+The archive starts the prebuilt server. If `config.json` already sets
+`workspacePath`, that path takes precedence over `THEBE_WORKSPACE_DIR`.
+Installing Core as a dependency
 would ignore its root overrides. The checkout blocks `npm pack`
 for this reason.
 
