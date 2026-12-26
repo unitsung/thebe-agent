@@ -35,11 +35,14 @@
 
 ## 快速开始
 
-开发阶段请从本仓库构建容器，见[部署文档](docs/DEPLOYMENT.md)：
+首次安装可使用 `ghcr.io/unitsung/thebe-agent:0.2.0`，也可从本仓库构建。先按[部署指南](docs/DEPLOYMENT.md)准备可写的 `data` 和工作区目录。以下命令从源码构建。
 
 ```bash
 cd deploy
+umask 077
 cp .env.example .env
+mkdir -p data workspace
+# 先确认容器内的 node 用户能写入这两个挂载目录。
 docker compose up -d --build
 docker compose ps
 ```
@@ -52,7 +55,7 @@ cp .env.example .env.local
 THEBE_WORKSPACE_DIR=/srv/thebe-workspace npm start
 ```
 
-Thebe Agent 不自带模型。默认使用 Pi，可在终端界面里用 `/settings` 或通过 `GET /v1/provider` 接入更多模型服务商。然后按[配置指南](docs/configuration.md)连接你的服务。
+Thebe Agent 不自带模型。在 Web 控制台的「服务商与模型」或终端 `/settings` 中配置服务商并选择模型。`GET /v1/provider` 仅列出服务商和认证方式。按[配置指南](docs/configuration.md)连接服务。
 
 ## 使用方式
 
@@ -128,7 +131,7 @@ thebe token create "媒体只读" --scope mcp:read \
 
 **在终端里。** `npm run tui` 会构建并启动交互界面。构建之后，`node dist/cli.js`（或包的 `bin`：`thebe`）效果相同；`thebe -p "列出我的容器"` 执行一条提示后退出。`thebe --help` 列出 session 和 MCP 子命令，`thebe doctor` 报告隔离状态。
 
-**通过 HTTP。** 所有 `/v1` 路由都需要 token。API 参考在 `/docs`（Swagger UI），原始规范在 `/openapi.json`，这两个不需要 token。
+**通过 HTTP。** 受保护的路由需要有效凭据。`POST /v1/access/login` 验证账号密码，`POST /v1/access/redeem` 验证一次性连接码。打开 `/web/` 页面、`/docs` 和 `/openapi.json` 无需令牌。
 
 ```bash
 curl -s -H "X-Thebe-Token: $TOKEN" http://127.0.0.1:8787/v1/capabilities
@@ -136,13 +139,13 @@ curl -s -H "X-Thebe-Token: $TOKEN" http://127.0.0.1:8787/v1/capabilities
 
 ## 生态与配套服务
 
-- **Thebe App**（[app.thebe.cc](https://app.thebe.cc)，私有仓库 `unitsung/thebe`）：原生 iOS / iPadOS 客户端，用于 Homelab 运维、媒体播放、审批处理与 Agent 对话。
-- **官方推送中继**（私有仓库 `unitsung/thebe-relay`）：仅面向官方 App Store 版本的闭源 APNs 推送中继（`THEBE_PUSH_RELAY_PAIRING=required`）。自托管 Thebe Agent **不需要**部署 `thebe-relay` 或任何 Apple 凭据，直接使用内置的 25+ 通知渠道即可。
-- **官网与文档站**（[thebe.cc](https://www.thebe.cc)、[docs.thebe.cc](https://docs.thebe.cc)，仓库 `unitsung/thebe-site`）：中英文官网、文档中心与 `llms.txt` 索引。
+- [Thebe App](https://app.thebe.cc) 支持在 iPhone 和 iPad 上管理服务、播放媒体、处理审批和与 Agent 对话。
+- 自托管可以直接使用内置通知渠道。若要登记官方推送，请按[部署指南](docs/DEPLOYMENT.md)配置 HTTPS 中继地址和 `THEBE_PUSH_RELAY_PAIRING=required`。在支持 App Attest 的设备上允许通知并完成 Agent 与设备证明。迁移后请重新登记。
+- [官网](https://www.thebe.cc)和[文档站](https://docs.thebe.cc)提供中英文说明。
 
 ## 安全要点
 
-token 默认拥有全部权限；用 `--scope` 创建的 token 只能用在 `/mcp`（见上文）。容器默认只监听回环地址；需要更大范围访问时请放在 TLS 后面（Tailscale 或反向代理），并把主机名写进 `THEBE_ALLOWED_HOSTS`。默认权限模式会在改文件和执行命令前征求确认；shell 命令会先做风险分级，在宿主机上运行于系统沙箱里；工具输出和 MCP 数据都当作不可信数据；密钥会被脱敏；每次调用都写入只追加审计日志（agent store 目录下的 `audit.jsonl`）。完整模型和漏洞报告方式见 [SECURITY.md](SECURITY.md)。
+token 默认拥有全部权限；用 `--scope` 创建的 token 只能用在 `/mcp`（见上文）。Compose 默认仅在宿主机回环地址发布端口；需要更大范围访问时请放在 TLS 后面（Tailscale 或反向代理），并把额外的不受信主机名写进 `THEBE_ALLOWED_HOSTS`。默认权限模式会在改文件和执行命令前征求确认；shell 命令会先做风险分级，在宿主机上运行于系统沙箱里；工具输出和 MCP 数据都当作不可信数据；密钥会被脱敏；每次调用都写入只追加审计日志（agent store 目录下的 `audit.jsonl`）。完整模型和漏洞报告方式见 [SECURITY.md](SECURITY.md)。
 
 ## 使用须知
 

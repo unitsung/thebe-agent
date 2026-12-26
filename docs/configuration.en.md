@@ -135,7 +135,7 @@ These integrations are enabled only when their environment is complete. They use
 
 ```bash
 # GitHub: one or more owner/name repositories
-export THEBE_GITHUB_REPOS=unitsung/thebe
+export THEBE_GITHUB_REPOS=example/homelab
 export THEBE_GITHUB_TOKEN=github_pat_...
 export THEBE_GITHUB_AGENT_LOGIN=thebe-agent
 # Optional: THEBE_GITHUB_API_URL, THEBE_GITHUB_ADMIT_UNMENTIONED=1, THEBE_GITHUB_ADMIT_OPENED=0
@@ -264,10 +264,11 @@ export THEBE_IMESSAGE_PASSWORD=...
 
 ## Model providers and sign-in
 
-To use a DeepSeek model, configure a compatible provider under Models. The Pi
-adapter manages providers. List and configure them from the TUI or through
-`GET /v1/provider`; credentials are kept in the agent directory, never in
-`config.json`. `POST /v1/provider/{id}/test` checks a provider with a real probe.
+To use a DeepSeek model, configure a compatible provider under Models. Use the Web console or `/settings` in the terminal.
+`GET /v1/provider` only lists providers and authentication methods. Use
+`PUT /v1/auth/{id}` for an API key or `PUT /v1/provider/{id}/config` for an
+editable provider. Select the shared model with `PUT /v1/main-session/model`
+using `providerId` and `modelId`. Pi keeps credentials in the agent directory. `POST /v1/provider/{id}/test` checks a provider with a real probe.
 
 ## Thebe skill for external agents
 

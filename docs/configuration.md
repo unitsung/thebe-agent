@@ -152,7 +152,7 @@ export THEBE_OUTPUT_DIR=/path/to/project/.thebe/outputs
 
   ```bash
   # GitHub：一个或多个 owner/name 仓库
-  export THEBE_GITHUB_REPOS=unitsung/thebe
+  export THEBE_GITHUB_REPOS=example/homelab
   export THEBE_GITHUB_TOKEN=github_pat_...
   export THEBE_GITHUB_AGENT_LOGIN=thebe-agent
   # 可选：THEBE_GITHUB_API_URL、THEBE_GITHUB_ADMIT_UNMENTIONED=1、THEBE_GITHUB_ADMIT_OPENED=0

@@ -1,7 +1,7 @@
 # Supported Core deployment shape (docs/DEPLOYMENT.md).
 #
 #   cd deploy
-#   cp .env.example .env       # set THEBE_TOKEN, THEBE_ALLOWED_HOSTS, THEBE_WORKSPACE
+#   cp .env.example .env       # prepare writable data and workspace directories
 #   docker compose up -d --build
 #
 # The HTTP port is published on loopback only. Terminate TLS with Tailscale
@@ -11,7 +11,7 @@ services:
   thebe-core:
     # By default this builds from the local source. To run the published image
     # instead, set THEBE_IMAGE in deploy/.env (see .env.example) and pull:
-    #   docker login ghcr.io && docker compose pull && docker compose up -d
+    #   docker compose pull && docker compose up -d --no-build
     image: ${THEBE_IMAGE:-thebe-core:0.1.0}
     build:
       context: ..

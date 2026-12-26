@@ -205,7 +205,7 @@ single-use code for a full-access phone token. The owner key can set or reset
 the Web account at `/account`. The owner or an active Web session can GET
 `/v1/access` for phone names and creation times, POST to `/invite` or `/cancel`,
 and POST a phone name to `/revoke`. POST `/logout` ends the current Web session.
-Use the returned token as `X-Thebe-Token`. Pairing codes expire on restart.
+Use the returned token as `X-Thebe-Token`. A phone code expires after 120 seconds or on restart.
 Web sessions survive restart up to their original eight-hour deadline. The
 account stores at most 12 token digests with absolute expiries. An account reset
 replaces this list, and a rotated owner key invalidates the account.
@@ -385,8 +385,16 @@ With `THEBE_PUSH_RELAY_URL` set, `GET /v1/push/identity` returns the relay URL
 and Core's raw Ed25519 public key as unpadded base64url. It includes
 `pairingRequired: true` when `THEBE_PUSH_RELAY_PAIRING=required`.
 `invitationsAvailable: true` advertises QR invitations with an HTTPS relay.
-`testPushAvailable: true` advertises test delivery for paired devices.
-In that mode, `POST /v1/push/pairing-proof` requires an authenticated
+`testPushAvailable: true` means Core can queue a test. A `202` from
+`POST /v1/push/devices/{id}/test` confirms queue acceptance only. Check
+delivery history for provider acceptance and the device for receipt.
+The approval-only Go Relay accepts neither tests nor Ticket alerts. Both
+require an extended Relay, as does revocation initiated by Core.
+`DELETE /v1/push/devices/{id}` stops local queueing. A `202` with
+`revocation: "pending"` means remote confirmation is outstanding and can
+remain pending on an approval-only Relay.
+
+With required pairing, `POST /v1/push/pairing-proof` requires an authenticated
 full-access Core token and accepts `{challenge}` with exactly 32 bytes encoded
 as canonical unpadded base64url. It returns `{publicKey, signature}`, signing
 the UTF-8 JSON array `["thebe-push-pairing-v1", publicKey, challenge]` with the
