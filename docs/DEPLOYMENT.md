@@ -216,9 +216,13 @@ The app reads the pairing requirement from Core, requests a relay challenge,
 and obtains Core's proof using a full-access Core token. In this mode Core
 sends Activity approvals and can send device tests and opted-in Ticket alerts
 with an updated Relay. The `thebe-push-v3` signature covers the
-original approval creation time as epoch seconds; retries sign with a fresh
+original approval creation time as epoch seconds. Retries sign with a fresh
 `ts` and preserve `createdAt` and the event id. Leave this setting unset for
 legacy registration and signing with `thebe-push-v2`.
+
+Upgrade the Relay first. Forward `GET /v1/capabilities` to the same service
+as `POST /v1/events` and `POST /v1/registrations/revoke-by-core`. Older
+Relay versions that lack discovery retain approval delivery.
 
 In the HTTPS Lite Admin, open **App push** to display a five-minute pairing QR
 code. Preserve the public browser Host header at the reverse proxy.
@@ -227,10 +231,15 @@ authenticated connection to that Core and must confirm its Ed25519 fingerprint.
 Deploy the updated Relay before enabling new device categories in Core. Roll
 out the updated App last. Keep existing in-App pairing available during rollout.
 
-The delivery history reports provider acceptance, failures, uncertain results,
-skips, and queued work. A provider acceptance does not confirm receipt on the
-device. Device revocation stops Core queueing immediately and retries Relay
-synchronization after restart until the Relay confirms it.
+With required pairing, read `GET /v1/push/identity` on Core for
+`testPushAvailable`, `ticketAlertsAvailable` and `coreRevocationAvailable`.
+Core caches discovery for 30 seconds (5 seconds on errors) and rechecks
+explicit tests and opt-ins. A test returning HTTP `202` has entered the
+queue. Check delivery history for provider acceptance and the phone for
+receipt. Revoking push stops local delivery immediately. Core retries pending
+revocations with exponential backoff from 30 seconds to 15 minutes and
+resumes them after restart. A rollback to an approval-only Relay leaves
+remote revocations pending until support returns.
 
 When migrating to the official relay, preserve Core's device state and signing
 key. Update Core and the iOS app before switching the relay URL and enabling

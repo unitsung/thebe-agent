@@ -8,6 +8,7 @@ import type { PushOutboxStatus } from "./http-helpers.ts";
 import type { QuietHoursStore } from "../../agent/communication/notifications/quiet-hours.ts";
 import type { TokenCaller } from "./access/token-store.ts";
 import type { PushInvitations } from "../../app/push/invitations.ts";
+import type { RelayCapabilities } from "../../app/push/capabilities.ts";
 import type { NotificationDeliveryRecord } from "../../agent/communication/notifications/types.ts";
 import type { RuntimeSettings } from "../../app/runtime/runtime-settings.ts";
 import type { PluginsService } from "../../app/services/plugins-service.ts";
@@ -37,6 +38,7 @@ export type ThebeHttpContext = {
   pushOutbox?: {
     status(): PushOutboxStatus;
     history?(limit: number): NotificationDeliveryRecord[];
+    capabilities?(refresh?: boolean): Promise<RelayCapabilities>;
     sendTest?(relayDeviceId: string): Promise<string>;
     syncRevocations?(): Promise<void>;
   };

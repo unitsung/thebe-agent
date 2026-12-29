@@ -20,6 +20,12 @@ import { createPushNotifier } from "../../../src/app/push/notifier.ts";
 
 const dirs: string[] = [];
 const apps: Array<ReturnType<typeof createThebeApp>> = [];
+const extendedRelay = () =>
+  Response.json({
+    protocol: "thebe-push-v3",
+    events: ["thebe.permission", "thebe.push_test", "thebe.ticket"],
+    revokeByCore: true,
+  });
 afterEach(async () => {
   vi.useRealTimers();
   await Promise.all(apps.splice(0).map((a) => a.agent.quiesce()));
@@ -85,6 +91,7 @@ describe("push identity", () => {
       token: "owner",
       now: () => now,
       pushRelayUrl: "https://relay.example",
+      pushFetch: async () => extendedRelay(),
       pushPairingRequired: true,
       allowedHosts: ["core.example"],
     });
@@ -165,6 +172,7 @@ describe("push identity", () => {
       provider: emptyContainers(),
       token: "owner",
       pushRelayUrl: "http://relay.example",
+      pushFetch: async () => extendedRelay(),
       pushPairingRequired: true,
       allowedHosts: ["core.example"],
     });
@@ -211,6 +219,76 @@ describe("push identity", () => {
 });
 
 describe("push notifier", () => {
+  it("rechecks writes on downgrade, keeps opt-out available and never queues a rejected test", async () => {
+    let response = extendedRelay;
+    const requests: string[] = [];
+    const app = createThebeApp({
+      runtime: createFakeRuntime().runtime,
+      token: "owner",
+      provider: emptyContainers(),
+      pushRelayUrl: "https://relay.example",
+      pushPairingRequired: true,
+      pushFetch: async (url) => {
+        requests.push(new URL(String(url)).pathname);
+        return response();
+      },
+    });
+    const call = (path: string, method = "GET", body?: object) =>
+      app.handler.handle(
+        new Request("http://127.0.0.1/v1/" + path, {
+          method,
+          headers: { "x-thebe-token": "owner" },
+          body: JSON.stringify(body),
+        })
+      );
+    try {
+      const register = async (token: string, relayDeviceId?: string) => {
+        const device = (await (
+          await call("devices", "POST", {
+            token,
+            platform: "ios",
+            relayDeviceId,
+            categories: ["thebe.permission", "thebe.ticket"],
+          })
+        ).json()) as { categories: string[]; registrationId: string };
+        expect(device.categories).toEqual(["thebe.permission"]);
+        return "push/devices/" + device.registrationId;
+      };
+      const device = await register("paired", "paired");
+      const unpaired = await register("unpaired");
+      expect(
+        (await call(unpaired, "PATCH", { ticketAlerts: true })).status
+      ).toBe(404);
+      expect((await call(device, "PATCH", { ticketAlerts: true })).status).toBe(
+        200
+      );
+      response = () => new Response(null, { status: 404 });
+      expect((await call(device + "/test", "POST", {})).status).toBe(503);
+      expect((await call(device, "PATCH", { ticketAlerts: true })).status).toBe(
+        503
+      );
+      const count = requests.length;
+      const off = await call(device, "PATCH", { ticketAlerts: false });
+      expect(await off.json()).toMatchObject({
+        device: { categories: ["thebe.permission"] },
+      });
+      const identity = await (await call("push/identity")).json();
+      expect(identity).toMatchObject({
+        relayStatus: "approval_only",
+        pairingRequired: true,
+      });
+      expect(identity).not.toHaveProperty("testPushAvailable");
+      expect(identity).not.toHaveProperty("ticketAlertsAvailable");
+      expect(requests).toHaveLength(count);
+      expect(new Set(requests)).toEqual(new Set(["/v1/capabilities"]));
+      expect(await (await call("health")).json()).toMatchObject({
+        push: { pending: 0, dropped: 0 },
+      });
+    } finally {
+      await app.agent.quiesce();
+    }
+  });
+
   it("distinguishes an offline Relay from an ambiguous send timeout", async () => {
     const app = createThebeApp({
       runtime: createFakeRuntime().runtime,
@@ -219,6 +297,7 @@ describe("push notifier", () => {
       pushRelayUrl: "https://relay.example",
       pushPairingRequired: true,
       pushFetch: async (_url, init) => {
+        if (init?.method === "GET") return extendedRelay();
         const event = JSON.parse(String(init?.body));
         if (event.relayDeviceId === Buffer.alloc(32, 1).toString("base64url")) {
           throw new DOMException("no response", "TimeoutError");
@@ -276,6 +355,8 @@ describe("push notifier", () => {
         pushRelayUrl: "https://relay.example",
         pushPairingRequired: true,
         pushFetch: async (url) => {
+          if (new URL(String(url)).pathname === "/v1/capabilities")
+            return extendedRelay();
           requests.push(String(url));
           if (!online) throw new TypeError("offline");
           return new Response(null, { status: 204 });
@@ -341,6 +422,7 @@ describe("push notifier", () => {
       pushRelayUrl: "https://relay.example",
       pushPairingRequired: true,
       pushFetch: async (_url, init) => {
+        if (init?.method === "GET") return extendedRelay();
         events.push(JSON.parse(String(init?.body)));
         return new Response("{}");
       },
@@ -401,6 +483,7 @@ describe("push notifier", () => {
       pushRelayUrl: "https://relay.example",
       pushPairingRequired: true,
       pushFetch: async (_url, init) => {
+        if (init?.method === "GET") return extendedRelay();
         calls.push(JSON.parse(String(init?.body)));
         if (calls.length === 1) {
           return Response.json(

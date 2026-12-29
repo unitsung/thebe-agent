@@ -42,6 +42,7 @@ export async function handleHealthEventsCompatibility(
   }
   if (request.method === "GET" && path === "/v1/push/identity") {
     const { pushIdentity } = context;
+    const support = await context.pushOutbox?.capabilities?.();
     const invitationsAvailable =
       pushIdentity?.signPairingChallenge &&
       pushIdentity.invitations &&
@@ -53,7 +54,7 @@ export async function handleHealthEventsCompatibility(
       relayUrl: pushIdentity?.relayUrl ?? null,
       ...(pushIdentity?.signPairingChallenge ? { pairingRequired: true } : {}),
       ...(invitationsAvailable ? { invitationsAvailable: true } : {}),
-      ...(context.pushOutbox?.sendTest ? { testPushAvailable: true } : {}),
+      ...support,
     });
   }
   if (
@@ -204,6 +205,15 @@ export async function handleHealthEventsCompatibility(
     );
     if (!device?.relayDeviceId)
       return json({ ok: false, error: "Paired device not found" }, 404);
+    if (!(await context.pushOutbox.capabilities?.(true))?.testPushAvailable)
+      return json(
+        {
+          ok: false,
+          code: "relay_test_unavailable",
+          error: "Relay support for test pushes was not confirmed",
+        },
+        503
+      );
     return json(
       { id: await context.pushOutbox.sendTest(device.relayDeviceId) },
       202
@@ -245,8 +255,24 @@ export async function handleHealthEventsCompatibility(
     ) {
       return json({ ok: false, error: "Invalid device settings" }, 400);
     }
-    if (ticketAlerts === true && !context.pushOutbox?.sendTest) {
-      return json({ ok: false, error: "Ticket push unavailable" }, 503);
+    if (ticketAlerts === true) {
+      if (
+        !(await deviceRegistry.list()).some(
+          (device) => device.registrationId === deviceId && device.relayDeviceId
+        )
+      )
+        return json({ ok: false, error: "Paired device not found" }, 404);
+      if (
+        !(await context.pushOutbox?.capabilities?.(true))?.ticketAlertsAvailable
+      )
+        return json(
+          {
+            ok: false,
+            code: "relay_tickets_unavailable",
+            error: "Relay support for Ticket alerts was not confirmed",
+          },
+          503
+        );
     }
     const device = await deviceRegistry.update(deviceId, {
       alias: alias?.trim(),

@@ -86,6 +86,12 @@ export const communicationsOperations: Operation[] = [
     method: "patch",
     path: "/v1/push/devices/{registrationId}",
     summary: "Update the device alias or Ticket alerts subscription",
+    extraStatuses: [
+      {
+        status: 503,
+        description: "Relay support for Ticket alerts was not confirmed",
+      },
+    ],
     tag: "compatibility",
     parameters: [idParameter("registrationId")],
     requestBody: { required: true },
@@ -107,6 +113,12 @@ export const communicationsOperations: Operation[] = [
     method: "post",
     path: "/v1/push/devices/{registrationId}/test",
     summary: "Queue a push test for one paired device",
+    extraStatuses: [
+      {
+        status: 503,
+        description: "Relay support for test pushes was not confirmed",
+      },
+    ],
     tag: "compatibility",
     parameters: [idParameter("registrationId")],
     response: 202,

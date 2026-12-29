@@ -11,6 +11,12 @@ export function notificationsSchemas() {
         pairingRequired: { type: "boolean", enum: [true] },
         invitationsAvailable: { type: "boolean", enum: [true] },
         testPushAvailable: { type: "boolean", enum: [true] },
+        ticketAlertsAvailable: { type: "boolean", enum: [true] },
+        coreRevocationAvailable: { type: "boolean", enum: [true] },
+        relayStatus: {
+          type: "string",
+          enum: ["extended", "approval_only", "unknown"],
+        },
       },
     },
     PushPairingChallenge: {
