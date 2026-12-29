@@ -398,7 +398,25 @@ const chinese: Record<string, string> = {
   "Test push queued. Device receipt is unconfirmed.":
     "已提交测试推送，尚未确认设备是否收到。",
   Revoke: "撤销",
-  "Revoke this device pairing?": "确认撤销此设备配对？",
+  "Stop push notifications for this device?": "确认停止向此设备推送？",
+  "App access is managed separately.": "App 访问权限需单独管理。",
+  "Push stopped locally. Waiting for Relay confirmation.":
+    "本地已停发，等待中继确认。",
+  "Only approval alerts are available. Upgrade the Relay to enable more options.":
+    "当前仅支持审批提醒，升级推送中继可开启更多功能。",
+  "Relay capabilities could not be verified. Core will still attempt approval alerts.":
+    "无法确认推送中继的能力，Core 仍会尝试发送审批提醒。",
+  "Enable Ticket alerts": "开启工单提醒",
+  "Disable Ticket alerts": "关闭工单提醒",
+  "Ticket alerts enabled": "已开启工单提醒",
+  "Ticket alerts disabled": "已关闭工单提醒",
+  "APNs accepted the test. Device receipt is unconfirmed.":
+    "APNs 已受理测试推送，尚未确认设备是否收到。",
+  "Test push result unknown. Check the device.":
+    "测试推送结果未知，请在设备上核对。",
+  "Test push waiting for retry.": "测试推送等待重试。",
+  "Test push failed.": "测试推送失败。",
+  "Test push skipped.": "已跳过测试推送。",
   "Device revocation requested": "已提交设备撤销请求",
   "External connector pairing": "外部连接器配对",
   "Issue a one time code for the configured HTTPS OAuth issuer.":

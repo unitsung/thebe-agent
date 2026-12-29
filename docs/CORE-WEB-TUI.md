@@ -91,6 +91,11 @@ On Operations, confirm before replacing unsaved settings.
   API and pairing relay. With separate ports the code identifies the API.
   Pending registrations do not count as paired push devices. You can revoke
   phone access or push delivery independently and test delivery when available.
+  **Test push** follows the queued event and shows APNs acceptance, retry,
+  failure or uncertainty. Confirm receipt on the phone. Enable Ticket alerts
+  separately on each paired device. You can still turn them off during a
+  Relay outage. A pending revocation stops local pushes immediately and waits
+  for remote confirmation.
 - **Connectors** issues OAuth pairing codes and reviews or revokes connector
   grants.
 
