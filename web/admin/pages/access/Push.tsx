@@ -12,7 +12,7 @@ import {
   Tooltip,
 } from "@douyinfe/semi-ui-19";
 import { IconSearch } from "@douyinfe/semi-icons";
-import { isPairedForPush } from "../../shared/status.ts";
+import { isPairedForPush, testPushResult } from "../../shared/status.ts";
 import qrcode from "../../../vendor/qrcode-generator/qrcode.mjs";
 import type {
   AdminAction,
@@ -38,6 +38,7 @@ export function Push({
 }) {
   const { t, language } = useAdminLocale();
   const [search, setSearch] = useState("");
+  const [test, setTest] = useState<{ id: string; device: string } | null>(null);
   const [invitation, setInvitation] = useState<{
     image: string;
     expiresAt: string;
@@ -101,11 +102,16 @@ export function Push({
   }
 
   function renderDevice(device: Device) {
-    const status = device.revocation
-      ? `${t("Revocation")}: ${t(device.revocation)}`
-      : device.relayDeviceId
-        ? t("Registered with Relay")
-        : t("Registration pending");
+    const alerts = device.categories.includes("thebe.ticket");
+    const path = `/v1/push/devices/${pathName(device.registrationId)}`;
+    const status =
+      device.revocation === "pending"
+        ? t("Push stopped locally. Waiting for Relay confirmation.")
+        : device.revocation
+          ? `${t("Revocation")}: ${t(device.revocation)}`
+          : device.relayDeviceId
+            ? t("Registered with Relay")
+            : t("Registration pending");
     return (
       <List.Item key={device.registrationId} className="paired-device">
         <Tooltip
@@ -135,6 +141,25 @@ export function Push({
           {status}
         </Tag>
         <div className="row-actions">
+          {isPairedForPush(device) &&
+            (alerts || pushIdentity?.ticketAlertsAvailable) && (
+              <Button
+                size="small"
+                disabled={busy}
+                onClick={() =>
+                  void action(
+                    () => apiCall(path, "PATCH", { ticketAlerts: !alerts }),
+                    alerts
+                      ? t("Ticket alerts disabled")
+                      : t("Ticket alerts enabled")
+                  )
+                }
+              >
+                {alerts
+                  ? t("Disable Ticket alerts")
+                  : t("Enable Ticket alerts")}
+              </Button>
+            )}
           {canTest && (
             <Button
               size="small"
@@ -143,13 +168,13 @@ export function Push({
               disabled={!isPairedForPush(device) || busy}
               onClick={() =>
                 void action(
-                  () =>
-                    apiCall(
-                      `/v1/push/devices/${pathName(device.registrationId)}/test`,
-                      "POST",
-                      {}
-                    ),
-                  t("Test push queued. Device receipt is unconfirmed.")
+                  async () => {
+                    const { id } = await apiCall(path + "/test", "POST", {});
+                    if (typeof id === "string")
+                      setTest({ id, device: device.registrationId });
+                  },
+                  "",
+                  false
                 )
               }
             >
@@ -163,21 +188,18 @@ export function Push({
             disabled={Boolean(device.revocation) || busy}
             onClick={() =>
               Modal.confirm({
-                title: t("Revoke this device pairing?"),
+                title: t("Stop push notifications for this device?"),
                 content: [
                   device.alias || device.platform,
                   device.registrationId,
+                  t("App access is managed separately."),
                 ].join(" · "),
                 okText: t("Revoke"),
                 cancelText: t("Cancel"),
                 okType: "danger",
                 onOk: () =>
                   action(
-                    () =>
-                      apiCall(
-                        `/v1/push/devices/${pathName(device.registrationId)}`,
-                        "DELETE"
-                      ),
+                    () => apiCall(path, "DELETE"),
                     t("Device revocation requested")
                   ),
               })
@@ -193,6 +215,32 @@ export function Push({
   return (
     <>
       <Card title={t("Pair for push notifications")}>
+        {pushIdentity?.relayStatus === "approval_only" && (
+          <Banner
+            type="info"
+            closeIcon={null}
+            description={t(
+              "Only approval alerts are available. Upgrade the Relay to enable more options."
+            )}
+          />
+        )}
+        {pushIdentity?.relayStatus === "unknown" && (
+          <Banner
+            type="warning"
+            closeIcon={null}
+            description={t(
+              "Relay capabilities could not be verified. Core will still attempt approval alerts."
+            )}
+          />
+        )}
+        {test && (
+          <TestResult
+            key={test.id}
+            apiCall={apiCall}
+            id={test.id}
+            device={test.device}
+          />
+        )}
         {pairingIssue ? (
           <Banner
             type={pushIdentity ? "info" : "warning"}
@@ -257,5 +305,64 @@ export function Push({
         )}
       </Card>
     </>
+  );
+}
+
+function TestResult({
+  apiCall,
+  id,
+  device,
+}: {
+  apiCall: AdminApi;
+  id: string;
+  device: string;
+}) {
+  const { t } = useAdminLocale();
+  const [result, setResult] =
+    useState<ReturnType<typeof testPushResult>>("queued");
+  const [refresh, setRefresh] = useState(0);
+  useEffect(() => {
+    let cancelled = false;
+    let timer: number | undefined;
+    let checks = 0;
+    async function check() {
+      try {
+        const { items } = await apiCall("/v1/notifications/history");
+        if (cancelled) return;
+        const status = testPushResult(items, id);
+        setResult(status);
+        if (++checks < 5 && ["queued", "retry", "unknown"].includes(status))
+          timer = window.setTimeout(check, 1_000 * checks);
+      } catch {
+        if (!cancelled) setResult("unknown");
+      }
+    }
+    void check();
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [apiCall, id, refresh]);
+  const messages = {
+    queued: t("Test push queued. Device receipt is unconfirmed."),
+    accepted: t("APNs accepted the test. Device receipt is unconfirmed."),
+    unknown: t("Test push result unknown. Check the device."),
+    retry: t("Test push waiting for retry."),
+    failed: t("Test push failed."),
+    skipped: t("Test push skipped."),
+  };
+  return (
+    <p role="status">
+      {t("Test push")} · {device.slice(-6)} · {messages[result]}
+      {["queued", "unknown", "retry"].includes(result) && (
+        <Button
+          size="small"
+          theme="borderless"
+          onClick={() => setRefresh((value) => value + 1)}
+        >
+          {t("Refresh data")}
+        </Button>
+      )}
+    </p>
   );
 }

@@ -1,6 +1,7 @@
 import { expect, it, vi } from "vitest";
 import {
   isPairedForPush,
+  testPushResult,
   loadAdminStatus,
   mcpConnectionStatus,
   loadMcpTools,
@@ -8,6 +9,37 @@ import {
 import type { Json } from "../admin/shared/types.ts";
 
 import { AdminApiError } from "../admin/shared/api.ts";
+
+it("tracks exactly the queued test across retries without claiming device delivery", () => {
+  const item = { transport: "app", eventId: "current", status: "accepted" };
+  expect(testPushResult([item], "other")).toBe("queued");
+  expect(testPushResult([{ ...item, transport: "email" }], "current")).toBe(
+    "queued"
+  );
+  expect(testPushResult([item], "current")).toBe("accepted");
+  expect(
+    testPushResult(
+      [{ ...item, status: "failed", reason: "relay_offline" }],
+      "current"
+    )
+  ).toBe("retry");
+  for (const status of ["unknown", "failed", "queued", "skipped"])
+    expect(testPushResult([{ ...item, status }], "current")).toBe(status);
+});
+
+it("handles independent Relay features", async () => {
+  const api = mockApi({
+    "/v1/push/identity": {
+      ticketAlertsAvailable: true,
+      relayStatus: "extended",
+    },
+  });
+  expect((await loadAdminStatus(api)).pushIdentity).toMatchObject({
+    ticketAlertsAvailable: true,
+    testAvailable: false,
+    relayStatus: "extended",
+  });
+});
 
 it("counts only active relay registrations as paired for notifications", () => {
   const device = { registrationId: "phone", platform: "ios", categories: [] };

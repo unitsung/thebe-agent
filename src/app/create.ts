@@ -18,6 +18,7 @@ import { createDeviceRegistry } from "../delivery/http/access/devices.ts";
 import { createPushIdentity } from "./push/identity.ts";
 import { createPushInvitations } from "./push/invitations.ts";
 import { createPushRevocations } from "./push/revocations.ts";
+import { createRelayCapabilities } from "./push/capabilities.ts";
 import { createQuietHoursStore } from "../agent/communication/notifications/quiet-hours.ts";
 import {
   createQuietHoursNotifier,
@@ -226,9 +227,18 @@ export function createThebeApp(options: {
   const pushIdentity = relayUrl
     ? createPushIdentity({ dir: deviceDir })
     : undefined;
+  const capabilities =
+    relayUrl && options.pushPairingRequired
+      ? createRelayCapabilities({
+          relayUrl,
+          fetch: options.pushFetch,
+          now: clock,
+        })
+      : undefined;
   const pushRevocations =
-    relayUrl && pushIdentity && options.pushPairingRequired
+    relayUrl && pushIdentity && capabilities
       ? createPushRevocations({
+          capabilities,
           devices: deviceRegistry,
           identity: pushIdentity,
           relayUrl,
@@ -563,6 +573,17 @@ export function createThebeApp(options: {
               ) {
                 return { dropReason: "push notice expired" };
               }
+              if (capabilities) {
+                const support = await capabilities();
+                if (support.relayStatus === "unknown")
+                  throw new Error("Relay capabilities unavailable");
+                const supported =
+                  notice.category === "thebe.ticket"
+                    ? support.ticketAlertsAvailable
+                    : support.testPushAvailable;
+                if (!supported)
+                  return { dropReason: "Relay does not support this notice" };
+              }
               return { createdAt: Math.floor(createdAt / 1000) };
             }
             if (!isApprovalPush(notice)) {
@@ -703,6 +724,7 @@ export function createThebeApp(options: {
           history: pushNotifier.history,
           ...(options.pushPairingRequired
             ? {
+                capabilities,
                 syncRevocations: pushRevocations?.flush,
                 async sendTest(relayDeviceId: string) {
                   const id = `device-test-${randomUUID()}`;

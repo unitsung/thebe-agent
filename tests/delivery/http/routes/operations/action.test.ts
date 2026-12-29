@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { ContainerInfoProvider } from "../../../../../src/agent/capabilities/containers.ts";
 import { createThebeApp } from "../../../../../src/app/create.ts";
 import { createFakeRuntime } from "../../../../support/runtime/index.ts";
@@ -134,10 +134,12 @@ describe("POST /v1/action container_restart", () => {
     expect((await json(fetched)).receiptId).toBe(body.receiptId);
   });
 
-  it("is idempotent for the same key", async () => {
+  it("executes a burst of concurrent HTTP retries once and replays the receipt", async () => {
+    const containers = provider();
+    const restart = vi.spyOn(containers, "restartContainer");
     const app = createThebeApp({
       runtime: createFakeRuntime().runtime,
-      provider: provider(),
+      provider: containers,
     });
     const payload = {
       actionId: "container_restart",
@@ -145,25 +147,23 @@ describe("POST /v1/action container_restart", () => {
       approval: { approved: true },
       idempotencyKey: "dup",
     };
-    const first = await json(
-      await app.handler.handle(
+    const send = async () => {
+      const response = await app.handler.handle(
         new Request("http://127.0.0.1:8787/v1/action", {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify(payload),
         })
-      )
-    );
-    const second = await json(
-      await app.handler.handle(
-        new Request("http://127.0.0.1:8787/v1/action", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify(payload),
-        })
-      )
-    );
-    expect(second.receiptId).toBe(first.receiptId);
+      );
+      expect(response.status).toBe(200);
+      return json(response);
+    };
+    const receipts = await Promise.all(Array.from({ length: 16 }, send));
+    const replay = await send();
+    expect(restart).toHaveBeenCalledTimes(1);
+    expect(replay.receiptId).toBeTruthy();
+    for (const receipt of receipts)
+      expect(receipt.receiptId).toBe(replay.receiptId);
   });
 
   it("returns 503 when the agent is not wired", async () => {

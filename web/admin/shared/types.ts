@@ -43,6 +43,8 @@ export interface OAuthConnection {
 export type PushIdentity = {
   invitationsAvailable: boolean;
   testAvailable: boolean;
+  ticketAlertsAvailable: boolean;
+  relayStatus?: "approval_only" | "extended" | "unknown";
 };
 export type AdminApi = (
   path: string,

@@ -16,6 +16,18 @@ export function isPairedForPush(device: Device) {
   return Boolean(device.relayDeviceId) && !device.revocation;
 }
 
+export function testPushResult(items: unknown, id: string) {
+  const item =
+    Array.isArray(items) &&
+    items.find((row) => row?.transport === "app" && row.eventId === id);
+  if (!item || item.status === "queued") return "queued";
+  if (item.status === "accepted") return "accepted";
+  if (item.status === "skipped") return "skipped";
+  if (item.reason === "retry_pending" || item.reason === "relay_offline")
+    return "retry";
+  return item.status === "failed" ? "failed" : "unknown";
+}
+
 export async function loadAdminStatus(apiCall: AdminApi) {
   const [health, system] = await Promise.all([
     apiCall("/v1/health"),
@@ -65,6 +77,13 @@ export async function loadAdminStatus(apiCall: AdminApi) {
     load<PushIdentity>("/v1/push/identity", (data) => ({
       invitationsAvailable: data.invitationsAvailable === true,
       testAvailable: data.testPushAvailable === true,
+      ticketAlertsAvailable: data.ticketAlertsAvailable === true,
+      relayStatus:
+        data.relayStatus === "extended" ||
+        data.relayStatus === "approval_only" ||
+        data.relayStatus === "unknown"
+          ? data.relayStatus
+          : undefined,
     })),
     oauthEnabled
       ? loadList<OAuthConnection>("/v1/oauth/connections", "connections")

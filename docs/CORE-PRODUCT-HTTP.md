@@ -357,7 +357,9 @@ OpenAPI named schemas (not generic objects) for the new product types: `HomelabC
 
 Core masks complete credential values in JSON tool results, tool details,
 approval and audit summaries, and newly saved Artifacts. A masked number,
-boolean, object, array or null becomes the string `***REDACTED***`. Fields
+boolean, object, array or null becomes the string `***REDACTED***`. This includes
+`mfa_code`, `mfaCode` and `otp` in tool arguments. The approved, pending App
+request retains the original arguments until completion or expiry. Fields
 such as `bypass` and `idempotencyKey` retain their values. Credential patterns
 in text, including 40-digit hexadecimal strings, are still masked in logs,
 errors and external MCP results, including values under `id` and `hash`.
@@ -385,8 +387,26 @@ With `THEBE_PUSH_RELAY_URL` set, `GET /v1/push/identity` returns the relay URL
 and Core's raw Ed25519 public key as unpadded base64url. It includes
 `pairingRequired: true` when `THEBE_PUSH_RELAY_PAIRING=required`.
 `invitationsAvailable: true` advertises QR invitations with an HTTPS relay.
-`testPushAvailable: true` advertises test delivery for paired devices.
-In that mode, `POST /v1/push/pairing-proof` requires an authenticated
+With required pairing, Core checks the Relay's `GET /v1/capabilities` and
+reports `relayStatus` as `extended`, `approval_only` (including HTTP 404)
+or `unknown`. Check individual flags for partial support. Discovery is
+independent of approval delivery. Device tests and opt-in writes recheck
+support and return `503` before queueing or changing settings if unconfirmed.
+
+- `testPushAvailable` enables `POST /v1/push/devices/{id}/test`. HTTP `202`
+  returns a queued event `id`. Match it against `eventId` on the `app`
+  transport in `GET /v1/notifications/history`. The official Relay returns
+  success after APNs acceptance. Device receipt still requires a device check.
+- `ticketAlertsAvailable` enables per-device opt-in through
+  `PATCH /v1/push/devices/{id}` with `{"ticketAlerts":true}`. Set it to
+  `false` to unsubscribe even while the Relay is unavailable.
+- `coreRevocationAvailable` enables remote synchronization.
+  `DELETE /v1/push/devices/{id}` stops local delivery immediately.
+  HTTP `202` with `revocation: "pending"` persists until Relay confirms with
+  HTTP `204`. Repeated deletes after confirmation return `200`.
+  Revoke App access separately.
+
+With required pairing, `POST /v1/push/pairing-proof` requires an authenticated
 full-access Core token and accepts `{challenge}` with exactly 32 bytes encoded
 as canonical unpadded base64url. It returns `{publicKey, signature}`, signing
 the UTF-8 JSON array `["thebe-push-pairing-v1", publicKey, challenge]` with the
@@ -922,6 +942,12 @@ arguments. Core permission modes are `plan`, `manual`, `acceptEdits`, and `bypas
 | --------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
 | Activity Approval / Receipt | `GET /v1/activity`, `POST /v1/action`, `POST /v1/activity/{id}/deny` | Diagnose-restart; one id mutates Approval → Receipt                            |
 | Runtime pending permission  | `GET /v1/permissions`, session permission resolve                    | In-prompt tool confirmation (`bash` / `write` / `edit`, …); redacted args; TTL |
+
+For `POST /v1/action`, send one stable `idempotencyKey` per restart decision.
+Concurrent retries for the same container and key share one operation on a
+Core instance. A retry after completion returns the recorded receipt, including
+a failed or rejected result. Use a new key for a separately approved restart.
+If Core stopped before saving a receipt, check the container before retrying.
 
 `GET /v1/approval-events` uses Core's existing HTTP token gate and opens a
 bounded SSE connection for Activity approvals. It emits one `approval` event
