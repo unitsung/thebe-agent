@@ -19,6 +19,25 @@ It is not a general agent platform or a chat gateway. That shapes the plan:
 - The selected runtime supplies the agent loop for interactive and background work.
 - Keep `/v1` and `/mcp` stable; clients built on them should not need Core-specific changes.
 
+## Pi 运行时评审 · 四项修复 DONE
+
+12 月 30 日完成 [Pi 1.12 评审和实施验收](docs/PI-RUNTIME-REVIEW.md)。以下项目单独跟踪，不计入原计划完成数。
+
+- [x] 独立分支已隔离。[历史节点回归](tests/adapters/pi/session/pi-session.test.ts)覆盖内存和磁盘。父子继续写入后分别回读全部条目和当前分支，无串写。
+- [x] A20 按新增条目和模型记账。[费用回归](tests/adapters/pi/session/usage.test.ts)覆盖重复提交、恢复、分支继承、子会话重复记账和混合定价。
+- [x] [压缩状态](tests/adapters/pi/session/compaction.test.ts)按当前分支恢复时间并读取模型设置。冷恢复、切换分支、旧时间戳和关闭压缩均已复验。
+- [x] A18 检索与首轮提示复用 Pi 的参数声明检查。[模拟模型请求](tests/adapters/pi/session/pi-session.test.ts)与[检索测试](tests/adapters/pi/session/tool-search.test.ts)验证了过滤、权限和相关性。
+
+- [x] SDK 加载器删除两个无调用的绑定，其余 17 项中 14 项改用公开接口，包管理也使用公开入口。Node.js 24.24.0 和 26.15.1 均用构建产物完成模拟对话和分支回读。[最终退出](tests/adapters/pi/lifecycle.test.ts)释放自建模型运行时，暂停期间保留。
+
+- [x] [Goal 和 Ticket 评审](src/agent/orchestration/executors/runner.ts)在声称通过却缺少证据时最多补答一次。已验证补答禁用工具，预算不足不补答，证据仍为空不通过。
+- [x] Code Mode 的调用、审批和拒绝事件保留父调用 ID。终端 `/usage` 显示[当前会话响应统计](docs/CORE-WEB-TUI.md)。真实终端与模拟模型已复验。
+
+- [x] [事件评估旁路对照](docs/CORE-PRODUCT-HTTP.md#optional-classifier-comparisons)默认关闭。Web 支持通用对话模型和原生决策模型，按模式分别统计逐规则差异。Linux 上使用 Node.js 24.24.0 和 26.15.1 从构建产物调用 Pi 1.12 的 Jev 接口，用模拟 HTTP 响应验证了规则差异、用量、重启回读与去重。工单和权限继续使用原评估结果。
+- [ ] 使用经授权的脱敏样本和真实决策模型，人工复核逐规则漏报、误报，测量耗时与费用。当前没有启用自动初筛。
+
+**隔离实验已完成。** Durable 测过强杀和重复信号。第二个写入进程仍能打开同一个库，暂缓接入。Roam 只验证了待办投影。两者均未接管产品流程。
+
 ## Development checks
 
 The working tree still reports 0.2.0. Use the commit and build digest to

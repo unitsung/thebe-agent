@@ -73,6 +73,13 @@ On Operations, confirm before replacing unsaved settings.
   selected period. Refresh to include newly finished runs.
 - **Operations** edits the daily background token limit (zero pauses automatic work),
   alert ratios in (0, 1], Eval mode and rules, agent defaults and permissions.
+  In **Eval policy**, choose **Chat model** for boolean answers from a general
+  model or **Decision model** for probabilities. Enter `provider/model` and
+  save to enable optional [rule comparisons](CORE-PRODUCT-HTTP.md#optional-classifier-comparisons).
+  Clear it and save to disable. **Compare recent decisions** reads the latest
+  200 Decisions and filters by the saved classifier and mode. It shows unavailable
+  counts, mean elapsed time for completed comparisons, and missed and extra
+  matches per current rule relative to the original assessment.
   Bypassing permissions requires confirmation. Use **Models** to change providers.
 - **Audit** filters read-only records by token identity, method and result. Use Next and
   Previous to page through matches.
@@ -124,11 +131,17 @@ client for those workflows. The TUI command registry is documented in
 
 In the terminal, `/usage` shows the same cross-session totals alongside the
 current session details. The history starts when metering is installed. A run
-counts once if the runtime reports new tokens, even if it includes multiple
-model calls. The total includes cache reads and writes. Cache hit rate divides
+counts once per model with new usage, even if the model answers several times
+in a single prompt. The total includes cache reads and writes. Cache hit rate divides
 cache reads by all input tokens, including cache writes. Missing prices do not
 contribute to the estimate. The separate background budget still excludes chat
 and cache reads. See the [usage API](CORE-PRODUCT-HTTP.md#model-usage).
+
+When Pi reports provider activity, `/usage` also shows the live session's HTTP
+response count, errors, rate limits and last status. HTTP 429 counts as both
+an error and a rate limit. First text measures the wait for visible text
+after a turn starts. A provider can omit HTTP events. These counters reset
+when the session closes. They exclude headers and message content.
 
 For startup and deployment, follow [DEPLOYMENT.md](DEPLOYMENT.md). `npm start`
 builds the server and Lite Admin assets before launching Core, so the Web page

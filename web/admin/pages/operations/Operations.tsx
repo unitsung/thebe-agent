@@ -1,4 +1,6 @@
 import { fieldError } from "../../shared/validation.ts";
+import type { PolicyRule } from "../../../../src/agent/events/eval/types.ts";
+import { summarizeComparisons } from "./comparisons.ts";
 import { useEffect, useState } from "react";
 import { Banner, Button, Card, Modal, Form } from "@douyinfe/semi-ui-19";
 import { errorMessage } from "../../shared/api.ts";
@@ -7,6 +9,9 @@ import type { AdminApi, AdminAction, Json } from "../../shared/types.ts";
 import { when } from "../../shared/types.ts";
 import {
   budgetInput,
+  classifierChange,
+  classifierMode,
+  classifierName,
   policyInput,
   permissionChange,
   permissionLabels,
@@ -97,12 +102,17 @@ function Panel({
           void save(budgetInput(field("dailyTokens"), field("thresholds")));
           break;
         case "Eval policy":
-          void save(
-            policyInput(
+          void save({
+            ...policyInput(
               field("acceptMode"),
               Array.isArray(fields.rules) ? fields.rules.map(String) : []
-            )
-          );
+            ),
+            ...classifierChange(
+              field("classifier"),
+              data.classifier,
+              fields.classifierMode
+            ),
+          });
           break;
         case "Agent defaults": {
           const patch = Object.fromEntries(
@@ -192,6 +202,32 @@ function Panel({
               {t("Automatic mode can start work. Clear a rule to remove it.")}
             </p>
             <Rules initial={value.rules.map((rule) => String(rule.text))} />
+            <Form.Select
+              field="classifierMode"
+              label={t("Comparison mode")}
+              initValue={classifierMode(value.classifier)}
+              optionList={[
+                { value: "native", label: t("Decision model") },
+                { value: "chat", label: t("Chat model") },
+              ]}
+            />
+            <p>
+              {t(
+                "Use a chat model for yes or no answers. Only decision models report probabilities."
+              )}
+            </p>
+            <Form.Input
+              field="classifier"
+              label={t("Comparison model (optional)")}
+              placeholder={t("provider/model")}
+              initValue={classifierName(value.classifier)}
+              validate={(v) => fieldError(t, () => classifierChange(v ?? ""))}
+            />
+            <p>
+              {t(
+                "Leave blank to disable. For comparison only, Core sends rules, event sources, types, times and container names to this provider. Calls use the background budget."
+              )}
+            </p>
           </>
         );
       }
@@ -247,7 +283,88 @@ function Panel({
       ) : (
         !error && <p>{data ? t("Unavailable") : t("Loading…")}</p>
       )}
+      {section === "Eval policy" &&
+        data &&
+        Array.isArray(data.rules) &&
+        classifierName(data.classifier) && (
+          <Comparisons
+            key={revision}
+            apiCall={apiCall}
+            model={classifierName(data.classifier)}
+            mode={classifierMode(data.classifier)}
+            rules={data.rules}
+          />
+        )}
     </Card>
+  );
+}
+
+function Comparisons({
+  apiCall,
+  model,
+  mode,
+  rules,
+}: {
+  apiCall: AdminApi;
+  model: string;
+  mode: ReturnType<typeof classifierMode>;
+  rules: PolicyRule[];
+}) {
+  const { t } = useAdminLocale();
+  const [report, setReport] =
+    useState<ReturnType<typeof summarizeComparisons>>();
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  async function load() {
+    setLoading(true);
+    setError("");
+    setReport(undefined);
+    try {
+      const { decisions } = await apiCall("/v1/decisions?limit=200");
+      if (!Array.isArray(decisions)) throw new Error(t("Unavailable"));
+      setReport(summarizeComparisons(decisions, model, rules, mode));
+    } catch (reason) {
+      setError(errorMessage(reason));
+    } finally {
+      setLoading(false);
+    }
+  }
+  return (
+    <div>
+      <Button loading={loading} onClick={load}>
+        {t("Compare recent decisions")}
+      </Button>
+      {error && <Banner type="danger" description={error} />}
+      {report && (
+        <>
+          <p>
+            {model} · {mode === "chat" ? t("Chat model") : t("Decision model")}{" "}
+            · {t("Latest 200 decisions")}
+          </p>
+          <p>
+            {t("Compared")} {report.samples} · {t("Unavailable")}{" "}
+            {report.unavailable}
+            {report.meanMs !== undefined &&
+              " · " + t("Mean latency") + " " + report.meanMs + " ms"}
+          </p>
+          {report.rules.length > 0 && (
+            <>
+              <p>
+                {t("Rule differences are relative to the original assessment.")}
+              </p>
+              {report.rules.map((row) => (
+                <p key={row.id} style={{ overflowWrap: "anywhere" }}>
+                  {row.text}
+                  <br />
+                  {t("Compared")} {row.samples} · {t("Missed matches")}{" "}
+                  {row.missed} · {t("Extra matches")} {row.extra}
+                </p>
+              ))}
+            </>
+          )}
+        </>
+      )}
+    </div>
   );
 }
 

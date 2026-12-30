@@ -59,6 +59,65 @@ The pilot requires a storage backend that publishes SHA-256 for both paths.
 OpenList copies by path. A concurrent source replacement after the final
 identity check can race the copy, and read-back detects a changed result.
 
+### Optional classifier comparisons
+
+`PUT /v1/policy` accepts a separate `classifier`. The default is off. Omitting
+the field preserves its current value. To enable comparisons with an existing
+provider credential, send a provider and a classifier model ID.
+
+```json
+{ "classifier": { "providerId": "typesafe", "modelId": "jev-latest" } }
+```
+
+To use a configured general chat model instead, explicitly choose `"mode":"chat"`.
+Use the provider ID from Core and the full model ID from the provider. The model ID
+may contain slashes.
+
+```json
+{
+  "classifier": {
+    "mode": "chat",
+    "providerId": "gateway",
+    "modelId": "team/chat-model"
+  }
+}
+```
+
+Chat mode asks every rule in a single tool-free request, with a 1,200 output
+token limit. Core requires a JSON object with one boolean for each question.
+Missing, extra or non-boolean answers and truncated output make the comparison
+unavailable. An unavailable native model never triggers a chat request.
+
+Use `{"classifier":null}` to disable comparisons. Configure credentials through
+the provider, never in the policy. The usual `model` still performs the assessment.
+Changing the classifier alone leaves the Mandate and decision key unchanged.
+
+After a successful assessment in `observe` or `auto`, Core saves the original
+Decision before requesting a comparison. It sends the rule texts and up to
+20 recent events in this batch. Event fields are source, kind, time and, for
+container health, container name. Payloads, download IDs, channel addresses,
+prior Tickets and diagnostic details stay out of the request. Rules and container
+names may themselves be sensitive. The comparison consumes the background
+token budget and can reduce the budget available for later work.
+
+Read `classifierComparison` on `GET /v1/decisions` or
+`GET /v1/decisions/{id}`. It can be absent while pending, after a restart
+interrupted a comparison, or when the original assessment was skipped or
+unavailable. Core never replays a comparison on startup. Results expire with
+their Decision.
+
+- `agree` and `disagree` compare every rule by ID against the original
+  `matchedRuleIds`. Each item in `rules` contains `ruleId`, `assessed` and `classified`.
+  Native results include `probability` and an inclusive threshold of 0.5.
+  Chat results have `mode` set to `chat` and omit probabilities and thresholds.
+  A difference is evidence for review. It cannot change acceptance or permissions.
+- `unavailable` includes a reason. Core skips overlapping requests (`busy`)
+  and exhausted budgets (`daily_budget`), cancels on policy change or quiesce
+  (`cancelled`), and aborts at ten seconds (`timeout`). Unsupported models,
+  provider failures and invalid probabilities yield `unavailable`.
+- Results identify the provider and model and include `elapsedMs`. When reported,
+  `usage` includes tokens and optional USD cost. Missing pricing is unknown.
+
 ### Source follow-ups
 
 For an active Ticket, an admitted follow-up on a subscribed Thread joins the
@@ -183,11 +242,15 @@ fork. Pass a returned `entryId` as `messageId` to `POST /v1/session/{id}/fork`.
 `total`, and the runtime's estimated USD `cost`. Unpriced runs contribute
 zero to the estimate. It is not a billing statement.
 
-Thebe Agent records positive runtime counter deltas at completion, including
-partial runs that reported usage. Chat, subagents, automated prompts, summaries
-and model tests contribute. Queued follow-ups share the running prompt.
+Thebe Agent records new usage entries at completion, including partial runs
+that reported usage. Each model used in a prompt contributes one model run.
+Entries without model information appear under `unknown`. A repeated entry
+does not add a charge. Forks exclude the history they inherit. Chat, subagents,
+automated prompts, summaries and model tests contribute. Queued follow-ups
+share the running prompt.
 Processes sharing `THEBE_AGENT_STORE_DIR` share the last 365 days of aggregates
-in `usage/tokens.sqlite`. No transcript or session identifiers are stored there.
+in `usage/tokens.sqlite`. The ledger uses digests to detect duplicate entries.
+It stores no transcript or raw session identifiers.
 Deleting a session leaves the aggregate intact. Older conversations are not
 backfilled. The separate `GET /v1/usage/summary` remains background-only.
 

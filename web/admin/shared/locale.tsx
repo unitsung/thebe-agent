@@ -141,6 +141,25 @@ const chinese: Record<string, string> = {
     "自动模式可发起任务。清空规则内容即可删除该规则。",
   Rule: "规则",
   "Add rule": "添加规则",
+  "Comparison model (optional)": "对照模型（可选）",
+  "Comparison mode": "对照模式",
+  "Decision model": "原生决策模型",
+  "Chat model": "通用对话模型",
+  "provider/model": "服务商 ID/模型 ID",
+  "Use a chat model for yes or no answers. Only decision models report probabilities.":
+    "通用对话模型逐条判断是否匹配。只有原生决策模型会返回匹配概率。",
+  "Compare recent decisions": "查看近期对照",
+  "Latest 200 decisions": "最近 200 条决策",
+  Compared: "已对照",
+  "Mean latency": "平均耗时",
+  "Rule differences are relative to the original assessment.":
+    "以下统计以原评估器的判断为参照。",
+  "Missed matches": "少匹配",
+  "Extra matches": "多匹配",
+  "Leave blank to disable. For comparison only, Core sends rules, event sources, types, times and container names to this provider. Calls use the background budget.":
+    "留空可关闭。启用后，Core 会将规则、事件来源、类型、时间和容器名称发送给该服务商。结果仅供对照，调用计入后台预算。",
+  "Enter a provider and model separated by a slash.":
+    "请输入服务商 ID 和模型 ID，用斜杠分隔。",
   "Permission mode": "权限模式",
   "Plan only": "只读计划",
   "Ask each time": "逐次确认",
