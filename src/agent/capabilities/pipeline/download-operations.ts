@@ -1,9 +1,14 @@
-import type { DownloadProvider, DownloadWriteGuard } from "./interface.ts";
+import type {
+  DownloadItem,
+  DownloadProvider,
+  DownloadWriteGuard,
+} from "./interface.ts";
 import { irreversibleReason } from "../../security/irreversible.ts";
 import { hashParameters } from "../../security/audit-log.ts";
 import {
   DownloadReferenceError,
-  modelItem,
+  downloadDisplayName,
+  redactTorrentIds,
   type SessionDownloadReferences,
 } from "./download-references.ts";
 
@@ -112,12 +117,13 @@ export async function readDownloadOperation(
 ) {
   const { name, action, capability, deleteFiles, irreversible } = operation;
   const items = await untilAbort(signal, () =>
-    Promise.all(operation.refs.map((ref) => refs.status(ref)))
+    Promise.all(operation.refs.map((ref) => refs.readNative(ref)))
   );
   const nativeIds = new Set<string>();
-  const targets = items.map((item) => {
-    if (!item) throw new DownloadReferenceError();
-    const target = refs.resolve(item.ref);
+  const targets = items.map((current) => {
+    if (!current) throw new DownloadReferenceError();
+    const { item, ref } = current;
+    const target = refs.resolve(ref);
     if (!target || nativeIds.has(target.nativeId))
       throw new DownloadReferenceError();
     // aria2.forceRemove runs the operator's on-download-stop hook even for a queue-only request.
@@ -142,15 +148,15 @@ export async function readDownloadOperation(
       );
     nativeIds.add(target.nativeId);
     return {
-      ref: item.ref,
-      instanceId: target.instanceId,
+      ref,
+      instanceId: redactTorrentIds(target.instanceId),
       engine: item.engine,
-      name: item.name,
+      name: downloadDisplayName(item, ref),
       phase: item.phase,
     };
   });
   const preview = { action, deleteFiles, irreversible, targets };
-  const identity = items.map((item) => taskIdentity(item!));
+  const identity = items.map((current) => taskIdentity(current!.item));
   return {
     preview,
     ids: [...nativeIds],
@@ -159,8 +165,17 @@ export async function readDownloadOperation(
   };
 }
 
-function taskIdentity(item: Task) {
-  return [item.addedAt, item.contentPath, item.savePath];
+function taskIdentity(item: DownloadItem) {
+  // Two distinct paths or names can look identical after redaction.
+  return hashParameters([
+    item.engine,
+    item.id,
+    item.name,
+    item.addedAt,
+    item.contentPath,
+    item.savePath,
+    item.category,
+  ]);
 }
 
 function verifiedChange(
@@ -223,14 +238,12 @@ export async function dispatchDownloadOperation(
     for (const item of items) {
       const index = ids.indexOf(item.id);
       const target = preview.targets[index];
-      if (!target || target.engine !== item.engine)
+      if (!target || target.engine !== item.engine || item.id !== item.hash)
         throw new DownloadReferenceError();
-      const current = modelItem(item, target.ref);
       if (
-        current.name !== target.name ||
-        current.phase !== target.phase ||
-        !current.capabilities.includes(operation.capability) ||
-        taskIdentity(current).some((value, i) => value !== identity[index]![i])
+        item.phase !== target.phase ||
+        !item.capabilities.includes(operation.capability) ||
+        taskIdentity(item) !== identity[index]
       )
         throw new DownloadControlError(
           "download_changed",
@@ -242,7 +255,8 @@ export async function dispatchDownloadOperation(
   const result = {
     action,
     deleteFiles,
-    idempotencyKey: operation.idempotencyKey,
+    idempotencyKey:
+      operation.idempotencyKey && redactTorrentIds(operation.idempotencyKey),
   };
   try {
     await untilAbort(signal, () =>

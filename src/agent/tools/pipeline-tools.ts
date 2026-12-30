@@ -31,6 +31,7 @@ import {
 } from "../capabilities/pipeline/download-operations.ts";
 import {
   DownloadReferenceError,
+  redactTorrentIds,
   type SessionDownloadReferences,
 } from "../capabilities/pipeline/download-references.ts";
 import { httpError } from "../types.ts";
@@ -348,6 +349,12 @@ export function createPipelineTools(
             )
           );
         } catch (error) {
+          if (name === "download_list") {
+            const message =
+              error instanceof Error ? error.message : String(error);
+            const safe = redactTorrentIds(message);
+            if (safe !== message) throw new Error(safe);
+          }
           if (!(
             error instanceof DownloadReferenceError ||
             error instanceof DownloadControlError
@@ -469,7 +476,9 @@ async function run(
         : { downloads: await provider.list(input), unreachable: [] };
       return {
         downloads: page ? page.issue(downloads) : downloads,
-        ...(unreachable.length ? { unreachable } : {}),
+        ...(unreachable.length
+          ? { unreachable: unreachable.map(redactTorrentIds) }
+          : {}),
       };
     }
     case "download_status": {
