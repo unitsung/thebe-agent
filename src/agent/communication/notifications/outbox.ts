@@ -1,6 +1,7 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { z } from "zod";
 import { writeFileAtomic } from "../../../atomic-write.ts";
 import { redactToolOutput } from "../../security/redaction.ts";
 import { key } from "../../orchestration/tickets/helpers.ts";
@@ -21,19 +22,42 @@ const MAX_FINISHED = 1_000;
 const RETENTION_MS = 30 * 24 * 60 * 60 * 1_000;
 const LEASE_MS = 60_000;
 const OUTBOX_FILE = "outbox.json";
+const RECEIPT_TTL_MS = 15 * 60_000;
+
+const trackingSchema = z.strictObject({
+  digest: z.string().regex(/^[a-f0-9]{64}$/),
+  expiresAt: z.iso.datetime(),
+  receivedAt: z.iso.datetime().optional(),
+  clickedAt: z.iso.datetime().optional(),
+});
+
+function receiptDigest(proof: string) {
+  return createHash("sha256").update(proof).digest("hex");
+}
 
 type EntryState = "claimed" | "send_started";
+
+export type NotificationTargetOrigin = "settings" | "event";
+
+type QueuedNotice = {
+  target: NotificationTarget;
+  origin?: NotificationTargetOrigin;
+  notification: Notification;
+  notBefore?: Date;
+};
 
 export type NotificationOutboxEntry = {
   /** `<targetId>|<notificationId>` hashed: one logical notice per target. */
   id: string;
   targetId: string;
+  origin?: NotificationTargetOrigin;
   /** The full target is stored so a Ticket channel discovered at event time survives a restart. */
   target: NotificationTarget;
   channel: ChannelRef;
   notification: Notification;
   state: EntryState;
   attemptId?: string;
+  retryId?: string;
   leaseUntil?: string;
   createdAt: string;
   nextAttemptAt: string;
@@ -52,6 +76,11 @@ export type FinishedNotification = {
   at: string;
   channel?: string;
   skipped?: boolean;
+  test?: {
+    endpoint: string;
+    confirmedAt?: string;
+    tracking?: z.infer<typeof trackingSchema>;
+  };
 };
 
 type StoredEntry = NotificationOutboxEntry;
@@ -64,6 +93,7 @@ type OutboxState = {
 
 export type NotificationOutboxSend = (input: {
   targetId: string;
+  origin?: NotificationTargetOrigin;
   target: NotificationTarget;
   channel: ChannelRef;
   notification: Notification;
@@ -86,17 +116,11 @@ export function createNotificationOutbox(options: {
   pollIntervalMs?: number;
   onError?: (error: unknown) => void;
 }): {
-  enqueue(
-    entries: readonly {
-      target: NotificationTarget;
-      notification: Notification;
-      /** Delay delivery until this instant (quiet hours). */
-      notBefore?: Date;
-    }[]
-  ): Promise<void>;
+  enqueue(entries: readonly QueuedNotice[]): Promise<void>;
   flush(): Promise<Map<string, NotificationDeliveryAttempt>>;
   pending(): Promise<NotificationOutboxEntry[]>;
   history(limit: number): Promise<NotificationDeliveryRecord[]>;
+  retry(retryId: string): Promise<boolean>;
   /** Whether this exact notice is already queued or has finished for this target. */
   has(targetId: string, notificationId: string): Promise<boolean>;
   recordDropped(input: {
@@ -107,9 +131,24 @@ export function createNotificationOutbox(options: {
   recordTest(
     target: NotificationTarget,
     notificationId: string,
-    attempt: NotificationDeliveryAttempt
+    attempt: NotificationDeliveryAttempt,
+    proof?: string
   ): Promise<void>;
-  status(targetId?: string): NotificationOutboxStatus;
+  recordReceipt(
+    targets: readonly NotificationTarget[],
+    proof: string,
+    kind: "received" | "clicked"
+  ): Promise<{ at: string } | null>;
+  confirmTest(
+    target: NotificationTarget,
+    eventId: string
+  ): Promise<{ confirmedAt: string } | null>;
+  status(
+    targetId?: string,
+    channel?: ChannelRef
+  ): NotificationOutboxStatus & {
+    latestTest?: NotificationDeliveryRecord;
+  };
   start(): void;
   stop(): Promise<void>;
 } {
@@ -118,7 +157,6 @@ export function createNotificationOutbox(options: {
   const pollMs = positive(options.pollIntervalMs, DEFAULT_NOTIFICATION_POLL_MS);
   const file = options.dir ? join(options.dir, OUTBOX_FILE) : undefined;
   let state: OutboxState | undefined;
-  let loading: Promise<void> | undefined;
   let chain = Promise.resolve();
   let flushing: Promise<Map<string, NotificationDeliveryAttempt>> | undefined;
   let timer: ReturnType<typeof setInterval> | undefined;
@@ -143,15 +181,9 @@ export function createNotificationOutbox(options: {
     }
   }
 
-  async function ensureLoaded(): Promise<void> {
-    if (state) return;
-    loading ??= load();
-    await loading;
-  }
-
   function serial<T>(operation: () => Promise<T>): Promise<T> {
     const result = chain.then(async () => {
-      await ensureLoaded();
+      await load();
       return operation();
     });
     chain = result.then(
@@ -161,10 +193,10 @@ export function createNotificationOutbox(options: {
     return result;
   }
 
-  async function persist(): Promise<void> {
-    if (!file || !state) return;
+  async function persist(snapshot = state): Promise<void> {
+    if (!file || !snapshot) return;
     await mkdir(options.dir!, { recursive: true });
-    await writeFileAtomic(file, `${JSON.stringify(state)}\n`, {
+    await writeFileAtomic(file, `${JSON.stringify(snapshot)}\n`, {
       encoding: "utf8",
       mode: 0o600,
     });
@@ -189,19 +221,10 @@ export function createNotificationOutbox(options: {
   }
 
   function pruneFinished(current: OutboxState): void {
-    const cutoff = now().getTime() - RETENTION_MS;
-    current.finished = current.finished
-      .filter((row) => Date.parse(row.at) >= cutoff)
-      .slice(-MAX_FINISHED);
+    pruneFinishedAt(current, now());
   }
 
-  async function enqueue(
-    entries: readonly {
-      target: NotificationTarget;
-      notification: Notification;
-      notBefore?: Date;
-    }[]
-  ): Promise<void> {
+  async function enqueue(entries: readonly QueuedNotice[]): Promise<void> {
     await serial(async () => {
       const known = new Set(state!.entries.map((entry) => entry.id));
       const finishedIds = new Set(state!.finished.map((row) => row.id));
@@ -220,6 +243,7 @@ export function createNotificationOutbox(options: {
         state!.entries.push({
           id,
           targetId: item.target.id,
+          origin: item.origin,
           target: cloneTarget(item.target),
           channel: cloneChannel(item.target.channel),
           notification: cloneNotification(item.notification),
@@ -274,6 +298,7 @@ export function createNotificationOutbox(options: {
       if (!current || current.state !== "claimed") return;
       current.state = "send_started";
       current.attemptId = attemptId;
+      current.retryId = undefined;
       current.leaseUntil = new Date(now().getTime() + LEASE_MS).toISOString();
       await persist();
     });
@@ -281,6 +306,7 @@ export function createNotificationOutbox(options: {
     try {
       attempt = await options.send({
         targetId: entry.targetId,
+        origin: entry.origin,
         target: cloneTarget(entry.target),
         channel: cloneChannel(entry.channel),
         notification: cloneNotification(entry.notification),
@@ -310,10 +336,11 @@ export function createNotificationOutbox(options: {
         current.attempts += 1;
         current.lastError = safeReason(attempt.reason);
         current.lastFailureAt = now().toISOString();
+        current.retryId = attempt.retryAfterMs ? undefined : attemptId;
         current.nextAttemptAt = new Date(
           now().getTime() +
             (attempt.retryAfterMs && attempt.retryAfterMs > 0
-              ? Math.min(MAX_RETRY_MS, attempt.retryAfterMs)
+              ? Math.min(10 * 60_000, attempt.retryAfterMs)
               : retryDelay(baseMs, current.attempts))
         ).toISOString();
       }
@@ -333,11 +360,20 @@ export function createNotificationOutbox(options: {
   function recordTest(
     target: NotificationTarget,
     notificationId: string,
-    attempt: NotificationDeliveryAttempt
+    attempt: NotificationDeliveryAttempt,
+    proof?: string
   ) {
+    const tracking =
+      proof && (attempt.status === "sent" || attempt.status === "unknown")
+        ? {
+            digest: receiptDigest(proof),
+            expiresAt: new Date(now().getTime() + RECEIPT_TTL_MS).toISOString(),
+          }
+        : undefined;
     return recordFinished({
       targetId: target.id,
       channel: target.channel.source,
+      test: { endpoint: testEndpoint(target.channel), tracking },
       notificationId,
       outcome:
         attempt.status === "sent"
@@ -363,15 +399,113 @@ export function createNotificationOutbox(options: {
         state!.entries.some((row) => row.id === id)
       )
         return;
-      state!.finished.push({
+      const row: FinishedNotification = {
         ...input,
         id,
         ...(input.reason ? { reason: safeReason(input.reason) } : {}),
         at: now().toISOString(),
-      });
-      pruneFinished(state!);
-      await persist();
+      };
+      const next = { ...state!, finished: [...state!.finished, row] };
+      pruneFinished(next);
+      await persist(next);
+      state = next;
     });
+  }
+
+  function confirmTest(target: NotificationTarget, eventId: string) {
+    return serial(async () => {
+      pruneFinished(state!);
+      const row = state!.finished.find(
+        (entry) =>
+          entry.targetId === target.id && entry.notificationId === eventId
+      );
+      if (
+        !row?.test ||
+        row.test.endpoint !== testEndpoint(target.channel) ||
+        row.outcome === "dropped"
+      )
+        return null;
+      if (row.test.confirmedAt) return { confirmedAt: row.test.confirmedAt };
+      const confirmedAt = now().toISOString();
+      await saveTest(row, { ...row.test, confirmedAt });
+      return { confirmedAt };
+    });
+  }
+
+  function recordReceipt(
+    targets: readonly NotificationTarget[],
+    proof: string,
+    kind: "received" | "clicked"
+  ) {
+    return serial(async () => {
+      pruneFinished(state!);
+      const digest = receiptDigest(proof);
+      const row = state!.finished.find(
+        (entry) => entry.test?.tracking?.digest === digest
+      );
+      const tracking = row?.test?.tracking;
+      const target = targets.find((entry) => entry.id === row?.targetId);
+      const time = now();
+      if (
+        !row?.test ||
+        !tracking ||
+        !target ||
+        row.outcome === "dropped" ||
+        row.test.endpoint !== testEndpoint(target.channel) ||
+        Date.parse(tracking.expiresAt) <= time.getTime()
+      )
+        return null;
+      const field = kind === "received" ? "receivedAt" : "clickedAt";
+      if (tracking[field]) return { at: tracking[field] };
+      const at = time.toISOString();
+      await saveTest(row, {
+        ...row.test,
+        tracking: { ...tracking, [field]: at },
+      });
+      return { at };
+    });
+  }
+
+  async function saveTest(
+    row: FinishedNotification,
+    test: NonNullable<FinishedNotification["test"]>
+  ) {
+    const next = {
+      ...state!,
+      finished: state!.finished.map((entry) =>
+        entry === row ? { ...row, test } : entry
+      ),
+    };
+    await persist(next);
+    state = next;
+  }
+
+  async function retry(retryId: string): Promise<boolean> {
+    const scheduled = await serial(async () => {
+      const row = state!.entries.find((entry) => entry.retryId === retryId);
+      if (
+        !active ||
+        !retryId ||
+        !row ||
+        row.state !== "claimed" ||
+        !row.attempts
+      )
+        return false;
+      const ready = {
+        ...row,
+        retryId: undefined,
+        nextAttemptAt: now().toISOString(),
+      };
+      const next = {
+        ...state!,
+        entries: state!.entries.map((entry) => (entry === row ? ready : entry)),
+      };
+      await persist(next);
+      state = next;
+      return true;
+    });
+    if (scheduled) void flush().catch((error) => options.onError?.(error));
+    return scheduled;
   }
 
   async function history(limit: number): Promise<NotificationDeliveryRecord[]> {
@@ -386,39 +520,13 @@ export function createNotificationOutbox(options: {
           eventId: entry.notification.id,
           at: entry.lastFailureAt ?? entry.createdAt,
           status: "queued",
-          ...(entry.lastError ? { reason: "retry_pending" } : {}),
+          ...(entry.retryId ? { retryId: entry.retryId } : {}),
+          ...(entry.lastError
+            ? { reason: "retry_pending", nextAttemptAt: entry.nextAttemptAt }
+            : {}),
         })
       );
-      for (const entry of state!.finished) {
-        const skipReason =
-          entry.reason === "rate_limited" ||
-          entry.reason?.startsWith("adapter_missing:");
-        records.push({
-          id: entry.id,
-          transport: "channel",
-          targetId: entry.targetId,
-          channel: entry.channel,
-          eventId: entry.notificationId,
-          at: entry.at,
-          status:
-            entry.outcome === "delivered"
-              ? "accepted"
-              : entry.outcome === "unknown"
-                ? "unknown"
-                : entry.skipped || skipReason
-                  ? "skipped"
-                  : "failed",
-          ...(entry.reason
-            ? {
-                reason: skipReason
-                  ? "routing_skipped"
-                  : entry.outcome === "unknown"
-                    ? "provider_result_unknown"
-                    : "provider_rejected",
-              }
-            : {}),
-        });
-      }
+      for (const entry of state!.finished) records.push(finishedRecord(entry));
       return records
         .sort(
           (left, right) =>
@@ -428,7 +536,7 @@ export function createNotificationOutbox(options: {
     });
   }
 
-  function status(targetId?: string): NotificationOutboxStatus {
+  function status(targetId?: string, channel?: ChannelRef) {
     if (!state) {
       return { pending: 0, dropped: 0, unknown: 0 };
     }
@@ -447,10 +555,18 @@ export function createNotificationOutbox(options: {
     const lastFailed = failed.at(-1);
     const lastError = lastFailed?.lastError ?? lastDrop?.reason;
     const lastFailureAt = lastFailed?.lastFailureAt ?? lastDrop?.at;
+    const endpoint = channel && testEndpoint(channel);
+    const cutoff = now().getTime() - RETENTION_MS;
+    const latestTest =
+      endpoint &&
+      scoped.findLast(
+        (row) => row.test?.endpoint === endpoint && Date.parse(row.at) >= cutoff
+      );
     return {
       pending: pending.length,
       dropped: dropped.length,
       unknown: unknown.length,
+      ...(latestTest ? { latestTest: finishedRecord(latestTest) } : {}),
       ...(lastSent ? { lastSentAt: lastSent.at } : {}),
       ...(lastError ? { lastError: safeReason(lastError) } : {}),
       ...(lastFailureAt ? { lastFailureAt } : {}),
@@ -506,16 +622,73 @@ export function createNotificationOutbox(options: {
 
   return {
     history,
+    retry,
     enqueue,
     flush,
     pending,
     has,
     recordDropped,
     recordTest,
+    confirmTest,
+    recordReceipt,
     status,
     start,
     stop,
   };
+}
+
+function testEndpoint(channel: ChannelRef) {
+  return key("notification-test-endpoint", channelIdentity(channel));
+}
+
+function finishedRecord(
+  entry: FinishedNotification
+): NotificationDeliveryRecord {
+  const tracking = entry.test?.tracking;
+  const skip =
+    entry.skipped ||
+    entry.reason === "target_changed" ||
+    entry.reason === "rate_limited" ||
+    entry.reason?.startsWith("adapter_missing:");
+  const status =
+    entry.outcome === "delivered"
+      ? "accepted"
+      : entry.outcome === "unknown"
+        ? "unknown"
+        : skip
+          ? "skipped"
+          : "failed";
+  return {
+    id: entry.id,
+    transport: "channel",
+    targetId: entry.targetId,
+    channel: entry.channel,
+    eventId: entry.notificationId,
+    at: entry.at,
+    status,
+    ...(entry.test ? { test: true as const } : {}),
+    ...(entry.test?.confirmedAt ? { confirmedAt: entry.test.confirmedAt } : {}),
+    ...(tracking ? { receiptExpiresAt: tracking.expiresAt } : {}),
+    ...(tracking?.receivedAt ? { receivedAt: tracking.receivedAt } : {}),
+    ...(tracking?.clickedAt ? { clickedAt: tracking.clickedAt } : {}),
+    ...(entry.reason ? { reason: deliveryReason(entry, status) } : {}),
+  };
+}
+
+function deliveryReason(
+  entry: FinishedNotification,
+  status: NotificationDeliveryRecord["status"]
+) {
+  if (status === "unknown") return "provider_result_unknown";
+  if (status === "skipped") return "routing_skipped";
+  if (entry.reason === "address_rejected") return "address_rejected";
+  if (
+    entry.test &&
+    (entry.reason === "temporarily_unavailable" ||
+      entry.reason === "adapter_missing")
+  )
+    return entry.reason;
+  return "provider_rejected";
 }
 
 function dueHeads(state: OutboxState, now: Date): NotificationOutboxEntry[] {
@@ -614,6 +787,12 @@ function parseState(value: unknown, now: Date): OutboxState {
     }
     state.entries.push({
       ...cloneEntry(row),
+      retryId:
+        row.attempts &&
+        row.lastFailureAt &&
+        z.uuidv4().safeParse(row.retryId).success
+          ? row.retryId
+          : undefined,
       leaseUntil: undefined,
       attemptId: undefined,
     });
@@ -637,6 +816,9 @@ function isStoredEntry(value: unknown): value is StoredEntry {
     row.id.length > 0 &&
     typeof row.targetId === "string" &&
     row.targetId.length > 0 &&
+    (row.origin === undefined ||
+      row.origin === "settings" ||
+      row.origin === "event") &&
     isTarget(row.target) &&
     isChannel(row.channel) &&
     isNotification(row.notification) &&
@@ -658,11 +840,33 @@ function isFinished(value: unknown): value is FinishedNotification {
     typeof row.id === "string" &&
     typeof row.targetId === "string" &&
     typeof row.notificationId === "string" &&
+    (row.test === undefined || validTest(row.test, row.outcome)) &&
     (row.outcome === "delivered" ||
       row.outcome === "dropped" ||
       row.outcome === "unknown") &&
     typeof row.at === "string" &&
     (row.reason === undefined || typeof row.reason === "string")
+  );
+}
+
+function validTest(test: FinishedNotification["test"], outcome: unknown) {
+  if (
+    typeof test?.endpoint !== "string" ||
+    !/^[a-f0-9]{32}$/.test(test.endpoint)
+  )
+    return false;
+  const { confirmedAt, tracking } = test;
+  if (
+    tracking !== undefined &&
+    (outcome === "dropped" || !trackingSchema.safeParse(tracking).success)
+  )
+    return false;
+  if (confirmedAt === undefined) return true;
+  return (
+    outcome !== "dropped" &&
+    typeof confirmedAt === "string" &&
+    Number.isFinite(Date.parse(confirmedAt)) &&
+    new Date(confirmedAt).toISOString() === confirmedAt
   );
 }
 

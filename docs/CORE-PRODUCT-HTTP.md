@@ -59,6 +59,65 @@ The pilot requires a storage backend that publishes SHA-256 for both paths.
 OpenList copies by path. A concurrent source replacement after the final
 identity check can race the copy, and read-back detects a changed result.
 
+### Optional classifier comparisons
+
+`PUT /v1/policy` accepts a separate `classifier`. The default is off. Omitting
+the field preserves its current value. To enable comparisons with an existing
+provider credential, send a provider and a classifier model ID.
+
+```json
+{ "classifier": { "providerId": "typesafe", "modelId": "jev-latest" } }
+```
+
+To use a configured general chat model instead, explicitly choose `"mode":"chat"`.
+Use the provider ID from Core and the full model ID from the provider. The model ID
+may contain slashes.
+
+```json
+{
+  "classifier": {
+    "mode": "chat",
+    "providerId": "gateway",
+    "modelId": "team/chat-model"
+  }
+}
+```
+
+Chat mode asks every rule in a single tool-free request, with a 1,200 output
+token limit. Core requires a JSON object with one boolean for each question.
+Missing, extra or non-boolean answers and truncated output make the comparison
+unavailable. An unavailable native model never triggers a chat request.
+
+Use `{"classifier":null}` to disable comparisons. Configure credentials through
+the provider, never in the policy. The usual `model` still performs the assessment.
+Changing the classifier alone leaves the Mandate and decision key unchanged.
+
+After a successful assessment in `observe` or `auto`, Core saves the original
+Decision before requesting a comparison. It sends the rule texts and up to
+20 recent events in this batch. Event fields are source, kind, time and, for
+container health, container name. Payloads, download IDs, channel addresses,
+prior Tickets and diagnostic details stay out of the request. Rules and container
+names may themselves be sensitive. The comparison consumes the background
+token budget and can reduce the budget available for later work.
+
+Read `classifierComparison` on `GET /v1/decisions` or
+`GET /v1/decisions/{id}`. It can be absent while pending, after a restart
+interrupted a comparison, or when the original assessment was skipped or
+unavailable. Core never replays a comparison on startup. Results expire with
+their Decision.
+
+- `agree` and `disagree` compare every rule by ID against the original
+  `matchedRuleIds`. Each item in `rules` contains `ruleId`, `assessed` and `classified`.
+  Native results include `probability` and an inclusive threshold of 0.5.
+  Chat results have `mode` set to `chat` and omit probabilities and thresholds.
+  A difference is evidence for review. It cannot change acceptance or permissions.
+- `unavailable` includes a reason. Core skips overlapping requests (`busy`)
+  and exhausted budgets (`daily_budget`), cancels on policy change or quiesce
+  (`cancelled`), and aborts at ten seconds (`timeout`). Unsupported models,
+  provider failures and invalid probabilities yield `unavailable`.
+- Results identify the provider and model and include `elapsedMs`. When reported,
+  `usage` includes tokens and optional USD cost. Missing pricing is unknown.
+
 ### Source follow-ups
 
 For an active Ticket, an admitted follow-up on a subscribed Thread joins the
@@ -183,11 +242,15 @@ fork. Pass a returned `entryId` as `messageId` to `POST /v1/session/{id}/fork`.
 `total`, and the runtime's estimated USD `cost`. Unpriced runs contribute
 zero to the estimate. It is not a billing statement.
 
-Thebe Agent records positive runtime counter deltas at completion, including
-partial runs that reported usage. Chat, subagents, automated prompts, summaries
-and model tests contribute. Queued follow-ups share the running prompt.
+Thebe Agent records new usage entries at completion, including partial runs
+that reported usage. Each model used in a prompt contributes one model run.
+Entries without model information appear under `unknown`. A repeated entry
+does not add a charge. Forks exclude the history they inherit. Chat, subagents,
+automated prompts, summaries and model tests contribute. Queued follow-ups
+share the running prompt.
 Processes sharing `THEBE_AGENT_STORE_DIR` share the last 365 days of aggregates
-in `usage/tokens.sqlite`. No transcript or session identifiers are stored there.
+in `usage/tokens.sqlite`. The ledger uses digests to detect duplicate entries.
+It stores no transcript or raw session identifiers.
 Deleting a session leaves the aggregate intact. Older conversations are not
 backfilled. The separate `GET /v1/usage/summary` remains background-only.
 
@@ -205,7 +268,7 @@ single-use code for a full-access phone token. The owner key can set or reset
 the Web account at `/account`. The owner or an active Web session can GET
 `/v1/access` for phone names and creation times, POST to `/invite` or `/cancel`,
 and POST a phone name to `/revoke`. POST `/logout` ends the current Web session.
-Use the returned token as `X-Thebe-Token`. A phone code expires after 120 seconds or on restart.
+Use the returned token as `X-Thebe-Token`. Phone pairing codes expire after 120 seconds or on restart.
 Web sessions survive restart up to their original eight-hour deadline. The
 account stores at most 12 token digests with absolute expiries. An account reset
 replaces this list, and a rotated owner key invalidates the account.
@@ -327,7 +390,7 @@ A worker or reviewer run that fails (provider, auth, runtime) ends the Ticket's 
 | Activity feed               | `GET /v1/activity`, `GET /v1/activity/{id}`                                                                                                                                                                                                                                                                                                                                         | Typed union of Approval, Receipt, read-only Diagnosis, Goal, Capability Run, Worker, and Background Task items. Every item carries a derived `stage` (`person` with `reason` `approval`/`failed`/`blocked`/`answer`/`review`/`stalled`, `working`, `idle`, `ended`; a failed Goal, restart receipt or capability run stays `person` for 24 hours; a question or review does not age out; a Watchdog-paused Goal is `stalled`; a failed background task or a service's failed transfer is `ended`) and `stage` filters like `group`: `?stage=person` is the list of things that need the person. Supports `group`, `source`, `stage`, exact `status`, inclusive `updatedAfter`/`updatedBefore`, bounded `limit`, and opaque `cursor`/`nextCursor`; filtering happens before pagination and ordering is stable by `updatedAt` plus id. Diagnosis items retain their ActivityRecord and bounded Artifact link; pending restart recommendations remain Approval items. Capability Runs keep their source `runId`, Workers keep their `ProductWorker` source link without the parent transcript, and Background Tasks keep their source task id plus parent session id. Pi detached Bash snapshots survive runtime recreation; OpenList provider tasks and Arcane provider activities are read from the provider's durable task API with `provider`/`kind` metadata, and a provider task may carry a bounded `resource` handle (`kind`/`provider`/`id`) so a client can deep link to the provider-native object. Runtime and provider tasks use the existing stop/stop-all session seam. Queued/running items are `running`, terminal items are `recent`.         |
 | Tickets                     | `GET/POST /v1/tickets`, `GET /v1/tickets/{id}`, `GET /v1/tickets/{id}/execution`, `GET /v1/tickets/{id}/log`, `POST /v1/tickets/{id}/reply                                                                                                                                                                                                                                          | note                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | pause | resume | stop | retry` | Newest first. A Ticket is one authorised unit of work with a Mandate, Thread subscriptions and ordered worker inputs. `POST /v1/tickets` accepts `{task, idempotencyKey, criteria?, maxIterations?, observe?, allowAsk?, reviewBeforeDone?, threads?}` and is idempotent by caller and key; `threads` subscribes the Ticket to named resources (`["resource:container:emby"]` or `[{kind: "container", id: "emby"}]`) in addition to the requester's own thread. Reply answers Attention or resolves one pending permission; note adds guidance for the next checkpoint without interrupting the active one. Pause, resume, stop and retry act on the linked executor and return the updated `TicketTask`; invalid transitions are `409 invalid_transition`. Retry starts a fresh checkpoint only after failed, blocked or checkpoint-limited work. The log route returns bounded JSON activity or `follow=true` SSE snapshots. `assignment` reports the executor's `state` (`pending`, `running`, `waiting`, `ended`), `goalId` and isolated `agentRuns`; it is derived from execution status, not a second Ticket state store. Reads, controls and MCP Ticket tools wait for startup recovery of interrupted executions. The Goal behind a Ticket is internal; status, report, receipt and Attention are read through the Ticket. All writes are refused while quiesced. |
 | Policy                      | `GET /v1/policy`, `PUT /v1/policy`                                                                                                                                                                                                                                                                                                                                                  | The rules Eval weighs events by. Body for `PUT`: any of `rules` (plain strings, at most 20 of 500 characters), `acceptMode` (`observe` default, `off`, or `auto`), `model` (`{providerId, modelId}` or `null`); what is left out stays. The response also lists `modes`, so a client offers `auto` only where it exists. Nothing acts until the person picks `auto`; then a positive assessment is taken on as a Ticket (see Tickets). `400 invalid_policy` for bad input; refused while quiesced.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| Decisions                   | `GET /v1/decisions` (`?thread=`, `?limit=`), `GET /v1/decisions/{id}`, `POST /v1/decisions/{id}/accept`, `POST /v1/decisions/{id}/attach`, `POST /v1/decisions/{id}/dismiss`                                                                                                                                                                                                        | What Eval decided, newest first. `ignore` with `wouldAccept: true` is a candidate Core would have taken on in observe; `unavailable` is never a no. A positive candidate carries matched rule text, proposed intent, derived Ticket links and dismissal disposition. Accept creates one explicit Ticket; attach routes the events into an explicitly named Ticket; dismiss records a separate human disposition without rewriting the Decision. A dismissed candidate leaves pending attention but can still be explicitly accepted later. Other create, update and delete operations return `405`, and writes are refused while quiesced.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Decisions                   | `GET /v1/decisions` (`?thread=`, `?limit=`, `?candidateOnly=true`), `GET /v1/decisions/{id}`, `POST /v1/decisions/{id}/accept`, `POST /v1/decisions/{id}/attach`, `POST /v1/decisions/{id}/dismiss`                                                                                                                                                                                 | What Eval decided, newest first. With `candidateOnly=true`, Core filters for undismissed candidates before applying the limit (up to 200). `ignore` with `wouldAccept: true` is a candidate Core would have taken on in observe; `unavailable` is never a no. A positive candidate carries matched rule text, proposed intent, derived Ticket links and dismissal disposition. Accept creates one explicit Ticket; attach routes the events into an explicitly named Ticket; dismiss records a separate human disposition without rewriting the Decision. A dismissed candidate leaves pending attention but can still be explicitly accepted later. Other create, update and delete operations return `405`, and writes are refused while quiesced.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | Source health               | `GET /v1/health`                                                                                                                                                                                                                                                                                                                                                                    | Present when at least one Source is enabled. `capabilities` includes `sources`; `sources` lists each configured Source's `id`, `scope`, `state` (`starting`, `healthy`, `failing`), `consecutiveFailures`, and when available `lastAttemptAt`, `lastSuccessAt`, `lastFailureAt`, `lastError`. A successful read clears the failure count and latest error. A requested but unconfigured `download-completed` Source remains visible as `failing`. When the OAuth gateway is configured, `capabilities` also includes `mcp-oauth`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | Workers                     | `GET/POST /v1/subagents`, `GET /v1/subagents/profiles`, `GET /v1/subagents/{runId}`, `POST .../cancel`, `GET .../log`                                                                                                                                                                                                                                                               | Product object is `ProductWorker` mapped from `SubagentRun`. No parent transcript. The log route returns bounded JSON activity by default or sanitized `worker_update` SSE snapshots when `Accept: text/event-stream` is requested.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | Runtime pending permissions | `GET /v1/permissions`, `GET /v1/permissions/{id}`, `POST /v1/permissions/{id}/resolve`                                                                                                                                                                                                                                                                                              | Redacted tool input. Remember scopes: request/tool/conversation. **Not** Activity Approvals. Session `POST /v1/session/{id}/permission/{permissionId}` remains.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
@@ -357,7 +420,9 @@ OpenAPI named schemas (not generic objects) for the new product types: `HomelabC
 
 Core masks complete credential values in JSON tool results, tool details,
 approval and audit summaries, and newly saved Artifacts. A masked number,
-boolean, object, array or null becomes the string `***REDACTED***`. Fields
+boolean, object, array or null becomes the string `***REDACTED***`. This includes
+`mfa_code`, `mfaCode` and `otp` in tool arguments. The approved, pending App
+request retains the original arguments until completion or expiry. Fields
 such as `bypass` and `idempotencyKey` retain their values. Credential patterns
 in text, including 40-digit hexadecimal strings, are still masked in logs,
 errors and external MCP results, including values under `id` and `hash`.
@@ -367,6 +432,92 @@ Tool progress events omit partial output that could expose a fragment of a
 credential. Core masks complete tool results and errors in session events and history.
 Pi exports use a simplified HTML transcript when a tool entry requires masking.
 Core does not rewrite existing files or control the upstream harness's own storage.
+
+`GET /v1/notifications/history` filters on `transport` (`app` or `channel`),
+`targetId` and `eventId` before applying `offset` and `limit` (1 to 100).
+If the response includes `nextOffset`, pass it as `offset` to read the next
+page. Results are newest first and can change as retries complete.
+Use a queued event ID to
+follow its outcome. A queued record can have `nextAttemptAt` and a stable
+`reason` such as `delivery_paused`. A lost response remains `unknown`
+until acceptance is confirmed. `accepted` records provider acknowledgement.
+Check the intended device or inbox for actual receipt.
+
+For App push, use the device's `relayDeviceId` as `targetId`. A device
+query includes held broadcasts for its current subscriptions. The actual
+recipient list is determined at release. Each event can include `attempts`
+with up to 20 recent results, oldest first. Each has `at`, `status` and
+optional `reason` and `nextAttemptAt`. An event can remain `unknown` even
+if the latest attempt failed. Older records can lack the attempt list.
+`GET /v1/push/devices` summarizes retained results in each device's
+`delivery.latestTest`, `delivery.latestAlert` and `delivery.lastFailure`.
+The last failure excludes scheduled retries. Pending revocations can include
+`revocationCheck.lastAt` and `revocationCheck.nextAt`. Core checks pending
+revocations again at startup.
+
+`GET /v1/push/devices/{registrationId}/history-export` downloads a
+single-device snapshot as `push-history.json` with `Cache-Control: no-store`.
+Use the full `registrationId` returned by `GET /v1/push/devices`. The JSON
+object contains `version` (1), `exportedAt` (UTC) and `items` (newest first).
+Each item has `kind` (`test` or `alert`), `at`, `status` and optional `reason`,
+`nextAttemptAt` and `attempts`. Attempts use the same time, status and
+reason fields, oldest first. Core includes only known reason codes and
+omits identifiers, tokens, message bodies and provider error text.
+
+The export covers the full retained history in one read. A paired device
+with no records returns an empty `items` array. A missing or unpaired
+registration returns `404`. Unavailable history or unreadable storage
+returns `503`. Older skipped broadcasts with the placeholder target
+`quiet` cannot be attributed to a device with that Relay ID. Core leaves
+those ambiguous records in the unfiltered history only.
+
+When updating `/v1/notifications/settings`, clients may send
+`settings.expectedUpdatedAt` equal to the last `settings.updatedAt`.
+A stale write returns `409 notification_settings_changed`. Reload before
+editing again. A change of endpoint requires fresh or cleared credentials.
+`POST /v1/notifications/test` sends immediately, even to disabled targets.
+The result includes `eventId` and `recorded`. If recording fails, check
+the destination before trying again. The message contains the final eight
+characters of the event ID. `GET /v1/notifications/status` includes
+`targets[].latestTest` for the current destination when available.
+
+In notification settings, each target accepts an optional `reports` array
+with distinct values `daily` and `weekly`. Only enabled subscribers allowing
+normal-priority completion notices receive the previous period's aggregate
+at 00:00 UTC daily or on Mondays. Use an empty array to unsubscribe.
+Quiet hours and rate limits apply. See [report delivery](adr/0010-operations-reports.md).
+
+To opt in to receipt tracking, set `trackReceipt: true` on the test and
+send the same-origin HTTPS or loopback Origin. Authorized receivers post
+`{kind, proof}` to `POST /v1/notifications/test/receipt` within 15 minutes.
+Kinds `received` and `clicked` record separate timestamps, independent of
+manual confirmation. See [receiver setup](adr/0012-notification-receipts.md).
+
+After matching the reference, send `targetId` and `eventId` to
+`POST /v1/notifications/test/confirm`. Only retained tests with an
+`accepted` or `unknown` outcome for that destination qualify. Repeated
+confirmation returns the original `confirmedAt` without resending or
+changing the provider outcome. An ineligible test returns 409. A storage
+failure returns 503. Core retains up to 1,000 finished channel records
+for up to 30 days.
+
+For queued channel deliveries in local backoff, send the row's `retryId`
+to `POST /v1/notifications/retry`. A 202 response means the entry is due
+in its usual queue. A stale ID returns 409. Entries waiting for a provider
+delay or quiet hours have no manual retry ID.
+
+`GET /v1/notifications/history-export` downloads `notification-history.json`.
+Pass one optional `targetId` to filter the full retained snapshot. The
+response includes `version` (1), `exportedAt` and `items`. Each item has
+`kind`, `at`, `status` and optional `channel`, `reason`, `nextAttemptAt`
+and `confirmedAt`. Core omits IDs, addresses, messages and raw errors.
+
+Inspect `push.storage` in `GET /v1/health` for `state`, `unsavedChanges`
+and any storage failure reason. Pending writes retry with backoff. Quiet
+hours can add `push.quiet` with `held`, `overflow`, `releaseAt`,
+`expiresBeforeRelease` and `storageError`. Held counts represent events
+before fan-out. At release, Core checks the current subscriptions and event
+eligibility. A record with `quiet_overflow` was evicted before release.
 
 Before sending an Activity approval push, Core checks that the approval is still
 pending and less than 30 minutes old. This check also runs for retries after
@@ -379,20 +530,33 @@ When the relay returns `429` with `code: "push_quota_exceeded"`, Core drops the
 notice immediately and the approval remains pending in Activity. `GET /v1/health`
 includes `push.quotaResetsAt` as an ISO 8601 UTC timestamp derived from the relay's
 `Retry-After` in seconds. The reset time survives a Core restart and is shown
-until it passes. Other `429` responses follow the normal retry schedule.
+until it passes. A `429` with `code: "push_test_rate_limited"` defers a
+device test for the `Retry-After` interval (1 to 60 seconds, default 60).
+It does not consume a transient failure or set the daily reset time.
+Other `429` responses follow the normal retry schedule.
 
 With `THEBE_PUSH_RELAY_URL` set, `GET /v1/push/identity` returns the relay URL
 and Core's raw Ed25519 public key as unpadded base64url. It includes
 `pairingRequired: true` when `THEBE_PUSH_RELAY_PAIRING=required`.
 `invitationsAvailable: true` advertises QR invitations with an HTTPS relay.
-`testPushAvailable: true` means Core can queue a test. A `202` from
-`POST /v1/push/devices/{id}/test` confirms queue acceptance only. Check
-delivery history for provider acceptance and the device for receipt.
-The approval-only Go Relay accepts neither tests nor Ticket alerts. Both
-require an extended Relay, as does revocation initiated by Core.
-`DELETE /v1/push/devices/{id}` stops local queueing. A `202` with
-`revocation: "pending"` means remote confirmation is outstanding and can
-remain pending on an approval-only Relay.
+With required pairing, Core checks the Relay's `GET /v1/capabilities` and
+reports `relayStatus` as `extended`, `approval_only` (including HTTP 404)
+or `unknown`. Check individual flags for partial support. Discovery is
+independent of approval delivery. Device tests and opt-in writes recheck
+support and return `503` before queueing or changing settings if unconfirmed.
+
+- `testPushAvailable` enables `POST /v1/push/devices/{id}/test`. HTTP `202`
+  returns a queued event `id`. Match it against `eventId` on the `app`
+  transport in `GET /v1/notifications/history`. The official Relay returns
+  success after APNs acceptance. Device receipt still requires a device check.
+- `ticketAlertsAvailable` enables per-device opt-in through
+  `PATCH /v1/push/devices/{id}` with `{"ticketAlerts":true}`. Set it to
+  `false` to unsubscribe even while the Relay is unavailable.
+- `coreRevocationAvailable` enables remote synchronization.
+  `DELETE /v1/push/devices/{id}` stops local delivery immediately.
+  HTTP `202` with `revocation: "pending"` persists until Relay confirms with
+  HTTP `204`. Repeated deletes after confirmation return `200`.
+  Revoke App access separately.
 
 With required pairing, `POST /v1/push/pairing-proof` requires an authenticated
 full-access Core token and accepts `{challenge}` with exactly 32 bytes encoded
@@ -413,6 +577,30 @@ These are **not** deferred accidentally. They are out of this slice:
 - Workers HTTP uses plural `/v1/subagents` (plan examples also allowed `/v1/subagent`).
 - Session-scoped background-task HTTP is unchanged and is not a Worker product.
 - Client-side Media/Emby/Immich connections. Core already has media read capabilities and adapters.
+
+## Operations reports and model spend
+
+`GET /v1/reports/operations?period=daily&offset=0` returns current and prior
+totals, seven trend points and audit coverage. Choose `daily` or `weekly`
+(Monday start, UTC), and offset 0 through 52 periods back. The prior comparison
+uses matching elapsed time. Counts include repeated observations. See
+[ADR 0010](adr/0010-operations-reports.md).
+
+`GET /v1/usage/tokens?days=7` includes provider totals, previous period,
+model prices and monthly USD budget status. `PUT /v1/usage/cost-budget`
+takes `monthlyUsd` (null disables alerts) and integer `warningPercent` from
+1 through 99. `PUT /v1/usage/model-price` takes `providerId`, `modelId` and
+`rates` with input, output, cacheRead and cacheWrite USD per million tokens.
+Use null rates to remove an override. New estimates apply prospectively.
+Missing prices remain visible. See [ADR 0011](adr/0011-usage-costs.md).
+
+## Configured MCP tools
+
+Read `GET /v1/extensions/mcp/tools` for original names. The machine check
+returns elapsed milliseconds and available capability count. Use
+`PATCH /v1/extensions/mcp/servers/{name}` with
+`{"tool":"original.name","toolEnabled":false}` to disable one tool or
+true to restore its original access rules. See [ADR 0009](adr/0009-mcp-health.md).
 
 ## MCP write approvals
 
@@ -747,11 +935,11 @@ has an empty name in the model result and listing card. Use its `ref` for detail
 
 `GET /v1/schedules` keeps its existing list of session schedules.
 `GET /v1/schedules?kind=recipe` returns only read-only inspection schedules.
-Both kinds share the same store, limit, cadence and management routes.
+Both kinds share a 200-plan limit, cadence and management routes.
 Editing a recipe with a future start keeps its first scheduled occurrence,
 including for one-shot inspections.
-Select one target from `GET /v1/instances` that advertises `container_list`
-or `download_list`. Copy its exact `instanceId` and `connectionRevision`
+Select one native target from `GET /v1/instances` that advertises `container_list`,
+`download_list` or local `storage_space`. Copy its exact `instanceId` and `connectionRevision`
 into a `POST /v1/schedules` body, replacing the placeholders below.
 
 ```json
@@ -771,13 +959,32 @@ into a `POST /v1/schedules` body, replacing the placeholders below.
 }
 ```
 
-Only those two capabilities are accepted. Core rejects prompts, models, extra
+Core rejects prompts, models, extra
 fields and credentials. For a download engine, set `capability` to
 `download_list` and use that engine's binding. Omit `minimumChecked` if an
 empty list is expected. A stale or incompatible binding returns
 `409 recipe_binding_changed` on create or edit. After changing connection
 settings, restart Core if required, refresh the directory and use
 `PUT /v1/schedules/{id}` with the updated body. A schedule's kind is fixed.
+
+For a local storage instance, replace the capability with `storage_space`.
+Replace `minimumChecked` with `"alertBelowPercent": 10`,
+`"recoverAtPercent": 15` and `"consecutiveChecks": 2`. All three are required.
+The first threshold must be positive and below the second, which can be at
+most 100. Choose 1 to 100 consecutive readings. A first low reading in this
+example is `watching`. A second opens an incident. Each volume that triggered
+an alert must reach at least 15% free. A different volume at 12% that never
+triggered an alert does not block recovery. Changing thresholds on the same
+binding resets consecutive readings and preserves active alerts. A zero
+free count is a valid low sample.
+
+`lastInspection.volumes` reports total and available bytes, available percentage
+and consecutive low readings. Within a plan, roots with the same OS device
+number count once. Coverage is limited to filesystems visible to Core. The
+device number can change across reboots or be reused. A changed device set
+or missing root reports `mount_changed`. Check the mounts before recreating
+the plan. Missing or invalid capacity reports `capacity_unknown`. Neither
+outcome clears an incident. Recheck permissions on `unauthorized`.
 
 The timer and `POST /v1/schedules/{id}/run` call the same inspection directly,
 even when the background token budget is exhausted. Neither starts a session,
@@ -800,15 +1007,63 @@ messages and credentials stay out of the evidence.
 An anomaly or failed assertion opens a Ticket and sends an attention notice
 through configured owner channels. Read `GET /v1/tickets/{incident.ticketId}`
 for the original trigger and evidence. Repeated failures share the same
-incident until a clean observation in the inspected range, even across restarts.
+incident across restarts. Only a complete `passed` check ends it. An aria2
+`window_limited` check, an offline target or a denied read preserves the
+association. A recovery appends `kind: recovered` with
+`payload.recoveredTriggerId` to the original Ticket without closing it or
+sending another alert. If saving the evidence fails, Core retries after a
+minute. A later failure after recovery opens a new incident.
 No worker starts automatically. While escalation is pending, Core retries the
 same trigger after a minute without repeating the inspection.
+
+For a new incident, Core waits up to three seconds total for read-only
+diagnoses of up to three unhealthy or non-running containers. The optional
+`diagnosis` describes the first finding with a resource fingerprint, a
+code and `restartSuggested`. Up to two `additionalDiagnoses` can follow.
+Previewing never creates an approval or restarts the container. A timeout
+still allows the alert to proceed. Storage and download incidents use
+`low_space`, `errored` or `no_progress` and never recommend a restart.
+
+`GET /v1/schedules/{id}/incidents` returns up to 20 matching Ticket
+summaries in `items`, newest first. Each includes `ticketId`, `openedAt`,
+`kind`, `checked`, `anomalies`, `state` and any initial `diagnosis`.
+An `active` incident remains open until a complete pass. A `recovered`
+incident has a matching recovery input and `recoveredAt`. An older record
+without matching evidence is `unverified`. Ordinary jobs return 404.
+
+To request device approval, use
+`POST /v1/schedules/{id}/incidents/{ticketId}/request-restart` or
+`POST /v1/schedules/{id}/incidents/{ticketId}/request-start`. Send an empty
+body for the primary diagnosis or `{"resource":"<32 hex digits>"}` for an
+opening fingerprint. No other fields are accepted. Starts require an exited
+container. Each qualifying resource gets one independent decision. Core
+rechecks the binding, state and diagnosis before requesting and executing.
+A stale incident or conflicting request returns 409. Unavailable checks
+return 503. Repeats return the retained decision.
+
+History exposes the primary decision as `restart`, other decisions as
+`additionalRepairs[]` with a resource fingerprint. Starts include
+`operation: "start"`. Optional `hypothesis` gives a possible cause, number of
+supporting resources and, when applicable, a nearby low-space ticket ID.
+Use the Activity record's action ID (`container_start` or `container_restart`),
+resource and diagnosis run ID on the existing device action route.
+An interrupted write may return `action.outcomeUncertain` with a failed
+receipt. History shows `unknown`. Verify actual state before further action.
+Successful writes trigger one inspection. Only a full pass confirms recovery
+and withdraws pending requests. See [ADR 0013](adr/0013-inspection-repair-scope.md).
 
 Two consecutive contract failures quarantine the recipe, clear the next run
 and open a maintenance Ticket. Transport failures and denied reads reset the
 drift count. While quarantined, running or enabling returns HTTP 409. After
 repairing the adapter or service, submit the validated recipe again with
-`PUT /v1/schedules/{id}`, then `PATCH` it with `{"enabled":true}` to resume.
+`PUT /v1/schedules/{id}`, run a manual inspection, then `PATCH` it with
+`{"enabled":true}` to resume.
+
+Before rolling back to the published 0.2.0, pause capacity plans. Keep
+`schedules/capacity-schedules.json` with the store backup. Older binaries
+ignore this file and keep reading ordinary and other inspection schedules.
+After upgrading again, check the bindings, run once and resume. A storage
+inspection cannot be converted into a container or download inspection in place.
 
 Older clients can keep using the default schedule list. Before downgrading
 Core to a version that only understands session schedules, export your recipe
@@ -930,6 +1185,12 @@ arguments. Core permission modes are `plan`, `manual`, `acceptEdits`, and `bypas
 | --------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
 | Activity Approval / Receipt | `GET /v1/activity`, `POST /v1/action`, `POST /v1/activity/{id}/deny` | Diagnose-restart; one id mutates Approval → Receipt                            |
 | Runtime pending permission  | `GET /v1/permissions`, session permission resolve                    | In-prompt tool confirmation (`bash` / `write` / `edit`, …); redacted args; TTL |
+
+For `POST /v1/action`, send one stable `idempotencyKey` per restart decision.
+Concurrent retries for the same container and key share one operation on a
+Core instance. A retry after completion returns the recorded receipt, including
+a failed or rejected result. Use a new key for a separately approved restart.
+If Core stopped before saving a receipt, check the container before retrying.
 
 `GET /v1/approval-events` uses Core's existing HTTP token gate and opens a
 bounded SSE connection for Activity approvals. It emits one `approval` event

@@ -147,7 +147,7 @@ describe("webhook request contract", () => {
 
 describe("Slack request contract", () => {
   it("POSTs mrkdwn text with link unfurling disabled", async () => {
-    const { fetcher, calls } = capture(response(200, "ok"));
+    const { fetcher, calls } = capture(new Response("ok"));
     const adapter = createSlackNotificationAdapter({ fetch: fetcher });
     await adapter.send(
       input("slack", { url: "https://hooks.slack.com/services/T/B/X" })
@@ -181,13 +181,15 @@ describe("Slack request contract", () => {
 
 describe("Discord request contract", () => {
   it("POSTs content with mentions suppressed", async () => {
-    const { fetcher, calls } = capture(response(204, undefined));
+    const { fetcher, calls } = capture(response(200, { id: "123456789" }));
     const adapter = createDiscordNotificationAdapter({ fetch: fetcher });
     await adapter.send(
       input("discord", { url: "https://discord.com/api/webhooks/1/token" })
     );
     expect(calls[0]!.init.method).toBe("POST");
-    expect(calls[0]!.url).toBe("https://discord.com/api/webhooks/1/token");
+    expect(calls[0]!.url).toBe(
+      "https://discord.com/api/webhooks/1/token?wait=true"
+    );
     expect(body(calls[0]!)).toEqual({
       content: "**Thebe**\n\nSomething needs you.\n\nthebe://goal/42",
       allowed_mentions: { parse: [] },
@@ -216,7 +218,9 @@ describe("Discord request contract", () => {
 
 describe("Telegram request contract", () => {
   it("POSTs sendMessage with the bot token in the path and a topic id", async () => {
-    const { fetcher, calls } = capture(response(200, { ok: true }));
+    const { fetcher, calls } = capture(
+      response(200, { ok: true, result: { message_id: 1 } })
+    );
     const adapter = createTelegramNotificationAdapter({
       botToken: "bot-token",
       fetch: fetcher,
@@ -511,6 +515,7 @@ describe("DingTalk request contract", () => {
     );
     expect(body(calls[0]!)).toEqual({
       msgtype: "markdown",
+      msgUuid: "idem-1",
       markdown: {
         title: "Thebe",
         text: "### Thebe\n\nSomething needs you.\n\n[Open](thebe://goal/42)",
@@ -555,7 +560,11 @@ describe("WeCom request contract", () => {
 
   it("fetches a token then sends an application text message", async () => {
     const { fetcher, calls } = capture(
-      response(200, { access_token: "app-token", expires_in: 7200 }),
+      response(200, {
+        errcode: 0,
+        access_token: "app-token",
+        expires_in: 7200,
+      }),
       response(200, { errcode: 0 })
     );
     const adapter = createWecomNotificationAdapter({

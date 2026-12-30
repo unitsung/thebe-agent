@@ -1,3 +1,4 @@
+import type { NotificationDeliveryRecord } from "../../../src/agent/communication/notifications/types.ts";
 import type { GoalSchedule } from "../../../src/agent/orchestration/schedules/types.ts";
 import type {
   HomelabCapability,
@@ -15,7 +16,7 @@ export type Skill = {
 export type Schedule = GoalSchedule;
 export type McpTool = Pick<
   HomelabCapability,
-  "id" | "name" | "description" | "serverName" | "permission"
+  "id" | "name" | "description" | "serverName" | "permission" | "originalName"
 >;
 export type McpServer = McpServerInfo;
 export type MachineService = {
@@ -30,6 +31,12 @@ export type Device = {
   categories: string[];
   relayDeviceId?: string;
   revocation?: string;
+  revocationCheck?: { lastAt: string; nextAt: string };
+  delivery?: {
+    latestTest?: NotificationDeliveryRecord;
+    latestAlert?: NotificationDeliveryRecord;
+    lastFailure?: NotificationDeliveryRecord;
+  };
 };
 export interface OAuthConnection {
   id: string;
@@ -43,6 +50,8 @@ export interface OAuthConnection {
 export type PushIdentity = {
   invitationsAvailable: boolean;
   testAvailable: boolean;
+  ticketAlertsAvailable: boolean;
+  relayStatus?: "approval_only" | "extended" | "unknown";
 };
 export type AdminApi = (
   path: string,
@@ -84,6 +93,10 @@ export function healthWarnings(
         );
     }
   const push = health?.push as Json | undefined;
+  const storage = push?.storage as Json | undefined;
+  if (storage?.state === "write_error" || storage?.state === "read_error") {
+    warnings.push(t("Unsaved push changes") + " · " + storage.unsavedChanges);
+  }
   if (
     typeof push?.consecutiveFailures === "number" &&
     push.consecutiveFailures > 0

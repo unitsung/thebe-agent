@@ -243,11 +243,16 @@ describe("a container going down, end to end", () => {
     expect((await call(`/v1/decisions/${decision.id}`)).body.id).toBe(
       decision.id
     );
+    const pending = "/v1/decisions?candidateOnly=true&limit=1";
+    expect((await call(pending)).body.decisions).toMatchObject([
+      { id: decision.id },
+    ]);
     const dismissed = await call(`/v1/decisions/${decision.id}/dismiss`, {
       method: "POST",
       body: JSON.stringify({ reason: "The person already handled it." }),
     });
     expect(dismissed.status).toBe(201);
+    expect((await call(pending)).body.decisions).toEqual([]);
     expect(dismissed.body).toMatchObject({
       reused: false,
       decision: {

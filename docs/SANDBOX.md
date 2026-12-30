@@ -20,7 +20,8 @@ boundary and does not start a second sandbox.
 
 ## Open gaps
 
-- **Container egress.** The supported container has no network egress policy.
+- **Container egress.** The default container has no outbound filter.
+  See [network checks](CONTAINER-EGRESS.md) for home and managed setups.
 - **Read scope.** The Pi sandbox deliberately allows broad host reads outside
   the denied credential directories. A runtime process in the release container
   can also see the writable `/data` mount. Workspace confinement governs Core

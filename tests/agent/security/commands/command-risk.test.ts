@@ -485,7 +485,8 @@ describe("command-risk (homelab & NAS heuristics)", () => {
       const outside = mkdtempSync(join(tmpdir(), "thebe-risk-out-"));
       const prevCwd = process.cwd();
       try {
-        symlinkSync("/etc/sudoers", join(outside, "rel-etc-link"));
+        // Resolve an existing sensitive path even in images without sudo installed.
+        symlinkSync("/etc/hosts", join(outside, "rel-etc-link"));
         process.chdir(outside);
         const relSymlinkNoWs = assessToolCall("write", {
           path: "rel-etc-link",

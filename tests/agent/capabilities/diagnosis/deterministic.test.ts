@@ -102,6 +102,23 @@ describe("deterministic container diagnosis", () => {
     );
   });
 
+  it.each([
+    ["exited", "out of memory", "oom_killed"],
+    ["dead", "no space left on device", "disk_full"],
+  ])("withholds restart for %s when logs report %s", (state, logs, code) => {
+    const result = deterministicDiagnosis({
+      resource,
+      observations: [
+        observation("state", "Container is " + state + ".", "error"),
+        observation("logs", logs, "error"),
+      ],
+    });
+    expect(result.diagnosis.code).toBe(code);
+    expect(result.recommendations.some((item) => item.kind === "write")).toBe(
+      false
+    );
+  });
+
   it("reads OOM only from the log fact, not from configuration text", () => {
     const clean = deterministicDiagnosis({
       resource,

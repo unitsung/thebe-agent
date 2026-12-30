@@ -33,7 +33,7 @@ describe("launchThebeTuiSession", () => {
     const meta = await agent.createSession({ title: "launch-check" });
 
     let captured: ThebeTuiOptions | undefined;
-    const disposeSandboxVms = async () => {};
+    const disposeResources = async () => {};
     let revokedId: string | undefined;
     const autoCompactSpy = vi.spyOn(agent, "setAutoCompactionEnabled");
 
@@ -64,7 +64,7 @@ describe("launchThebeTuiSession", () => {
           return true;
         },
       },
-      disposeSandboxVms,
+      disposeResources,
       startTui: (opts) => {
         captured = opts;
       },
@@ -76,7 +76,7 @@ describe("launchThebeTuiSession", () => {
     expect(captured?.tuiMode).toBe("fullscreen");
     expect(captured?.cwd).toBe("/tmp/ws");
     expect(captured?.model).toBe("fake/fake-2");
-    expect(captured?.disposeSandboxVms).toBe(disposeSandboxVms);
+    expect(captured?.disposeResources).toBe(disposeResources);
 
     const pairing = await captured?.issueOAuthPairingCode?.();
     expect(pairing).toEqual({

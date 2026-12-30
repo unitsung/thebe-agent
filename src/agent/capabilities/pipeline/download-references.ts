@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { REDACTED } from "../../security/redaction.ts";
 import {
   DOWNLOAD_ENGINES,
   type DownloadConnection,
@@ -25,6 +26,8 @@ type ScopedDownloadRef = DownloadConnection & {
   engine: DownloadEngine;
   nativeId: string;
   expiresAt: number;
+  addedAt?: string;
+  gone?: true;
 };
 
 export class DownloadReferenceError extends Error {
@@ -51,30 +54,46 @@ function matches(
   );
 }
 
+// A provider can repeat a different torrent's hash, even inside a filename.
+export function redactTorrentIds(text: string) {
+  return text.replace(/[0-9a-f]{40,}/gi, REDACTED);
+}
+
+function displayText(text: string, id: string, ref: string) {
+  const nativeId = /^[0-9a-f]{16,64}$/i.test(id) ? new RegExp(id, "gi") : id;
+  return redactTorrentIds(text.replaceAll(nativeId, ref));
+}
+
 export function downloadDisplayName(
-  item: Pick<DownloadItem, "id" | "engine" | "name">
+  item: Pick<DownloadItem, "id" | "engine" | "name">,
+  ref = REDACTED
 ) {
   return item.engine === "aria2" &&
     item.name.toLowerCase() === item.id.toLowerCase()
     ? ""
-    : item.name;
+    : displayText(item.name, item.id, ref);
 }
 
-export function modelItem(
-  { id, hash: _hash, ...item }: DownloadItem,
-  ref: string
-) {
-  // Engines can repeat the native id in filenames or errors, or use it as the name.
-  const nativeId = /^[0-9a-f]{16,64}$/i.test(id) ? new RegExp(id, "gi") : id;
+function modelItem(item: DownloadItem, ref: string) {
+  const text = (value?: string) => value && displayText(value, item.id, ref);
   return {
-    ...item,
-    // aria2 falls back to the GID before a filename exists. A rotating ref is not a filename.
-    name: downloadDisplayName({ ...item, id }).replaceAll(nativeId, ref),
-    message: item.message?.replaceAll(nativeId, ref),
-    category: item.category?.replaceAll(nativeId, ref),
-    savePath: item.savePath?.replaceAll(nativeId, ref),
-    contentPath: item.contentPath?.replaceAll(nativeId, ref),
     ref,
+    engine: item.engine,
+    state: item.state,
+    phase: item.phase,
+    progress: item.progress,
+    badges: item.badges,
+    capabilities: item.capabilities,
+    sizeBytes: item.sizeBytes,
+    downloadSpeedBytes: item.downloadSpeedBytes,
+    etaSeconds: item.etaSeconds,
+    addedAt: item.addedAt,
+    completedAt: item.completedAt,
+    name: downloadDisplayName(item, ref),
+    message: text(item.message),
+    category: text(item.category),
+    savePath: text(item.savePath),
+    contentPath: text(item.contentPath),
   };
 }
 
@@ -112,6 +131,7 @@ export function createDownloadReferences(
         sessionId,
         engine: item.engine,
         nativeId: item.id,
+        addedAt: item.addedAt,
         expiresAt: issuedAt + LIFETIME_MS,
       });
       return modelItem(item, ref);
@@ -154,15 +174,23 @@ export function createDownloadReferences(
         ),
         valid() {
           const time = now().getTime();
-          return refs.every((ref) => (entries.get(ref)?.expiresAt ?? 0) > time);
+          return refs.every((ref) => {
+            const entry = entries.get(ref);
+            return entry && !entry.gone && entry.expiresAt > time;
+          });
         },
       };
     }
 
-    function resolve(ref: unknown) {
+    function resolve(ref: unknown, forReceipt = false) {
       if (typeof ref !== "string") return undefined;
       const target = entries.get(ref);
-      if (!target || target.sessionId !== sessionId) return undefined;
+      if (
+        !target ||
+        target.sessionId !== sessionId ||
+        (target.gone && !forReceipt)
+      )
+        return undefined;
       const current = connection(target.engine);
       if (target.expiresAt <= now().getTime() || !matches(target, current)) {
         entries.delete(ref);
@@ -171,7 +199,7 @@ export function createDownloadReferences(
       return { ...target, capabilities: current?.capabilities };
     }
 
-    async function status(ref: unknown) {
+    async function readNative(ref: unknown) {
       const target = resolve(ref);
       if (!target) throw new DownloadReferenceError();
       let item: DownloadItem | undefined;
@@ -181,14 +209,32 @@ export function createDownloadReferences(
         throw new DownloadReferenceError("download_unavailable");
       }
       if (!resolve(ref)) throw new DownloadReferenceError();
-      if (item === undefined) return undefined;
       if (
+        !item ||
         item.engine !== target.engine ||
         item.id !== target.nativeId ||
-        item.hash !== target.nativeId
-      )
+        item.hash !== target.nativeId ||
+        (target.addedAt !== undefined && item.addedAt !== target.addedAt)
+      ) {
+        // The same torrent can be added again. Retain old refs for receipt replay only.
+        for (const entry of entries.values()) {
+          if (
+            entry.engine === target.engine &&
+            entry.nativeId === target.nativeId &&
+            entry.addedAt === target.addedAt &&
+            matches(target, entry)
+          )
+            entry.gone = true;
+        }
+        if (item === undefined) return undefined;
         throw new DownloadReferenceError();
-      return modelItem(item, target.ref);
+      }
+      return { item, ref: target.ref };
+    }
+
+    async function status(ref: unknown) {
+      const current = await readNative(ref);
+      return current && modelItem(current.item, current.ref);
     }
 
     async function selected(target: DownloadTarget) {
@@ -214,7 +260,7 @@ export function createDownloadReferences(
       return issue(item, latest);
     }
 
-    return { issue, resolve, status, startList, selected };
+    return { issue, resolve, readNative, status, startList, selected };
   };
 }
 

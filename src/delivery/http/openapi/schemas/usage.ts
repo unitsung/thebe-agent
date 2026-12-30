@@ -1,3 +1,11 @@
+import { z } from "zod";
+import {
+  costBudgetUpdate,
+  costBudgetStatus,
+  modelPrice,
+  modelPriceUpdate,
+} from "../../../../agent/observability/usage/types.ts";
+
 /** A count with the median and 95th percentile of what was counted. */
 const SPREAD = {
   type: "object",
@@ -139,6 +147,16 @@ export function usageSchemas() {
         action: { type: "string", enum: ["accept", "ignore"] },
       },
     },
+    CostBudgetUpdate: z.toJSONSchema(costBudgetUpdate, {
+      target: "openapi-3.0",
+      io: "input",
+    }),
+    CostBudget: z.toJSONSchema(costBudgetStatus, { target: "openapi-3.0" }),
+    ModelPriceUpdate: z.toJSONSchema(modelPriceUpdate, {
+      target: "openapi-3.0",
+      io: "input",
+    }),
+    ModelPrice: z.toJSONSchema(modelPrice, { target: "openapi-3.0" }),
     TokenTotals: {
       type: "object",
       required: [
@@ -166,16 +184,62 @@ export function usageSchemas() {
         cost: {
           type: "number",
           description:
-            "Estimated USD reported by runtimes. Unpriced runs contribute zero.",
+            "Estimated USD from positive runtime deltas or configured rates. Check unpricedRuns for incomplete coverage.",
+        },
+        unpricedRuns: {
+          type: "integer",
+          description:
+            "Runs with no verified price, including legacy runs. Omitted when zero.",
+        },
+        fallbackRuns: {
+          type: "integer",
+          description: "Runs estimated with user rates. Omitted when zero.",
         },
       },
     },
     TokenUsageReport: {
       type: "object",
-      required: ["generatedAt", "totals", "history", "models"],
+      required: [
+        "generatedAt",
+        "totals",
+        "history",
+        "models",
+        "providers",
+        "costBudget",
+        "modelPrices",
+      ],
       properties: {
         generatedAt: { type: "string", format: "date-time" },
         totals: { $ref: "#/components/schemas/TokenTotals" },
+        costBudget: { $ref: "#/components/schemas/CostBudget" },
+        modelPrices: {
+          type: "array",
+          items: { $ref: "#/components/schemas/ModelPrice" },
+        },
+        previous: {
+          type: "object",
+          description:
+            "Preceding equal UTC window when both fit 365-day retention.",
+          required: ["from", "to", "totals"],
+          properties: {
+            from: { type: "string", format: "date" },
+            to: { type: "string", format: "date" },
+            totals: { $ref: "#/components/schemas/TokenTotals" },
+          },
+        },
+        providers: {
+          type: "array",
+          items: {
+            allOf: [
+              { $ref: "#/components/schemas/TokenTotals" },
+              {
+                type: "object",
+                required: ["providerId"],
+                properties: { providerId: { type: "string" } },
+              },
+            ],
+          },
+        },
         history: {
           type: "array",
           items: {

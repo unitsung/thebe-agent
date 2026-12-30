@@ -4,10 +4,18 @@ import {
   buildGoalVerifierPrompt,
   defaultHeuristicReview,
   normalizeGoalMaxIterations,
+  reviewGoalEvidence,
   runGoalLoop,
 } from "../../../../src/agent/orchestration/executors/runner.ts";
 
 describe("goal runner", () => {
+  it.each(["", "  ", "none", "None.", "pending"])(
+    "rejects an empty or placeholder evidence line %j before the next field",
+    (evidence) => {
+      const report = `VERDICT: pass\nEVIDENCE: ${evidence}\nREMAINING: none`;
+      expect(reviewGoalEvidence("verify", [], report).complete).toBe(false);
+    }
+  );
   it("keeps ordinary answers and research in the parent buffer", () => {
     const workerPrompt = buildGoalPrompt({ goal: "x" });
     const reviewerPrompt = buildGoalVerifierPrompt(

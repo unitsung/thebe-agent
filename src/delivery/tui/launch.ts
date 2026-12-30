@@ -25,7 +25,7 @@ export type LaunchThebeTuiParams = {
   workspacePath: string;
   userConfig: ThebeUserConfig;
   oauth?: TuiOAuthGateway;
-  disposeSandboxVms?: () => Promise<void>;
+  disposeResources?: () => Promise<void>;
   startTui?: (options: ThebeTuiOptions) => unknown;
 };
 
@@ -43,7 +43,7 @@ export async function launchThebeTuiSession(
     workspacePath,
     userConfig,
     oauth,
-    disposeSandboxVms,
+    disposeResources,
     startTui = startThebeTui,
   } = params;
 
@@ -66,7 +66,7 @@ export async function launchThebeTuiSession(
     tuiMode: tuiMode ?? userConfig.tuiMode ?? "regular",
     theme: userConfig.theme,
     cwd: workspacePath,
-    disposeSandboxVms,
+    disposeResources,
     issueOAuthPairingCode: oauth
       ? () => ({
           ...oauth.issuePairingCode(),

@@ -13,6 +13,7 @@ import {
   type ServiceAPIProvider,
 } from "../../agent/capabilities/service-api.ts";
 import type { McpRegistry } from "../../agent/extensions/mcp.ts";
+import { hashParameters } from "../../agent/security/audit-log.ts";
 import { writeFileAtomicSync } from "../../atomic-write.ts";
 import {
   createFilesProvider,
@@ -45,6 +46,43 @@ import {
 } from "./instances.ts";
 
 export type ContainerConnection = "arcane" | "docker_proxy";
+
+export function storageBinding(options: {
+  configDir: string;
+  env?: NodeJS.ProcessEnv;
+}): import("../../agent/orchestration/schedules/types.ts").StorageBinding {
+  const identity = createInstanceIdentity(options.configDir);
+  return (id) => {
+    const storage = loadStorageConfig({
+      path: join(options.configDir, "config.json"),
+      env: options.env ?? process.env,
+    });
+    for (const backend of storage.backends) {
+      if (backend.type !== "local") continue;
+      const target = identity({
+        id: "storage:" + backend.id,
+        source: storage.source === "env" ? "env" : "config",
+        connection: backend,
+      });
+      if (target.instanceId !== id) continue;
+      const roots = createFilesProvider(backend).inspectionRoots?.();
+      if (!roots?.length) return;
+      return {
+        ...target,
+        read: () =>
+          Promise.all(
+            roots.map(async (root) => {
+              const before = await stat(root.path);
+              const sample = await root.space();
+              if ((await stat(root.path)).dev !== before.dev)
+                throw new Error("Storage changed during inspection");
+              return { ...sample, device: String(before.dev) };
+            })
+          ),
+      };
+    }
+  };
+}
 
 function containerTarget(via: ContainerConnection, env: NodeJS.ProcessEnv) {
   return {
@@ -94,6 +132,7 @@ type ServiceCheck =
   | {
       status: "online";
       capabilities?: string[];
+      capabilityCount?: number;
       containers?: Pick<ContainerSummary, "id" | "name" | "state" | "health">[];
       entryCount?: number;
       operationCount?: number;
@@ -117,7 +156,15 @@ type Service = ServiceView & {
   >;
   check?: () => Promise<ServiceCheck>;
 };
-type Checked = ServiceCheck & { checkedAt: string };
+type Checked = ServiceCheck & { checkedAt: string; durationMs?: number };
+
+// This key is private and ephemeral. A new endpoint or disabled tool invalidates
+// discovery without sending connection details to clients.
+function checkKey(service: Service) {
+  return service.kind === "mcp"
+    ? service.id + ":" + hashParameters(service.binding.connection)
+    : service.id;
+}
 
 const MAX_LABELS = 512;
 const MAX_CAPABILITIES = 40;
@@ -218,6 +265,7 @@ export function createMachineServices(options: {
                 if (!tools) return { status: "error" };
                 return {
                   status: "online",
+                  capabilityCount: tools.length,
                   capabilities: tools
                     .slice(0, MAX_CAPABILITIES)
                     .map((tool) => tool.id),
@@ -338,7 +386,7 @@ export function createMachineServices(options: {
       disabled,
       machine: labels.get(service.id) ?? null,
       canCheck: service.check !== undefined,
-      check: service.disabled ? null : (checks.get(service.id) ?? null),
+      check: service.disabled ? null : (checks.get(checkKey(service)) ?? null),
     };
   }
 
@@ -421,7 +469,7 @@ export function createMachineServices(options: {
     },
     async list() {
       const rows = await services();
-      const ids = new Set(rows.map((row) => row.id));
+      const ids = new Set(rows.filter((row) => !row.disabled).map(checkKey));
       for (const id of checks.keys()) if (!ids.has(id)) checks.delete(id);
       const labels = readLabels(labelsPath);
       return rows.map((row) => view(row, labels));
@@ -449,18 +497,26 @@ export function createMachineServices(options: {
       const service = (await services()).find((row) => row.id === id);
       if (!service) return undefined;
       if (!service.check) return view(service, readLabels(labelsPath));
-      let operation = checking.get(id);
+      const key = checkKey(service);
+      let operation = checking.get(key);
       if (!operation) {
+        const started = performance.now();
         operation = service
           .check()
           .catch(checkFailure)
           .then((result) => {
-            const checked = { ...result, checkedAt: now().toISOString() };
-            checks.set(id, checked);
+            const checked = {
+              ...result,
+              checkedAt: now().toISOString(),
+              ...(service.kind === "mcp" && {
+                durationMs: Math.round(performance.now() - started),
+              }),
+            };
+            checks.set(key, checked);
             return checked;
           })
-          .finally(() => checking.delete(id));
-        checking.set(id, operation);
+          .finally(() => checking.delete(key));
+        checking.set(key, operation);
       }
       await operation;
       return view(service, readLabels(labelsPath));

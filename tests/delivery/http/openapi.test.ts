@@ -14,6 +14,16 @@ const {
   components: { schemas },
 } = createOpenApiDocument("test");
 
+it("documents the opt-in classifier and the separate comparison on decision reads", () => {
+  expect(schemas.Policy).toMatchObject({
+    properties: { classifier: { required: ["providerId", "modelId"] } },
+  });
+  expect(schemas.PolicyInput).toMatchObject({
+    properties: { classifier: { nullable: true } },
+  });
+  expect(schemas.Decision).toHaveProperty("properties.classifierComparison");
+});
+
 it("identifies Thebe Agent in the HTTP reference and its page title", () => {
   expect(info.title).toBe("Thebe Agent HTTP API");
   expect(swaggerUiHtml("test")).toContain(

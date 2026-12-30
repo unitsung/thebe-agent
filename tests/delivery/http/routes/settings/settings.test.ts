@@ -382,6 +382,23 @@ describe("Agent settings product HTTP", () => {
     });
   });
 
+  it("blocks manual receipt confirmation during maintenance", async () => {
+    const fake = createFakeRuntime();
+    const app = createThebeApp({ runtime: fake.runtime, provider: provider() });
+    await fake.runtime.quiesce();
+    const response = await app.handler.handle(
+      new Request("http://127.0.0.1:8787/v1/notifications/test/confirm", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ targetId: "ops", eventId: "test" }),
+      })
+    );
+    expect(response.status).toBe(503);
+    expect(await json(response)).toMatchObject({
+      error: expect.stringContaining("quiesced"),
+    });
+  });
+
   it("reports restart-required for concurrency changes instead of claiming a live update", async () => {
     const app = createThebeApp({
       runtime: createFakeRuntime().runtime,

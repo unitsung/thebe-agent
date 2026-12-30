@@ -643,7 +643,7 @@ describe("OAuth service", () => {
       ).toBe(403);
     } finally {
       await booted?.quiesce().catch(() => {});
-      await booted?.disposeSandboxVms().catch(() => {});
+      await booted?.disposeResources().catch(() => {});
       for (const key of envKeys) {
         if (saved[key] === undefined) delete process.env[key];
         else process.env[key] = saved[key];

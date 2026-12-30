@@ -16,6 +16,52 @@ export function isPairedForPush(device: Device) {
   return Boolean(device.relayDeviceId) && !device.revocation;
 }
 
+export function testPushResult(items: unknown, id: string) {
+  const item =
+    Array.isArray(items) &&
+    items.find((row) => row?.transport === "app" && row.eventId === id);
+  if (!item) return "queued";
+  return pushDeliveryResult(item);
+}
+
+export function pushDeliveryResult(item: {
+  status?: unknown;
+  reason?: unknown;
+  nextAttemptAt?: unknown;
+}) {
+  if (item.status === "unknown") return "unknown";
+  switch (item.reason) {
+    case "push_test_rate_limited":
+      return "limited";
+    case "retry_pending":
+      return "retry";
+    case "delivery_paused":
+      return "paused";
+    case "device_token_invalid":
+      return "invalid";
+    case "apns_temporary_failure":
+      return item.nextAttemptAt ? "retry" : "exhausted";
+    case "apns_rejected":
+      return "rejected";
+    case "push_quota_exceeded":
+      return "quota";
+    case "relay_offline":
+      return "offline";
+    case "notice_expired":
+      return "expired";
+    case "quiet_hours":
+      return "quiet";
+    case "quiet_expiring":
+      return "expiring";
+    case "quiet_overflow":
+      return "overflow";
+  }
+  if (item.status === "queued") return "queued";
+  if (item.status === "accepted") return "accepted";
+  if (item.status === "skipped") return "skipped";
+  return item.status === "failed" ? "failed" : "unknown";
+}
+
 export async function loadAdminStatus(apiCall: AdminApi) {
   const [health, system] = await Promise.all([
     apiCall("/v1/health"),
@@ -65,6 +111,13 @@ export async function loadAdminStatus(apiCall: AdminApi) {
     load<PushIdentity>("/v1/push/identity", (data) => ({
       invitationsAvailable: data.invitationsAvailable === true,
       testAvailable: data.testPushAvailable === true,
+      ticketAlertsAvailable: data.ticketAlertsAvailable === true,
+      relayStatus:
+        data.relayStatus === "extended" ||
+        data.relayStatus === "approval_only" ||
+        data.relayStatus === "unknown"
+          ? data.relayStatus
+          : undefined,
     })),
     oauthEnabled
       ? loadList<OAuthConnection>("/v1/oauth/connections", "connections")

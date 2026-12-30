@@ -24,7 +24,7 @@ type PendingOAuthLogin = {
 type ModelRuntimeAuth = {
   login: (
     providerId: string,
-    method: "oauth" | "apiKey",
+    method: "oauth" | "api_key",
     opts: {
       prompt: (request?: {
         type: string;
@@ -45,7 +45,7 @@ type ModelRuntimeAuth = {
   refresh: (opts: { allowNetwork: boolean }) => Promise<unknown>;
   checkAuth: (providerId: string) => Promise<unknown>;
   logout: (providerId: string) => Promise<void>;
-  getProviders: () => Array<{
+  getProviders: () => ReadonlyArray<{
     id: string;
     name?: string;
     auth?: { apiKey?: unknown; oauth?: unknown };
@@ -147,7 +147,7 @@ export function createPiRuntimeAuth(
 
   return {
     async setApiKey(providerId, apiKey) {
-      await modelRuntime.login(providerId, "apiKey", {
+      await modelRuntime.login(providerId, "api_key", {
         prompt: async () => apiKey,
         notify: () => {},
       });

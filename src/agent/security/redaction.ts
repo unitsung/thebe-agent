@@ -8,7 +8,7 @@ const HIGH_RISK_TOOL_NAMES = new Set([
 ]);
 
 const CREDENTIAL_WORD =
-  /^(password|passwd|pass|passphrase|tokens?|secrets?|credentials?|private|authorization|cookies?|apikey|accesstoken|refreshtoken|clientsecret|privatekey)$/;
+  /^(password|passwd|pass|passphrase|tokens?|secrets?|credentials?|private|authorization|cookies?|apikey|accesstoken|refreshtoken|clientsecret|privatekey|mfacode|otp)$/;
 
 function isCredentialKey(
   key: string,
@@ -20,6 +20,8 @@ function isCredentialKey(
     .toLowerCase()
     .split(/[^a-z0-9]+/)
     .filter(Boolean);
+  const last = words.at(-1);
+  if (last === "code" && words.at(-2) === "mfa") return true;
   if (source === "env") {
     return words.some(
       (word) =>
@@ -30,7 +32,6 @@ function isCredentialKey(
         )
     );
   }
-  const last = words.at(-1);
   if (last === "key") {
     return (
       words.length === 1 ||

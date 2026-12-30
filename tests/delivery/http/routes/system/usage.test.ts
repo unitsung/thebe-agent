@@ -1,7 +1,8 @@
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { createNotificationService } from "../../../../../src/agent/communication/notifications/service.ts";
 import type { ContainerInfoProvider } from "../../../../../src/agent/capabilities/containers.ts";
 import {
   BACKGROUND_BUDGET_SUGGESTION_AFTER_DAYS,
@@ -73,6 +74,179 @@ async function call(
 }
 
 describe("token usage reports", () => {
+  const put = (body: unknown) => ({
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const pricePath = "/v1/usage/model-price";
+  const budgetPath = "/v1/usage/cost-budget";
+  const model = { providerId: "fake", modelId: "fake-1" };
+  const rates = { input: 1, output: 2, cacheRead: 3, cacheWrite: 4 };
+
+  it("prices future deltas, compares UTC periods and alerts once per level across app instances", async () => {
+    const agentStoreDir = await mkdtemp(join(tmpdir(), "thebe-costs-"));
+    let clock = START;
+    const notifications = createNotificationService({});
+    const notify = vi.spyOn(notifications, "notify");
+    function start() {
+      const fake = createFakeRuntime();
+      const app = createThebeApp({
+        provider: provider(),
+        runtime: fake.runtime,
+        notifications,
+        agentStoreDir,
+        now: () => new Date(clock),
+      });
+      async function run(cost = 0) {
+        const { thebeSessionId, runtimeSessionId } =
+          await app.agent.createSession({ model });
+        fake.setUsage(runtimeSessionId, {
+          input: 0,
+          output: 0,
+          cacheRead: 0,
+          cacheWrite: 0,
+          cost: 0,
+        });
+        const off = app.agent.subscribeLog(thebeSessionId, (event) => {
+          if (event.type === "turn_end") {
+            fake.setUsage(runtimeSessionId, {
+              input: 100_000,
+              output: 100_000,
+              cacheRead: 100_000,
+              cacheWrite: 100_000,
+              cost,
+            });
+          }
+        });
+        fake.queueTurns([{ kind: "text", text: "ok" }]);
+        await app.agent.prompt("prompt", { thebeSessionId });
+        off();
+      }
+      return { app, run };
+    }
+    const first = start();
+    await first.run();
+    expect(
+      await call(
+        first.app,
+        budgetPath,
+        put({ monthlyUsd: 2, warningPercent: 50 })
+      )
+    ).toMatchObject({ status: 200, body: { status: "ok", unpricedRuns: 1 } });
+    expect(
+      (await call(first.app, pricePath, put({ ...model, rates }))).status
+    ).toBe(200);
+    await first.run();
+    const next = start();
+    clock += DAY;
+    await next.run(0.25);
+    const { body } = await call(next.app, "/v1/usage/tokens?days=1");
+    expect(body).toMatchObject({
+      totals: { cost: 0.25, runs: 1 },
+      providers: [{ providerId: "fake", cost: 0.25, total: 400_000 }],
+      models: [{ ...model, cost: 0.25 }],
+      previous: {
+        from: "2026-10-01",
+        to: "2026-10-01",
+        totals: { cost: 1, unpricedRuns: 1, fallbackRuns: 1 },
+      },
+      costBudget: {
+        monthlyUsd: 2,
+        estimatedUsd: 1.25,
+        status: "warning",
+        unpricedRuns: 1,
+      },
+      modelPrices: [{ ...model, rates }],
+    });
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notify).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: "model-cost-2026-10-warning",
+        category: "budget",
+      })
+    );
+    await next.run(0.75);
+    await first.run();
+    expect(notify).toHaveBeenCalledTimes(2);
+    expect(notify).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        id: "model-cost-2026-10-exceeded",
+        priority: "critical",
+      })
+    );
+    clock += 30 * DAY;
+    await next.run();
+    expect(notify).toHaveBeenCalledTimes(3);
+    expect(notify).toHaveBeenLastCalledWith(
+      expect.objectContaining({ id: "model-cost-2026-11-warning" })
+    );
+    expect(
+      await call(
+        first.app,
+        budgetPath,
+        put({ monthlyUsd: null, warningPercent: 80 })
+      )
+    ).toMatchObject({
+      status: 200,
+      body: { status: "disabled", estimatedUsd: 1 },
+    });
+    await call(
+      first.app,
+      pricePath,
+      put({
+        ...model,
+        rates: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      })
+    );
+    clock += DAY;
+    await next.run();
+    const free = await call(next.app, "/v1/usage/tokens?days=1");
+    expect(free.body.totals).toMatchObject({
+      runs: 1,
+      cost: 0,
+      fallbackRuns: 1,
+    });
+    expect(free.body.totals.unpricedRuns).toBeUndefined();
+    await call(first.app, pricePath, put({ ...model, rates: null }));
+    await next.run();
+    expect(
+      (await call(next.app, "/v1/usage/tokens?days=1")).body
+    ).toMatchObject({
+      totals: { runs: 2, cost: 0, fallbackRuns: 1, unpricedRuns: 1 },
+      modelPrices: [],
+    });
+    expect(
+      (await call(next.app, "/v1/usage/tokens?days=183")).body.previous
+    ).toBeUndefined();
+  });
+
+  it("rejects malformed rates, thresholds and unsupported cost setting methods", async () => {
+    const { app } = await setup();
+    for (const [path, invalid] of [
+      [
+        pricePath,
+        [
+          { ...model, rates: { ...rates, input: -1 } },
+          { ...model, rates: {} },
+          { ...model, providerId: " ", rates },
+        ],
+      ],
+      [
+        budgetPath,
+        [
+          { monthlyUsd: 0, warningPercent: 80 },
+          { monthlyUsd: 5, warningPercent: 100 },
+          { monthlyUsd: 5, warningPercent: 3.5 },
+        ],
+      ],
+    ] as const) {
+      expect((await call(app, path)).status).toBe(405);
+      for (const body of invalid)
+        expect((await call(app, path, put(body))).status).toBe(400);
+    }
+  });
+
   it("meters prompt deltas across days and processes without charging the autonomous budget", async () => {
     const agentStoreDir = await mkdtemp(join(tmpdir(), "thebe-token-report-"));
     let clock = START;

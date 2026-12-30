@@ -1,6 +1,7 @@
+import type { LoadExtensionsResult } from "@earendil-works/pi-coding-agent";
 import { mkdirSync } from "node:fs";
 import type { InstalledCommunityPlugin } from "../../agent/extensions/plugins.ts";
-import { loadPiSdk, piDistUrl } from "./sdk/load-pi.ts";
+import { piDistUrl } from "./sdk/load-pi.ts";
 
 export interface PiPackageAdapter {
   listConfiguredPackages(): Promise<InstalledCommunityPlugin[]>;
@@ -44,29 +45,24 @@ export function validatePackageSource(raw: string): string {
   );
 }
 
-type RawPackageManager = {
-  listConfiguredPackages(): Array<{
-    source: string;
-    scope: "user" | "project";
-    filtered?: boolean;
-    installedPath?: string;
-  }>;
-  resolve(
-    onMissing?: (source: string) => Promise<"install" | "skip" | "error">
-  ): Promise<{
-    extensions?: Array<{ path: string; enabled: boolean }>;
-    skills?: Array<{ path: string; enabled: boolean }>;
-  }>;
-  installAndPersist(
-    source: string,
-    options?: { local?: boolean }
-  ): Promise<void>;
-  removeAndPersist(
-    source: string,
-    options?: { local?: boolean }
-  ): Promise<boolean>;
-  update(source?: string): Promise<void>;
-};
+async function openManager({
+  cwd,
+  agentDir,
+}: {
+  cwd: string;
+  agentDir: string;
+}) {
+  mkdirSync(cwd, { recursive: true });
+  mkdirSync(agentDir, { recursive: true });
+  const { DefaultPackageManager, SettingsManager } =
+    await import("@earendil-works/pi-coding-agent");
+  return new DefaultPackageManager({
+    cwd,
+    agentDir,
+    settingsManager: SettingsManager.create(cwd, agentDir),
+    commandOutput: "capture",
+  });
+}
 
 export function readPiSdkVersion(
   dependencies: Record<string, string>
@@ -78,33 +74,9 @@ export function createPiPackageAdapter(options: {
   cwd: string;
   agentDir: string;
 }): PiPackageAdapter {
-  async function openManager(): Promise<RawPackageManager> {
-    mkdirSync(options.cwd, { recursive: true });
-    mkdirSync(options.agentDir, { recursive: true });
-    const sdk = await loadPiSdk();
-    const settingsManager = sdk.SettingsManager.create(
-      options.cwd,
-      options.agentDir
-    );
-    const mod = (await import(piDistUrl("core/package-manager.js"))) as {
-      DefaultPackageManager: new (opts: {
-        cwd: string;
-        agentDir: string;
-        settingsManager: unknown;
-        commandOutput?: "inherit" | "capture";
-      }) => RawPackageManager;
-    };
-    return new mod.DefaultPackageManager({
-      cwd: options.cwd,
-      agentDir: options.agentDir,
-      settingsManager,
-      commandOutput: "capture",
-    });
-  }
-
   return {
     async listConfiguredPackages(): Promise<InstalledCommunityPlugin[]> {
-      const manager = await openManager();
+      const manager = await openManager(options);
       return manager.listConfiguredPackages().map((pkg) => ({
         source: pkg.source,
         scope: pkg.scope,
@@ -114,21 +86,21 @@ export function createPiPackageAdapter(options: {
     },
     async install(source: string, scope = "user"): Promise<void> {
       const validated = validatePackageSource(source);
-      const manager = await openManager();
+      const manager = await openManager(options);
       await manager.installAndPersist(validated, {
         local: scope === "project",
       });
     },
     async remove(source: string, scope = "user"): Promise<boolean> {
       const validated = validatePackageSource(source);
-      const manager = await openManager();
+      const manager = await openManager(options);
       return manager.removeAndPersist(validated, {
         local: scope === "project",
       });
     },
     async update(source?: string): Promise<void> {
       const validated = source ? validatePackageSource(source) : undefined;
-      const manager = await openManager();
+      const manager = await openManager(options);
       await manager.update(validated);
     },
   };
@@ -139,27 +111,7 @@ export async function resolveInstalledPackageResources(options: {
   agentDir: string;
 }): Promise<{ extensionPaths: string[]; skillPaths: string[] }> {
   try {
-    mkdirSync(options.cwd, { recursive: true });
-    mkdirSync(options.agentDir, { recursive: true });
-    const sdk = await loadPiSdk();
-    const settingsManager = sdk.SettingsManager.create(
-      options.cwd,
-      options.agentDir
-    );
-    const mod = (await import(piDistUrl("core/package-manager.js"))) as {
-      DefaultPackageManager: new (opts: {
-        cwd: string;
-        agentDir: string;
-        settingsManager: unknown;
-        commandOutput?: "inherit" | "capture";
-      }) => RawPackageManager;
-    };
-    const manager = new mod.DefaultPackageManager({
-      cwd: options.cwd,
-      agentDir: options.agentDir,
-      settingsManager,
-      commandOutput: "capture",
-    });
+    const manager = await openManager(options);
     if (manager.listConfiguredPackages().length === 0) {
       return { extensionPaths: [], skillPaths: [] };
     }
@@ -185,7 +137,7 @@ export async function loadPiPackageExtensions(options: {
   cwd: string;
   eventBus: unknown;
   runtime: unknown;
-}): Promise<unknown[]> {
+}): Promise<LoadExtensionsResult["extensions"]> {
   if (options.paths.length === 0) return [];
   try {
     const loaderMod = (await import(
@@ -196,10 +148,7 @@ export async function loadPiPackageExtensions(options: {
         cwd: string,
         eventBus?: unknown,
         runtime?: unknown
-      ) => Promise<{
-        extensions: unknown[];
-        errors: Array<{ path: string; error: string }>;
-      }>;
+      ) => Promise<LoadExtensionsResult>;
     };
     const result = await loaderMod.loadExtensions(
       options.paths,

@@ -27,13 +27,24 @@ import type {
 import { pathName } from "../../shared/types.ts";
 import { useAdminLocale } from "../../shared/locale.tsx";
 
+function checkHint(status: unknown) {
+  if (status === "unauthorized")
+    return "Check the credentials and server access permissions.";
+  if (status === "offline") return "Check the address or process, then retry.";
+  if (status === "error")
+    return "Verify that this endpoint supports MCP and tool discovery.";
+  return undefined;
+}
+
 export function Mcp({
+  refresh,
   servers,
   machineServices,
   apiCall,
   action,
   busy,
 }: {
+  refresh: () => Promise<boolean>;
   servers: McpServer[];
   machineServices: MachineService[] | null;
   apiCall: AdminApi;
@@ -42,10 +53,10 @@ export function Mcp({
 }) {
   const { t, language } = useAdminLocale();
   const [tools, setTools] = useState<McpTool[] | null>();
-  const [probe, setProbe] = useState<MachineService | null>(null);
+  const [probes, setProbes] = useState<MachineService[]>([]);
   useEffect(() => {
     let active = true;
-    setProbe(null);
+    setProbes([]);
     setTools(undefined);
     void loadMcpTools(apiCall).then(
       (rows) => {
@@ -59,9 +70,7 @@ export function Mcp({
       active = false;
     };
   }, [apiCall, servers]);
-  const services = probe
-    ? [probe, ...(machineServices ?? [])]
-    : machineServices;
+  const services = [...probes, ...(machineServices ?? [])];
   const [search, setSearch] = useState("");
   const [form] = Form.useForm<{
     name: string;
@@ -87,6 +96,40 @@ export function Mcp({
         .some((part) => part.toLocaleLowerCase().includes(normalized))
     );
   }, [search, tools]);
+
+  const disabledTools = servers.flatMap((server) =>
+    (server.disabledTools ?? [])
+      .filter((tool) =>
+        `mcp:${server.name}/${tool}`
+          .toLocaleLowerCase()
+          .includes(search.trim().toLocaleLowerCase())
+      )
+      .map((tool) => ({ serverName: server.name, tool }))
+  );
+
+  function toolControl(server: string, tool: string, enable: boolean) {
+    return (
+      <Button
+        size="small"
+        theme="borderless"
+        data-testid={enable ? "mcp-enable-tool" : "mcp-disable-tool"}
+        disabled={busy}
+        onClick={() =>
+          void action(
+            () =>
+              apiCall(
+                `/v1/extensions/mcp/servers/${pathName(server)}`,
+                "PATCH",
+                { tool, toolEnabled: enable }
+              ),
+            t(enable ? "MCP tool enabled" : "MCP tool disabled")
+          )
+        }
+      >
+        {t(enable ? "Enable tool" : "Disable tool")}
+      </Button>
+    );
+  }
 
   async function save(draft: ReturnType<typeof form.getValues>) {
     const input: Json = {
@@ -118,6 +161,16 @@ export function Mcp({
           <span className="row-primary">{server.name}</span>
           <span className="row-secondary">
             {server.url ?? server.command ?? t("Configured by environment")}
+          </span>
+          <span className="row-secondary">
+            {server.command ? "stdio" : "HTTP"}
+            {server.configSource &&
+              " · " +
+                t(
+                  server.configSource === "config"
+                    ? "Configuration file"
+                    : "Environment"
+                )}
           </span>
         </>
       ),
@@ -200,7 +253,11 @@ export function Mcp({
                     const service = response.service as
                       | MachineService
                       | undefined;
-                    if (service) setProbe(service);
+                    if (service)
+                      setProbes((prior) => [
+                        service,
+                        ...prior.filter((row) => row.id !== service.id),
+                      ]);
                     const state = connectionStatus(service?.check?.status);
                     if (state !== "Online")
                       throw new Error(server.name + " · " + t(state));
@@ -210,7 +267,11 @@ export function Mcp({
                 )
               }
             >
-              {t("Test connection")}
+              {t(
+                services.find((row) => row.id === `mcp:${server.name}`)?.check
+                  ? "Recheck"
+                  : "Test connection"
+              )}
             </Button>
           )}
           <Button
@@ -297,6 +358,18 @@ export function Mcp({
         </Form>
       </Card>
 
+      <div className="toolbar">
+        <span>
+          {t("Discover tools on enabled servers without calling them.")}
+        </span>
+        <Button
+          data-testid="mcp-discover"
+          disabled={busy || tools === undefined}
+          onClick={() => void refresh()}
+        >
+          {t("Discover services")}
+        </Button>
+      </div>
       {servers.length === 0 && tools?.length === 0 ? (
         <Card>
           <Empty
@@ -352,11 +425,12 @@ export function Mcp({
             ) : filteredServers.length ? (
               <ul className="tool-list">
                 {filteredServers.map((server) => {
-                  const result = services?.find(
+                  const result = services.find(
                     (item) => item.id === `mcp:${server.name}`
                   );
-                  const check = result?.check;
+                  const check = server.disabled ? null : result?.check;
                   const status = server.disabled ? "disabled" : check?.status;
+                  const hint = checkHint(status);
                   return (
                     <li key={server.name}>
                       <strong>{server.name}</strong> ·{" "}
@@ -365,12 +439,19 @@ export function Mcp({
                         <small>
                           {t("Checked")}:{" "}
                           {new Date(check.checkedAt).toLocaleString(language)}
+                          {typeof check.durationMs === "number" &&
+                            ` · ${check.durationMs} ms`}
                         </small>
                       )}
+                      {hint && <small>{t(hint)}</small>}
                       {check && Array.isArray(check.capabilities) && (
                         <small>
-                          {check.capabilities.length}{" "}
+                          {typeof check.capabilityCount === "number"
+                            ? check.capabilityCount
+                            : check.capabilities.length}{" "}
                           {t("capabilities discovered")}
+                          {check.capabilities.length > 0 &&
+                            " · " + check.capabilities.join(", ")}
                         </small>
                       )}
                     </li>
@@ -387,6 +468,19 @@ export function Mcp({
               </p>
             )}
           </Card>
+          {disabledTools.length > 0 && (
+            <Card title={t("Disabled tools")}>
+              <p>{t("Restoring a tool keeps its approval requirements.")}</p>
+              <ul className="tool-list">
+                {disabledTools.map(({ serverName, tool }) => (
+                  <li key={`${serverName}/${tool}`}>
+                    <strong>{`mcp:${serverName}/${tool}`}</strong>
+                    {toolControl(serverName, tool, true)}
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
           <Card title={t("Available tools")}>
             <p>
               {t(
@@ -402,6 +496,9 @@ export function Mcp({
                 {visibleTools.map((tool) => (
                   <li key={tool.id}>
                     <strong>{tool.name}</strong> · {t(tool.permission)}
+                    {tool.serverName &&
+                      tool.originalName &&
+                      toolControl(tool.serverName, tool.originalName, false)}
                     {tool.description && <small>{tool.description}</small>}
                   </li>
                 ))}

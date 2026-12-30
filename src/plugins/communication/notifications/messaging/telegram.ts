@@ -1,128 +1,136 @@
+import { z } from "zod";
 import type {
   NotificationAdapter,
   NotificationSendInput,
 } from "../../../../agent/communication/notifications/types.ts";
 import type { ChannelRef } from "../../../../agent/events/sources/types.ts";
-import { addressValue, classifyHttp, postJson, truncate } from "../shared.ts";
+import {
+  addressValue,
+  classifyHttp,
+  httpUrl,
+  postJson,
+  renderNotice,
+  retryAfter,
+  truncateWithLink,
+} from "../shared.ts";
 
 const MAX_TEXT = 4_096;
+const reply = z.discriminatedUnion("ok", [
+  z.object({
+    ok: z.literal(true),
+    result: z.object({ message_id: z.int().nonnegative() }),
+    error_code: z.never().optional(),
+  }),
+  z.object({
+    ok: z.literal(false),
+    error_code: z.int().min(400).max(599).optional(),
+    parameters: z
+      .object({ retry_after: z.number().nonnegative().optional() })
+      .optional(),
+  }),
+]);
 
 /** Telegram Bot API. The bot token is host configuration, never part of a notification target. */
 export function createTelegramNotificationAdapter(options: {
   botToken: string;
+  apiBase?: string;
   fetch?: typeof fetch;
   timeoutMs?: number;
 }): NotificationAdapter {
   const send = options.fetch ?? fetch;
-  const endpoint = `https://api.telegram.org/bot${options.botToken}/sendMessage`;
+  const endpoint = telegramEndpoint(options.apiBase, options.botToken);
   return {
     id: "telegram",
     capabilities: { proactive: true, markdown: false, maxTextLength: MAX_TEXT },
     accepts(channel: ChannelRef): boolean {
-      return telegramChatId(channel.address) !== undefined;
+      return (
+        endpoint !== undefined && destination(channel.address) !== undefined
+      );
     },
     async send(input: NotificationSendInput) {
-      const chatId = telegramChatId(input.target.channel.address);
-      if (!chatId) return { status: "discard", reason: "chat_id_missing" };
-      const threadId = numeric(
-        addressValue(input.target.channel.address, "threadId")
-      );
-      const text = truncate(render(input), MAX_TEXT);
+      if (!endpoint)
+        return { status: "discard", reason: "telegram_endpoint_invalid" };
+      const target = destination(input.target.channel.address);
+      if (!target)
+        return { status: "discard", reason: "telegram_target_invalid" };
       const result = await postJson(
         send,
         endpoint,
         {
-          chat_id: chatId,
-          text,
+          ...target,
+          text: truncateWithLink(
+            renderNotice(input, { link: false }),
+            input.notification.deepLink,
+            MAX_TEXT
+          ),
           disable_web_page_preview: true,
-          ...(threadId ? { message_thread_id: threadId } : {}),
         },
         {
           timeoutMs: options.timeoutMs ?? 10_000,
           headers: { "idempotency-key": input.idempotencyKey },
         }
       );
-      const attempt = classifyHttp(result, {
-        detail: telegramDetail(result),
-      });
-      if (
-        result.kind === "response" &&
-        result.body &&
-        typeof result.body === "object" &&
-        (result.body as Record<string, unknown>).ok === false
-      ) {
-        const body = result.body as Record<string, unknown>;
-        const description =
-          typeof body.description === "string"
-            ? body.description.slice(0, 200)
-            : "telegram refused the message";
-        if (body.error_code === 429 || result.response.status === 429) {
-          return withTelegramRetry(
-            { status: "retry", reason: description },
-            result
-          );
-        }
-        return { status: "discard", reason: description };
+      if (result.kind !== "response") return classifyHttp(result);
+      const body = reply.safeParse(result.body).data;
+      if (!result.response.ok && result.response.status !== 429)
+        return classifyHttp(result);
+      if (body?.ok) return classifyHttp(result);
+      const code = result.response.status === 429 ? 429 : body?.error_code;
+      if (code === 429) {
+        const delay = body?.parameters?.retry_after;
+        return {
+          status: "retry",
+          reason: "provider_busy (429)",
+          ...(delay === undefined
+            ? retryAfter(result.response)
+            : {
+                retryAfterMs: Math.max(
+                  1_000,
+                  Math.min(delay * 1_000, 5 * 60_000)
+                ),
+              }),
+        };
       }
-      return withTelegramRetry(attempt, result);
+      if (!body)
+        return { status: "unknown", reason: "provider_response_invalid" };
+      if (code && (code >= 500 || code === 408 || code === 425)) {
+        return {
+          status: "retry",
+          reason: `provider_unavailable (${code})`,
+          ...retryAfter(result.response),
+        };
+      }
+      return {
+        status: "discard",
+        reason: code ? `provider_refused (${code})` : "provider_refused",
+      };
     },
   };
 }
 
-function render(input: NotificationSendInput): string {
-  const lines = [input.notification.title, input.notification.body];
-  if (input.notification.deepLink) lines.push(input.notification.deepLink);
-  return lines.join("\n\n");
-}
-
-function telegramChatId(
-  address: Record<string, string> | undefined
+function telegramEndpoint(
+  apiBase: string | undefined,
+  token: string
 ): string | undefined {
-  const raw = addressValue(address, "chatId");
-  if (!raw) return undefined;
-  return /^-?\d{1,20}$/.test(raw) || /^@[A-Za-z0-9_]{3,64}$/.test(raw)
-    ? raw
-    : undefined;
-}
-
-function numeric(value: string | undefined): number | undefined {
-  if (!value) return undefined;
-  const parsed = Number(value);
-  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : undefined;
-}
-
-function telegramDetail(
-  result: Awaited<ReturnType<typeof postJson>>
-): string | undefined {
-  if (
-    result.kind !== "response" ||
-    !result.body ||
-    typeof result.body !== "object"
-  ) {
+  const base = httpUrl(apiBase ?? "https://api.telegram.org");
+  if (!base || /[?#]/.test(base) || !/^[a-zA-Z0-9_:-]+$/.test(token))
     return undefined;
-  }
-  const body = result.body as Record<string, unknown>;
-  const description = body.description;
-  return typeof description === "string"
-    ? description.slice(0, 200)
-    : undefined;
+  const url = new URL(base);
+  if (
+    url.protocol === "http:" &&
+    !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
+  )
+    return undefined;
+  return `${base.replace(/\/+$/, "")}/bot${token}/sendMessage`;
 }
 
-function withTelegramRetry(
-  attempt: ReturnType<typeof classifyHttp>,
-  result: Awaited<ReturnType<typeof postJson>>
-): ReturnType<typeof classifyHttp> {
-  if (attempt.status !== "retry" || result.kind !== "response") {
-    return attempt;
-  }
-  const body = result.body;
-  if (!body || typeof body !== "object") return attempt;
-  const parameters = (body as Record<string, unknown>).parameters;
-  if (!parameters || typeof parameters !== "object") return attempt;
-  const seconds = (parameters as Record<string, unknown>).retry_after;
-  if (typeof seconds !== "number" || !Number.isFinite(seconds)) return attempt;
-  return {
-    ...attempt,
-    retryAfterMs: Math.max(1_000, Math.min(seconds * 1_000, 5 * 60_000)),
-  };
+function destination(address: ChannelRef["address"]) {
+  const chatId = addressValue(address, "chatId");
+  if (!chatId || !/^(?:-?\d{1,20}|@[A-Za-z0-9_]{3,64})$/.test(chatId))
+    return undefined;
+  const topic = addressValue(address, "threadId");
+  if (!topic) return { chat_id: chatId };
+  if (!/^[1-9]\d*$/.test(topic) || !Number.isSafeInteger(Number(topic)))
+    return undefined;
+  return { chat_id: chatId, message_thread_id: Number(topic) };
 }

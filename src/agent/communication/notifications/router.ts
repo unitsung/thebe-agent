@@ -1,8 +1,9 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
+import { testLink } from "./test-link.ts";
 import { isQuiet, msUntilQuietEnds } from "./quiet-hours.ts";
 import { channelIdentity, deliverToAdapters } from "./delivery.ts";
 import type { NotificationDigest } from "./digest.ts";
-import type { NotificationOutbox } from "./outbox.ts";
+import type { NotificationOutbox, NotificationTargetOrigin } from "./outbox.ts";
 import type { NotificationSettingsStore } from "./settings.ts";
 import {
   noticePriorityRank,
@@ -44,25 +45,37 @@ export function createNotificationRouter(options: {
     dispatch: {
       extraTargets?: readonly NotificationTarget[];
       onlyTargets?: readonly NotificationTarget[];
-      /** A digest summary must not be accumulated into another digest. */
-      skipDigest?: boolean;
+      digest?: { target: NotificationTarget; origin: NotificationTargetOrigin };
     } = {}
   ): Promise<NotificationDispatchResult> {
     const settings = await options.settings.get();
     const allowedChannels = dispatch.onlyTargets?.map((target) =>
       channelIdentity(target.channel)
     );
+    const digest = dispatch.digest;
     const targets = selectTargets(
       settings,
       notification,
-      dispatch.onlyTargets ?? dispatch.extraTargets
-    ).filter(
-      (target) =>
+      digest?.origin === "event"
+        ? [digest.target]
+        : (dispatch.onlyTargets ?? dispatch.extraTargets)
+    ).filter((target) => {
+      if (digest)
+        return (
+          target.id === digest.target.id &&
+          channelIdentity(target.channel) ===
+            channelIdentity(digest.target.channel)
+        );
+      return (
         !allowedChannels ||
         allowedChannels.includes(channelIdentity(target.channel))
-    );
+      );
+    });
     if (targets.length === 0) {
       return { id: notification.id, targets: [], skipped: 0 };
+    }
+    function origin(target: NotificationTarget): NotificationTargetOrigin {
+      return settings.targets.includes(target) ? "settings" : "event";
     }
     const accepted: NotificationTarget[] = [];
     const immediate: NotificationTarget[] = [];
@@ -91,10 +104,11 @@ export function createNotificationRouter(options: {
         continue;
       }
       if (
-        !dispatch.skipDigest &&
+        !notification.reportPeriod &&
+        !digest &&
         options.digest?.canDigest(target, notification)
       ) {
-        await options.digest.add(target, notification);
+        await options.digest.add(target, notification, origin(target));
         accepted.push(target);
         continue;
       }
@@ -117,6 +131,7 @@ export function createNotificationRouter(options: {
     await options.outbox.enqueue(
       quietTargets.map(({ target, notBefore }) => ({
         target,
+        origin: origin(target),
         notification,
         ...(notBefore ? { notBefore } : {}),
       }))
@@ -132,35 +147,49 @@ export function createNotificationRouter(options: {
   }
 
   /** Sends a test notice immediately, outside the queue, so the settings page gets a real answer. */
-  async function test(targetId: string): Promise<
+  async function test(
+    targetId: string,
+    receiptOrigin?: string
+  ): Promise<
     | {
         found: true;
         target: NotificationTarget;
         attempt: NotificationDeliveryAttempt;
+        eventId: string;
+        recorded: boolean;
       }
     | { found: false }
   > {
     const settings = await options.settings.get();
     const target = settings.targets.find((row) => row.id === targetId);
     if (!target) return { found: false };
+    const eventId = `notification-test-${randomUUID()}`;
+    const proof = receiptOrigin ? randomBytes(32).toString("hex") : undefined;
     const notification: Notification = {
-      id: `notification-test-${randomUUID()}`,
+      id: eventId,
       category: "pipeline",
       priority: "normal",
       title: "Thebe notification test",
-      body: "If you can read this, this notification target works.",
-      deepLink: "thebe://core",
+      body: `Test reference ${eventId.slice(-8)}. Confirm receipt in Thebe.`,
+      deepLink:
+        receiptOrigin && proof
+          ? testLink(receiptOrigin, proof)
+          : "thebe://core",
       createdAt: now().toISOString(),
     };
-    const attempt = await deliverToAdapters(adapters, {
+    const result = await deliverToAdapters(adapters, {
       target,
       notification,
       idempotencyKey: notification.id,
     });
-    await options.outbox
-      .recordTest(target, notification.id, attempt)
-      .catch((error) => options.onError?.(error));
-    return { found: true, target, attempt };
+    const attempt = testOutcome(result);
+    try {
+      await options.outbox.recordTest(target, eventId, attempt, proof);
+    } catch (error) {
+      options.onError?.(error);
+      return { found: true, target, attempt, eventId, recorded: false };
+    }
+    return { found: true, target, attempt, eventId, recorded: true };
   }
 
   async function status(): Promise<NotificationStatus> {
@@ -172,7 +201,7 @@ export function createNotificationRouter(options: {
         targetId: target.id,
         ...(target.label ? { label: target.label } : {}),
         enabled: target.enabled,
-        ...options.outbox.status(target.id),
+        ...options.outbox.status(target.id, target.channel),
       })
     );
     const total = options.outbox.status();
@@ -184,23 +213,6 @@ export function createNotificationRouter(options: {
       ...(total.lastFailureAt ? { lastFailureAt: total.lastFailureAt } : {}),
       targets,
     };
-  }
-
-  function isEnabledTarget(
-    target: NotificationTarget,
-    notification: Notification
-  ): boolean {
-    if (!target.enabled) return false;
-    if (
-      target.categories !== "all" &&
-      !target.categories.includes(notification.category)
-    ) {
-      return false;
-    }
-    const minimum = target.minPriority ?? "low";
-    return (
-      noticePriorityRank(notification.priority) >= noticePriorityRank(minimum)
-    );
   }
 
   function selectTargets(
@@ -267,6 +279,51 @@ export function createNotificationRouter(options: {
     start: () => options.outbox.start(),
     stop: () => options.outbox.stop(),
   };
+}
+
+function testOutcome(
+  attempt: NotificationDeliveryAttempt
+): NotificationDeliveryAttempt {
+  switch (attempt.status) {
+    case "sent":
+      return { status: "sent" };
+    case "unknown":
+      return { status: "unknown", reason: "provider_result_unknown" };
+    case "retry":
+      return { status: "retry", reason: "temporarily_unavailable" };
+    case "discard":
+      return {
+        status: "discard",
+        reason:
+          attempt.reason === "address_rejected"
+            ? "address_rejected"
+            : attempt.reason.startsWith("adapter_missing:")
+              ? "adapter_missing"
+              : "provider_rejected",
+      };
+  }
+}
+
+export function isEnabledTarget(
+  target: NotificationTarget,
+  notification: Notification
+): boolean {
+  if (!target.enabled) return false;
+  if (
+    notification.reportPeriod &&
+    !target.reports?.includes(notification.reportPeriod)
+  )
+    return false;
+  if (
+    target.categories !== "all" &&
+    !target.categories.includes(notification.category)
+  ) {
+    return false;
+  }
+  const minimum = target.minPriority ?? "low";
+  return (
+    noticePriorityRank(notification.priority) >= noticePriorityRank(minimum)
+  );
 }
 
 function adapterMap(

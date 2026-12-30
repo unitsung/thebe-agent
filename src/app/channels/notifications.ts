@@ -81,7 +81,12 @@ export function createNotificationAdapters(
 
   const telegram = pick("telegram", "botToken", env.THEBE_TELEGRAM_BOT_TOKEN);
   if (telegram) {
-    adapters.push(createTelegramNotificationAdapter({ botToken: telegram }));
+    adapters.push(
+      createTelegramNotificationAdapter({
+        botToken: telegram,
+        apiBase: env.THEBE_TELEGRAM_API_BASE?.trim() || undefined,
+      })
+    );
   }
 
   const dingtalkUrl = pick("dingtalk", "url", env.THEBE_DINGTALK_WEBHOOK_URL);

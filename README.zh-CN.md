@@ -14,7 +14,7 @@
 
 名字来自木星的卫星 Thebe（木卫十四），读作 /ˈθiːbi/。
 
-> **[v0.2.0](https://github.com/unitsung/thebe-agent/releases/tag/v0.2.0)** · 升级前请导出需要保留的 DSH 会话，移除旧运行时配置。详见[迁移步骤](CHANGELOG.md#upgrade-from-012)和[安全指南](SECURITY.md)。
+> **[v0.2.1](https://github.com/unitsung/thebe-agent/releases/tag/v0.2.1)** · 升级前请导出需要保留的 DSH 会话，移除旧运行时配置。详见[迁移步骤](CHANGELOG.md#upgrade-from-012)和[安全指南](SECURITY.md)。
 
 ## 能做什么
 
@@ -31,11 +31,13 @@
 - **通知与 IM**：内置 25+ 通知渠道（`webhook`、`ntfy`、`Bark`、`Telegram`、`QQ`、`iMessage`、`Slack`、`Discord`、`SMTP`、`Apprise` 等），支持免打扰时段与失败重试发件箱，以及 Telegram / QQ / 本地 `imsg` 双向对话
 - **Skills、MCP 与联网搜索**：加载 Skills、在 `.thebe/mcp.json` 里接入外部 MCP 服务器，并通过你自己的 SearXNG 实例搜索网页（设置 `THEBE_WEB_SEARCH_URL` 之前默认关闭）
 
+在 dev 源码构建中，打开管理台的**通知渠道 → 添加目标**，保存后试发一条消息。在群聊、客户端或邮箱确认收到，再启用自动通知。详见[通道配置与故障排查](docs/configuration.md#多通道通知)。
+
 模型、服务地址和密钥见[配置指南](docs/configuration.md)。
 
 ## 快速开始
 
-首次安装可使用 `ghcr.io/unitsung/thebe-agent:0.2.0`，也可从本仓库构建。先按[部署指南](docs/DEPLOYMENT.md)准备可写的 `data` 和工作区目录。以下命令从源码构建。
+首次安装可使用 `ghcr.io/unitsung/thebe-agent:0.2.1`，也可从本仓库构建。先按[部署指南](docs/DEPLOYMENT.md)准备可写的 `data` 和工作区目录。以下命令从源码构建。
 
 ```bash
 cd deploy
@@ -47,7 +49,7 @@ docker compose up -d --build
 docker compose ps
 ```
 
-不使用 Docker 时，从源码运行（需要 Node.js `^24.22.3` 或 `>=26.13.1`，自带 npm；必须指定工作区目录）：
+不使用 Docker 时，从源码运行（需要 Node.js `^24.24.0` 或 `>=26.15.0`，自带 npm；必须指定工作区目录）：
 
 ```bash
 npm ci
@@ -162,7 +164,7 @@ Thebe Agent 操作的是你自己运行的服务和你自己的账号，它不�
 | HTTP 路由                  | [Thebe Agent HTTP API](docs/CORE-PRODUCT-HTTP.md)              |
 | 使用服务自带的 MCP 服务器  | [Provider MCP](docs/PROVIDER-MCP.md)                           |
 | 变更记录                   | [CHANGELOG.md](CHANGELOG.md)                                   |
-| 路线图                     | [ROADMAP.md](ROADMAP.md)                                       |
+| 路线图                     | [Agent 与 Relay 联动验收清单](ROADMAP.md)                      |
 | 术语与架构                 | [CONTEXT.md](CONTEXT.md)                                       |
 | 参与贡献与安全             | [CONTRIBUTING.md](CONTRIBUTING.md)、[SECURITY.md](SECURITY.md) |
 

@@ -3,6 +3,7 @@ import type {
   ContainerSummary,
 } from "../../../src/agent/capabilities/containers.ts";
 import type { DownloadProvider } from "../../../src/agent/capabilities/pipeline/interface.ts";
+import { InspectionTurn } from "../../../src/agent/capabilities/inspections/turn.ts";
 import { createDownloadReferences } from "../../../src/agent/capabilities/pipeline/download-references.ts";
 import { createPolicyEngine } from "../../../src/agent/security/policy-engine.ts";
 import { redactStructured } from "../../../src/agent/security/redaction.ts";
@@ -18,14 +19,20 @@ export const scenarios = [
   "empty",
   "offline",
 ] as const;
-export type Scenario = (typeof scenarios)[number];
+export const pairedScenarios = [...scenarios, "interrupted"] as const;
+export type Scenario = (typeof pairedScenarios)[number];
 const now = () => new Date("2026-01-01T00:00:00Z");
 const denied = async (): Promise<never> => {
   throw new Error("Outside fixture scope");
 };
 
-function services(scenario: Scenario, machine: "a" | "b") {
-  const pages = scenario === "paginated";
+function services(
+  scenario: Scenario,
+  machine: "a" | "b",
+  onRead: () => void,
+  turn?: InspectionTurn
+) {
+  const pages = scenario === "paginated" || scenario === "interrupted";
   const empty = scenario === "empty";
   const unhealthy =
     machine === "a" &&
@@ -56,9 +63,14 @@ function services(scenario: Scenario, machine: "a" | "b") {
     );
   }
   const provider: ContainerInfoProvider = {
-    listContainers: async () => containers,
-    inspectContainer: async (id) =>
-      id === web.id ? { ...web, config: {} } : denied(),
+    listContainers: async () => {
+      onRead();
+      return containers;
+    },
+    inspectContainer: async (id) => {
+      onRead();
+      return id === web.id ? { ...web, config: {} } : denied();
+    },
     getContainerLogs: denied,
     getStatusSummary: denied,
   };
@@ -84,6 +96,7 @@ function services(scenario: Scenario, machine: "a" | "b") {
         progress: 0.5,
       })
     );
+  let downloadReads = 0;
   const downloads: DownloadProvider = {
     service: "qbittorrent",
     connection: () => ({
@@ -91,10 +104,15 @@ function services(scenario: Scenario, machine: "a" | "b") {
       connectionRevision: "fixture-only",
     }),
     list: async () => tasks,
-    listWithProblems: async () => ({
-      downloads: tasks,
-      unreachable: offline ? ["qbittorrent: offline"] : [],
-    }),
+    listWithProblems: async () => {
+      onRead();
+      downloadReads++;
+      const interrupted =
+        scenario === "interrupted" && machine === "b" && downloadReads > 1;
+      return offline || interrupted
+        ? { downloads: [], unreachable: ["qbittorrent: offline"] }
+        : { downloads: tasks, unreachable: [] };
+    },
     add: denied,
     get: denied,
   };
@@ -107,6 +125,7 @@ function services(scenario: Scenario, machine: "a" | "b") {
     policy: createPolicyEngine({ now, allowedToolNames }),
     callerId: "benchmark",
     downloadReferences: references,
+    turn: () => turn,
   };
   const tools = [
     ...createContainerTools(provider, options),
@@ -142,8 +161,16 @@ function services(scenario: Scenario, machine: "a" | "b") {
     }));
 }
 
-export function fixture(scenario: Scenario) {
-  const sources = services(scenario, "a");
-  if (scenario !== "status") sources.push(...services(scenario, "b"));
-  return sources;
+export function fixture(scenario: Scenario, cacheEnabled = false) {
+  let reads = 0;
+  const host = (machine: "a" | "b") =>
+    services(
+      scenario,
+      machine,
+      () => reads++,
+      cacheEnabled ? new InspectionTurn() : undefined
+    );
+  const sources = host("a");
+  if (scenario !== "status") sources.push(...host("b"));
+  return { sources, providerReads: () => reads };
 }

@@ -11,7 +11,13 @@ possible for development, but the container is the supported release shape.
 
 ## 1. Quick start (container)
 
-For a new installation, use the [v0.2.0 checkout](https://github.com/unitsung/thebe-agent/tree/v0.2.0).
+For a local dev build, build the source with `docker compose build` in
+`deploy/`. Leave `THEBE_IMAGE` unset and use separate data and workspace
+directories. Verify the version returned by `/v1/health`. Keep the previous
+image and a stopped backup of the data for rollback. The published image
+examples below refer to the last stable release.
+
+For a new installation, use the [v0.2.1 checkout](https://github.com/unitsung/thebe-agent/tree/v0.2.1).
 Prepare the bind mounts before starting Compose. See §1.2 for NAS permissions.
 
 ```bash
@@ -25,7 +31,7 @@ After checking both mounts, select the published image in `.env` and start it.
 For a local build, skip this block and follow §1.1.
 
 ```bash
-echo 'THEBE_IMAGE=ghcr.io/unitsung/thebe-agent:0.2.0' >> .env
+echo 'THEBE_IMAGE=ghcr.io/unitsung/thebe-agent:0.2.1' >> .env
 docker compose pull
 docker compose up -d --no-build
 docker compose ps  # wait for the health check to report healthy
@@ -67,7 +73,7 @@ branch with `docker compose up -d --build`. Leave `THEBE_IMAGE` unset in
 
 | What    | Pin                                                                                                                           |
 | ------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| Node    | `^24.22.3` or `>=26.13.1` (package `engines`); the Dockerfile pins `node:24.22.3-bookworm-slim` plus its manifest-list digest |
+| Node    | `^24.24.0` or `>=26.15.0` (package `engines`); the Dockerfile pins `node:24.24.0-bookworm-slim` plus its manifest-list digest |
 | Install | `npm ci`; runtime images add `--omit=dev`                                                                                     |
 
 To move a build between development hosts, run `npm run pack:core` from an
@@ -78,12 +84,12 @@ some registry mirrors lack an audit endpoint.
 
 Extract the archive into a clean directory on the target host. Install there
 so npm applies Core's overrides and selects the native packages for that host.
-In the 0.2.0 archive, `package.json` can have mode `000`. The second command
-writes it separately so the installing user can read it.
+The package manifest is readable after extraction. For the older 0.2.0
+archive, extract `thebe-core/app/package.json` with `tar -xOzf` into that
+path if the original file has mode `000`.
 
 ```bash
-tar --exclude=thebe-core/app/package.json -xzf thebe-core-0.2.0.tar.gz
-tar -xOzf thebe-core-0.2.0.tar.gz thebe-core/app/package.json > thebe-core/app/package.json
+tar -xzf thebe-core-0.2.1.tar.gz
 cd thebe-core/app
 npm ci --omit=dev
 mkdir -p "$HOME/thebe-workspace"
@@ -234,11 +240,13 @@ Check which features the deployed Relay supports before enabling them.
 | Approval-only         | Yes                | No                                                               |
 | Extended              | Yes                | Yes                                                              |
 
-`testPushAvailable` describes Core's local capability. A test returning HTTP
-`202` has entered the queue. Check delivery history for provider acceptance
-and the phone for receipt. Revoking push stops local queueing immediately.
-Core retries pending revocations after restart. Without remote support, the
-registration can remain `pending`. Check the deployed version separately.
+Core reports the deployed features at `GET /v1/push/identity`. With required
+pairing, Core checks capabilities before tests and Ticket opt-ins. An older
+approval-only Relay can continue handling approvals. A `503` from a test means
+the feature is unavailable. A `202` means the event entered the queue. Check
+its ID in **App push** and confirm display on the phone. Revocation stops
+local delivery immediately. Core retries pending remote revocations after
+restart when the Relay supports them.
 
 Notices go through a durable outbox kept next to the device state
 (`push-outbox.json`), so eligible notices survive relay outages and Core restarts.
@@ -252,6 +260,20 @@ the queue moves on. A permanent refusal (bad signature, unknown device,
 malformed event) drops it at once. The reason for each drop is recorded and
 `GET /v1/health` shows `push.pending`, `push.consecutiveFailures`,
 `push.dropped`, and the latest failure or drop.
+
+During delivery maintenance, the Relay returns `503 delivery_paused`. Core
+keeps eligible events without spending the transient failure budget, waits
+5–300 seconds between checks and paces delivery by device after a pause.
+An uncertain result stays unknown across retries until acceptance is confirmed.
+Check the receiving device before requesting another test.
+
+In `GET /v1/health`, inspect `push.storage` before a restart. On a write
+failure, restore free space or write permissions. Wait for `state: saved` and
+`unsavedChanges: 0`. A restart can lose unsaved changes. A corrupt outbox
+may be isolated as `push-outbox.json.corrupt-<id>`. Preserve that file for
+recovery. For an unreadable or unsupported file, stop Core, back up the data
+and fix the read error or use a compatible build before restarting. Keep
+`quiet-held.json` and `quiet-skipped.json` in the backup with the outbox.
 
 Retries keep the event ID in the payload. For approvals, the Go Relay
 deduplicates by device and approval ID for 24 hours. It uses the hex-encoded
@@ -303,6 +325,16 @@ under `watchdog.*`, and the latest state survives on the Goal as `watchdog`.
 These actions never expand its Mandate or inject work into a running worker.
 
 ### 3.3 Multi-channel notifications
+
+In a dev source build, configure targets in **Notifications**. A test sends
+immediately. Use an authorized destination and check it before enabling
+regular delivery. `node scripts/smoke-notifications.mjs` starts its own
+Core and eight HTTP fixtures on loopback with temporary credentials.
+After building, run `node scripts/smoke-notification-inboxes.mjs` on a
+Unix host with `ntfy`, `mailpit` and `openssl` on the path. It starts
+isolated local servers with a temporary certificate and checks the actual
+inboxes for both SMTP TLS modes, Unicode text, recipients and alert links.
+This check uses no external account.
 
 Core's notification outbox sends owner events to every configured target; device
 push stays a separate transport. Every notification transport runs in Core:
@@ -609,14 +641,14 @@ Keep the service stopped while changing settings.
    session under the same chat ID.
 2. Remove calls to `PATCH /v1/runtime` and `POST /v1/plugins/dsh/toggle`.
    Configure a compatible provider to use DeepSeek models with Pi.
-3. Set `THEBE_IMAGE=ghcr.io/unitsung/thebe-agent:0.2.0` in `.env`. Check for
+3. Set `THEBE_IMAGE=ghcr.io/unitsung/thebe-agent:0.2.1` in `.env`. Check for
    shell overrides. Supply the active owner key as `THEBE_TOKEN` in the
    verification shell. Compose does not export `.env` into that shell.
 
 ```bash
 docker compose pull && docker compose up -d --no-build
 docker compose ps
-# Once healthy, expect version 0.2.0 and active runtime pi.
+# Once healthy, expect version 0.2.1 and active runtime pi.
 curl -fsS -H "X-Thebe-Token: $THEBE_TOKEN" http://127.0.0.1:8787/v1/health
 curl -fsS -H "X-Thebe-Token: $THEBE_TOKEN" http://127.0.0.1:8787/v1/runtime
 node ../scripts/smoke.mjs --base-url http://127.0.0.1:8787 --token "$THEBE_TOKEN"
@@ -736,14 +768,26 @@ docker compose run --rm thebe-core node scripts/smoke.mjs # inside the image
 
 The local check prints `SMOKE OK (9 checks)`.
 
-Release check:
+The release check also exercises local notification receivers and a
+simulated Docker incident with device approval and a recovery check.
 
 ```bash
 bash scripts/check-release.sh     # typecheck, lint, Core and Lite Admin build, tests, smoke
 ```
 
-Image publishing runs only on version tags and does not rerun the local release
-check.
+Fetch all tags and run `node scripts/check-release-version.mjs` before
+preparing a release. Core advances one patch from the latest stable tag.
+The package, lockfile and Release Please manifest must agree. A result of
+`prepared=true` means the current checkout contains the next patch.
+
+The Release Please workflow runs this check on the default branch. If the
+patch is prepared, the workflow skips proposing another release until the
+corresponding stable tag exists. Release Please can still publish a merged
+release PR marked `autorelease: pending`. When preparing the version by hand,
+follow the manual release process. Editing the manifest alone creates no tag.
+
+Run the image publishing workflow manually on a version tag from `main`.
+It does not rerun the local release check.
 
 ## 11. Troubleshooting
 

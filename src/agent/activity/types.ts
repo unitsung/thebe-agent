@@ -1,5 +1,6 @@
 import type {
   ActionReceipt,
+  ContainerOperation,
   ActionResult,
   ApprovalRecord,
   VerificationResult,
@@ -19,9 +20,7 @@ import {
 export const ACTIVITY_KIND_RESTART = CONTAINER_RESTART_ACTION_ID;
 export const ACTIVITY_KIND_DIAGNOSE = DIAGNOSIS_ACTION_ID;
 
-export type ActivityKind =
-  | typeof ACTIVITY_KIND_RESTART
-  | typeof ACTIVITY_KIND_DIAGNOSE;
+export type ActivityKind = ContainerOperation | typeof ACTIVITY_KIND_DIAGNOSE;
 
 export type ActivityGroup = "needs_approval" | "running" | "recent";
 
@@ -54,6 +53,8 @@ export type ActivityRecord = {
   createdAt: string;
   updatedAt: string;
   diagnosisRunId?: string;
+  inspectionTicketId?: string;
+  inspectionClosed?: true;
   receiptId?: string;
   artifactId?: string;
   idempotencyKey: string;
@@ -83,7 +84,7 @@ export function activityFromReceipt(
 ): ActivityRecord {
   return {
     id: receipt.receiptId,
-    kind: ACTIVITY_KIND_RESTART,
+    kind: receipt.actionId,
     actionId: receipt.actionId,
     resource: receipt.resource,
     status: activityStatusFromReceipt(receipt),
@@ -92,6 +93,10 @@ export function activityFromReceipt(
     createdAt: timestamps.createdAt,
     updatedAt: timestamps.updatedAt,
     diagnosisRunId: receipt.diagnosisRunId ?? prior?.diagnosisRunId,
+    ...(prior?.inspectionTicketId
+      ? { inspectionTicketId: prior.inspectionTicketId }
+      : {}),
+    ...(prior?.inspectionClosed ? { inspectionClosed: true } : {}),
     receiptId: receipt.receiptId,
     artifactId: receipt.artifactId ?? prior?.artifactId,
     idempotencyKey: receipt.idempotencyKey,
@@ -114,7 +119,7 @@ export function hasRestartRecommendation(item: {
 }
 
 export function isPendingApproval(record: ActivityRecord): boolean {
-  if (record.kind === ACTIVITY_KIND_RESTART && record.status === "pending")
+  if (record.kind !== ACTIVITY_KIND_DIAGNOSE && record.status === "pending")
     return true;
   return (
     record.kind === ACTIVITY_KIND_DIAGNOSE && hasRestartRecommendation(record)
@@ -124,7 +129,8 @@ export function isPendingApproval(record: ActivityRecord): boolean {
 export function activityApprovalFromDiagnosis(
   result: DiagnosisResult,
   timestamps: { createdAt: string; updatedAt: string },
-  id: string
+  id: string,
+  actionId: ContainerOperation = ACTIVITY_KIND_RESTART
 ): ActivityRecord {
   const rec = (result.recommendations ?? []).find(
     (item) =>
@@ -132,24 +138,27 @@ export function activityApprovalFromDiagnosis(
   );
   return {
     id,
-    kind: ACTIVITY_KIND_RESTART,
-    actionId: CONTAINER_RESTART_ACTION_ID,
+    kind: actionId,
+    actionId,
     resource: result.resource,
     status: "pending",
     group: "needs_approval",
     summary:
-      rec?.title ?? `Restart ${result.resource.name ?? result.resource.id}`,
+      actionId === "container_start"
+        ? "Start this stopped container"
+        : (rec?.title ??
+          `Restart ${result.resource.name ?? result.resource.id}`),
     createdAt: timestamps.createdAt,
     updatedAt: timestamps.updatedAt,
     diagnosisRunId: result.runId,
     artifactId: result.artifactId,
-    idempotencyKey: `approve:${CONTAINER_RESTART_ACTION_ID}:${result.resource.id}:${result.runId}`,
+    idempotencyKey: `approve:${actionId}:${result.resource.id}:${result.runId}`,
     approval: {
       required: true,
       approved: false,
       source: "missing",
       capability: {
-        id: CONTAINER_RESTART_ACTION_ID,
+        id: actionId,
         ...CONTAINER_RESTART_METADATA,
       },
     },
@@ -161,7 +170,20 @@ export function activityApprovalFromDiagnosis(
       tokenUsed: result.diagnosis.tokenUsed,
     },
     observations: result.observations,
-    recommendations: result.recommendations,
+    recommendations:
+      actionId === "container_start"
+        ? result.recommendations.map((item) =>
+            item === rec
+              ? {
+                  ...item,
+                  id: "rec-start",
+                  actionId,
+                  title: "Start this stopped container",
+                  detail: "Start only if the container should be running.",
+                }
+              : item
+          )
+        : result.recommendations,
   };
 }
 
@@ -209,7 +231,7 @@ export function assignActivityGroups(
     records
       .filter(
         (item) =>
-          item.kind === ACTIVITY_KIND_RESTART &&
+          item.kind !== ACTIVITY_KIND_DIAGNOSE &&
           item.diagnosisRunId &&
           item.status !== "pending"
       )

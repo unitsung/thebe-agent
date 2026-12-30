@@ -61,18 +61,18 @@ export function createDownloadControls(
         sessionId,
         ...(idempotencyKey ? { idempotencyKey } : { fingerprint }),
       });
-      const expiresAt = Math.min(
-        ...operation.refs.map((ref) => {
-          const target = refs.resolve(ref);
-          if (!target) throw new DownloadReferenceError();
-          return target.expiresAt;
-        })
-      );
       const time = now().getTime();
       for (const [id, entry] of submissions) {
         if (entry.expiresAt <= time) submissions.delete(id);
       }
       const previous = submissions.get(key);
+      const expiresAt = Math.min(
+        ...operation.refs.map((ref) => {
+          const target = refs.resolve(ref, !!previous);
+          if (!target) throw new DownloadReferenceError();
+          return target.expiresAt;
+        })
+      );
       if (previous && previous.fingerprint !== fingerprint)
         throw new DownloadControlError(
           "idempotency_conflict",

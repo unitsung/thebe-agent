@@ -1,14 +1,8 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-/** A daily window in which Core does not push. `start` after `end` runs past midnight (23:00 to 07:00). */
-export type QuietHours = {
-  /** `HH:mm`, 24-hour. */
-  start: string;
-  end: string;
-  /** An IANA zone such as `Asia/Shanghai`. Unset: the zone Core runs in. */
-  timeZone?: string;
-};
+import type { QuietHours } from "./types.ts";
+export type { QuietHours } from "./types.ts";
 
 export class QuietHoursError extends Error {}
 

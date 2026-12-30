@@ -3,7 +3,13 @@ import type {
   NotificationSendInput,
 } from "../../../../agent/communication/notifications/types.ts";
 import type { ChannelRef } from "../../../../agent/events/sources/types.ts";
-import { addressValue, classifyHttp, postJson, truncate } from "../shared.ts";
+import {
+  addressValue,
+  classifyHttp,
+  httpUrl,
+  postJson,
+  truncate,
+} from "../shared.ts";
 
 const MAX_TEXT = 39_000;
 
@@ -35,6 +41,13 @@ export function createSlackNotificationAdapter(
           headers: { "idempotency-key": input.idempotencyKey },
         }
       );
+      if (
+        result.kind === "response" &&
+        result.response.ok &&
+        result.text.trim() !== "ok"
+      ) {
+        return { status: "unknown", reason: "provider_response_invalid" };
+      }
       return classifyHttp(result);
     },
   };
@@ -49,14 +62,5 @@ function render(input: NotificationSendInput): string {
 function webhookUrl(
   address: Record<string, string> | undefined
 ): string | undefined {
-  const raw = addressValue(address, "url");
-  if (!raw) return undefined;
-  try {
-    const url = new URL(raw);
-    if (url.protocol !== "https:" && url.protocol !== "http:") return undefined;
-    if (url.username || url.password) return undefined;
-    return url.toString();
-  } catch {
-    return undefined;
-  }
+  return httpUrl(addressValue(address, "url"));
 }

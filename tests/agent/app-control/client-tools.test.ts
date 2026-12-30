@@ -31,6 +31,72 @@ function captureCreates(fake: ReturnType<typeof createFakeRuntime>) {
 }
 
 describe("App control on the Core route", () => {
+  it("exposes the service MFA code only in the authorized pending App request", async () => {
+    const fake = createFakeRuntime();
+    const code = "test-mfa-123456";
+    const args = {
+      type: "proxmox",
+      url: "https://nas.test",
+      mfa_code: code,
+    };
+    const masked = { ...args, mfa_code: "***REDACTED***" };
+    fake.queueTurns([
+      { kind: "tools", calls: [{ name: "app_service_add", args }] },
+      { kind: "text", text: "added" },
+    ]);
+    const { agent, handler } = createThebeApp({
+      runtime: fake.runtime,
+      provider: emptyProvider(),
+      permissionMode: "manual",
+      token: "owner",
+    });
+    const get = (path: string, token = "owner") =>
+      handler.handle(
+        new Request("http://127.0.0.1/v1/" + path, {
+          headers: { authorization: "Bearer " + token },
+        })
+      );
+    const session = "thebe-main";
+    const turn = agent.askMainSession({
+      text: "Add a Proxmox service to the App",
+    });
+    await vi.waitFor(() =>
+      expect(agent.pendingPermissionIds()).toHaveLength(1)
+    );
+    const approval = await (await get("permissions")).json();
+    expect(await agent.listClientToolRequests(session)).toEqual([]);
+    await agent.resolvePermission(session, agent.pendingPermissionIds()[0]!, {
+      response: "allow",
+    });
+    const request = await vi.waitFor(() => {
+      const event = agent
+        .events(session)
+        .find((row) => row.type === "client_tool_requested");
+      expect(event).toBeDefined();
+      return event!;
+    });
+    const path = `session/${session}/client-tools/${request.requestId}`;
+    expect((await get(path, "invalid")).status).toBe(401);
+    const pending = await (await get(path)).json();
+    await agent.resolveClientToolRequest(session, request.requestId, {
+      ok: true,
+    });
+    await expect(turn).resolves.toMatchObject({ text: "added" });
+
+    expect(pending).toMatchObject({
+      toolName: "app_service_add",
+      arguments: { mfa_code: code },
+    });
+    expect((await get(path)).status).toBe(404);
+    expect(approval).toMatchObject({
+      permissions: [{ toolName: "app_service_add", input: masked }],
+    });
+    expect(JSON.parse(request.argsSummary!)).toEqual(masked);
+    expect(JSON.stringify([approval, agent.events(session)])).not.toContain(
+      code
+    );
+  });
+
   it("gives both the main and ordinary Sessions the App-control tools", async () => {
     const fake = createFakeRuntime();
     const captured = captureCreates(fake);

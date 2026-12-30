@@ -1,6 +1,7 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { key } from "../../orchestration/tickets/helpers.ts";
+import { classifierModel } from "./classifier-schema.ts";
 import type { AcceptMode, Policy, PolicyRule } from "./types.ts";
 
 export const MAX_RULES = 20;
@@ -10,6 +11,7 @@ export type PolicyInput = {
   rules?: unknown;
   acceptMode?: unknown;
   model?: unknown;
+  classifier?: unknown;
 };
 
 export class PolicyError extends Error {}
@@ -31,6 +33,11 @@ export function createPolicyStore(options: {
     if (file) {
       try {
         current = JSON.parse(await readFile(file, "utf8")) as Policy;
+        if (current.classifier !== undefined) {
+          const parsed = classifierModel.safeParse(current.classifier);
+          if (parsed.success) current.classifier = parsed.data;
+          else delete current.classifier;
+        }
         return current;
       } catch {
         // No saved policy yet, or it is unreadable: start from the default.
@@ -49,7 +56,18 @@ export function createPolicyStore(options: {
     get: load,
     async set(input) {
       const before = await load();
+      let classifier = before.classifier;
+      if (input.classifier === null) classifier = undefined;
+      else if (input.classifier !== undefined) {
+        const parsed = classifierModel.safeParse(input.classifier);
+        if (!parsed.success)
+          throw new PolicyError(
+            "classifier needs providerId and modelId (or null to disable)"
+          );
+        classifier = parsed.data;
+      }
       const next: Policy = {
+        ...(classifier ? { classifier } : {}),
         rules:
           input.rules === undefined ? before.rules : parseRules(input.rules),
         acceptMode:
@@ -80,7 +98,7 @@ export function createPolicyStore(options: {
 
 /**
  * What a Decision records as the policy it was made under: the rules, the mode, the model and which
- * Sources were on. A change to any of them is a different version.
+ * Sources were on. Changing only the shadow classifier must not change a Mandate or deduplication key.
  */
 export function policyVersion(policy: Policy, sources: string): string {
   return key(

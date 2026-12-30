@@ -98,6 +98,7 @@ export function activitySchemas() {
         artifactId: { type: "string" },
         createdAt: { type: "string" },
         updatedAt: { type: "string" },
+        outcomeUncertain: { type: "boolean" },
         finishedAt: { type: "string" },
         recovery: { type: "string", enum: ["restored", "interrupted"] },
         resource: { type: "object", additionalProperties: true },
@@ -160,7 +161,10 @@ export function activitySchemas() {
       type: "object",
       required: ["actionId", "resource"],
       properties: {
-        actionId: { type: "string", enum: ["container_restart"] },
+        actionId: {
+          type: "string",
+          enum: ["container_restart", "container_start"],
+        },
         resource: { $ref: "#/components/schemas/ResourceRef" },
         diagnosisRunId: { type: "string" },
         idempotencyKey: { type: "string" },
@@ -190,7 +194,10 @@ export function activitySchemas() {
       properties: {
         receiptId: { type: "string" },
         artifactId: { type: "string" },
-        actionId: { type: "string", enum: ["container_restart"] },
+        actionId: {
+          type: "string",
+          enum: ["container_restart", "container_start"],
+        },
         resource: { $ref: "#/components/schemas/ResourceRef" },
         diagnosisRunId: { type: "string" },
         approval: { type: "object", additionalProperties: true },
@@ -240,11 +247,11 @@ export function activitySchemas() {
         id: { type: "string" },
         kind: {
           type: "string",
-          enum: ["container_restart", "container_diagnose"],
+          enum: ["container_restart", "container_start", "container_diagnose"],
         },
         actionId: {
           type: "string",
-          enum: ["container_restart", "container_diagnose"],
+          enum: ["container_restart", "container_start", "container_diagnose"],
         },
         resource: { $ref: "#/components/schemas/ResourceRef" },
         status: {

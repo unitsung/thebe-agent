@@ -83,6 +83,11 @@ export function createEvalService(options: {
   backgroundBudget?: Pick<BackgroundBudgetService, "exhausted">;
   /** Asks the model; returns its raw reply. Rejects on a timeout or provider failure. */
   assess: (prompt: string, model: Policy["model"]) => Promise<string>;
+  observeDecision?: (
+    decision: Decision,
+    policy: Policy,
+    triggers: readonly Trigger[]
+  ) => void;
   now: () => Date;
   /** Questions to the model per hour before the rest are recorded as `assessment_limit`. 0 is no limit. */
   maxPerHour?: number;
@@ -241,9 +246,17 @@ export function createEvalService(options: {
       policyVersion: version,
       decidedAt: options.now().toISOString(),
     };
-    const record = (
+    const record = async (
       rest: Pick<Decision, "outcome" | "reason"> & Partial<Decision>
-    ) => options.decisions.add({ matchedRuleIds: [], ...base, ...rest });
+    ) => {
+      const decision = await options.decisions.add({
+        matchedRuleIds: [],
+        ...base,
+        ...rest,
+      });
+      if (!stopped) options.observeDecision?.(decision, policy, triggers);
+      return decision;
+    };
     const recordUnavailable = async (
       reason: string,
       unavailableReason: string

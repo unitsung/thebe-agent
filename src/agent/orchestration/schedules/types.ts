@@ -3,6 +3,13 @@ export type InstanceBinding = {
   instanceId: string;
   connectionRevision: string;
 };
+export type StorageBinding = (instanceId: string) =>
+  | (InstanceBinding & {
+      read: () => Promise<
+        Array<{ device: string; totalBytes: number; availableBytes: number }>
+      >;
+    })
+  | undefined;
 export type GoalScheduleInput = {
   kind?: never;
   recipe?: never;

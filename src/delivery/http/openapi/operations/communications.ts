@@ -1,4 +1,4 @@
-import { type Operation, idParameter } from "../operation.ts";
+import { type Operation, idParameter, queryParameter } from "../operation.ts";
 
 export const communicationsOperations: Operation[] = [
   {
@@ -86,6 +86,12 @@ export const communicationsOperations: Operation[] = [
     method: "patch",
     path: "/v1/push/devices/{registrationId}",
     summary: "Update the device alias or Ticket alerts subscription",
+    extraStatuses: [
+      {
+        status: 503,
+        description: "Relay support for Ticket alerts was not confirmed",
+      },
+    ],
     tag: "compatibility",
     parameters: [idParameter("registrationId")],
     requestBody: { required: true },
@@ -104,9 +110,24 @@ export const communicationsOperations: Operation[] = [
     parameters: [idParameter("registrationId")],
   },
   {
+    method: "get",
+    path: "/v1/push/devices/{registrationId}/history-export",
+    summary:
+      "Download all retained push results for one device without identifiers",
+    tag: "compatibility",
+    parameters: [idParameter("registrationId")],
+    responseSchema: "PushHistoryExport",
+  },
+  {
     method: "post",
     path: "/v1/push/devices/{registrationId}/test",
     summary: "Queue a push test for one paired device",
+    extraStatuses: [
+      {
+        status: 503,
+        description: "Relay support for test pushes was not confirmed",
+      },
+    ],
     tag: "compatibility",
     parameters: [idParameter("registrationId")],
     response: 202,
@@ -122,6 +143,23 @@ export const communicationsOperations: Operation[] = [
     path: "/v1/notifications/history",
     summary:
       "Read bounded delivery history for notification channels and App push",
+    responseSchema: "NotificationHistory",
+    parameters: [
+      queryParameter("transport", { type: "string", enum: ["app", "channel"] }),
+      queryParameter("targetId"),
+      queryParameter("eventId"),
+      queryParameter("offset", { type: "integer", minimum: 0 }),
+      queryParameter("limit", { type: "integer", minimum: 1, maximum: 100 }),
+    ],
+    tag: "system",
+  },
+  {
+    method: "get",
+    path: "/v1/notifications/history-export",
+    summary:
+      "Download retained channel history without identifiers or free text",
+    parameters: [queryParameter("targetId")],
+    responseSchema: "NotificationHistoryExport",
     tag: "system",
   },
   {
@@ -181,12 +219,52 @@ export const communicationsOperations: Operation[] = [
   },
   {
     method: "post",
+    path: "/v1/notifications/retry",
+    summary: "Advance a queued channel retry using its single-use retry ID",
+    tag: "system",
+    response: 202,
+    requestBody: { required: true },
+    requestSchema: "NotificationRetryRequest",
+  },
+  {
+    method: "post",
     path: "/v1/notifications/test",
     summary: "Send one test notice to a configured target",
     tag: "system",
     requestBody: { required: true },
     requestSchema: "NotificationTestRequest",
     responseSchema: "NotificationTestResult",
+  },
+  {
+    method: "post",
+    path: "/v1/notifications/test/receipt",
+    summary:
+      "Record the first authenticated inbox receipt or link open for a tracked test",
+    tag: "system",
+    requestBody: { required: true },
+    requestSchema: "NotificationTestReceiptRequest",
+    responseSchema: "NotificationTestReceipt",
+    extraStatuses: [
+      {
+        status: 409,
+        description: "Test link unavailable, expired or destination changed",
+      },
+    ],
+  },
+  {
+    method: "post",
+    path: "/v1/notifications/test/confirm",
+    summary: "Record manual receipt of a channel test without resending it",
+    tag: "system",
+    requestBody: { required: true },
+    requestSchema: "NotificationTestConfirmationRequest",
+    responseSchema: "NotificationTestConfirmation",
+    extraStatuses: [
+      {
+        status: 409,
+        description: "Test not confirmable for the current target",
+      },
+    ],
   },
   {
     method: "post",

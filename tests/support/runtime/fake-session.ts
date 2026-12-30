@@ -415,6 +415,7 @@ export function createFakeSession(
     getLeafId(): string | undefined {
       return state.leafId ?? state.messages.at(-1)?.id;
     },
+    currentModel: () => state.model,
     async getContextUsage(): Promise<ThebeSessionContext> {
       const totalChars = state.messages.reduce(
         (sum, message) => sum + (message.text?.length ?? 0),

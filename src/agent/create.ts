@@ -1,3 +1,4 @@
+import { buildOperationsReport } from "./observability/reports.ts";
 import { createControlApi } from "./control/service.ts";
 import { createPromptApi } from "./conversation/prompt.ts";
 import { join } from "node:path";
@@ -26,6 +27,7 @@ import { createTriggerStore } from "./events/sources/store.ts";
 import type { Source, Trigger } from "./events/sources/types.ts";
 import { createCorrelationStore } from "./events/correlations.ts";
 import { createDecisionStore } from "./events/eval/decision-store.ts";
+import { createEvalClassifier } from "./events/eval/classifier.ts";
 import { createEvalDispositionStore } from "./events/eval/disposition-store.ts";
 import { createPolicyStore } from "./events/eval/policy-store.ts";
 import type { Policy } from "./events/eval/types.ts";
@@ -51,6 +53,7 @@ import { createGoalReportInbox } from "./orchestration/executors/report.ts";
 import { createArtifactStore } from "./activity/artifacts/store.ts";
 import { createScheduleApi } from "./orchestration/schedules/service.ts";
 import { createRecipeRunner } from "./orchestration/schedules/recipes.ts";
+import { createIncidentRestarts } from "./orchestration/schedules/incident-restart.ts";
 import { canRunPipelineJobs } from "./capabilities/pipeline/providers.ts";
 import { createMainSessionApi } from "./conversation/main-session/service.ts";
 import {
@@ -252,19 +255,36 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
   };
   const sessions = createSessionApi(ctx, restoreSessionState);
   const prompts = createPromptApi(ctx);
+  const activityStore = createActivityStore({
+    dir: options.agentStoreDir
+      ? join(options.agentStoreDir, "activity")
+      : undefined,
+    now: ctx.now,
+    onPendingApproval: options.onPendingApproval,
+  });
   const schedules = createScheduleApi({
     dir: options.agentStoreDir
       ? join(options.agentStoreDir, "schedules")
       : undefined,
     now: ctx.now,
     goals: { ...sessions, ...goals },
+    restarts: createIncidentRestarts({
+      provider: options.provider,
+      containerBinding: options.containerBinding,
+      tickets: ticketStore,
+      activity: activityStore,
+      preview: (request, options) => diagnosis.preview(request, options),
+      checkWritable: ctx.checkNotQuiesced,
+    }),
     recipes: createRecipeRunner({
       provider: options.provider,
       containerBinding: options.containerBinding,
+      storageBinding: options.storageBinding,
       downloads: options.pipeline?.downloads,
       audit: ctx.audit,
       tickets: ticketStore,
       now: ctx.now,
+      preview: (request, options) => diagnosis.preview(request, options),
       onRecipeIncident: options.onRecipeIncident,
     }),
     onGoalStarted: (run) => recordScheduledGoal?.(run),
@@ -273,15 +293,9 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
     backgroundBudget,
   });
   schedules.start();
+  ctx.tokenUsage.start();
   goalWatchdog.start();
   ctx.pipelineAdvancer?.start();
-  const activityStore = createActivityStore({
-    dir: options.agentStoreDir
-      ? join(options.agentStoreDir, "activity")
-      : undefined,
-    now: ctx.now,
-    onPendingApproval: options.onPendingApproval,
-  });
   const triggerStore = createTriggerStore({
     dir: options.agentStoreDir
       ? join(options.agentStoreDir, "triggers")
@@ -317,6 +331,8 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
     provider: options.provider,
     audit: ctx.audit,
     getDiagnosis: diagnosis.getDiagnosis,
+    validateInspectionRestart: schedules.validateInspectionRestart,
+    recheckInspection: schedules.recheckInspection,
     activityStore,
     artifactStore,
   });
@@ -336,7 +352,15 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
       skill: { name: skill.name, digest: skill.contentHash },
     };
   });
+  const classifier = createEvalClassifier({
+    runtime: options.runtime,
+    recordEntries: ctx.tokenUsage.recordEntries,
+    budget: backgroundBudget,
+    decisions: decisionStore,
+    policy: policyStore,
+  });
   const evalService = createEvalService({
+    observeDecision: classifier.observe,
     policy: policyStore,
     decisions: decisionStore,
     sources: [
@@ -589,9 +613,19 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
       return withModes(await policyStore.get());
     },
     async setPolicy(input) {
-      return withModes(await policyStore.set(input));
+      const policy = await policyStore.set(input);
+      classifier.cancel();
+      return withModes(policy);
     },
     getTokenUsage: async (days) => ctx.tokenUsage.report(days),
+    async setCostBudget(input) {
+      ctx.checkNotQuiesced();
+      return ctx.tokenUsage.setCostBudget(input);
+    },
+    async setModelPrice(input) {
+      ctx.checkNotQuiesced();
+      return ctx.tokenUsage.setModelPrice(input);
+    },
     getBackgroundBudgetSummary: () => backgroundBudget.summary(),
     recordBackgroundUsage: (input) => backgroundBudget.record(input),
     setDailyBackgroundTokenBudget: (dailyTokens, thresholds) => {
@@ -606,12 +640,28 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
     resolveBackgroundBudgetSuggestion: (action) =>
       backgroundBudget.resolveSuggestion(action),
     async listDecisions(query) {
-      return candidates.project(await decisionStore.list(query));
+      if (query?.candidateOnly) {
+        const rows = await candidates.project(
+          await decisionStore.list({ thread: query.thread })
+        );
+        return decisionStore.withComparisons(
+          rows
+            .filter((row) => row.candidate && !row.dismissed)
+            .slice(0, query.limit ?? 200)
+        );
+      }
+      return decisionStore.withComparisons(
+        await candidates.project(await decisionStore.list(query))
+      );
     },
     async getDecision(id) {
       const decision = await decisionStore.get(id);
       if (!decision) return undefined;
-      return (await candidates.project([decision]))[0];
+      return (
+        await decisionStore.withComparisons(
+          await candidates.project([decision])
+        )
+      )[0];
     },
     async acceptDecision(decisionId) {
       return candidates.accept(decisionId);
@@ -758,6 +808,8 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
       });
     },
     attachTrigger,
+    operationsReport: (period, offset) =>
+      buildOperationsReport(ctx.audit, ctx.now(), period, offset),
     listSchedules: schedules.listSchedules,
     getSchedule: schedules.getSchedule,
     createSchedule: schedules.createSchedule,
@@ -765,17 +817,21 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
     setScheduleEnabled: schedules.setScheduleEnabled,
     deleteSchedule: schedules.deleteSchedule,
     runSchedule: schedules.runSchedule,
+    requestInspectionRestart: schedules.requestInspectionRestart,
     async quiesce() {
       ctx.stopReaper();
       goalWatchdog.stop();
       evalService.stop();
+      classifier.cancel();
       await sourceRunner.stop();
       await evalService.idle();
+      await classifier.idle();
       await residentRecovery;
       await residentMainSession.stop();
       await channelNotifier.stop();
       ctx.pipelineAdvancer?.stop();
       await schedules.stop();
+      await ctx.tokenUsage.stop();
       // A Goal snapshot queued just before the restart must reach disk, or recovery resumes
       // from a stale cursor and re-delivers Ticket inputs the worker already consumed.
       await flushGoalPersistence();
@@ -786,6 +842,7 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
       ctx.startReaper();
       goalWatchdog.start();
       schedules.start();
+      ctx.tokenUsage.start();
       evalService.start();
       residentMainSession.start();
       channelNotifier.start();

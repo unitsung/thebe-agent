@@ -101,6 +101,17 @@ describe("external MCP client registry", () => {
       await expect(registry.checkServer("notes")).resolves.toEqual([
         expect.objectContaining({ id: "mcp:notes/echo" }),
       ]);
+      await registry.setToolEnabled("notes", "echo", false);
+      expect(registry.runtimeServers()[0]?.disabledTools).toEqual(["echo"]);
+      await expect(registry.listTools()).resolves.toEqual([]);
+      await expect(registry.checkServer("notes")).resolves.toEqual([]);
+      await expect(
+        registry.invokeToolResult("mcp:notes/echo", {})
+      ).rejects.toThrow("MCP tool disabled");
+      await registry.setToolEnabled("notes", "echo", true);
+      await expect(registry.checkServer("notes")).resolves.toMatchObject([
+        { originalName: "echo", permission: "confirm" },
+      ]);
       await expect(registry.setServerEnabled("notes", false)).resolves.toEqual(
         expect.objectContaining({
           name: "notes",

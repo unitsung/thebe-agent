@@ -12,6 +12,7 @@ import {
   fauxToolCall,
   getCurrentTools,
 } from "@earendil-works/pi-ai";
+import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createThebeAgent } from "../../../../src/agent/index.ts";
 import type { ContainerInfoProvider } from "../../../../src/agent/capabilities/containers.ts";
@@ -82,6 +83,7 @@ function mcpFixture(
   initial: {
     block?: string;
     enabled?: boolean;
+    disabledTools?: string[];
     exposure?: "codemode" | "deferred";
   } = {}
 ) {
@@ -132,6 +134,7 @@ function mcpFixture(
         exposure: initial.exposure ?? "deferred",
         // The operator confirmed these read; the server's own readOnlyHint does not count (H5).
         readTools: ["catalog", "leak", "env"],
+        disabledTools: initial.disabledTools,
         env: { CALL_LOG: log, SERVER_ONLY: "server-only" },
       },
     ],
@@ -158,6 +161,159 @@ function mcpFixture(
 }
 
 describe("PiCodingAgentRuntime sessions", () => {
+  it.each([
+    ["goal-reviewer", "VERDICT: pass\nEVIDENCE: none", 2],
+    ["goal-reviewer", "VERDICT: pass", 1, 1],
+    ["ticket-reviewer", "VERDICT: pass\nEVIDENCE:\nREMAINING: none", 2],
+    ["goal-reviewer", "VERDICT: pass\nEVIDENCE: test passed", 1],
+    ["goal-reviewer", "VERDICT: blocked", 1],
+    ["goal-reviewer", "VERDICT: fail", 1],
+    ["goal-worker", "VERDICT: pass", 1],
+  ] as const)(
+    "limits %s evidence correction for %j to %i turns",
+    async (
+      profileName,
+      first,
+      turns,
+      dailyBackgroundTokenBudget = undefined
+    ) => {
+      const { faux, runtime, modelRuntime } = await piWithFaux();
+      const agent = createThebeAgent({
+        runtime,
+        provider: emptyProvider(),
+        dailyBackgroundTokenBudget,
+      });
+      try {
+        const parent = await agent.createSession();
+        const second = "VERDICT: pass\nEVIDENCE: missing";
+        faux.setResponses([
+          fauxAssistantMessage(first),
+          fauxAssistantMessage(second),
+          fauxAssistantMessage("unexpected third turn"),
+        ]);
+        const run = await agent.spawnSubagent({
+          profileName,
+          parentSessionId: parent.thebeSessionId,
+          taskPrompt: "Review the work.",
+          background: true,
+        });
+        expect(await agent.waitSubagent(run.runId)).toMatchObject({
+          status: "completed",
+          turns,
+          result: turns === 2 ? second : first,
+        });
+      } finally {
+        await agent.quiesce();
+        await runtime.dispose();
+        await modelRuntime.dispose();
+      }
+    }
+  );
+
+  it.each([
+    ["EVIDENCE: checked 2 records and both matched", true],
+    ["EVIDENCE:", false],
+  ] as const)(
+    "checks an incomplete Goal review once with follow-up %s",
+    async (evidence, complete) => {
+      const { faux, runtime } = await piWithFaux();
+      const agent = createThebeAgent({ runtime, provider: emptyProvider() });
+      const { thebeSessionId } = await agent.createSession();
+      let requests = 0;
+      faux.setResponses(
+        [
+          "Worker summary",
+          "VERDICT: pass\nEVIDENCE:  \nREMAINING: none",
+          `VERDICT: pass\n${evidence}\nREMAINING: none`,
+        ].map((text) => () => {
+          requests++;
+          return fauxAssistantMessage(text);
+        })
+      );
+      try {
+        await agent.startGoal({
+          thebeSessionId,
+          goal: "Verify records",
+          maxIterations: 1,
+        });
+        const goal = await agent.waitGoal(thebeSessionId);
+        expect(requests).toBe(3);
+        expect(goal.status === "completed").toBe(complete);
+        expect(goal.subagentRunIds).toHaveLength(2);
+      } finally {
+        await agent.quiesce();
+        await runtime.dispose();
+      }
+    }
+  );
+
+  it.each(["write_note", "unknown"])(
+    "stops a correction requesting %s without approval or another round",
+    async (name) => {
+      const { faux, runtime, modelRuntime } = await piWithFaux();
+      const execute = vi.fn(async () => ({ content: [] }));
+      const request = vi.fn(async () => "allow" as const);
+      const session = await runtime.createSession({
+        builtinTools: [],
+        customTools: [
+          {
+            name: "write_note",
+            label: "Write",
+            description: "Write note",
+            parameters: { type: "object", properties: {} },
+            exposure: "direct",
+            execute,
+          },
+        ],
+        toolsRequiringApproval: ["write_note"],
+        permissionHandler: { request },
+        requestFinalCorrection: async () =>
+          "Correct the report using existing evidence.",
+      });
+      faux.setResponses([
+        fauxAssistantMessage("VERDICT: pass"),
+        fauxAssistantMessage([fauxToolCall(name, {})]),
+        fauxAssistantMessage("unexpected third turn"),
+      ]);
+      try {
+        await session.prompt("review");
+        expect(request).not.toHaveBeenCalled();
+        expect(execute).not.toHaveBeenCalled();
+        expect(faux.getPendingResponseCount()).toBe(1);
+      } finally {
+        session.dispose();
+        await runtime.dispose();
+        await modelRuntime.dispose();
+      }
+    }
+  );
+
+  it("reports only the current live session's provider responses across reloads", async () => {
+    const { faux, runtime, modelRuntime } = await piWithFaux();
+    const session = await runtime.createSession({ customTools: [] });
+    try {
+      faux.setResponses([
+        fauxAssistantMessage("one"),
+        fauxAssistantMessage("two"),
+      ]);
+      await session.prompt("first");
+      await session.reloadResources?.();
+      await session.prompt("second");
+      const { providerActivity } = await session.getContextUsage();
+      expect(providerActivity).toEqual({
+        responses: 2,
+        errors: 0,
+        rateLimited: 0,
+        lastStatus: 200,
+        lastFirstTextMs: expect.any(Number),
+      });
+    } finally {
+      session.dispose();
+      await runtime.dispose();
+      await modelRuntime.dispose();
+    }
+  });
+
   it("meters Pi runs by model without repeating the previous turn", async () => {
     const { faux, runtime } = await piWithFaux();
     const agent = createThebeAgent({ runtime, provider: emptyProvider() });
@@ -239,6 +395,50 @@ describe("PiCodingAgentRuntime sessions", () => {
         expect.objectContaining({ toolName: "work.note" })
       );
       expect(execute).not.toHaveBeenCalled();
+    } finally {
+      session.dispose();
+    }
+  });
+
+  it("keeps unsupported parameter names out of provider requests after hints and search", async () => {
+    const { faux, runtime } = await piWithFaux();
+    const seen: string[][] = [];
+    const replies = [
+      fauxAssistantMessage([
+        fauxToolCall("tool_search", { query: "bad_search" }),
+      ]),
+      fauxAssistantMessage("done"),
+    ];
+    faux.setResponses(
+      replies.map((reply) => (context) => {
+        seen.push(getCurrentTools(context.messages).map((tool) => tool.name));
+        return reply;
+      })
+    );
+    const session = await runtime.createSession({
+      builtinTools: [],
+      turnToolHints: () => ["bad_hint", "good"],
+      customTools: ["bad_hint", "bad_search", "good"].map((name) => ({
+        name,
+        label: name,
+        description: name,
+        parameters: {
+          type: "object",
+          properties: {
+            [name === "good" ? "key" : "bad key"]: { type: "string" },
+          },
+        },
+        execute: async () => ({ content: [] }),
+      })),
+    });
+    try {
+      await session.prompt("inspect");
+      expect(seen).toHaveLength(2);
+      for (const names of seen) {
+        expect(names).toContain("good");
+        expect(names).not.toContain("bad_hint");
+        expect(names).not.toContain("bad_search");
+      }
     } finally {
       session.dispose();
     }
@@ -350,6 +550,34 @@ describe("PiCodingAgentRuntime sessions", () => {
       expect(JSON.stringify(session.messages())).toContain("budget exhausted");
       expect(JSON.stringify(session.messages())).not.toContain("remote:music");
       expect(mcp.after).toEqual([]);
+    } finally {
+      session.dispose();
+    }
+  });
+
+  it("blocks an operator-disabled read in an already running Pi session", async () => {
+    const { faux, runtime } = await piWithFaux();
+    const disabledTools: string[] = [];
+    const mcp = mcpFixture({ disabledTools });
+    faux.setResponses([
+      fauxAssistantMessage([
+        fauxToolCall("tool_search", { query: "remote catalog", limit: 1 }),
+      ]),
+      fauxAssistantMessage([
+        fauxToolCall("mcp__fixture__catalog", { query: "music" }),
+      ]),
+      fauxAssistantMessage("done"),
+    ]);
+    const session = await runtime.createSession({
+      customTools: [],
+      builtinTools: ["read"],
+      mcp: mcp.options,
+    });
+    try {
+      disabledTools.push("catalog");
+      await session.prompt("search");
+      expect(JSON.stringify(session.messages())).toContain("MCP tool disabled");
+      expect(mcp.calls()).toEqual([]);
     } finally {
       session.dispose();
     }
@@ -587,6 +815,38 @@ describe("PiCodingAgentRuntime sessions", () => {
     }
   });
 
+  it("rechecks tool denials after a codemode write awaits approval", async () => {
+    const { faux, runtime } = await piWithFaux();
+    const disabledTools: string[] = [];
+    const mcp = mcpFixture({ exposure: "codemode", disabledTools });
+    const request = vi.fn(async () => {
+      disabledTools.push("publish");
+      return "allow" as const;
+    });
+    faux.setResponses([
+      fauxAssistantMessage([
+        fauxToolCall("codemode", {
+          code: "await tools.mcp__fixture__publish({ id: 'p' });",
+        }),
+      ]),
+      fauxAssistantMessage("done"),
+    ]);
+    const session = await runtime.createSession({
+      customTools: [],
+      builtinTools: ["read"],
+      permissionHandler: { request },
+      mcp: mcp.options,
+    });
+    try {
+      await session.prompt("publish");
+      expect(request).toHaveBeenCalledOnce();
+      expect(mcp.calls()).toEqual([]);
+      expect(JSON.stringify(session.messages())).toContain("MCP tool disabled");
+    } finally {
+      session.dispose();
+    }
+  });
+
   it("keeps approval, policy and redaction on calls a codemode script makes", async () => {
     const { faux, runtime } = await piWithFaux();
     const mcp = mcpFixture({ exposure: "codemode" });
@@ -606,7 +866,42 @@ describe("PiCodingAgentRuntime sessions", () => {
       mcp: mcp.options,
     });
     try {
+      const events: Array<{
+        type: string;
+        toolName?: string;
+        toolCallId?: string;
+      }> = [];
+      session.subscribe((event) => events.push(event));
       await session.prompt("script");
+      const parentToolCallId = events.find(
+        (event) => event.type === "tool_start" && event.toolName === "codemode"
+      )?.toolCallId;
+      expect(parentToolCallId).toBeTruthy();
+      const publish = events.find(
+        (event) =>
+          event.type === "tool_start" &&
+          event.toolName === "mcp__fixture__publish"
+      );
+      expect(publish).toMatchObject({ parentToolCallId });
+      const nestedCall = { parentToolCallId, toolCallId: publish?.toolCallId };
+      expect(events).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            ...nestedCall,
+            type: "tool_end",
+            isError: true,
+          }),
+          expect.objectContaining({
+            ...nestedCall,
+            type: "permission_requested",
+          }),
+        ])
+      );
+      expect(request).toHaveBeenCalledWith(expect.objectContaining(nestedCall));
+      expect(mcp.before).toMatchObject([{ parentToolCallId }, nestedCall]);
+      expect(
+        events.filter((event) => event.type === "session_end")
+      ).toHaveLength(1);
       const text = JSON.stringify(session.messages());
       expect(text).not.toContain("sk-live-abcdefghijklmnopqrstuvwxyz");
       expect(text).not.toContain("piTail");
@@ -1230,6 +1525,91 @@ describe("PiCodingAgentRuntime sessions", () => {
     expect(parentSession.messages().map((m) => m.text)).toEqual(parentMessages);
   });
 
+  it.each(["disk", "memory", "memory override"])(
+    "keeps independent %s forks isolated when both handles continue a historical branch",
+    async (storage) => {
+      const dir =
+        storage !== "memory"
+          ? await mkdtemp(join(tmpdir(), "thebe-pi-independent-fork-"))
+          : undefined;
+      try {
+        const { faux, runtime } = await piWithFaux(dir);
+        faux.setResponses(
+          ["shared", "before", "parent", "child"].map((text) =>
+            fauxAssistantMessage(text)
+          )
+        );
+        const options = {
+          customTools: [],
+          inMemory: storage === "memory override" ? true : undefined,
+        };
+        const parent = await runtime.createSession(options);
+        await parent.prompt("shared question");
+        const first = parent.getLeafId?.();
+        await parent.prompt("before fork");
+        const latest = parent.getLeafId?.();
+        expect(first).toBeTruthy();
+        expect(latest).not.toBe(first);
+        const child = await runtime.forkSession(
+          parent.runtimeSessionId,
+          options,
+          { atEntryId: first }
+        );
+        try {
+          expect(child.runtimeSessionId).not.toBe(parent.runtimeSessionId);
+          expect.soft(parent.getLeafId?.()).toBe(latest);
+          expect.soft(child.getLeafId?.()).toBe(first);
+          await parent.prompt("only parent");
+          await child.prompt("only child");
+          expect(
+            parent
+              .messages()
+              .filter((m) => m.role === "user")
+              .map((m) => m.text)
+          ).toEqual(["shared question", "before fork", "only parent"]);
+          expect(
+            child
+              .messages()
+              .filter((m) => m.role === "user")
+              .map((m) => m.text)
+          ).toEqual(["shared question", "only child"]);
+        } finally {
+          parent.dispose();
+          child.dispose();
+        }
+        if (dir && storage === "disk") {
+          for (const session of [parent, child]) {
+            const path = SessionManager.findById(
+              process.cwd(),
+              session.runtimeSessionId,
+              dir
+            )!;
+            const manager = SessionManager.open(path, dir);
+            expect(manager.getEntries()).toEqual(manager.getBranch());
+            const replies = manager
+              .getEntries()
+              .flatMap((entry) =>
+                entry.type === "message" && entry.message.role === "assistant"
+                  ? entry.message.content.flatMap((part) =>
+                      part.type === "text" ? [part.text] : []
+                    )
+                  : []
+              );
+            expect
+              .soft(replies)
+              .toEqual(
+                session === parent
+                  ? ["shared", "before", "parent"]
+                  : ["shared", "child"]
+              );
+          }
+        }
+      } finally {
+        if (dir) await rm(dir, { recursive: true, force: true });
+      }
+    }
+  );
+
   it("compact then continue", async () => {
     const { faux, runtime } = await piWithFaux();
     faux.setResponses([
@@ -1287,7 +1667,11 @@ describe("PiCodingAgentRuntime sessions", () => {
     });
     await runtime.auth().setApiKey("faux", "sk-test");
     expect(setSpy).not.toHaveBeenCalled();
-    expect(loginSpy).toHaveBeenCalledWith("faux", "apiKey", expect.any(Object));
+    expect(loginSpy).toHaveBeenCalledWith(
+      "faux",
+      "api_key",
+      expect.any(Object)
+    );
     const apiKeyInteraction = loginSpy.mock.calls[0]?.[2];
     if (
       !apiKeyInteraction ||
@@ -1296,9 +1680,9 @@ describe("PiCodingAgentRuntime sessions", () => {
       typeof apiKeyInteraction.prompt !== "function"
     )
       throw new Error("missing API key prompt");
-    expect(await apiKeyInteraction.prompt({ message: "API key" })).toBe(
-      "sk-test"
-    );
+    expect(
+      await apiKeyInteraction.prompt({ type: "secret", message: "API key" })
+    ).toBe("sk-test");
     await runtime.auth().loginOAuth("faux", { type: "oauth" });
     expect(loginSpy).toHaveBeenLastCalledWith(
       "faux",
@@ -1356,7 +1740,7 @@ describe("PiCodingAgentRuntime sessions", () => {
 
   it("force authorizeOAuth starts a new login when credentials already exist", async () => {
     const { runtime, modelRuntime } = await piWithFaux();
-    vi.spyOn(modelRuntime, "checkAuth").mockResolvedValue(true);
+    vi.spyOn(modelRuntime, "checkAuth").mockResolvedValue({ type: "oauth" });
     const loginSpy = vi
       .spyOn(modelRuntime, "login")
       .mockImplementation(async (...args: unknown[]) => {

@@ -1,5 +1,14 @@
-import type { QuietHours } from "./quiet-hours.ts";
+import type { ReportPeriod } from "../../observability/report-schema.ts";
 import type { ChannelRef } from "../../events/sources/types.ts";
+
+/** A daily window in which Core does not push. `start` after `end` runs past midnight (23:00 to 07:00). */
+export type QuietHours = {
+  /** `HH:mm`, 24-hour. */
+  start: string;
+  end: string;
+  /** An IANA zone such as `Asia/Shanghai`. Unset: the zone Core runs in. */
+  timeZone?: string;
+};
 
 /** What a notice is about. The App and the router use the same values. */
 export const NOTICE_CATEGORIES = [
@@ -24,6 +33,7 @@ export type NoticePriority = (typeof NOTICE_PRIORITIES)[number];
  * delivery path; they must not contain filenames, logs, or credentials.
  */
 export type Notification = {
+  reportPeriod?: ReportPeriod;
   id: string;
   category: NoticeCategory;
   priority: NoticePriority;
@@ -46,6 +56,7 @@ export type Notification = {
  * change. Credentials are not stored here; adapters read them from the environment or their own store.
  */
 export type NotificationTarget = {
+  reports?: ReportPeriod[];
   id: string;
   /** Short name for the settings page. */
   label?: string;
@@ -115,19 +126,31 @@ export type NotificationOutboxStatus = {
   lastDrop?: { id: string; reason: string; at: string };
 };
 
-export type NotificationDeliveryRecord = {
-  id: string;
-  eventId: string;
-  targetId: string;
+export type NotificationDeliveryStep = {
   at: string;
   status: "queued" | "accepted" | "failed" | "unknown" | "skipped";
   reason?: string;
+  nextAttemptAt?: string;
+};
+
+export type NotificationDeliveryRecord = NotificationDeliveryStep & {
+  id: string;
+  eventId: string;
+  targetId: string;
+  attempts?: NotificationDeliveryStep[];
+  retryId?: string;
+  test?: true;
+  confirmedAt?: string;
+  receiptExpiresAt?: string;
+  receivedAt?: string;
+  clickedAt?: string;
 } & ({ transport: "channel"; channel?: string } | { transport: "app" });
 
 export type NotificationTargetStatus = NotificationOutboxStatus & {
   targetId: string;
   label?: string;
   enabled: boolean;
+  latestTest?: NotificationDeliveryRecord;
   /** Notices held in the target's digest window, not yet queued. */
   digestPending?: number;
   lastSentAt?: string;

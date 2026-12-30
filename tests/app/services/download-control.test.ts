@@ -12,6 +12,7 @@ import { createDownloadHub } from "../../../src/plugins/storage/pipeline/downloa
 import { QBittorrentDownloadProvider } from "../../../src/plugins/storage/qbittorrent/downloads.ts";
 import { Aria2DownloadProvider } from "../../../src/plugins/storage/pipeline/aria2-downloads.ts";
 import { createFakeRuntime } from "../../support/runtime/index.ts";
+import { startIsolatedDownloads } from "../../support/qbittorrent.ts";
 
 function torrent(index: number): DownloadItem {
   const id = index.toString(16).padStart(40, "b");
@@ -47,7 +48,12 @@ async function conversation(
   const connection = {
     instanceId: "nas-a",
     connectionRevision: "1",
-    capabilities: ["download_pause", "download_resume", "download_delete"],
+    capabilities: [
+      "download_status",
+      "download_pause",
+      "download_resume",
+      "download_delete",
+    ],
   };
   const provider: DownloadProvider = {
     connection: () => connection,
@@ -107,9 +113,11 @@ async function conversation(
       content: string;
     };
   }
-  async function call(name: string, args: unknown) {
+  async function call(name: string, args: unknown, thebeSessionId?: string) {
     fake.queueTurns([{ kind: "tools", calls: [{ name, args }] }]);
-    const result = await agent.prompt("Control this download");
+    const result = await agent.prompt("Control this download", {
+      thebeSessionId,
+    });
     const end = result.events.findLast((event) => event.type === "tool_end");
     if (!end || end.type !== "tool_end") throw new Error("Missing tool result");
     const text = end.text ?? "";
@@ -141,12 +149,165 @@ async function conversation(
     provider,
     http,
     agent,
+    fake,
     clock,
     connection,
   };
 }
 
 describe("download controls in a Core conversation", () => {
+  const binary = process.env.THEBE_TEST_QBITTORRENT_NOX;
+  if (binary)
+    it("isolates same-name downloads on a live qBittorrent engine", async () => {
+      const dir = await mkdtemp(join(tmpdir(), "thebe-qbt-"));
+      dirs.push(dir);
+      await startIsolatedDownloads(
+        binary,
+        dir,
+        async ({ provider, active, paused, writes, setActive, stop }) => {
+          const {
+            agent,
+            fake,
+            call,
+            permission,
+            resolve,
+            connection,
+            clock,
+            http,
+          } = await conversation([provider]);
+          const owner = agent.lastThebeSessionId()!;
+          const first = (
+            await call("download_list", { view: "full", limit: 1 }, owner)
+          ).value;
+          const next = (
+            await call(
+              "download_list",
+              { view: "full", limit: 1, offset: first.page.nextOffset },
+              owner
+            )
+          ).value;
+          const { ref } = first.downloads[0];
+          const other = next.downloads[0].ref;
+          expect(other).not.toBe(ref);
+          expect(first.downloads[0].phase).toBe("downloading");
+          expect(next.downloads[0].phase).toBe("paused");
+          expect(
+            (await call("download_status", { ref: other }, owner)).value
+          ).toMatchObject({
+            ref: other,
+            phase: "paused",
+            category: expect.stringContaining(other),
+            savePath: expect.stringContaining(other),
+          });
+          const { instanceId, connectionRevision } = connection;
+          fake.queueTurns([{ kind: "text", text: "Checked" }]);
+          await agent.prompt("Check this task", {
+            thebeSessionId: owner,
+            context: {
+              download: {
+                instanceId,
+                connectionRevision,
+                nativeId: active,
+                engine: "qbittorrent",
+              },
+            },
+          });
+          const sibling = (await agent.createSession()).thebeSessionId;
+          const invalid = {
+            isError: true,
+            value: {
+              code: "download_ref_invalid",
+              message: expect.stringContaining("download_list"),
+            },
+          };
+          expect(await call("download_pause", { ref }, sibling)).toMatchObject(
+            invalid
+          );
+          const pause = () => call("download_pause", { ref }, owner);
+          const denied = pause();
+          const prompt = await permission();
+          expect(writes).toEqual([]);
+          await resolve(prompt.id, "deny");
+          expect((await denied).isError).toBe(true);
+          const changed = pause();
+          const stale = await permission();
+          await setActive(false);
+          await resolve(stale.id, "allow");
+          expect(await changed).toMatchObject({
+            value: { code: "download_unsupported" },
+          });
+          expect(writes).toEqual([]);
+          await setActive(true);
+          const pending = pause();
+          const preview = await permission();
+          expect(preview.input).toMatchObject({
+            action: "pause",
+            targets: [
+              { ref, phase: "downloading", name: expect.stringContaining(ref) },
+            ],
+          });
+          expect(writes).toEqual([]);
+          await resolve(preview.id, "allow");
+          const result = await pending;
+          // qBittorrent can still report the previous phase on the immediate readback.
+          const confirmed = result.value.targets[0].phase === "paused";
+          expect(result.value).toMatchObject({
+            status: confirmed ? "verified" : "unverified",
+            verified: confirmed,
+            targets: [{ ref }],
+          });
+          expect((await pause()).value).toEqual(result.value);
+          await vi.waitFor(
+            async () =>
+              expect((await provider.get(active))?.phase).toBe("paused"),
+            { timeout: 5000 }
+          );
+          expect(
+            (await call("download_status", { ref }, owner)).value.phase
+          ).toBe("paused");
+          expect((await provider.get(paused))?.phase).toBe("paused");
+          const receipt = await http(
+            `artifacts/${result.value.artifactId}/content`
+          );
+          expect(JSON.parse(receipt.content)).toMatchObject({
+            action: "pause",
+            verified: confirmed,
+          });
+          connection.connectionRevision = "2";
+          expect(await call("download_resume", { ref }, owner)).toMatchObject(
+            invalid
+          );
+          const fresh = (await call("download_list", { view: "full" }, owner))
+            .value.downloads;
+          clock.time += 300_001;
+          expect(
+            await call("download_resume", { ref: fresh[0].ref }, owner)
+          ).toMatchObject(invalid);
+          const latest = (await call("download_list", { view: "full" }, owner))
+            .value.downloads;
+          await stop();
+          expect(
+            await call("download_resume", { ref: latest[0].ref }, owner)
+          ).toMatchObject({
+            value: { code: "download_unavailable" },
+          });
+          expect(writes).toEqual([`/api/v2/torrents/stop?hashes=${active}`]);
+          const history = await agent.loadMessages(owner);
+          expect(JSON.stringify(history)).toContain("Selected download");
+          const visible = JSON.stringify([
+            history,
+            fake.inboundToolResults(),
+            agent.events(),
+            preview,
+            prompt,
+            receipt,
+            await agent.listAudit({ method: "download_pause" }),
+          ]).toLowerCase();
+          for (const id of [active, paused]) expect(visible).not.toContain(id);
+        }
+      );
+    }, 30_000);
+
   it("stops serial writes after the watchdog interrupts the first aria2 removal", async () => {
     const tasks = ["a", "b"].map((id) => ({
       gid: id.repeat(16),
@@ -390,6 +551,12 @@ describe("download controls in a Core conversation", () => {
     expect(await onlyTask).toMatchObject({
       value: { status: "verified", verified: true, queueVerified: true },
     });
+    const replay = await call("download_delete", {
+      ref: rows[1].ref,
+      deleteFiles: false,
+    });
+    expect(replay.value).toEqual((await onlyTask).value);
+    expect(writes).toHaveLength(2);
   });
 
   it("keeps a lost write response unknown and returns the same receipt on replay without retrying", async () => {
@@ -492,6 +659,44 @@ describe("download controls in a Core conversation", () => {
     }
   });
 
+  it("retires all old references when a torrent is re-added under the same hash", async () => {
+    const { call, items, writes } = await conversation();
+    const list = async () =>
+      (await call("download_list", { view: "full" })).value.downloads[0].ref;
+    const task = items[0]!;
+    task.addedAt = "2026-01-01T00:00:00Z";
+    const a = await list();
+    const b = await list();
+    task.addedAt = "2026-01-01T00:01:00Z";
+    expect((await call("download_pause", { ref: a })).value.code).toBe(
+      "download_ref_invalid"
+    );
+    expect(
+      (await call("download_status", { ref: await list() })).value.addedAt
+    ).toBe(task.addedAt);
+    task.addedAt = "2026-01-01T00:00:00Z";
+    expect((await call("download_pause", { ref: b })).value.code).toBe(
+      "download_ref_invalid"
+    );
+    expect(writes).toEqual([]);
+  });
+
+  it("rejects a target changed during approval even when the displayed path stays the same", async () => {
+    const { call, rows, items, writes, permission, resolve } =
+      await conversation();
+    const ref = rows[0].ref;
+    items[0]!.savePath = "/" + items[0]!.id;
+    const pending = call("download_pause", { ref });
+    const preview = await permission();
+    items[0]!.savePath = "/" + ref;
+    await resolve(preview.id, "allow");
+    expect(await pending).toMatchObject({
+      isError: true,
+      value: { code: "download_changed" },
+    });
+    expect(writes).toEqual([]);
+  });
+
   it("rejects stale or unsupported targets before asking and again after approval", async () => {
     const {
       call,
@@ -505,7 +710,7 @@ describe("download controls in a Core conversation", () => {
       provider,
       agent,
     } = await conversation();
-    const ref = rows[0].ref;
+    let ref = rows[0].ref;
     const pause = () => call("download_pause", { ref });
     const invalid = {
       isError: true,
@@ -535,6 +740,9 @@ describe("download controls in a Core conversation", () => {
     expect(await pause()).toMatchObject(invalid);
     provider.get = read;
     items[0]!.capabilities = ["remove"];
+    expect(await pause()).toMatchObject(invalid);
+    ref = (await call("download_list", { view: "full" })).value.downloads[0]
+      .ref;
     expect(await pause()).toMatchObject(unsupported);
     items[0]!.capabilities = ["pause"];
     connection.capabilities = [];

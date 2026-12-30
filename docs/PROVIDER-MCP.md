@@ -60,6 +60,85 @@ weak signal only: most community servers are not listed.
 | Arcane                                                                         | Core already ships the Arcane vendor adapter (`container_*` + activity); the community `Arcane-MCP-Server` (19★) is stale                                                                                                                                                                     | Keep the Core adapter                                                                                                                                                                                                                                             |
 | Pi-hole, AdGuard, Gitea, Uptime Kuma, Komodo, Beszel, Healthchecks, Technitium | Nothing notable in the registry                                                                                                                                                                                                                                                               | `service_api_*` when the service serves an OpenAPI/Swagger document; otherwise none                                                                                                                                                                               |
 
+### Read the Sonarr queue through MCP
+
+The [opt-in Sonarr pilot](../ROADMAP.md#a13) uses the community provider to
+answer "What is still in Sonarr's download queue?" We have no request counts
+to rank services by demand.
+The queue gives a snapshot without a stable event identity. A missing item
+does not prove import success. The pilot creates no Activity events or tickets.
+
+#### Try it without a Sonarr account
+
+After building Core, install the [community provider](https://github.com/aplaceforallmystuff/mcp-arr)
+outside the project. Run this from the repository root.
+
+```bash
+provider_dir="$(mktemp -d)"
+npm install --prefix "$provider_dir" --ignore-scripts --no-audit --no-fund mcp-arr-server@1.9.0
+node scripts/smoke-sonarr-mcp.mjs "$provider_dir/node_modules/mcp-arr-server"
+```
+
+The script starts a temporary Core, the published stdio server and a loopback
+Sonarr API fixture. It checks discovery, scope denial, progress, an empty queue,
+a rejected key, loss of the v3 route, timeout, disconnection and recovery.
+It removes the pilot and reads through a pre-existing MCP registration again.
+Only the separate provider install remains. The fixture simulates an incompatible
+upgrade. It does not verify any particular Sonarr release.
+
+#### Enable one query for an MCP client
+
+1. Pin `mcp-arr-server@1.9.0` on the Core host. Give it a gateway that permits
+   only `GET /api/v3/queue`. Restrict the provider's outbound access to that
+   gateway. Keep the Sonarr key at the gateway. Give Core a separate gateway
+   credential. Queue data can include paths and download IDs.
+2. With administrator access, send this body to `POST /v1/extensions/mcp/servers`
+   over loopback or HTTPS. Replace the example values privately. Core stores the
+   environment in the workspace's `.thebe/mcp.json`. Keep the file private and
+   out of version control.
+
+   ```json
+   {
+     "name": "sonarr",
+     "command": "node",
+     "args": ["/opt/pilot/node_modules/mcp-arr-server/dist/index.js"],
+     "env": {
+       "ARR_READ_ONLY": "true",
+       "SONARR_URL": "https://queue-gateway.example.org",
+       "SONARR_API_KEY": "<gateway credential>"
+     },
+     "exposure": "hidden",
+     "readTools": ["sonarr_get_queue"]
+   }
+   ```
+
+3. The registration starts disabled. Send `{"enabled":true}` to
+   `PATCH /v1/extensions/mcp/servers/sonarr`. Check `GET /v1/extensions/mcp/tools`
+   for `mcp:sonarr/sonarr_get_queue` with permission `read`.
+4. Run `thebe token create queue-reader --scope mcp:tool:mcp:sonarr/sonarr_get_queue:read`
+   on the Core host. Give the MCP client only this token for `/mcp`.
+   `readTools` classifies calls. The token limits which tool the client can use.
+   `hidden` applies to Pi sessions. Administrators retain their existing access.
+5. Check `tools/list` with this token. The only Sonarr tool should be
+   `mcp:sonarr/sonarr_get_queue`. Call it with `{"limit":1,"offset":0}`.
+   Read `structuredContent.total` and `items`. Check `hasMore` before drawing
+   conclusions about the rest of the queue.
+
+#### Diagnose a failed read
+
+An empty queue returns `total: 0`. A failed call returns `isError: true`.
+Discovery alone only confirms that the MCP server listed the tool.
+
+- For `401`, check the gateway credential and the upstream key.
+- For `404` after an upgrade, check the base URL and v3 queue route. Disable
+  the pilot if the new API is incompatible.
+- For `fetch failed` or a timeout, check connectivity and service health.
+  Core's provider request timeout is 15 seconds. After recovery, patch
+  `enabled` to `false`, then to `true`. Repeat discovery and the read.
+- To remove the pilot, revoke the client token with `thebe token revoke queue-reader`.
+  Send `DELETE /v1/extensions/mcp/servers/sonarr` and revoke the gateway
+  credential. Register again to change the connection.
+
 ### Quality bar before recommending a community server
 
 Adopt it only when it clears all of these; otherwise prefer `service_api_*` or the

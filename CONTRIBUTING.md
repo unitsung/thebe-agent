@@ -8,7 +8,7 @@ rules live in [AGENTS.md](AGENTS.md) and [CONTEXT.md](CONTEXT.md).
 
 ## Prerequisites
 
-- Node `^24.22.3` or `>=26.13.1` (npm is bundled). No external services are required to build or run
+- Node `^24.24.0` or `>=26.15.0` (npm is bundled). No external services are required to build or run
   the test suite.
 
 ## Setup

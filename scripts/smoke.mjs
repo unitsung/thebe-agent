@@ -168,9 +168,10 @@ export function coreEnv({
   port,
   allowedHosts = "127.0.0.1",
   extra = {},
+  baseEnv = process.env,
 }) {
   return {
-    ...process.env,
+    ...baseEnv,
     NODE_ENV: "production",
     THEBE_HOST: "127.0.0.1",
     THEBE_PORT: String(port),
@@ -229,7 +230,7 @@ function assert(condition, message) {
   }
 }
 
-async function startCore({ dist, env, timeoutMs }) {
+export async function startCore({ dist, env, timeoutMs }) {
   const entry = join(dist, "serve.js");
   if (!existsSync(entry)) {
     throw new Error(
@@ -274,7 +275,7 @@ async function startCore({ dist, env, timeoutMs }) {
   return { child, baseUrl, output };
 }
 
-async function stopCore(core, { timeoutMs = 10_000 } = {}) {
+export async function stopCore(core, { timeoutMs = 10_000 } = {}) {
   const exit = new Promise((resolvePromise) => {
     core.child.once("exit", (code, signal) => resolvePromise({ code, signal }));
   });
@@ -282,7 +283,7 @@ async function stopCore(core, { timeoutMs = 10_000 } = {}) {
   const result = await Promise.race([
     exit,
     new Promise((resolvePromise) =>
-      setTimeout(() => resolvePromise({ timeout: true }), timeoutMs)
+      setTimeout(() => resolvePromise({ timeout: true }), timeoutMs).unref()
     ),
   ]);
   if (result.timeout) {

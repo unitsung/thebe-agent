@@ -1,4 +1,8 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { createActivityStore } from "../../../../src/agent/activity/store.ts";
 import {
   CONTAINER_RESTART_METADATA,
   ProviderError,
@@ -103,8 +107,6 @@ describe("approved restart action", () => {
   });
 
   it("writes an activity record for rejected and successful outcomes", async () => {
-    const { createActivityStore } =
-      await import("../../../../src/agent/activity/store.ts");
     const store = createActivityStore({
       now: () => new Date("2026-09-17T00:00:00Z"),
     });
@@ -208,22 +210,94 @@ describe("approved restart action", () => {
     expect(receipt.verification.checks).toEqual([]);
   });
 
-  it("returns the same receipt for a duplicate idempotency key", async () => {
+  for (const status of ["succeeded", "failed", "rejected"]) {
+    it(`shares one ${status} receipt across overlapping retries and replay`, async () => {
+      const boxes = provider({
+        restart:
+          status === "failed"
+            ? async () => {
+                throw new Error("timeout");
+              }
+            : undefined,
+      });
+      const now = () => new Date();
+      const options = {
+        now,
+        provider: boxes,
+        activityStore: createActivityStore({ now }),
+      };
+      const api = createActionApi(options);
+      const request = {
+        actionId: "container_restart",
+        resource,
+        approval: { approved: status !== "rejected" },
+        idempotencyKey: "same",
+      };
+      const [first, retry] = await Promise.all([
+        api.executeApprovedAction(request),
+        api.executeApprovedAction({ ...request, idempotencyKey: " same " }),
+      ]);
+      const replay = await api.executeApprovedAction(request);
+      const restored =
+        await createActionApi(options).executeApprovedAction(request);
+
+      expect(boxes.restarts).toBe(status === "rejected" ? 0 : 1);
+      expect(first.action.status).toBe(status);
+      expect(retry).toEqual(first);
+      expect(replay).toEqual(first);
+      expect(restored.receiptId).toBe(first.receiptId);
+    });
+  }
+
+  it("keeps concurrent restarts for different keys or containers separate", async () => {
     const boxes = provider({});
     const api = createActionApi({ now: () => new Date(), provider: boxes });
-    const first = await api.executeApprovedAction({
+    const request = {
       actionId: "container_restart",
       resource,
       approval: { approved: true },
-      idempotencyKey: "same",
+      idempotencyKey: "one",
+    };
+    const results = await Promise.all([
+      api.executeApprovedAction(request),
+      api.executeApprovedAction({ ...request, idempotencyKey: "two" }),
+      api.executeApprovedAction({
+        ...request,
+        resource: { ...resource, id: "other" },
+      }),
+    ]);
+    expect(boxes.restarts).toBe(3);
+    expect(new Set(results.map((r) => r.receiptId)).size).toBe(3);
+  });
+
+  it("allows retry when the receipt lookup failed before dispatch", async () => {
+    const boxes = provider({});
+    const now = () => new Date();
+    const store = createActivityStore({ now });
+    let unavailable = true;
+    const api = createActionApi({
+      now,
+      provider: boxes,
+      activityStore: {
+        ...store,
+        async getByIdempotency(key) {
+          if (unavailable) throw new Error("store offline");
+          return store.getByIdempotency(key);
+        },
+      },
     });
-    const second = await api.executeApprovedAction({
+    const request = {
       actionId: "container_restart",
       resource,
       approval: { approved: true },
-      idempotencyKey: "same",
-    });
-    expect(second.receiptId).toBe(first.receiptId);
+    };
+    await expect(api.executeApprovedAction(request)).rejects.toThrow(
+      "store offline"
+    );
+    expect(boxes.restarts).toBe(0);
+    unavailable = false;
+    const retry = await api.executeApprovedAction(request);
+    expect(retry.action.status).toBe("succeeded");
     expect(boxes.restarts).toBe(1);
   });
 });
@@ -238,4 +312,63 @@ describe("agent invokeTool cannot bypass approval", () => {
       agent.invokeTool("container_restart", { id: "ctr-emby" })
     ).rejects.toThrow(/approval/);
   });
+});
+
+it("persists a replay fence before touching the provider, then replaces it with the final receipt", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "thebe-action-"));
+  let signal!: () => void, release!: () => void;
+  const entered = new Promise<void>((resolve) => {
+    signal = resolve;
+  });
+  const blocked = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const box = provider({
+    state: "running",
+    restart: () => {
+      signal();
+      return blocked;
+    },
+  });
+  const now = () => new Date();
+  const boot = () =>
+    createActionApi({
+      now,
+      provider: box,
+      activityStore: createActivityStore({ dir, now }),
+    });
+  const request = {
+    resource,
+    actionId: "container_restart",
+    approval: { approved: true },
+    idempotencyKey: "same",
+  };
+  try {
+    const original = boot().executeApprovedAction(request);
+    await entered;
+    const replay = await boot().executeApprovedAction(request);
+    expect(replay.action.outcomeUncertain).toBe(true);
+    release();
+    const final = await original;
+    expect(final.action.status).toBe("succeeded");
+    expect(final.receiptId).toBe(replay.receiptId);
+    expect((await boot().executeApprovedAction(request)).action).toEqual(
+      final.action
+    );
+    expect(box.restarts).toBe(1);
+    const invalid = join(dir, "file");
+    await writeFile(invalid, "x");
+    const api = createActionApi({
+      now,
+      provider: box,
+      activityStore: createActivityStore({ dir: invalid, now }),
+    });
+    expect((await api.executeApprovedAction(request)).error).toBe(
+      "reservation_failed"
+    );
+    expect(box.restarts).toBe(1);
+  } finally {
+    release();
+    await rm(dir, { recursive: true, force: true });
+  }
 });

@@ -8,7 +8,7 @@ describe("Pi runtime OAuth", () => {
       login: vi.fn(
         async (
           _providerId: string,
-          _method: "oauth" | "apiKey",
+          _method: "oauth" | "api_key",
           interaction: {
             prompt: (request?: {
               type: string;
