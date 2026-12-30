@@ -22,10 +22,12 @@ import {
 import { mapPiEvent, mapPiMessages } from "./map-events.ts";
 import { createToolNameMap } from "./pi-tools.ts";
 import { exportPiSession } from "./pi-export.ts";
+import { sessionUsage } from "./usage.ts";
+import { providerActivityFor } from "./provider-activity.ts";
 import type { PiSession } from "./pi-tools.ts";
 import { lastAssistantText } from "./pi-tools.ts";
 import { DEFAULT_COMPACTION_RESERVE_TOKENS } from "../config/provider-config.ts";
-import type { PiModelShape } from "../config/model-config.ts";
+import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import type {
   BackgroundTaskRegistry,
   BashOperations,
@@ -56,10 +58,7 @@ export function wrapSession(
   session: PiSession,
   create: CreateRuntimeSessionOptions,
   existingListeners: Set<(event: NormalizedEvent) => void> | undefined,
-  resolveModelRef: (
-    providerId: string,
-    modelId: string
-  ) => PiModelShape | undefined,
+  resolveModelRef: ModelRuntime["getModel"],
   refreshModels?: () => Promise<void>,
   toolControllers?: Map<string, AbortController>,
   backgroundTasks?: BackgroundTaskRegistry,
@@ -73,7 +72,6 @@ export function wrapSession(
     create.customTools.map((tool) => tool.name)
   ).fromWire;
   let revertedLeaf: string | undefined;
-  let lastCompactedAt: string | undefined;
   let outputTruncated = false;
   function terminalModelError(): Error | undefined {
     if (outputTruncated)
@@ -103,9 +101,6 @@ export function wrapSession(
     const turn = event as { type?: string; message?: { stopReason?: string } };
     if (turn.type === "turn_end")
       outputTruncated = turn.message?.stopReason === "length";
-    // Pi's agent_end is a turn boundary; automatic retries can follow it.
-    // Only agent_settled marks the completed request in the current SDK.
-    if (turn.type === "agent_end") return;
     const mapped = mapPiEvent(
       event as Parameters<typeof mapPiEvent>[0],
       fromWire
@@ -116,9 +111,6 @@ export function wrapSession(
     if (mapped.type === "session_end") {
       if (terminalModelError()) return;
       mapped.text = lastAssistantText(session);
-    }
-    if (mapped.type === "compaction_end" && !mapped.aborted) {
-      lastCompactedAt = new Date().toISOString();
     }
     for (const listener of listeners) {
       listener(mapped);
@@ -197,14 +189,15 @@ export function wrapSession(
 
   return {
     runtimeSessionId: session.sessionId,
+    usage: sessionUsage(session.sessionManager),
     prompt: promptInput,
-    steer: (text) => {
+    steer: async (text) => {
       hooks?.onActivate?.();
-      return session.steer(text);
+      await session.steer(text);
     },
-    followUp: (text) => {
+    followUp: async (text) => {
       hooks?.onActivate?.();
-      return session.followUp(text);
+      await session.followUp(text);
     },
     abort: async () => {
       emit({ type: "interrupted" });
@@ -328,35 +321,33 @@ export function wrapSession(
         }
       ).sessionManager?.getSessionName?.();
       const costAmount = sessionStats?.cost ?? 0;
-      const pathEntries =
-        session.sessionManager.getBranch?.() ??
-        session.sessionManager.getEntries?.() ??
-        [];
-      let compactedAt = lastCompactedAt;
+      const pathEntries = session.sessionManager.getBranch();
+      let compactedAt: string | undefined;
       for (let i = pathEntries.length - 1; i >= 0; i--) {
         const entry = pathEntries[i];
-        if (
-          entry?.type === "compaction" &&
-          typeof entry.timestamp === "number"
-        ) {
-          compactedAt = new Date(entry.timestamp).toISOString();
-          break;
-        }
+        if (entry?.type !== "compaction") continue;
+        const timestamp = entry.timestamp;
+        if (typeof timestamp !== "string" && typeof timestamp !== "number")
+          continue;
+        const date = new Date(timestamp);
+        if (!Number.isFinite(date.getTime())) continue;
+        compactedAt = date.toISOString();
+        break;
       }
+      const settings = session.settingsManager?.getCompactionSettings(
+        session.model
+      );
       const autoEnabled =
-        typeof session.autoCompactionEnabled === "boolean"
-          ? session.autoCompactionEnabled
-          : true;
-      const reserve = DEFAULT_COMPACTION_RESERVE_TOKENS;
+        settings?.enabled ?? session.autoCompactionEnabled ?? true;
+      const reserve =
+        settings?.reserveTokens ?? DEFAULT_COMPACTION_RESERVE_TOKENS;
       return {
         contextUsage: { usedTokens, maxTokens },
+        providerActivity: providerActivityFor(session.sessionManager),
         estimatedCost: { amount: costAmount, currency: "USD" },
         compaction: {
           lastCompactedAt: compactedAt,
-          nearThreshold:
-            autoEnabled &&
-            maxTokens > reserve &&
-            usedTokens > maxTokens - reserve,
+          nearThreshold: autoEnabled && usedTokens > maxTokens - reserve,
           enabled: autoEnabled,
         },
         sessionStats,

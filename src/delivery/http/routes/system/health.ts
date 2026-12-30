@@ -7,6 +7,27 @@ import {
 import { QuietHoursError } from "../../../../agent/communication/notifications/quiet-hours.ts";
 import { decodeSegment } from "../../protocol/parsing.ts";
 import { handleCompatibility } from "./compat.ts";
+import { exportPushHistory } from "./push-history-export.ts";
+import type { NotificationDeliveryRecord } from "../../../../agent/communication/notifications/types.ts";
+
+type DeviceDelivery = {
+  latestTest?: NotificationDeliveryRecord;
+  latestAlert?: NotificationDeliveryRecord;
+  lastFailure?: NotificationDeliveryRecord;
+};
+
+function deviceDeliveries(rows: NotificationDeliveryRecord[]) {
+  const summaries = new Map<string, DeviceDelivery>();
+  for (const { attempts: _attempts, ...row } of rows) {
+    const summary = summaries.get(row.targetId) ?? {};
+    if (row.eventId.startsWith("device-test-")) summary.latestTest ??= row;
+    else summary.latestAlert ??= row;
+    if (row.status === "failed" && !row.nextAttemptAt)
+      summary.lastFailure ??= row;
+    summaries.set(row.targetId, summary);
+  }
+  return summaries;
+}
 
 /** Health, event collection, device-registration, and legacy message routes. */
 export async function handleHealthEventsCompatibility(
@@ -42,6 +63,7 @@ export async function handleHealthEventsCompatibility(
   }
   if (request.method === "GET" && path === "/v1/push/identity") {
     const { pushIdentity } = context;
+    const support = await context.pushOutbox?.capabilities?.();
     const invitationsAvailable =
       pushIdentity?.signPairingChallenge &&
       pushIdentity.invitations &&
@@ -53,7 +75,7 @@ export async function handleHealthEventsCompatibility(
       relayUrl: pushIdentity?.relayUrl ?? null,
       ...(pushIdentity?.signPairingChallenge ? { pairingRequired: true } : {}),
       ...(invitationsAvailable ? { invitationsAvailable: true } : {}),
-      ...(context.pushOutbox?.sendTest ? { testPushAvailable: true } : {}),
+      ...support,
     });
   }
   if (
@@ -187,6 +209,15 @@ export async function handleHealthEventsCompatibility(
     );
   }
   if (
+    request.method === "GET" &&
+    parts.length === 5 &&
+    parts[0] === "v1" &&
+    parts[1] === "push" &&
+    parts[2] === "devices" &&
+    parts[4] === "history-export"
+  )
+    return exportPushHistory(context);
+  if (
     request.method === "POST" &&
     parts.length === 5 &&
     parts[1] === "push" &&
@@ -204,15 +235,39 @@ export async function handleHealthEventsCompatibility(
     );
     if (!device?.relayDeviceId)
       return json({ ok: false, error: "Paired device not found" }, 404);
+    if (!(await context.pushOutbox.capabilities?.(true))?.testPushAvailable)
+      return json(
+        {
+          ok: false,
+          code: "relay_test_unavailable",
+          error: "Relay support for test pushes was not confirmed",
+        },
+        503
+      );
     return json(
       { id: await context.pushOutbox.sendTest(device.relayDeviceId) },
       202
     );
   }
   if (path === "/v1/push/devices" && request.method === "GET") {
-    return deviceRegistry
-      ? json({ devices: await deviceRegistry.listManaged() })
-      : json({ ok: false, error: "Device registry unavailable" }, 503);
+    if (!deviceRegistry)
+      return json({ ok: false, error: "Device registry unavailable" }, 503);
+    const devices = await deviceRegistry.listManaged();
+    const summaries = deviceDeliveries(
+      context.pushOutbox?.history?.(Number.MAX_SAFE_INTEGER, devices) ?? []
+    );
+    return json({
+      devices: devices.map((device) => ({
+        ...device,
+        delivery: device.relayDeviceId
+          ? summaries.get(device.relayDeviceId)
+          : undefined,
+        revocationCheck:
+          device.revocation === "pending"
+            ? context.pushOutbox?.revocationCheck?.(device.registrationId)
+            : undefined,
+      })),
+    });
   }
   if (
     parts.length === 4 &&
@@ -245,8 +300,24 @@ export async function handleHealthEventsCompatibility(
     ) {
       return json({ ok: false, error: "Invalid device settings" }, 400);
     }
-    if (ticketAlerts === true && !context.pushOutbox?.sendTest) {
-      return json({ ok: false, error: "Ticket push unavailable" }, 503);
+    if (ticketAlerts === true) {
+      if (
+        !(await deviceRegistry.list()).some(
+          (device) => device.registrationId === deviceId && device.relayDeviceId
+        )
+      )
+        return json({ ok: false, error: "Paired device not found" }, 404);
+      if (
+        !(await context.pushOutbox?.capabilities?.(true))?.ticketAlertsAvailable
+      )
+        return json(
+          {
+            ok: false,
+            code: "relay_tickets_unavailable",
+            error: "Relay support for Ticket alerts was not confirmed",
+          },
+          503
+        );
     }
     const device = await deviceRegistry.update(deviceId, {
       alias: alias?.trim(),

@@ -2,12 +2,12 @@
 export function shutdownThebeTui(params: {
   tui?: { stop: () => void };
   agent?: { quiesce: () => Promise<void> };
-  disposeSandboxVms?: () => Promise<void>;
+  disposeResources?: () => Promise<void>;
   exit?: (code: number) => void;
 }): void {
   const exit = params.exit ?? ((code: number) => process.exit(code));
   params.tui?.stop();
-  if (!params.agent && !params.disposeSandboxVms) {
+  if (!params.agent && !params.disposeResources) {
     exit(0);
     return;
   }
@@ -26,6 +26,6 @@ export function shutdownThebeTui(params: {
     ? params.agent.quiesce().catch(() => {})
     : Promise.resolve();
   void drain
-    .then(() => params.disposeSandboxVms?.().catch(() => {}))
+    .then(() => params.disposeResources?.().catch(() => {}))
     .finally(() => finish(0));
 }

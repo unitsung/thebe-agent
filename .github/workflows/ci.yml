@@ -79,6 +79,12 @@ jobs:
       - name: Smoke
         run: npm run smoke
 
+      - name: Exercise local notification receivers
+        run: node scripts/smoke-notifications.mjs
+
+      - name: Verify inspection approvals and recovery
+        run: node scripts/smoke-inspection-incidents.mjs
+
   success:
     name: Success
     if: always()

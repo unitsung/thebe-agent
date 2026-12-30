@@ -156,6 +156,27 @@ export THEBE_FEISHU_CHATS=oc_...
 
 ## Multi-channel notifications
 
+In the dev Web console, open **Notifications → Add target**. A new target
+receives all categories once enabled. Save it disabled, use **Send test** and
+check the actual chat or inbox. Tests bypass quiet hours. Enable only after
+confirming the destination. A provider acknowledgement alone cannot establish
+that a phone displayed the message.
+
+| Channel                           | Setup                                                                                                                                                                                                                              |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Slack, Discord, WeCom group robot | Paste the full webhook URL. Keep the URL private.                                                                                                                                                                                  |
+| DingTalk, Feishu                  | Paste the robot webhook and supply the signing secret when enabled. Check any keyword or sender IP restrictions.                                                                                                                   |
+| Telegram                          | Save the bot token in **Server credentials**, start a chat with the bot or add it to the group, then enter the chat ID and optional topic ID. `THEBE_TELEGRAM_API_BASE` accepts an HTTPS endpoint or HTTP on loopback for testing. |
+| ntfy, Bark                        | Enter the server and topic or device key. Subscribe to that topic or check the paired phone.                                                                                                                                       |
+| SMTP                              | Set a sender and `smtp://user:password@host:587` for STARTTLS or `smtps://user:password@host:465` for implicit TLS. URL-encode credentials. Enter 1–20 comma-separated mailbox addresses.                                          |
+
+Server credentials are shared across targets on that channel. When changing
+a server, re-enter or clear the masked credentials. If a test is rejected,
+verify the address, permissions and credentials. If its result is unknown,
+check the destination before sending again. Disabling, removing or repointing
+a target prevents pending retries to the old destination. A request already
+sent cannot be recalled.
+
 `/v1/notifications/*` sends person-facing events to the owner's configured targets. Device push (`/v1/devices` and the Push Relay) remains a separate, parallel channel.
 
 - Settings live in `{agentStoreDir}/notifications/notifications.json` (0600) and the pending queue in `outbox.json` in the same directory. Adapter-level credentials (bot token, SMTP password, WeCom corp secret and so on) come from `{configDir}/notification-config.json` (0600, edited by TUI `/notifications`) and fall back to the environment when unset. An address that embeds its own token (a DingTalk access token or a webhook URL) stays in the owner-only settings file and is masked on read.
@@ -166,7 +187,7 @@ export THEBE_FEISHU_CHATS=oc_...
 - `GET /v1/notifications/channels` returns the catalog the App renders: id, label, description, address fields, capabilities, whether the host registered the adapter, and a `setup` hint when it did not. The App's Settings → Notification channels edits targets through this route and the settings route, can send a test notice, and never stores adapter credentials locally. Device push (APNs through the Push Relay) has its own page.
 - Categories: `attention`, `completed`, `failed`, `budget`, `watchdog`, `source_health`, `pipeline`. Priorities: `critical`, `normal`, `low`. A target narrows itself with `categories` and `minPriority`.
 - `critical` bypasses quiet hours by default; set `criticalBypassesQuietHours` to `false` to disable that. Normal and low notices enter the queue only when the window ends. `rateLimitPerHour` is a per-target hourly limit (0 means no limit); `critical` is never rate limited, and the rolling window is in memory, so a restart resets it.
-- Delivery is durable, at-least-once, and serial per target. Retrying the same `id` never produces a second notice. A request that was sent but timed out (TimeoutError/AbortError) is recorded as `unknown` and is never replayed, including after a Core restart. A connection failure / disconnect (refused, reset, etc.) is a recoverable error and retries with backoff instead of being recorded as `unknown`.
+- Core queues events per target and preserves event IDs across retries. A timeout, a broken successful response or an invalid acknowledgement may leave delivery `unknown`. Core does not automatically replay unknown channel deliveries. Connection failures and temporary refusals are retried with backoff.
 - `GET/PUT /v1/notifications/settings`, `GET /v1/notifications/channels`, `GET /v1/notifications/status`, `POST /v1/notifications/test`, and `POST /v1/notifications/send` require the Core token. Writes return 503 while quiesced. `GET settings` masks `secret`, `token`, `password`, `apiKey`, Bark `deviceKey` and Pushover `user` fields, plus credentials in URL query strings.
 - `POST /v1/notifications/send` is the external entry point for devloop and similar hosts. It accepts `{id?, category, priority, title, body, deepLink?, ticketId?, goalId?}`. Without a caller-supplied `id` a fresh id is generated, so pass a stable id when retries must be idempotent. It only enqueues and returns 202; the outbox performs delivery.
 - A target with `digest` (`{windowMinutes, categories}`) holds matching `low`/`normal` notices and sends one summary when the window ends; `critical` notices always bypass the window. Digest state is durable (`digests.json`), so a restart keeps an open window and emits one that ended while Core was down. `GET /v1/notifications/status` reports held notices as `digestPending`. A Goal notice also carries the Ticket's recorded `ChannelRef`s as event-specific targets; they are merged with owner targets and deduplicated by channel, and the existing write-back adapter performs the send.

@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -70,6 +70,65 @@ function fixture(dir?: string, options: { budgetExhausted?: boolean } = {}) {
 }
 
 describe("durable Goal schedules", () => {
+  it("loads paused storage plans after an older Core fills all 200 slots", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "schedule-rollback-"));
+    dirs.push(dir);
+    const legacy = Array.from({ length: 200 }, (_, i) => ({
+      ...input,
+      id: String(i),
+      enabled: false,
+    }));
+    const id = "f741ecf9-896b-4f16-b796-d5a5701c348a";
+    const storage = {
+      id,
+      kind: "recipe",
+      enabled: false,
+      title: "Disk",
+      startAt: input.startAt,
+      createdAt: input.startAt,
+      updatedAt: input.startAt,
+      recipe: {
+        instanceId: "ins_" + "a".repeat(43),
+        connectionRevision: "rev_" + "b".repeat(43),
+        capability: "storage_space",
+        contract: "inspection.v1",
+        assertion: "no_anomalies",
+        alertBelowPercent: 10,
+        recoverAtPercent: 15,
+        consecutiveChecks: 2,
+      },
+    };
+    await writeFile(join(dir, "schedules.json"), JSON.stringify(legacy));
+    await writeFile(
+      join(dir, "capacity-schedules.json"),
+      JSON.stringify([storage])
+    );
+    const { api } = fixture(dir);
+    expect(await api.listSchedules()).toHaveLength(201);
+    await expect(api.createSchedule(input)).rejects.toThrow("Schedule limit");
+    await api.deleteSchedule(id);
+    expect(await fixture(dir).api.listSchedules()).toHaveLength(200);
+    await expect(api.createSchedule(input)).rejects.toThrow("Schedule limit");
+  });
+  it("persists the new session binding before the Goal can run", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "schedule-dispatch-"));
+    dirs.push(dir);
+    const f = fixture(dir);
+    const plan = await f.api.createSchedule(input);
+    const execute = f.startGoal.getMockImplementation()!;
+    f.startGoal.mockImplementationOnce(async (spec) => {
+      const rows = JSON.parse(
+        await readFile(join(dir, "schedules.json"), "utf8")
+      );
+      expect(rows[0]).toMatchObject({
+        dispatching: true,
+        lastSessionId: spec.thebeSessionId,
+      });
+      return execute(spec);
+    });
+    await f.api.runSchedule(plan.id);
+    expect(f.runs).toHaveLength(1);
+  });
   it("dispatches one shot once even when ticks race, and preserves the normal Goal input", async () => {
     const f = fixture();
     const schedule = await f.api.createSchedule({

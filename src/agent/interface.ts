@@ -1,4 +1,8 @@
 import type {
+  OperationsReport,
+  ReportPeriod,
+} from "./observability/report-schema.ts";
+import type {
   AgentRuntime,
   CustomToolDefinition,
   EnabledResource,
@@ -89,6 +93,7 @@ import type { Source, Trigger } from "./events/sources/types.ts";
 import type { ChannelAdapter } from "./communication/channels/types.ts";
 import type { SourceHealth } from "./events/sources/runner.ts";
 import type { Decision, Policy } from "./events/eval/types.ts";
+import type { PolicyInput } from "./events/eval/policy-store.ts";
 import type { EvalUnavailableNotice } from "./events/eval/service.ts";
 import type {
   BackgroundBudgetNotice,
@@ -144,6 +149,7 @@ export type CreateThebeAgentOptions = {
   provider: ContainerInfoProvider;
   /** Identity of the container provider advertised in the configured instance directory. */
   containerBinding?: () => InstanceBinding | undefined;
+  storageBinding?: import("./orchestration/schedules/types.ts").StorageBinding;
   onRecipeIncident?: (
     notice: import("./communication/notifications/types.ts").Notification
   ) => Promise<void>;
@@ -185,6 +191,10 @@ export type CreateThebeAgentOptions = {
   ) => Promise<void> | void;
   /** Called once when assessment fails and again only after a successful assessment. */
   onEvalUnavailable?: (notice: EvalUnavailableNotice) => Promise<void> | void;
+  /** Highest new monthly spend level, after the run has been recorded. */
+  onCostAlert?: (
+    notice: import("./communication/notifications/types.ts").Notification
+  ) => Promise<void> | void;
   /** Called once per UTC day when autonomous model work exhausts its token budget. */
   onBackgroundBudgetPaused?: (
     notice: BackgroundBudgetNotice
@@ -466,6 +476,11 @@ export interface ThebeAgent {
     name: string,
     enabled: boolean
   ): Promise<McpServerInfo | undefined>;
+  setMcpToolEnabled(
+    name: string,
+    tool: string,
+    enabled: boolean
+  ): Promise<McpServerInfo | undefined>;
   /** Deletes a server registered through Thebe; false when it does not exist. */
   removeMcpServer(name: string): Promise<boolean>;
   closeMcp(): void;
@@ -521,6 +536,10 @@ export interface ThebeAgent {
     /** After the independent review passes, wait for the person to accept before finishing. */
     reviewBeforeDone?: boolean;
   }): Promise<GoalRun>;
+  operationsReport(
+    period: ReportPeriod,
+    offset: number
+  ): Promise<OperationsReport>;
   listSchedules(): Promise<Schedule[]>;
   getSchedule(id: string): Promise<Schedule>;
   createSchedule(input: ScheduleInput): Promise<Schedule>;
@@ -528,6 +547,14 @@ export interface ThebeAgent {
   setScheduleEnabled(id: string, enabled: boolean): Promise<Schedule>;
   deleteSchedule(id: string): Promise<void>;
   runSchedule(id: string): Promise<Schedule>;
+  requestInspectionRestart(
+    id: string,
+    ticketId: string,
+    resource?: string,
+    start?: boolean
+  ): Promise<
+    import("./orchestration/schedules/incident-schema.ts").IncidentRestart
+  >;
   getGoal(thebeSessionId: string): GoalRun | undefined;
   listGoals(): Promise<GoalRun[]>;
   goalEvents(thebeSessionId: string): Array<{ event: GoalEvent; at: string }>;
@@ -685,15 +712,12 @@ export interface ThebeAgent {
   }): Promise<TicketTaskView>;
   /** The rules and mode Eval weighs events by. Changing it never rewrites a past Decision. */
   getPolicy(): Promise<Policy & { modes: string[] }>;
-  setPolicy(input: {
-    rules?: unknown;
-    acceptMode?: unknown;
-    model?: unknown;
-  }): Promise<Policy & { modes: string[] }>;
+  setPolicy(input: PolicyInput): Promise<Policy & { modes: string[] }>;
   /** What Eval decided, newest first. In observe, `wouldAccept` marks what Core would have taken on. */
   listDecisions(query?: {
     thread?: string;
     limit?: number;
+    candidateOnly?: boolean;
   }): Promise<Decision[]>;
   getDecision(id: string): Promise<Decision | undefined>;
   /** Accept a positive Eval candidate as an explicit Ticket. The original Decision stays immutable. */
@@ -758,6 +782,12 @@ export interface ThebeAgent {
   getTokenUsage(
     days?: number
   ): Promise<import("./observability/usage/types.ts").TokenUsageReport>;
+  setCostBudget(
+    input: unknown
+  ): Promise<import("./observability/usage/types.ts").CostBudget>;
+  setModelPrice(
+    input: unknown
+  ): Promise<import("./observability/usage/types.ts").ModelPriceUpdate>;
   /** Today's autonomous token usage, durable budget and the 15-day budget suggestion. */
   getBackgroundBudgetSummary(): Promise<BackgroundBudgetSummary>;
   /** Record autonomous usage against today's budget. Returns false if already recorded with this id. */

@@ -184,6 +184,10 @@ function isMcpServerState(value: unknown): value is McpServerState {
     isRecord(value) &&
     typeof value.name === "string" &&
     value.name.trim().length > 0 &&
-    typeof value.enabled === "boolean"
+    (value.enabled === undefined || typeof value.enabled === "boolean") &&
+    (value.disabledTools === undefined ||
+      (Array.isArray(value.disabledTools) &&
+        value.disabledTools.every((tool) => typeof tool === "string"))) &&
+    (value.enabled !== undefined || value.disabledTools !== undefined)
   );
 }

@@ -12,6 +12,7 @@ import {
   withProductMetadata,
   type HomelabCapability,
   type McpServerInfo,
+  type McpServerState,
   type McpToolInfo,
 } from "./mcp.ts";
 import { toProductEnabledResource } from "./product.ts";
@@ -45,6 +46,20 @@ export function createExtensionApi(
 ) {
   const { enabledResources, workspacePath, audit, openedSessions, streaming } =
     ctx;
+  async function saveServerState(name: string, patch: Partial<McpServerState>) {
+    const store = ctx.options.settingsStore;
+    if (!store) return;
+    const states = store.load().mcpServerStates ?? [];
+    const next = {
+      ...states.find((state) => state.name === name),
+      name,
+      ...patch,
+    };
+    const remaining = states.filter((state) => state.name !== name);
+    if (next.enabled !== undefined || next.disabledTools?.length)
+      remaining.push(next);
+    await store.save({ mcpServerStates: remaining });
+  }
   const discover = async () => {
     const skills = await discoverSkills({
       cwd: workspacePath,
@@ -307,12 +322,10 @@ export function createExtensionApi(
       name: string,
       enabled: boolean
     ): Promise<McpServerInfo | undefined> {
+      ctx.checkNotQuiesced();
       const server = await ctx.mcp.setServerEnabled(name, enabled);
       if (!server) return undefined;
-      const states = ctx.options.settingsStore?.load().mcpServerStates ?? [];
-      const nextStates = states.filter((state) => state.name !== name);
-      nextStates.push({ name, enabled });
-      await ctx.options.settingsStore?.save({ mcpServerStates: nextStates });
+      await saveServerState(name, { enabled });
       await audit?.append({
         method: enabled ? "mcp.server.enable" : "mcp.server.disable",
         parameterHash: hashParameters({ name, enabled }),
@@ -321,6 +334,25 @@ export function createExtensionApi(
         redactionFired: false,
         identity: name,
         source: `mcp://servers/${name}`,
+      });
+      await reloadIdleSessions();
+      return server;
+    },
+    async setMcpToolEnabled(name: string, tool: string, enabled: boolean) {
+      ctx.checkNotQuiesced();
+      if (!ctx.mcp.setToolEnabled)
+        throw httpError(501, "MCP tool controls unavailable");
+      const server = await ctx.mcp.setToolEnabled(name, tool, enabled);
+      if (!server) return undefined;
+      await saveServerState(name, { disabledTools: server.disabledTools });
+      await audit?.append({
+        method: enabled ? "mcp.tool.enable" : "mcp.tool.disable",
+        parameterHash: hashParameters({ name, tool, enabled }),
+        responseBytes: 0,
+        budgetConsumed: 0,
+        redactionFired: false,
+        identity: name,
+        source: `mcp://servers/${name}/tools/${encodeURIComponent(tool)}`,
       });
       await reloadIdleSessions();
       return server;

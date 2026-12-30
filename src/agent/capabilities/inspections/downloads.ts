@@ -10,7 +10,11 @@ import {
   type DownloadInspectionWindow,
   type DownloadProvider,
 } from "../pipeline/interface.ts";
-import type { SessionDownloadReferences } from "../pipeline/download-references.ts";
+import {
+  downloadDisplayName,
+  redactTorrentIds,
+  type SessionDownloadReferences,
+} from "../pipeline/download-references.ts";
 import {
   evidenceText,
   inspectionPage,
@@ -102,7 +106,9 @@ export async function inspectDownloads(
     ),
     anomalies: rows.filter((item) => priority(item) < 2).length,
     checked: downloads.length,
-    unreachable: unreachable.map(evidenceText),
+    unreachable: unreachable.map((message) =>
+      evidenceText(redactTorrentIds(message))
+    ),
     windows: includesAria ? [window] : [],
   };
 }
@@ -154,7 +160,7 @@ export async function downloadInspectionSummaries(provider: DownloadProvider) {
             item.name !== item.hash
         )
         .slice(0, 3)
-        .map((item) => evidenceText(item.name));
+        .map((item) => evidenceText(downloadDisplayName(item)));
     return {
       engine,
       total: rows.length,

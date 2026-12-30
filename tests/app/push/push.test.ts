@@ -17,9 +17,16 @@ import {
   pushEventMessage,
 } from "../../../src/app/push/identity.ts";
 import { createPushNotifier } from "../../../src/app/push/notifier.ts";
+import { createNotificationService } from "../../../src/agent/communication/notifications/service.ts";
 
 const dirs: string[] = [];
 const apps: Array<ReturnType<typeof createThebeApp>> = [];
+const extendedRelay = () =>
+  Response.json({
+    protocol: "thebe-push-v3",
+    events: ["thebe.permission", "thebe.push_test", "thebe.ticket"],
+    revokeByCore: true,
+  });
 afterEach(async () => {
   vi.useRealTimers();
   await Promise.all(apps.splice(0).map((a) => a.agent.quiesce()));
@@ -85,6 +92,7 @@ describe("push identity", () => {
       token: "owner",
       now: () => now,
       pushRelayUrl: "https://relay.example",
+      pushFetch: async () => extendedRelay(),
       pushPairingRequired: true,
       allowedHosts: ["core.example"],
     });
@@ -165,6 +173,7 @@ describe("push identity", () => {
       provider: emptyContainers(),
       token: "owner",
       pushRelayUrl: "http://relay.example",
+      pushFetch: async () => extendedRelay(),
       pushPairingRequired: true,
       allowedHosts: ["core.example"],
     });
@@ -211,6 +220,76 @@ describe("push identity", () => {
 });
 
 describe("push notifier", () => {
+  it("rechecks writes on downgrade, keeps opt-out available and never queues a rejected test", async () => {
+    let response = extendedRelay;
+    const requests: string[] = [];
+    const app = createThebeApp({
+      runtime: createFakeRuntime().runtime,
+      token: "owner",
+      provider: emptyContainers(),
+      pushRelayUrl: "https://relay.example",
+      pushPairingRequired: true,
+      pushFetch: async (url) => {
+        requests.push(new URL(String(url)).pathname);
+        return response();
+      },
+    });
+    const call = (path: string, method = "GET", body?: object) =>
+      app.handler.handle(
+        new Request("http://127.0.0.1/v1/" + path, {
+          method,
+          headers: { "x-thebe-token": "owner" },
+          body: JSON.stringify(body),
+        })
+      );
+    try {
+      const register = async (token: string, relayDeviceId?: string) => {
+        const device = (await (
+          await call("devices", "POST", {
+            token,
+            platform: "ios",
+            relayDeviceId,
+            categories: ["thebe.permission", "thebe.ticket"],
+          })
+        ).json()) as { categories: string[]; registrationId: string };
+        expect(device.categories).toEqual(["thebe.permission"]);
+        return "push/devices/" + device.registrationId;
+      };
+      const device = await register("paired", "paired");
+      const unpaired = await register("unpaired");
+      expect(
+        (await call(unpaired, "PATCH", { ticketAlerts: true })).status
+      ).toBe(404);
+      expect((await call(device, "PATCH", { ticketAlerts: true })).status).toBe(
+        200
+      );
+      response = () => new Response(null, { status: 404 });
+      expect((await call(device + "/test", "POST", {})).status).toBe(503);
+      expect((await call(device, "PATCH", { ticketAlerts: true })).status).toBe(
+        503
+      );
+      const count = requests.length;
+      const off = await call(device, "PATCH", { ticketAlerts: false });
+      expect(await off.json()).toMatchObject({
+        device: { categories: ["thebe.permission"] },
+      });
+      const identity = await (await call("push/identity")).json();
+      expect(identity).toMatchObject({
+        relayStatus: "approval_only",
+        pairingRequired: true,
+      });
+      expect(identity).not.toHaveProperty("testPushAvailable");
+      expect(identity).not.toHaveProperty("ticketAlertsAvailable");
+      expect(requests).toHaveLength(count);
+      expect(new Set(requests)).toEqual(new Set(["/v1/capabilities"]));
+      expect(await (await call("health")).json()).toMatchObject({
+        push: { pending: 0, dropped: 0 },
+      });
+    } finally {
+      await app.agent.quiesce();
+    }
+  });
+
   it("distinguishes an offline Relay from an ambiguous send timeout", async () => {
     const app = createThebeApp({
       runtime: createFakeRuntime().runtime,
@@ -219,6 +298,7 @@ describe("push notifier", () => {
       pushRelayUrl: "https://relay.example",
       pushPairingRequired: true,
       pushFetch: async (_url, init) => {
+        if (init?.method === "GET") return extendedRelay();
         const event = JSON.parse(String(init?.body));
         if (event.relayDeviceId === Buffer.alloc(32, 1).toString("base64url")) {
           throw new DOMException("no response", "TimeoutError");
@@ -276,6 +356,8 @@ describe("push notifier", () => {
         pushRelayUrl: "https://relay.example",
         pushPairingRequired: true,
         pushFetch: async (url) => {
+          if (new URL(String(url)).pathname === "/v1/capabilities")
+            return extendedRelay();
           requests.push(String(url));
           if (!online) throw new TypeError("offline");
           return new Response(null, { status: 204 });
@@ -320,6 +402,16 @@ describe("push notifier", () => {
         "https://relay.example/v1/registrations/revoke-by-core",
       ])
     );
+    expect(await (await call("push/devices")).json()).toMatchObject({
+      devices: [
+        {
+          revocationCheck: {
+            lastAt: expect.any(String),
+            nextAt: expect.any(String),
+          },
+        },
+      ],
+    });
     await apps.at(-1)?.agent.quiesce();
     online = true;
     const restored = makeApp();
@@ -332,6 +424,149 @@ describe("push notifier", () => {
     );
     expect(requests).toHaveLength(2);
   });
+  it("keeps same-name device failures visible after newer successes and restart", async () => {
+    const dir = await tempDir();
+    let time = Date.parse("2026-11-04T12:00:00Z");
+    const now = () => new Date(time);
+    const devices = createDeviceRegistry({ dir, now });
+    for (const relayDeviceId of ["a", "b"]) {
+      await devices.register({
+        platform: "ios",
+        alias: "Phone",
+        relayDeviceId,
+        categories: ["thebe.permission"],
+        token: "private-" + relayDeviceId,
+      });
+    }
+    const start = () =>
+      createPushNotifier({
+        dir,
+        now,
+        devices: createDeviceRegistry({ dir, now }),
+        identity: createPushIdentity({ dir }),
+        relayUrl: "https://relay.example",
+        fetch: async (_, init) => {
+          const { relayDeviceId, id } = JSON.parse(String(init?.body));
+          return id === "alert" && relayDeviceId === "b"
+            ? Response.json({ error: "private-response" }, { status: 410 })
+            : Response.json({ ok: true });
+        },
+      });
+    const notice = {
+      id: "alert",
+      category: "thebe.permission",
+      title: "private-title",
+      body: "private-body",
+      deepLink: "private-link",
+    };
+    const first = start();
+    try {
+      await first.notify(notice);
+      await first.flush();
+      time += 1000;
+      await first.notify({
+        ...notice,
+        id: "device-test-123",
+        category: "thebe.push_test",
+        relayDeviceId: "b",
+      });
+      await first.flush();
+      time += 1000;
+      await first.notify({ ...notice, id: "new-alert" });
+      await first.flush();
+    } finally {
+      first.close();
+    }
+    const restored = start();
+    try {
+      const handler = createThebeHttpHandler({
+        version: "test",
+        deviceRegistry: createDeviceRegistry({ dir, now }),
+        pushOutbox: restored,
+        notifications: {
+          ...createNotificationService({ adapters: [] }),
+          history: async (limit) =>
+            Array.from({ length: Math.min(limit, 100) }, (_, i) => ({
+              id: "channel-" + i,
+              eventId: "event-" + i,
+              targetId: "ops",
+              transport: "channel" as const,
+              status: "accepted" as const,
+              at: new Date(time + i + 1).toISOString(),
+            })),
+        },
+      });
+      const read = async (path: string) => {
+        const result = await handler.handle(
+          new Request("http://localhost/v1/" + path)
+        );
+        expect(result.status).toBe(200);
+        const body = await result.text();
+        expect(body).not.toMatch(/private-|tokenDigest|"token"/);
+        return JSON.parse(body);
+      };
+      expect(await read("health")).toMatchObject({
+        push: { consecutiveFailures: 0 },
+      });
+      expect(await read("devices")).toMatchObject({
+        devices: expect.arrayContaining([
+          expect.objectContaining({ relayDeviceId: "a" }),
+          expect.objectContaining({ relayDeviceId: "b" }),
+        ]),
+      });
+      expect(await read("notifications/history")).toMatchObject({
+        nextOffset: 100,
+      });
+      expect(await read("notifications/history?offset=100")).toMatchObject({
+        items: expect.arrayContaining([
+          expect.objectContaining({ targetId: "a", status: "accepted" }),
+          expect.objectContaining({ targetId: "b", status: "failed" }),
+        ]),
+      });
+      expect(await read("push/devices")).toMatchObject({
+        devices: [
+          {
+            alias: "Phone",
+            relayDeviceId: "a",
+            delivery: {
+              latestAlert: { eventId: "new-alert", status: "accepted" },
+            },
+          },
+          {
+            alias: "Phone",
+            relayDeviceId: "b",
+            delivery: {
+              latestAlert: { eventId: "new-alert", status: "accepted" },
+              latestTest: { eventId: "device-test-123", status: "accepted" },
+              lastFailure: { eventId: "alert", reason: "device_token_invalid" },
+            },
+          },
+        ],
+      });
+      for (const [device, status] of [
+        ["a", "accepted"],
+        ["b", "failed"],
+      ]) {
+        expect(
+          await read(
+            "notifications/history?transport=app&eventId=alert&targetId=" +
+              device
+          )
+        ).toMatchObject({
+          items: [
+            {
+              targetId: device,
+              eventId: "alert",
+              status,
+              attempts: [{ status }],
+            },
+          ],
+        });
+      }
+    } finally {
+      restored.close();
+    }
+  });
   it("test-pushes only to the selected registration and retains it across token rotation", async () => {
     const events: { relayDeviceId: string; category: string }[] = [];
     const app = createThebeApp({
@@ -341,6 +576,7 @@ describe("push notifier", () => {
       pushRelayUrl: "https://relay.example",
       pushPairingRequired: true,
       pushFetch: async (_url, init) => {
+        if (init?.method === "GET") return extendedRelay();
         events.push(JSON.parse(String(init?.body)));
         return new Response("{}");
       },
@@ -401,6 +637,7 @@ describe("push notifier", () => {
       pushRelayUrl: "https://relay.example",
       pushPairingRequired: true,
       pushFetch: async (_url, init) => {
+        if (init?.method === "GET") return extendedRelay();
         calls.push(JSON.parse(String(init?.body)));
         if (calls.length === 1) {
           return Response.json(
@@ -771,6 +1008,144 @@ describe("push identity route", () => {
 });
 
 describe("push app composition", () => {
+  it("rechecks six approval deliveries after a minute of Relay maintenance", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-01T11:31:00Z"));
+    const containers = switchableContainers([]);
+    const attempts: { id: string; relayDeviceId: string }[] = [];
+    let paused = true;
+    const app = createThebeApp({
+      runtime: createFakeRuntime().runtime,
+      provider: {
+        ...containers.provider,
+        restartContainer: async (id) => containers.set(id.slice(3), "running"),
+      },
+      token: "owner",
+      pushRelayUrl: "https://relay.example",
+      pushPairingRequired: true,
+      pushFetch: async (url, init) => {
+        const path = new URL(String(url)).pathname;
+        if (path === "/v1/capabilities") return extendedRelay();
+        if (path === "/v1/registrations/revoke-by-core")
+          return new Response(null, { status: 204 });
+        attempts.push(JSON.parse(String(init?.body)));
+        return paused
+          ? Response.json({ code: "delivery_paused" }, { status: 503 })
+          : Response.json({ ok: true });
+      },
+    });
+    apps.push(app);
+    const call = async (
+      path: string,
+      method = "GET",
+      body?: object,
+      status?: number
+    ) => {
+      const response = await app.handler.handle(
+        new Request(`http://127.0.0.1/v1/${path}`, {
+          method,
+          headers: { "x-thebe-token": "owner" },
+          body: JSON.stringify(body),
+        })
+      );
+      if (status) expect(response.status).toBe(status);
+      else expect(response.ok).toBe(true);
+      return response.status === 204 ? undefined : response.json();
+    };
+    const register = async (
+      relayDeviceId: string,
+      categories = ["thebe.permission"]
+    ) =>
+      (await call("devices", "POST", {
+        token: "token-" + relayDeviceId,
+        platform: "ios",
+        relayDeviceId,
+        categories,
+      })) as { registrationId: string };
+    const diagnose = async (name: string) => {
+      containers.set(name, "exited");
+      const resource = { id: "id-" + name, name, provider: "docker" };
+      const { approvalId, runId } = (await call("diagnosis", "POST", {
+        resource,
+      })) as {
+        approvalId: string;
+        runId: string;
+      };
+      expect(approvalId).toBeTruthy();
+      return {
+        eventId: "approval-" + approvalId,
+        diagnosisRunId: runId,
+        resource,
+      };
+    };
+
+    const { registrationId } = await register("first");
+    await call("push/quiet-hours", "PUT", {
+      quietHours: { start: "11:00", end: "12:00", timeZone: "UTC" },
+    });
+    const expired = await diagnose("expired");
+    await vi.advanceTimersByTimeAsync(29 * 60_000);
+    const approved = await diagnose("approved");
+    const denied = await diagnose("denied");
+    await register("second");
+    await register("third");
+    const pending = await diagnose("pending");
+    const history = () => call("notifications/history");
+    expect(await history()).toMatchObject({
+      items: Array.from({ length: 6 }, () => ({
+        status: "queued",
+        reason: "delivery_paused",
+        nextAttemptAt: "2026-12-01T12:01:00.000Z",
+      })),
+    });
+
+    for (const [record, allow] of [
+      [approved, true],
+      [denied, false],
+    ] as const) {
+      await call(
+        "action",
+        "POST",
+        {
+          resource: record.resource,
+          diagnosisRunId: record.diagnosisRunId,
+          approval: { approved: allow, client: "ios" },
+          idempotencyKey: record.eventId,
+        },
+        allow ? 200 : 403
+      );
+    }
+    await call("push/devices/" + registrationId, "DELETE");
+    await register("second", ["thebe.activity"]);
+    await vi.advanceTimersByTimeAsync(59_999);
+    expect(attempts).toHaveLength(6);
+    paused = false;
+    await vi.advanceTimersByTimeAsync(1);
+    const accepted = { id: pending.eventId, relayDeviceId: "third" };
+    expect(attempts.slice(6)).toMatchObject([accepted]);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(attempts.slice(6)).toMatchObject([accepted]);
+    const skipped = (eventId: string, targetId: string, reason: string) =>
+      expect.objectContaining({ eventId, targetId, status: "skipped", reason });
+    expect(await history()).toMatchObject({
+      items: expect.arrayContaining([
+        skipped(approved.eventId, "first", "approval_resolved"),
+        skipped(denied.eventId, "first", "approval_resolved"),
+        skipped(expired.eventId, "first", "notice_expired"),
+        skipped(pending.eventId, "first", "device_revoked"),
+        skipped(pending.eventId, "second", "device_unsubscribed"),
+        expect.objectContaining({
+          eventId: pending.eventId,
+          targetId: "third",
+          status: "accepted",
+        }),
+      ]),
+    });
+    expect(await call("health")).toMatchObject({
+      push: { pending: 0, dropped: 5 },
+    });
+  });
+
   it("keeps an approval pending when the relay drops its push at the daily quota", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-12-01T23:59:00Z"));
@@ -869,6 +1244,7 @@ describe("push app composition", () => {
       await app.handler.handle(new Request("http://127.0.0.1:8787/v1/health"))
     ).json()) as Record<string, unknown>;
     expect(body.push).toEqual({
+      storage: { state: "saved", unsavedChanges: 0 },
       pending: 0,
       consecutiveFailures: 0,
       dropped: 0,

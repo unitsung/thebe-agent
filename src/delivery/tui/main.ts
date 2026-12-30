@@ -35,7 +35,7 @@ const {
   version,
   model: bootModel,
   workspacePath,
-  disposeSandboxVms,
+  disposeResources,
   oauth,
 } = await bootstrapThebe({ fromDir: here });
 
@@ -66,5 +66,5 @@ await launchThebeTuiSession({
   workspacePath,
   userConfig,
   oauth,
-  disposeSandboxVms,
+  disposeResources,
 });

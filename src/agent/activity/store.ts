@@ -1,14 +1,11 @@
 import { randomUUID } from "node:crypto";
-import {
-  mkdir,
-  readdir,
-  readFile,
-  rename,
-  unlink,
-  writeFile,
-} from "node:fs/promises";
+import { mkdir, readdir, readFile, unlink } from "node:fs/promises";
 import { join } from "node:path";
-import type { ActionReceipt } from "../capabilities/action/types.ts";
+import { writeFileAtomic } from "../../atomic-write.ts";
+import type {
+  ActionReceipt,
+  ContainerOperation,
+} from "../capabilities/action/types.ts";
 import { CONTAINER_RESTART_ACTION_ID } from "../capabilities/containers.ts";
 import type { DiagnosisResult } from "../capabilities/diagnosis/types.ts";
 import {
@@ -30,11 +27,14 @@ const ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
 export type ActivityStore = {
   upsertFromReceipt(receipt: ActionReceipt): Promise<ActivityRecord>;
   upsertFromDiagnosis(
-    result: DiagnosisResult
+    result: DiagnosisResult,
+    inspectionTicketId?: string,
+    operation?: ContainerOperation
   ): Promise<ActivityRecord | undefined>;
   findPendingForDiagnosis(
     diagnosisRunId: string
   ): Promise<ActivityRecord | undefined>;
+  closeInspection(ticketId: string): Promise<void>;
   removePending(id: string): Promise<boolean>;
   get(id: string): Promise<ActivityRecord | undefined>;
   getByIdempotency(key: string): Promise<ActivityRecord | undefined>;
@@ -79,10 +79,11 @@ export function createActivityStore(options: {
     if (!options.dir) return;
     await mkdir(options.dir, { recursive: true });
     const target = join(options.dir, `${record.id}.json`);
-    const temp = join(options.dir, `${record.id}.${process.pid}.tmp.json`);
-    await writeFile(temp, `${JSON.stringify(record)}\n`, "utf8");
-    await rename(temp, target);
-    await prune();
+    await writeFileAtomic(target, JSON.stringify(record) + "\n", {
+      encoding: "utf8",
+      mode: 0o600,
+      flush: true,
+    });
   }
 
   async function drop(id: string): Promise<void> {
@@ -101,9 +102,15 @@ export function createActivityStore(options: {
 
   async function prune(): Promise<void> {
     if (memory.size <= maxItems) return;
-    const ordered = [...memory.values()].sort((a, b) =>
-      a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0
-    );
+    const ordered = [...memory.values()]
+      .filter(
+        (row) =>
+          !row.action?.outcomeUncertain &&
+          (!row.inspectionTicketId || row.inspectionClosed)
+      )
+      .sort((a, b) =>
+        a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0
+      );
     const extra = ordered.slice(0, Math.max(0, ordered.length - maxItems));
     for (const item of extra) {
       await drop(item.id);
@@ -132,7 +139,14 @@ export function createActivityStore(options: {
       const existingId = byIdempotency.get(key);
       if (existingId) {
         const existing = memory.get(existingId);
-        if (existing && existing.action) return grouped(existing);
+        if (
+          existing?.action &&
+          !(
+            existing.action.outcomeUncertain &&
+            existing.id === receipt.receiptId
+          )
+        )
+          return grouped(existing);
       }
       const prior =
         (receipt.diagnosisRunId
@@ -143,23 +157,49 @@ export function createActivityStore(options: {
         ...receipt,
         receiptId: prior?.id ?? receipt.receiptId,
       };
-      if (prior) {
-        byIdempotency.delete(idempotencyIndexKey(prior));
-      }
       const record = activityFromReceipt(
         aligned,
         { createdAt: prior?.createdAt ?? stamp, updatedAt: stamp },
         prior
       );
+      await persist(record);
+      if (prior) byIdempotency.delete(idempotencyIndexKey(prior));
       memory.set(record.id, record);
       byIdempotency.set(key, record.id);
-      await persist(record);
+      await prune();
       return grouped(record);
     },
     async upsertFromDiagnosis(
-      result: DiagnosisResult
+      result: DiagnosisResult,
+      inspectionTicketId?: string,
+      operation?: ContainerOperation
     ): Promise<ActivityRecord | undefined> {
       await ensureLoaded();
+      if (!inspectionTicketId && hasRestartRecommendation(result)) {
+        const owner = [...memory.values()].find(
+          (item) =>
+            item.inspectionTicketId &&
+            isPendingApproval(item) &&
+            item.resource.id === result.resource.id
+        );
+        if (owner) return grouped(owner);
+      }
+      if (inspectionTicketId) {
+        const prior = [...memory.values()].find(
+          (item) =>
+            item.inspectionTicketId === inspectionTicketId &&
+            item.resource.id === result.resource.id
+        );
+        if (prior) return grouped(prior);
+        if (
+          !hasRestartRecommendation(result) ||
+          [...memory.values()].some(
+            (item) =>
+              isPendingApproval(item) && item.resource.id === result.resource.id
+          )
+        )
+          return;
+      }
       const diagnosisKey = idempotencyIndexKey({
         actionId: result.actionId,
         resource: result.resource,
@@ -171,6 +211,7 @@ export function createActivityStore(options: {
       if (!hasRestartRecommendation(result)) {
         for (const item of memory.values()) {
           if (
+            !item.inspectionTicketId &&
             isPendingApproval(item) &&
             item.resource.id === result.resource.id &&
             item.actionId === CONTAINER_RESTART_ACTION_ID
@@ -189,6 +230,7 @@ export function createActivityStore(options: {
         memory.set(record.id, record);
         byIdempotency.set(idempotencyIndexKey(record), record.id);
         await persist(record);
+        await prune();
         return grouped(record);
       }
       if (existingDiagnosisId) {
@@ -196,6 +238,7 @@ export function createActivityStore(options: {
       }
       for (const item of memory.values()) {
         if (
+          !item.inspectionTicketId &&
           isPendingApproval(item) &&
           item.resource.id === result.resource.id &&
           item.actionId === CONTAINER_RESTART_ACTION_ID
@@ -210,11 +253,20 @@ export function createActivityStore(options: {
           createdAt: stamp,
           updatedAt: stamp,
         },
-        randomUUID()
+        randomUUID(),
+        operation
       );
+      if (inspectionTicketId) record.inspectionTicketId = inspectionTicketId;
       memory.set(record.id, record);
       byIdempotency.set(idempotencyIndexKey(record), record.id);
-      await persist(record);
+      try {
+        await persist(record);
+        await prune();
+      } catch (error) {
+        memory.delete(record.id);
+        byIdempotency.delete(idempotencyIndexKey(record));
+        throw error;
+      }
       try {
         options.onPendingApproval?.(record);
       } catch {
@@ -228,6 +280,19 @@ export function createActivityStore(options: {
       await ensureLoaded();
       const record = pendingForDiagnosis(diagnosisRunId);
       return record ? grouped(record) : undefined;
+    },
+    async closeInspection(ticketId: string) {
+      await ensureLoaded();
+      for (const record of memory.values()) {
+        if (record.inspectionTicketId !== ticketId) continue;
+        if (isPendingApproval(record)) await drop(record.id);
+        else {
+          const closed = { ...record, inspectionClosed: true as const };
+          await persist(closed);
+          memory.set(record.id, closed);
+        }
+      }
+      await prune();
     },
     async removePending(id: string): Promise<boolean> {
       await ensureLoaded();
@@ -285,12 +350,13 @@ async function readFileSafe(path: string): Promise<ActivityRecord | undefined> {
       return undefined;
     if (
       parsed.kind !== "container_restart" &&
+      parsed.kind !== "container_start" &&
       parsed.kind !== "container_diagnose"
     ) {
       return undefined;
     }
     if (
-      parsed.kind === "container_restart" &&
+      parsed.kind !== "container_diagnose" &&
       parsed.status !== "pending" &&
       typeof parsed.receiptId !== "string"
     ) {

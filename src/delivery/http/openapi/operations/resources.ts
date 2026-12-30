@@ -3,6 +3,19 @@ import { type Operation, idParameter, queryParameter } from "../operation.ts";
 export const resourcesOperations: Operation[] = [
   {
     method: "get",
+    path: "/v1/reports/operations",
+    tag: "resources",
+    summary:
+      "Read daily or weekly UTC operations totals, prior period and seven-period trend",
+    parameters: [
+      queryParameter("period", { type: "string", enum: ["daily", "weekly"] }),
+      queryParameter("offset", { type: "integer", minimum: 0, maximum: 52 }),
+    ],
+    responseSchema: "OperationsReport",
+    extraStatuses: [{ status: 503, description: "Audit data unavailable" }],
+  },
+  {
+    method: "get",
     path: "/v1/files/backends",
     tag: "resources",
     summary: "List file backends",
@@ -366,6 +379,50 @@ export const resourcesOperations: Operation[] = [
     tag: "goal",
     parameters: [idParameter()],
     responseSchema: "Schedule",
+  },
+  {
+    method: "get",
+    path: "/v1/schedules/{id}/incidents",
+    summary: "Read the latest 20 inspection incidents and verified recoveries",
+    tag: "goal",
+    parameters: [idParameter()],
+    responseSchema: "InspectionIncidentHistory",
+  },
+  {
+    method: "post",
+    path: "/v1/schedules/{id}/incidents/{ticketId}/request-restart",
+    summary:
+      "Request device approval for an active inspection incident without restarting the container",
+    tag: "goal",
+    parameters: [idParameter(), idParameter("ticketId")],
+    requestBody: { required: false },
+    requestSchema: "InspectionTarget",
+    responseSchema: "InspectionRestart",
+    extraStatuses: [
+      {
+        status: 409,
+        description: "Incident changed or another approval is pending",
+      },
+      { status: 503, description: "Approval unavailable" },
+    ],
+  },
+  {
+    method: "post",
+    path: "/v1/schedules/{id}/incidents/{ticketId}/request-start",
+    summary:
+      "Request device approval to start an exited container from an active inspection incident",
+    tag: "goal",
+    parameters: [idParameter(), idParameter("ticketId")],
+    requestBody: { required: false },
+    requestSchema: "InspectionTarget",
+    responseSchema: "InspectionRestart",
+    extraStatuses: [
+      {
+        status: 409,
+        description: "Incident changed or another approval is pending",
+      },
+      { status: 503, description: "Approval unavailable" },
+    ],
   },
   {
     method: "put",

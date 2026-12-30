@@ -7,6 +7,187 @@ import enUS from "@douyinfe/semi-ui-19/lib/es/locale/source/en_US";
 export type AdminLanguage = "zh-CN" | "en-US";
 
 const chinese: Record<string, string> = {
+  "Needs attention": "待我处理",
+  "Operations reports": "运维报表",
+  "Send operation totals at 00:00 UTC daily or on Mondays. Quiet hours apply.":
+    "每天或每周一 UTC 00:00 发送运维统计，遵守免打扰时段。",
+  "Reports require normal priority and the completed category.":
+    "报表需要接收普通优先级的完成类通知。",
+  "Daily report": "日报",
+  "Weekly report": "周报",
+  "Next period": "下一周期",
+  "Operations report unavailable": "运维报表暂时不可用",
+  "Audit logging is disabled": "审计日志未启用",
+  "No retained audit data": "暂无可用审计记录",
+  "Incomplete history. Missing records can lower totals.":
+    "历史记录不完整，统计结果可能偏低。",
+  "Retained from": "记录起始日",
+  "Skipped entries": "跳过的记录",
+  Measure: "指标",
+  "Selected period": "所选周期",
+  "Prior matching interval": "上期同期",
+  "Inspection runs": "巡检次数",
+  "Passed checks": "巡检通过",
+  "Inconclusive checks": "结果不确定",
+  "Repair attempts": "修复次数",
+  "Failed repairs": "修复失败",
+  "Declined actions": "已拒绝操作",
+  "Anomalies across seven periods": "七个周期的异常数",
+  "A dash means no inspections were recorded. Repeated findings count each time.":
+    "横线表示没有巡检记录。重复发现的异常按次累计。",
+  "Read only. Use the original approval screen for each decision.":
+    "这里只读展示待处理事项，请前往原审批界面逐项处理。",
+  "No pending items in the available sources.": "可用来源中暂无待处理事项。",
+  "This item is no longer pending.": "该事项已不在待办列表中。",
+  "Showing recent items only": "仅显示近期事项",
+  "min waiting": "分钟等待时间",
+  "View latest": "查看最新状态",
+  Related: "关联事项",
+  Diagnosis: "诊断审批",
+  "Tool permission": "工具授权",
+  "MCP write": "MCP 写入",
+  Decision: "决策",
+  Restart: "重启",
+  "High risk": "高风险",
+  Permission: "授权",
+  Write: "写入",
+  unassigned: "待分配",
+  attention: "待处理",
+  blocked: "受阻",
+  failed: "失败",
+  "Container health": "容器健康",
+  "Download queue": "下载队列",
+  "Free disk space": "磁盘可用空间",
+  "All checks passed": "全部检查通过",
+  "Anomalies found": "发现异常",
+  "Connection changed": "连接已变更",
+  "Too few resources": "检查对象不足",
+  "Partial queue only": "仅检查了部分队列",
+  "Access denied": "没有权限",
+  "Incompatible response": "返回格式不兼容",
+  "Low space under observation": "空间偏低，继续观察",
+  "Capacity unavailable": "无法确定容量",
+  "Check the mount": "请检查挂载是否发生变化",
+  "Inspection details": "巡检详情",
+  "Incident history": "故障历史",
+  "Incident history unavailable": "无法加载故障历史",
+  "No recent incidents": "近期无故障记录",
+  "Recheck incident": "复查故障",
+  "Recheck result": "复查结果",
+  "Incident still active": "故障仍在持续",
+  "Recovery confirmed": "已确认恢复",
+  "Recovery unverified": "尚未确认恢复",
+  Opened: "发生时间",
+  "Recovered at": "恢复时间",
+  "Initial diagnosis": "初步诊断",
+  "The container is dead. Check runtime events and storage.":
+    "容器已失效。请检查运行时事件和存储状态。",
+  "The container is restarting. Check its exit code and restart policy.":
+    "容器正在重启。请检查退出码和重启策略。",
+  "The container exited. Review its exit code and recent logs.":
+    "容器已退出。请查看退出码和近期日志。",
+  "Logs suggest memory pressure. Check memory limits and host usage.":
+    "日志提示内存紧张。请检查内存限制和主机使用量。",
+  "Logs suggest a disk space problem. Check free space on mounted volumes.":
+    "日志提示磁盘空间可能不足。请检查挂载卷的可用空间。",
+  "The health check failed. Review probe output and dependencies.":
+    "健康检查失败。请查看探针输出和依赖服务状态。",
+  "The container is paused. Check for planned maintenance.":
+    "容器已暂停。请确认是否正在维护。",
+  "The container is running with errors. Review recent logs.":
+    "容器运行时出现错误。请查看近期日志。",
+  "Free space is low. Check disk usage and the recovery threshold.":
+    "可用空间不足。请检查磁盘用量和恢复阈值。",
+  "The download failed. Review the error in the download client.":
+    "下载失败。请在下载客户端查看错误详情。",
+  "The download has stalled. Check the source and network connection.":
+    "下载没有进展。请检查下载源和网络连接。",
+  "Refresh history": "刷新故障历史",
+  "Request restart approval": "申请重启审批",
+  Container: "容器",
+  "Core will check the container again. A restart requires approval on your device.":
+    "Core 将重新检查容器。重启前需在设备上审批。",
+  "Send request": "发送申请",
+  "Request start approval": "申请启动容器",
+  "Start request recorded": "启动申请已记录",
+  "Core will check the stopped container again. Starting it requires device approval.":
+    "Core 将重新检查已停止的容器。启动前需在设备上审批。",
+  "Start approval": "启动审批",
+  "Start succeeded": "启动成功",
+  "Start declined": "启动申请已拒绝",
+  "Start failed": "启动失败",
+  "Start verification failed": "启动验证失败",
+  "Outcome unknown. Check the container before taking further action.":
+    "结果未知。请先核实容器状态，再决定后续操作。",
+  "Potential cause": "可能原因",
+  "affected resources": "个受影响资源",
+  "Nearby storage incident within 15 minutes": "前后 15 分钟内的存储故障工单",
+  "Possible memory pressure. Check host memory and container limits.":
+    "可能存在内存压力，请检查主机内存和容器限额。",
+  "Possible storage pressure. Check whether affected services share a volume.":
+    "可能存在存储压力，请核实受影响的服务是否共用存储卷。",
+  "Multiple health probes failed. Check shared dependencies.":
+    "多个健康探针失败，请检查共用的依赖服务。",
+  "Several containers exited together. Check runtime events and maintenance.":
+    "多个容器同时退出，请检查运行时事件和维护记录。",
+  "Restart approval unavailable. Check the latest incident and pending approvals.":
+    "暂时无法申请重启。请核对最新故障和待审批事项。",
+  "Could not confirm the request. Refresh history before trying again.":
+    "无法确认申请结果，请刷新故障历史后再试。",
+  "Restart request recorded": "已记录重启申请",
+  "Restart approval": "重启审批",
+  "Awaiting device approval": "等待设备审批",
+  "Restart succeeded": "重启成功",
+  "Restart declined": "重启申请被拒绝",
+  "Restart failed": "重启失败",
+  "Container service unavailable": "容器服务不可用",
+  "Restart verification failed": "重启验证失败",
+  "Recheck the incident to verify recovery.": "请复查故障，确认是否恢复。",
+  "Resources checked": "检查对象数",
+  Anomalies: "异常数",
+  "Incomplete coverage": "覆盖不完整",
+  "Low readings": "连续偏低次数",
+  Ticket: "工单",
+  Passed: "通过",
+  "Review required": "需要复核",
+  "Recent audit": "最近审计记录",
+  "No recent entries": "暂无近期记录",
+  "Refresh the connection and select it again": "请刷新连接并重新选择实例",
+  "Inspection conflict. Refresh and review the plan.":
+    "巡检状态冲突，请刷新后核对计划。",
+  "Read-only inspections": "只读巡检",
+  Refresh: "刷新",
+  "No model is used. Manual checks can open tickets and send alerts.":
+    "巡检不调用模型。手动执行也可能创建工单并发送通知。",
+  "Inspection list unavailable": "无法加载巡检列表",
+  "Instance list unavailable": "无法加载实例",
+  "Configure a supported instance first": "请先配置支持巡检的实例",
+  "Add inspection": "添加巡检",
+  "Inspection saved": "巡检已保存",
+  Title: "标题",
+  Instance: "实例",
+  "Choose a configured instance": "选择已配置的实例",
+  "Interval in minutes": "间隔（分钟）",
+  "Alert below %": "低于此比例告警（%）",
+  "Recover at %": "达到此比例恢复（%）",
+  "Consecutive checks": "连续命中次数",
+  "Minimum checked": "最少检查数",
+  "First check in five minutes": "五分钟后首次执行",
+  "No inspections yet": "还没有巡检计划",
+  Quarantined: "已隔离",
+  "Not checked": "尚未检查",
+  "Repair the connection, edit and save, then run once before resuming.":
+    "修复连接并编辑保存，手动复查后再启用。",
+  "Inspection completed": "巡检完成",
+  "Retry schedules": "重新加载普通计划",
+  "Recovery must be above the alert threshold": "恢复阈值必须高于告警阈值",
+  unhealthy: "不健康",
+  non_running: "未运行",
+  starting: "启动中",
+  missing_health: "缺少健康状态",
+  errored: "出错",
+  no_progress: "无进度",
+  low_space: "空间不足",
   "Sign-in method": "登录方式",
   Account: "账号登录",
   Username: "账号",
@@ -61,6 +242,25 @@ const chinese: Record<string, string> = {
     "自动模式可发起任务。清空规则内容即可删除该规则。",
   Rule: "规则",
   "Add rule": "添加规则",
+  "Comparison model (optional)": "对照模型（可选）",
+  "Comparison mode": "对照模式",
+  "Decision model": "原生决策模型",
+  "Chat model": "通用对话模型",
+  "provider/model": "服务商 ID/模型 ID",
+  "Use a chat model for yes or no answers. Only decision models report probabilities.":
+    "通用对话模型逐条判断是否匹配。只有原生决策模型会返回匹配概率。",
+  "Compare recent decisions": "查看近期对照",
+  "Latest 200 decisions": "最近 200 条决策",
+  Compared: "已对照",
+  "Mean latency": "平均耗时",
+  "Rule differences are relative to the original assessment.":
+    "以下统计以原评估器的判断为参照。",
+  "Missed matches": "少匹配",
+  "Extra matches": "多匹配",
+  "Leave blank to disable. For comparison only, Core sends rules, event sources, types, times and container names to this provider. Calls use the background budget.":
+    "留空可关闭。启用后，Core 会将规则、事件来源、类型、时间和容器名称发送给该服务商。结果仅供对照，调用计入后台预算。",
+  "Enter a provider and model separated by a slash.":
+    "请输入服务商 ID 和模型 ID，用斜杠分隔。",
   "Permission mode": "权限模式",
   "Plan only": "只读计划",
   "Ask each time": "逐次确认",
@@ -136,6 +336,33 @@ const chinese: Record<string, string> = {
   "Metered runs": "计量次数",
   "Cache hit rate": "缓存命中率",
   "Estimated cost": "预估费用",
+  "Price unknown": "价格未知",
+  Partial: "部分计价",
+  "Usage by provider": "服务商用量",
+  "Previous period": "上一周期",
+  "Runs without verified prices": "价格未确认的次数",
+  "Runs using fallback prices": "按备用单价估算的次数",
+  "Monthly model budget": "模型月度预算",
+  "Alerts off": "提醒已关闭",
+  "Warn at (%)": "预警比例 (%)",
+  "Monthly warning threshold reached. Work continues.":
+    "本月预估费用已达预警线，任务仍会继续运行。",
+  "Monthly budget reached. Work continues.":
+    "本月预估费用已达预算，任务仍会继续运行。",
+  "Runs with unverified prices this month": "本月价格未确认的次数",
+  "Budget and model prices": "预算与模型单价",
+  "Alerts only. Leave the monthly budget empty to disable alerts.":
+    "预算仅用于提醒。月度预算留空即可关闭提醒。",
+  "Monthly budget (USD)": "月度预算（美元）",
+  "Save budget": "保存预算",
+  "Fallback USD per million tokens applies to future runs without a positive runtime estimate. Enter zero for free tokens.":
+    "若运行时未上报正数费用，后续用量将按以下备用单价估算（美元 / 百万 Token）。免费项填 0。",
+  "Enter provider and model": "手动填写服务商与模型",
+  "Model ID": "模型 ID",
+  "Save prices": "保存单价",
+  "Remove prices": "移除单价",
+  "Could not save cost settings. Check the values and try again.":
+    "费用设置保存失败，请检查填写的值后重试。",
   "Daily usage": "每日用量",
   "Uncached input": "未缓存输入",
   Output: "输出",
@@ -144,11 +371,14 @@ const chinese: Record<string, string> = {
   "Usage by model": "模型用量",
   Model: "模型",
   "No usage recorded in this period.": "此时段暂无用量记录。",
-  "Only runs that report tokens are counted. Cost estimates exclude unpriced usage.":
-    "仅统计运行时上报的 Token，预估费用不含未提供价格的用量。",
+  "Only runs reporting tokens are counted. Estimates exclude unpriced usage and may differ from provider invoices.":
+    "仅统计运行时上报的 Token。预估费用不含未计价用量，实际费用以服务商账单为准。",
   "Usage data is unavailable.": "无法获取用量数据。",
   Retry: "重试",
   Schedules: "定时任务",
+  "Run once to verify this inspection before resuming.":
+    "请先手动运行一次，复查巡检后再启用。",
+  "Open in App": "在 App 中打开",
   Skills: "技能",
   "Pi plugins": "Pi 插件",
   "Pi is not active.": "当前未启用 Pi 运行时。",
@@ -172,6 +402,181 @@ const chinese: Record<string, string> = {
   "Search npm": "在 npm 搜索插件",
   MCP: "MCP 服务",
   "App push": "App 配对与推送",
+  Notifications: "通知渠道",
+  "Notification targets": "通知目标",
+  "No notification targets yet.": "还没有通知目标。",
+  "Add target": "添加目标",
+  "Edit target": "编辑目标",
+  Channel: "渠道",
+  Loading: "加载中…",
+  Pending: "待发送",
+  Unknown: "结果未知",
+  "Last accepted": "最近受理",
+  "Send test": "发送测试消息",
+  "Retry test": "重试测试",
+  "Retry delivery": "重试投递",
+  "Retry queued": "已安排重试",
+  "This retry is no longer available. Check the latest status.":
+    "该次重试已失效，请查看最新状态。",
+  "Could not request a retry. Refresh and try again.":
+    "无法安排重试，请刷新后再试。",
+  "Test message": "测试消息",
+  Notification: "业务通知",
+  "Filter by target": "按目标筛选",
+  "All targets": "全部目标",
+  "Other target": "其他目标",
+  "No retained deliveries.": "暂无留存的投递记录。",
+  "The export covers all pages for this filter and omits identifiers and message content.":
+    "导出当前筛选条件下的全部记录，省略标识符和消息正文。",
+  "Core could not save this test. Check the destination before retrying.":
+    "本次测试记录未能保存，请先核对收件情况再重试。",
+  "Confirm receipt": "确认收件",
+  "Track the next test": "跟踪下一次测试",
+  "Shares this Core address with the recipient for a 15-minute test link. Automatic receipts require a connected receiver.":
+    "收件人将看到当前 Core 地址，测试链接有效期为 15 分钟。自动回执需要接入收件程序。",
+  "Tracking requires the admin page and Core on the same HTTPS or loopback origin.":
+    "跟踪功能要求管理页面与 Core 同源，并使用 HTTPS 或本机回环地址。",
+  "Tracking deadline": "跟踪截止",
+  "Receiver reported delivery": "收件程序已回执",
+  "Signed-in link open": "已登录访问链接",
+  "Signing in will record this test link as opened.":
+    "登录后将记录本次测试链接的访问。",
+  "Test link opened. Manual receipt confirmation is separate.":
+    "已记录测试链接访问。如需人工确认收件，请单独操作。",
+  "Could not record the link open. The test may have expired.":
+    "未能记录链接访问，测试可能已过期。",
+  Confirm: "确认",
+  "Receipt confirmed": "已人工确认收件",
+  "Confirm only if the received message shows this reference.":
+    "请核对已收到的测试消息，只有编号一致时才确认。",
+  "The provider outcome is unknown.": "服务商受理结果未知。",
+  "The test has expired or the target changed. Send a new test.":
+    "测试记录已过期或目标已变更，请重新发送测试消息。",
+  "Could not confirm receipt. Refresh and try again.":
+    "无法确认收件，请刷新后重试。",
+  Queued: "已排队",
+  "Provider accepted": "服务商已受理",
+  Skipped: "已跳过",
+  "Core will retry automatically.": "Core 会自动重试。",
+  "Check that the channel is configured.": "请检查渠道配置是否完整。",
+  "Check the target settings and rate limits.":
+    "请检查目标配置和发送频率限制。",
+  "Could not load notification targets.": "无法加载通知目标。",
+  "Settings changed. Review the current targets and try again.":
+    "配置已有变动，请核对最新目标后重试。",
+  "Re-enter or clear the masked credentials after changing the server URL.":
+    "服务地址已变更。请重新输入或清空原有凭据。",
+  "Tests send one message immediately, even when a target is disabled or quiet hours are active.":
+    "测试会立即发送一条消息，即使目标已停用或当前处于免打扰时段。",
+  "New targets start disabled. Send a test, then enable the target to receive all categories.":
+    "新目标默认停用。请先发送测试消息，确认收件后再启用，默认接收所有类别的通知。",
+  "Remove this notification target?": "确认移除此通知目标？",
+  "Check the address and required fields.": "请检查目标地址和必填项。",
+  "Provider accepted the test. Check the destination for receipt.":
+    "服务商已受理测试消息，请在接收端确认收件。",
+  "Result unknown. Check the destination before retrying.":
+    "结果未知，请先核对收件情况再重试。",
+  "Temporarily unavailable. Test again later.":
+    "服务暂不可用，请稍后重新测试。",
+  "Rejected. Check credentials and destination permissions.":
+    "发送被拒绝，请检查凭据和目标权限。",
+  "Server credentials": "服务端凭据",
+  "These credentials apply to all targets on this channel. Saving replaces the current values.":
+    "该渠道的所有目标共用这些凭据。保存会替换原有值。",
+  "Credentials saved": "凭据已保存",
+  "Save credentials": "保存凭据",
+  "Bot token": "机器人令牌",
+  "SMTP URL": "SMTP 地址",
+  "From address": "发件地址",
+  "Webhook URL": "Webhook 地址",
+  "Robot webhook URL": "机器人 Webhook 地址",
+  "Chat id or @username": "聊天 ID 或 @用户名",
+  "Topic id": "话题 ID",
+  "Server or topic URL": "服务器或主题地址",
+  Topic: "主题",
+  "Access token": "访问令牌",
+  "Device key": "设备密钥",
+  "Signing secret": "签名密钥",
+  "Application recipient": "应用接收成员",
+  Recipients: "收件人",
+  Email: "电子邮件",
+  WeCom: "企业微信",
+  "Feishu bot": "飞书机器人",
+  DingTalk: "钉钉",
+  "Unsaved push changes": "未保存的推送变更",
+  "Unsaved notifications may be lost on restart. Check disk space and permissions. Core will retry.":
+    "当前有未保存的通知，重启可能丢失。请检查磁盘容量和目录权限，Core 会自动重试。",
+  "Core could not read the push queue. Preserve the data directory and check the last backup.":
+    "推送队列读取失败。请保留数据目录，核对最近的备份。",
+  "Push storage is disabled. Restarting clears the queue.":
+    "推送持久化未启用，重启会清空队列。",
+  "Core preserved a damaged queue separately. Check the backup before restoring.":
+    "损坏的队列原件已单独保留。恢复前请核对备份。",
+  "Queue saved": "队列已保存",
+  "Daily limit resets": "每日配额重置时间",
+  "Held during quiet hours": "免打扰暂存事件",
+  Evicted: "超限移除",
+  Release: "预计解除",
+  "Expiring before release": "解除前将过期",
+  "Pending quiet hours changes. Check disk space and permissions.":
+    "免打扰队列尚未保存或转交，请检查磁盘空间和权限。",
+  "Queued. Device receipt is unconfirmed.": "已排队，设备收件尚未确认。",
+  "APNs accepted the notification. Device receipt is unconfirmed.":
+    "APNs 已受理，设备收件尚未确认。",
+  "Result unknown. Check the device before retrying.":
+    "投递结果未知，重试前请核对手机收件情况。",
+  "Temporary failure. Core will retry.": "暂时失败，Core 将重试。",
+  "Delivery failed. Check the Relay configuration.":
+    "投递失败，请检查 Relay 配置。",
+  "Skipped. Check the subscription and approval status.":
+    "已跳过，请检查订阅和审批状态。",
+  "Relay maintenance. Core will retry automatically.":
+    "Relay 维护中，Core 将自动重试。",
+  "Relay offline. Check the connection.": "Relay 离线，请检查连接。",
+  "Waiting for quiet hours to end.": "等待免打扰结束。",
+  "This notification will expire during quiet hours.":
+    "本条通知在免打扰结束前会过期。",
+  "Removed because the quiet hours queue was full.":
+    "免打扰暂存已满，本条通知已移除。",
+  "Notification expired. Check the App for pending work.":
+    "通知已过期，请在 App 中查看待处理事项。",
+  "Daily limit reached. You can still handle approvals in the App.":
+    "今日配额已用尽，仍可在 App 中处理审批。",
+  "APNs temporarily refused delivery. Retries exhausted.":
+    "APNs 暂时拒绝投递，已达到重试上限。",
+  "Device token expired. Register again in the App.":
+    "设备令牌已失效，请在 App 中重新登记。",
+  "APNs rejected the request. Check the Relay configuration.":
+    "APNs 已拒绝请求，请检查 Relay 配置。",
+  "Delivery history": "投递历史",
+  "Export JSON": "导出 JSON",
+  "The export includes all retained deliveries for this device. It omits IDs, tokens and message content.":
+    "导出该设备的全部留存记录，省略标识符、令牌和消息正文。",
+  "Could not export delivery history. Try again.": "无法导出投递历史，请重试。",
+  "Latest test": "最近测试",
+  "Revocation pending": "撤销待同步",
+  "Latest alert": "最近提醒",
+  "Test rate limit reached": "触发测试推送频率限制",
+  "Temporary failure": "暂时失败",
+  "Relay maintenance": "Relay 维护中",
+  "Relay offline": "Relay 离线",
+  "Last failed delivery": "最近投递失败",
+  "Last revocation check": "上次检查撤销同步",
+  "Next check": "下次检查",
+  "Attempts (latest 20)": "投递尝试（最近 20 次）",
+  "No retained record": "可查范围内无记录",
+  "Test rate limit reached. Core will retry automatically.":
+    "测试推送过于频繁，Core 将自动重试。",
+  "Check notification permissions, connectivity and receipt on the device.":
+    "请核对设备通知权限、网络和实际收件情况。",
+  "Could not load delivery history.": "无法加载投递历史。",
+  "No retained records for this device.": "可查询范围内没有该设备的记录。",
+  Alert: "实际提醒",
+  "Next attempt": "下次尝试",
+  "Run /notifications telegram in the TUI, or set THEBE_TELEGRAM_BOT_TOKEN.":
+    "请先填写服务端凭据，或设置 THEBE_TELEGRAM_BOT_TOKEN。",
+  "Run /notifications smtp in the TUI, or set THEBE_SMTP_URL and THEBE_SMTP_FROM.":
+    "请先填写服务端凭据，或设置 THEBE_SMTP_URL 和 THEBE_SMTP_FROM。",
   Connectors: "外部连接器",
   Connected: "已连接",
   "Refresh data": "刷新数据",
@@ -398,7 +803,25 @@ const chinese: Record<string, string> = {
   "Test push queued. Device receipt is unconfirmed.":
     "已提交测试推送，尚未确认设备是否收到。",
   Revoke: "撤销",
-  "Revoke this device pairing?": "确认撤销此设备配对？",
+  "Stop push notifications for this device?": "确认停止向此设备推送？",
+  "App access is managed separately.": "App 访问权限需单独管理。",
+  "Push stopped locally. Waiting for Relay confirmation.":
+    "本地已停发，等待中继确认。",
+  "Only approval alerts are available. Upgrade the Relay to enable more options.":
+    "当前仅支持审批提醒，升级推送中继可开启更多功能。",
+  "Relay capabilities could not be verified. Core will still attempt approval alerts.":
+    "无法确认推送中继的能力，Core 仍会尝试发送审批提醒。",
+  "Enable Ticket alerts": "开启工单提醒",
+  "Disable Ticket alerts": "关闭工单提醒",
+  "Ticket alerts enabled": "已开启工单提醒",
+  "Ticket alerts disabled": "已关闭工单提醒",
+  "APNs accepted the test. Device receipt is unconfirmed.":
+    "APNs 已受理测试推送，尚未确认设备是否收到。",
+  "Test push result unknown. Check the device.":
+    "测试推送结果未知，请在设备上核对。",
+  "Test push waiting for retry.": "测试推送等待重试。",
+  "Test push failed.": "测试推送失败。",
+  "Test push skipped.": "已跳过测试推送。",
   "Device revocation requested": "已提交设备撤销请求",
   "External connector pairing": "外部连接器配对",
   "Issue a one time code for the configured HTTPS OAuth issuer.":
@@ -455,6 +878,25 @@ const chinese: Record<string, string> = {
   "Push capabilities could not be loaded.": "无法读取推送能力。",
   Checked: "检查时间",
   "capabilities discovered": "项能力已发现",
+  "Discover services": "发现服务",
+  "Discover tools on enabled servers without calling them.":
+    "刷新已配置的服务，只列出已启用服务的工具，不调用工具。",
+  "Configuration file": "配置文件",
+  Environment: "环境变量",
+  Recheck: "重新检查",
+  "Check the credentials and server access permissions.":
+    "请检查凭据和服务访问权限。",
+  "Check the address or process, then retry.":
+    "请检查服务地址或进程，然后重试。",
+  "Verify that this endpoint supports MCP and tool discovery.":
+    "请确认服务端支持 MCP 和工具发现。",
+  "Disabled tools": "已停用工具",
+  "Disable tool": "停用工具",
+  "Enable tool": "启用工具",
+  "MCP tool enabled": "已启用 MCP 工具",
+  "MCP tool disabled": "已停用 MCP 工具",
+  "Restoring a tool keeps its approval requirements.":
+    "重新启用后，工具仍遵循原有审批规则。",
   "No MCP servers configured.": "尚未配置 MCP 服务。",
   "Add an MCP server to run a connection check.":
     "添加 MCP 服务后即可执行连接检查。",

@@ -83,7 +83,7 @@ export function handleHelpCommand(host: SlashHost, name: string): boolean {
     shutdownThebeTui({
       tui,
       agent: host.agent,
-      disposeSandboxVms: host.options.disposeSandboxVms,
+      disposeResources: host.options.disposeResources,
       exit: host.options.onExit,
     });
     return true;

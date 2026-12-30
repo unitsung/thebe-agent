@@ -3,6 +3,11 @@ name: Publish container image
 # Publication is manual during development. Select a version tag on main.
 on:
   workflow_dispatch:
+    inputs:
+      dockerhub_image:
+        description: "Docker Hub namespace/repository (leave empty for GHCR)"
+        required: false
+        type: string
 
 permissions: {}
 
@@ -11,8 +16,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  REGISTRY: ghcr.io
-  IMAGE_NAME: ${{ github.repository }}
+  REGISTRY: ${{ inputs.dockerhub_image && 'docker.io' || 'ghcr.io' }}
+  IMAGE_NAME: ${{ inputs.dockerhub_image || github.repository }}
 
 jobs:
   publish:
@@ -33,6 +38,12 @@ jobs:
           git fetch --no-tags origin main:refs/remotes/origin/main
           git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main
 
+      - name: Validate Docker Hub destination and release version
+        if: inputs.dockerhub_image != ''
+        run: |
+          [[ "$IMAGE_NAME" =~ ^[a-z0-9]+([_-][a-z0-9]+)*/[a-z0-9]+([._-][a-z0-9]+)*$ ]]
+          [[ "$GITHUB_REF_NAME" == "v$(node -p 'require("./package.json").version')" ]]
+
       - name: Set up QEMU
         uses: docker/setup-qemu-action@49b3bc8e6bdd4a60e6116a5414239cba5943d3cf # v3.2.0
 
@@ -52,10 +63,25 @@ jobs:
       - name: Smoke the image
         run: docker run --rm --entrypoint node thebe-core:release-smoke scripts/smoke.mjs
 
+      - name: Verify notification delivery with isolated receivers
+        run: docker run --rm --network none --entrypoint node thebe-core:release-smoke scripts/smoke-notifications.mjs
+
+      - name: Verify inspection approvals against a local Docker fixture
+        run: docker run --rm --network none --entrypoint node thebe-core:release-smoke scripts/smoke-inspection-incidents.mjs
+
       - name: Check pi-ai resolves in the pruned production install
         run: docker run --rm --entrypoint node thebe-core:release-smoke scripts/check-pi-resolution.mjs
 
-      - name: Log in to the container registry
+      - name: Log in to Docker Hub
+        if: inputs.dockerhub_image != ''
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: docker.io
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Log in to GHCR
+        if: inputs.dockerhub_image == ''
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           registry: ${{ env.REGISTRY }}
@@ -68,6 +94,7 @@ jobs:
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           tags: |
+            type=semver,pattern=v{{version}}
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=semver,pattern={{major}}

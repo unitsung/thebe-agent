@@ -14,7 +14,7 @@ Run it on a NAS, a mini PC, a Raspberry Pi, or a cloud server. Use it five ways:
 
 The name comes from Thebe, a moon of Jupiter (Jupiter XIV), pronounced /ˈθiːbi/.
 
-> **[v0.2.0](https://github.com/unitsung/thebe-agent/releases/tag/v0.2.0)** · Export DSH conversations before upgrading. Review the [migration steps](CHANGELOG.md#upgrade-from-012) and [security guidance](SECURITY.md).
+> **[v0.2.1](https://github.com/unitsung/thebe-agent/releases/tag/v0.2.1)** · Export DSH conversations before upgrading. Review the [migration steps](CHANGELOG.md#upgrade-from-012) and [security guidance](SECURITY.md).
 
 ## What it can do
 
@@ -31,11 +31,13 @@ With services configured, it can also:
 - **Notifications & IM**: Deliver alerts through 25+ built-in owner notification channels (`webhook`, `ntfy`, `Bark`, `Telegram`, `QQ`, `iMessage`, `Slack`, `Discord`, `SMTP`, `Apprise`, etc.) with quiet hours and retryable outbox delivery, plus two-way IM chat (Telegram, QQ, local `imsg`)
 - **Skills, MCP & web search**: Load skills, connect external MCP servers from `.thebe/mcp.json`, and search the web through your own SearXNG instance (off until `THEBE_WEB_SEARCH_URL` is set)
 
+In a dev source build, open **Notifications → Add target**. Save, send one test and check the receiving app or inbox before enabling automatic delivery. See [channel setup and troubleshooting](docs/configuration.en.md#multi-channel-notifications).
+
 Models, service URLs, and credentials are documented in the [configuration guide](docs/configuration.en.md).
 
 ## Quick start
 
-Use `ghcr.io/unitsung/thebe-agent:0.2.0` or build the container from source. Before starting, prepare writable data and workspace directories as described in the [deployment guide](docs/DEPLOYMENT.md). Run these commands in a fresh checkout to build locally.
+Use `ghcr.io/unitsung/thebe-agent:0.2.1` or build the container from source. Before starting, prepare writable data and workspace directories as described in the [deployment guide](docs/DEPLOYMENT.md). Run these commands in a fresh checkout to build locally.
 
 ```bash
 cd deploy
@@ -47,7 +49,7 @@ docker compose up -d --build
 docker compose ps
 ```
 
-From source, without Docker (Node.js `^24.22.3` or `>=26.13.1`; npm is bundled, and a workspace directory is required):
+From source, without Docker (Node.js `^24.24.0` or `>=26.15.0`; npm is bundled, and a workspace directory is required):
 
 ```bash
 npm ci
@@ -162,7 +164,7 @@ You are responsible for what you ask Thebe Agent to do with them: make sure you 
 | HTTP routes                               | [Thebe Agent HTTP API](docs/CORE-PRODUCT-HTTP.md)              |
 | Using a service's own MCP server          | [Provider MCP](docs/PROVIDER-MCP.md)                           |
 | Changes                                   | [CHANGELOG.md](CHANGELOG.md)                                   |
-| Roadmap                                   | [ROADMAP.md](ROADMAP.md)                                       |
+| Roadmap                                   | [Agent and Relay checklist (中文)](ROADMAP.md)                 |
 | Vocabulary and architecture               | [CONTEXT.md](CONTEXT.md)                                       |
 | Contributing and security                 | [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) |
 

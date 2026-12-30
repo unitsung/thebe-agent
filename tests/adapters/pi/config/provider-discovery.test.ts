@@ -33,6 +33,15 @@ describe("service model discovery", () => {
     );
     expect(request.mock.calls[0]?.[1].redirect).toBe("error");
   });
+  it("omits headers cleared by the provider", async () => {
+    const request = vi.fn().mockResolvedValue(Response.json({ data: [] }));
+    await discoverProviderModels(
+      configuration,
+      { headers: { Accept: null, "x-test": "kept", "x-cleared": null } },
+      request
+    );
+    expect(request.mock.calls[0]?.[1].headers).toEqual({ "x-test": "kept" });
+  });
   it("does not retry an authentication failure or expose its response", async () => {
     const request = vi
       .fn()

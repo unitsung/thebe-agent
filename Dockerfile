@@ -3,11 +3,11 @@
 # The supported Core deployment shape (docs/DEPLOYMENT.md): one
 # container that runs `node dist/serve.js` against a mounted data directory.
 #
-#   docker build -t thebe-core:0.1.0 .
+#   docker build -t thebe-core:0.2.1 .
 #   docker run --rm -p 127.0.0.1:8787:8787 \
 #     -e THEBE_TOKEN=... -e THEBE_ALLOWED_HOSTS=... \
 #     -v "$PWD/data:/data" -v /path/to/workspace:/workspace \
-#     thebe-core:0.1.0
+#     thebe-core:0.2.1
 #
 # deploy/docker-compose.yml wraps this with the data, workspace, and hardening
 # defaults.
@@ -21,7 +21,7 @@
 
 # Pinned base: exact Node patch plus the multi-arch manifest-list digest, so the
 # image is reproducible. Bump NODE_IMAGE (and this digest) to update Node.
-ARG NODE_IMAGE=node:24.22.3-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530
+ARG NODE_IMAGE=node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
 
 FROM ${NODE_IMAGE} AS build
 WORKDIR /app
@@ -34,7 +34,7 @@ COPY web ./web
 # `.ts` imports to `.js` when loaded from built output) and tool caches. Markdown
 # is KEPT: pi-coding-agent reads `docs/*.md` at runtime for auth guidance.
 RUN npm run build \
-  && npm prune --omit=dev \
+  && npm prune --omit=dev --no-audit --no-fund \
   && find node_modules -type f \( \
        -name '*.map' \
        -o -name '*.d.ts' -o -name '*.d.mts' -o -name '*.d.cts' \
@@ -50,7 +50,7 @@ WORKDIR /app
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY --chmod=0644 package.json ./
-COPY --chmod=0755 scripts/smoke.mjs scripts/check-pi-resolution.mjs ./scripts/
+COPY --chmod=0755 scripts/smoke.mjs scripts/smoke-notifications.mjs scripts/smoke-inspection-incidents.mjs scripts/check-pi-resolution.mjs ./scripts/
 RUN mkdir -p /data/config /data/agent /data/store /data/outputs /data/home /workspace \
   && chown -R node:node /data /workspace
 USER node

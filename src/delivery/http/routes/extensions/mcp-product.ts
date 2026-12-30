@@ -100,7 +100,27 @@ export async function handleMcpProductRoutes(
       const name = decodedName.value;
       if (!name) return undefined;
       const body = await readJson(request);
-      if (typeof body.enabled !== "boolean") {
+      if ("tool" in body || "toolEnabled" in body) {
+        if (
+          Object.keys(body).length !== 2 ||
+          typeof body.tool !== "string" ||
+          !body.tool.trim() ||
+          body.tool.length > 256 ||
+          /[\p{Cc}\p{Cs}]/u.test(body.tool) ||
+          typeof body.toolEnabled !== "boolean"
+        )
+          return invalidBody(
+            "Provide an original tool name and boolean toolEnabled only"
+          );
+        const server = await agent.setMcpToolEnabled(
+          name,
+          body.tool,
+          body.toolEnabled
+        );
+        if (!server) return notFound("MCP server not found");
+        return json(toProductMcpServer(server));
+      }
+      if (Object.keys(body).length !== 1 || typeof body.enabled !== "boolean") {
         return invalidBody("enabled must be a boolean");
       }
       const server = await agent.setMcpServerEnabled(name, body.enabled);

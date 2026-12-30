@@ -14,6 +14,7 @@ type AgentSessionEvent = {
   assistantMessageEvent?: { type?: string; delta?: string };
   toolName?: string;
   toolCallId?: string;
+  parentToolCallId?: string;
   args?: unknown;
   isError?: boolean;
   result?: unknown;
@@ -47,6 +48,7 @@ export function mapPiEvent(
         type: "tool_start",
         toolName: fromWire(event.toolName ?? ""),
         toolCallId: event.toolCallId ?? "",
+        parentToolCallId: event.parentToolCallId,
         args: redactedArgs(event.args),
       };
     case "tool_execution_update":
@@ -54,6 +56,7 @@ export function mapPiEvent(
         type: "tool_update",
         toolName: fromWire(event.toolName ?? ""),
         toolCallId: event.toolCallId ?? "",
+        parentToolCallId: event.parentToolCallId,
         // A fragment may contain only the tail of a shell or MCP credential.
         args: redactedArgs(event.args),
       };
@@ -62,6 +65,7 @@ export function mapPiEvent(
         type: "tool_end",
         toolName: fromWire(event.toolName ?? ""),
         toolCallId: event.toolCallId ?? "",
+        parentToolCallId: event.parentToolCallId,
         isError: Boolean(event.isError),
         text: redactToolOutput(toolText(event.result)),
         args: redactedArgs(event.args),
@@ -85,7 +89,6 @@ export function mapPiEvent(
       return undefined;
     case "turn_end":
       return { type: "turn_end" };
-    case "agent_end":
     case "agent_settled":
       return { type: "session_end", text: "" };
     case "compaction_start":

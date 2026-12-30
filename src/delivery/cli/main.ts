@@ -55,7 +55,7 @@ const {
   version,
   workspacePath,
   model: bootModel,
-  disposeSandboxVms,
+  disposeResources,
   oauth,
 } = await bootstrapThebe({ fromDir: here });
 
@@ -74,13 +74,12 @@ const code = await runCliCommand(agent, command, {
       workspacePath,
       userConfig,
       oauth,
-      disposeSandboxVms,
+      disposeResources,
     });
   },
 });
 
 if (command.kind !== "tui") {
-  // A one-shot command can start the OS-sandbox proxies. Close them with the process.
-  await disposeSandboxVms().catch(() => {});
+  await disposeResources().catch(() => {});
   process.exit(code);
 }

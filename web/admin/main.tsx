@@ -59,7 +59,12 @@ import { Audit } from "./pages/operations/Audit.tsx";
 import { Overview } from "./pages/Overview.tsx";
 import { Usage } from "./pages/usage/Usage.tsx";
 import { Push } from "./pages/access/Push.tsx";
+import { Notifications } from "./pages/access/Notifications.tsx";
+import { useTestLink } from "./pages/access/test-link.ts";
 import { Schedules } from "./pages/operations/Schedules.tsx";
+import { Inspections } from "./pages/operations/Inspections.tsx";
+import { Reports } from "./pages/operations/Reports.tsx";
+import { PendingWork } from "./pages/operations/Pending.tsx";
 import { Skills } from "./pages/extensions/Skills.tsx";
 import { AdminLocaleProvider, useAdminLocale } from "./shared/locale.tsx";
 import {
@@ -71,6 +76,7 @@ import type { AdminApi } from "./shared/types.ts";
 
 const sections = [
   { key: "Overview", icon: <IconHome /> },
+  { key: "Needs attention", icon: <IconBell /> },
   { key: "Chat", icon: <IconComment /> },
   { key: "Providers & models", icon: <IconAIStrokedLevel1 /> },
   { key: "Usage", icon: <IconHistogram /> },
@@ -82,6 +88,7 @@ const sections = [
   { key: "MCP", icon: <IconServer /> },
   { key: "ACP", icon: <IconTerminal /> },
   { key: "App push", icon: <IconBell /> },
+  { key: "Notifications", icon: <IconBell /> },
   { key: "Connectors", icon: <IconLink /> },
 ] as const;
 
@@ -215,6 +222,24 @@ function App() {
     [token, session, resetSession, maintenance, expired]
   );
 
+  const reportTestLink = useCallback(
+    (success: boolean) => {
+      if (session !== generation.current) return;
+      setSection("Notifications");
+      setLastUpdated(new Date());
+      if (success)
+        setNotice(
+          t("Test link opened. Manual receipt confirmation is separate.")
+        );
+      else
+        setError(
+          t("Could not record the link open. The test may have expired.")
+        );
+    },
+    [session, t]
+  );
+  const pendingTestLink = useTestLink(connected, apiCall, reportTestLink);
+
   function clearMessages() {
     setError("");
     setNotice("");
@@ -308,7 +333,7 @@ function App() {
       if (current() && refreshed) setNotice(success);
       return current();
     } catch (reason) {
-      if (current()) setError(errorMessage(reason));
+      if (current()) setError(t(errorMessage(reason)));
       return false;
     } finally {
       if (current()) {
@@ -408,6 +433,15 @@ function App() {
             )}
           </Typography.Title>
           <Card className="login-card">
+            {pendingTestLink && (
+              <Banner
+                type="info"
+                description={t(
+                  "Signing in will record this test link as opened."
+                )}
+                closeIcon={null}
+              />
+            )}
             {!changingPassword && (
               <RadioGroup
                 type="button"
@@ -786,6 +820,23 @@ function App() {
               onNavigate={navigate}
             />
           )}
+          {section === "Needs attention" && status && (
+            <PendingWork apiCall={apiCall} updated={lastUpdated ?? undefined} />
+          )}
+          {section === "Schedules" && status && <Reports apiCall={apiCall} />}
+          {section === "Schedules" && status && (
+            <Inspections
+              apiCall={apiCall}
+              action={action}
+              busy={busy}
+              updated={lastUpdated ?? undefined}
+            />
+          )}
+          {section === "Schedules" && status?.schedules === null && (
+            <Button onClick={() => void refresh()}>
+              {t("Retry schedules")}
+            </Button>
+          )}
           {section === "Schedules" && status?.schedules && (
             <Schedules
               schedules={status.schedules}
@@ -818,6 +869,7 @@ function App() {
           )}
           {section === "MCP" && status?.servers && (
             <Mcp
+              refresh={refresh}
               servers={status.servers}
               machineServices={status.machineServices}
               apiCall={apiCall}
@@ -833,11 +885,21 @@ function App() {
             )}
           {section === "App push" && status && (
             <Push
+              refresh={refresh}
               devices={status.devices}
               pushIdentity={status.pushIdentity}
+              health={status.version}
               apiCall={apiCall}
               action={action}
               busy={busy}
+            />
+          )}
+          {section === "Notifications" && status && (
+            <Notifications
+              apiCall={apiCall}
+              action={action}
+              busy={busy}
+              updatedAt={lastUpdated}
             />
           )}
           {section === "Connectors" && status && (

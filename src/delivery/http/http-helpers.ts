@@ -81,6 +81,8 @@ export const PRODUCT_HTTP_PATH = {
   audit: "/v1/audit",
   metricsSummary: "/v1/metrics/summary",
   tokenUsage: "/v1/usage/tokens",
+  costBudget: "/v1/usage/cost-budget",
+  modelPrice: "/v1/usage/model-price",
   usageSummary: "/v1/usage/summary",
   backgroundBudget: "/v1/usage/budget",
   backgroundBudgetSuggestion: "/v1/usage/budget/suggestion",
@@ -135,6 +137,25 @@ export const PRODUCT_HTTP_SEGMENT = {
 
 /** What the push outbox reports; `/v1/health` shows it under `push`. */
 export type PushOutboxStatus = {
+  quiet?: {
+    held: number;
+    overflow: number;
+    releaseAt?: string;
+    expiresBeforeRelease?: number;
+    storageError?: boolean;
+  };
+  storage?: {
+    state: "saved" | "memory_only" | "write_error" | "read_error";
+    unsavedChanges: number;
+    lastSavedAt?: string;
+    reason?:
+      | "disk_full"
+      | "permission_denied"
+      | "io_error"
+      | "corrupt_file"
+      | "unsupported_version";
+    quarantined?: boolean;
+  };
   /** Notices waiting for the relay, across all devices. */
   pending: number;
   /** Failed attempts in a row since the relay last answered. */

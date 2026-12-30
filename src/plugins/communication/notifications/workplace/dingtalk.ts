@@ -4,7 +4,9 @@ import type {
   NotificationSendInput,
 } from "../../../../agent/communication/notifications/types.ts";
 import type { ChannelRef } from "../../../../agent/events/sources/types.ts";
-import { addressValue, classifyHttp, postJson, truncate } from "../shared.ts";
+import { fitJsonText } from "../json-text.ts";
+import { providerReceipt } from "../provider-receipt.ts";
+import { addressValue, httpUrl, postJson, truncate } from "../shared.ts";
 
 const MAX_TEXT = 20_000;
 
@@ -34,46 +36,35 @@ export function createDingtalkNotificationAdapter(
       const secret =
         addressValue(input.target.channel.address, "secret") ?? options.secret;
       const url = secret ? signedUrl(raw, secret) : raw;
-      const title = truncate(input.notification.title, 100);
-      const text = truncate(
-        [
-          `### ${input.notification.title}`,
-          "",
-          input.notification.body,
-          ...(input.notification.deepLink
-            ? ["", `[Open](${input.notification.deepLink})`]
-            : []),
-        ].join("\n"),
-        MAX_TEXT
-      );
-      const result = await postJson(
-        send,
-        url,
-        { msgtype: "markdown", markdown: { title, text } },
-        {
-          timeoutMs: options.timeoutMs ?? 10_000,
-          headers: { "idempotency-key": input.idempotencyKey },
-        }
-      );
-      const attempt = classifyHttp(result);
-      if (result.kind !== "response" || !result.body) return attempt;
-      const body = result.body as Record<string, unknown>;
-      const errcode = body.errcode;
-      if (errcode === 0) return { status: "sent" };
-      if (typeof errcode !== "number") return attempt;
-      const message =
-        typeof body.errmsg === "string" ? body.errmsg.slice(0, 200) : "";
-      const reason = `dingtalk error ${errcode}${message ? `: ${message}` : ""}`;
-      if (errcode === 130101) {
-        return { status: "retry", reason, retryAfterMs: 60_000 };
+      const { title, body, deepLink } = input.notification;
+      const payload = {
+        msgtype: "markdown",
+        msgUuid: input.idempotencyKey,
+        markdown: { title: truncate(title, 100), text: "" },
+      };
+      payload.markdown.text = fitJsonText(`### ${title}\n\n${body}`, {
+        envelope: payload,
+        maxBytes: MAX_TEXT,
+        suffix: deepLink ? `\n\n[Open](${deepLink})` : "",
+      });
+      const result = await postJson(send, url, payload, {
+        timeoutMs: options.timeoutMs ?? 10_000,
+        headers: { "idempotency-key": input.idempotencyKey },
+      });
+      const receipt = providerReceipt(result, "dingtalk");
+      if (receipt.status !== "received") return receipt;
+      const { code } = receipt;
+      if (code === 0) return { status: "sent" };
+      const reason = `dingtalk_error_${code}`;
+      if (code === -1) return { status: "retry", reason };
+      if (code === 410100 || code === 130101) {
+        return {
+          status: "retry",
+          reason,
+          retryAfterMs: code === 410100 ? 600_000 : 60_000,
+        };
       }
-      if (errcode === 310000 || errcode === 300001) {
-        return { status: "discard", reason };
-      }
-      if (result.response.ok) {
-        return { status: "discard", reason };
-      }
-      return { status: "retry", reason };
+      return { status: "discard", reason };
     },
   };
 }
@@ -84,23 +75,16 @@ function dingtalkUrl(
 ): string | undefined {
   const direct =
     addressValue(address, "url") ?? addressValue(address, "webhookUrl");
-  if (direct && isHttp(direct)) return direct;
+  if (direct) return httpUrl(direct);
   const token = addressValue(address, "accessToken");
   if (token) {
     return `https://oapi.dingtalk.com/robot/send?access_token=${encodeURIComponent(token)}`;
   }
-  return options.webhookUrl && isHttp(options.webhookUrl)
-    ? options.webhookUrl
-    : undefined;
+  return httpUrl(options.webhookUrl);
 }
 
 function signedUrl(raw: string, secret: string): string {
-  let url: URL;
-  try {
-    url = new URL(raw);
-  } catch {
-    return raw;
-  }
+  const url = new URL(raw);
   const timestamp = Date.now();
   const sign = createHmac("sha256", secret)
     .update(`${timestamp}\n${secret}`, "utf8")
@@ -108,13 +92,4 @@ function signedUrl(raw: string, secret: string): string {
   url.searchParams.set("timestamp", String(timestamp));
   url.searchParams.set("sign", sign);
   return url.toString();
-}
-
-function isHttp(value: string): boolean {
-  try {
-    const url = new URL(value);
-    return url.protocol === "http:" || url.protocol === "https:";
-  } catch {
-    return false;
-  }
 }

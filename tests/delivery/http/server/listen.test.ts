@@ -42,8 +42,10 @@ describe("listenThebeHttp", () => {
 
   it("propagates response socket backpressure before pulling more stream chunks", async () => {
     let pulls = 0;
-    const totalChunks = 64;
+    // A 4 MiB response can fit entirely in the loopback buffers before the client pauses.
+    const totalChunks = 512;
     const chunkBytes = 64 * 1024;
+    const chunk = new Uint8Array(chunkBytes).fill(65);
     const fakeHandler = {
       handle: async () =>
         new Response(
@@ -55,7 +57,7 @@ describe("listenThebeHttp", () => {
                   return;
                 }
                 pulls += 1;
-                controller.enqueue(new Uint8Array(chunkBytes).fill(65));
+                controller.enqueue(chunk);
               },
             },
             { highWaterMark: 1 }

@@ -95,6 +95,168 @@ const target = {
 };
 
 describe("notification HTTP routes", () => {
+  it("advances one retry once without bypassing provider delays or replaying uncertain sends", async () => {
+    const { notifications, call, dir } = await setup();
+    const keys: string[] = [];
+    const adapter: NotificationAdapter = {
+      id: "webhook",
+      accepts: () => true,
+      async send({ idempotencyKey }) {
+        keys.push(idempotencyKey);
+        if (keys.length === 1) return { status: "retry", reason: "offline" };
+        if (keys.length === 2) return { status: "unknown", reason: "lost" };
+        return { status: "retry", reason: "busy", retryAfterMs: 60000 };
+      },
+    };
+    notifications.setAdapters([adapter]);
+    await notifications.updateSettings({ targets: [target] });
+    const notice = {
+      id: "check",
+      title: "Check",
+      body: "Test",
+      category: "attention",
+      priority: "normal",
+    };
+    await notifications.notifyInput(notice);
+    await notifications.flush();
+    const [row] = await notifications.history(5);
+    expect(row?.retryId).toBeTruthy();
+    const restored = createNotificationService({ dir, adapters: [adapter] });
+    const handler = createThebeHttpHandler({
+      version: "test",
+      notifications: restored,
+    });
+    const retry = () =>
+      handler.handle(
+        new Request("http://localhost/v1/notifications/retry", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ retryId: row?.retryId }),
+        })
+      );
+    const results = await Promise.all([retry(), retry()]);
+    expect(results.map((r) => r.status).sort()).toEqual([202, 409]);
+    await restored.flush();
+    expect(keys).toEqual([row?.id, row?.id]);
+    expect(await restored.history(1)).toMatchObject([{ status: "unknown" }]);
+    expect((await retry()).status).toBe(409);
+    await restored.notifyInput({ ...notice, id: "cooldown" });
+    await restored.flush();
+    expect((await restored.history(5)).every((entry) => !entry.retryId)).toBe(
+      true
+    );
+    expect(keys).toHaveLength(3);
+    expect(
+      (await call("/v1/notifications/retry", { method: "POST", body: "{}" }))
+        .status
+    ).toBe(400);
+  });
+
+  it("accepts only one concurrent edit of a target list revision", async () => {
+    const { call } = await setup();
+    const path = "/v1/notifications/settings";
+    const { updatedAt } = (await call(path)).body.settings as {
+      updatedAt: string;
+    };
+    const edit = (label: string) =>
+      call(path, {
+        method: "PUT",
+        body: JSON.stringify({
+          settings: {
+            expectedUpdatedAt: updatedAt,
+            targets: [{ ...target, label }],
+          },
+        }),
+      });
+    const results = await Promise.all([edit("first"), edit("second")]);
+    expect(results.map((row) => row.status).sort()).toEqual([200, 409]);
+    expect((await edit("stale")).body.code).toBe(
+      "notification_settings_changed"
+    );
+    expect((await call(path)).body.settings).toMatchObject({
+      targets: [{ label: results[0]?.status === 200 ? "first" : "second" }],
+    });
+  });
+  it("filters before pagination with over 100 newer records across devices and channels", async () => {
+    const { notifications } = await setup();
+    const entries = Array.from({ length: 110 }, (_, i) => ({
+      id: String(i),
+      eventId: "event-" + i,
+      targetId: i === 109 ? "mine" : "other",
+      status: "accepted" as const,
+      transport: "app" as const,
+      at: new Date(1000000 - i).toISOString(),
+    }));
+    const handler = createThebeHttpHandler({
+      version: "test",
+      notifications: {
+        ...notifications,
+        history: async (limit) =>
+          entries.slice(0, Math.min(limit, 109)).map((row) => ({
+            ...row,
+            id: "channel-" + row.id,
+            transport: "channel" as const,
+          })),
+      },
+      pushOutbox: {
+        status: () => ({ pending: 0, dropped: 0, consecutiveFailures: 0 }),
+        history: (limit) => entries.slice(0, limit),
+      },
+    });
+    const fetchHistory = (query: string) =>
+      handler.handle(
+        new Request("http://localhost/v1/notifications/history?" + query)
+      );
+    expect(
+      await (await fetchHistory("transport=app&targetId=mine&limit=1")).json()
+    ).toEqual({ items: [entries[109]] });
+    expect(await (await fetchHistory("eventId=event-109")).json()).toEqual({
+      items: [entries[109]],
+    });
+    expect(
+      await (await fetchHistory("transport=channel&eventId=event-109")).json()
+    ).toEqual({ items: [] });
+    expect((await fetchHistory("transport=bad")).status).toBe(400);
+    expect((await fetchHistory("offset=-1")).status).toBe(400);
+    expect(
+      await (
+        await fetchHistory("transport=app&targetId=other&offset=107&limit=1")
+      ).json()
+    ).toEqual({
+      items: [entries[107]],
+      nextOffset: 108,
+    });
+    expect(await (await fetchHistory("targetId=mine&limit=1")).json()).toEqual({
+      items: [entries[109]],
+    });
+  });
+  it.each(["wecom", "dingtalk", "feishu-webhook", "discord", "slack"])(
+    "masks %s webhook credentials on round trip",
+    async (source) => {
+      const { call, dir } = await setup();
+      const url = "https://example.test/private-hook?key=supersecret";
+      const body = {
+        targets: [
+          { ...target, channel: { source, thread: "ops", address: { url } } },
+        ],
+      };
+      const put = (settings: unknown) =>
+        call("/v1/notifications/settings", {
+          method: "PUT",
+          body: JSON.stringify(settings),
+        });
+      expect(JSON.stringify((await put(body)).body)).not.toMatch(
+        /private-hook|supersecret/
+      );
+      const settings = (await call("/v1/notifications/settings")).body.settings;
+      expect(JSON.stringify(settings)).not.toMatch(/private-hook|supersecret/);
+      expect((await put(settings)).status).toBe(200);
+      const { createNotificationSettingsStore } =
+        await import("../../../../../src/agent/communication/notifications/settings.ts");
+      const current = await createNotificationSettingsStore({ dir }).get();
+      expect(current.targets[0]?.channel.address?.url).toBe(url);
+    }
+  );
   it("retains a public delivery outcome across Core restarts and deduplicates replay", async () => {
     const { notifications, sent, call, dir } = await setup();
     await call("/v1/notifications/settings", {
@@ -305,8 +467,8 @@ describe("notification HTTP routes", () => {
     });
   });
 
-  it("sends a test notice directly and reports an unknown target", async () => {
-    const { call } = await setup();
+  it("links a test to the operator's receipt without sending it again", async () => {
+    const { call, sent } = await setup();
     await call("/v1/notifications/settings", {
       method: "PUT",
       body: JSON.stringify({ targets: [target] }),
@@ -320,17 +482,151 @@ describe("notification HTTP routes", () => {
       ok: true,
       targetId: "ops",
       status: "sent",
+      recorded: true,
+      eventId: sent[0]?.id,
     });
+    const confirm = (eventId: unknown) =>
+      call("/v1/notifications/test/confirm", {
+        method: "POST",
+        body: JSON.stringify({ targetId: "ops", eventId }),
+      });
+    expect((await confirm(" ")).status).toBe(400);
+    expect((await confirm("not-a-test")).status).toBe(409);
+    const { status, body } = await confirm(test.body.eventId);
+    expect(status).toBe(200);
+    expect(body).toEqual({ confirmedAt: expect.any(String) });
+    expect((await confirm(test.body.eventId)).body).toEqual(body);
+    expect(sent).toHaveLength(1);
+    const receipt = {
+      test: true,
+      eventId: test.body.eventId,
+      status: "accepted",
+      confirmedAt: body.confirmedAt,
+    };
     const history = await call("/v1/notifications/history");
     expect(history.body).toMatchObject({
-      items: [{ targetId: "ops", transport: "channel", status: "accepted" }],
+      items: [{ targetId: "ops", transport: "channel", ...receipt }],
     });
+    expect((await call("/v1/notifications/status")).body).toMatchObject({
+      targets: [{ targetId: "ops", latestTest: receipt }],
+    });
+    expect((await call("/v1/notifications/history-export")).body).toMatchObject(
+      {
+        items: [
+          { kind: "test", status: "accepted", confirmedAt: body.confirmedAt },
+        ],
+      }
+    );
 
     const missing = await call("/v1/notifications/test", {
       method: "POST",
       body: JSON.stringify({ targetId: "nope" }),
     });
     expect(missing.status).toBe(404);
+  });
+
+  it("keeps provider uncertainty separate from manual confirmation and hides private errors", async () => {
+    const { notifications, call } = await setup();
+    notifications.setAdapters([
+      {
+        id: "webhook",
+        accepts: () => true,
+        send: async () => ({ status: "unknown", reason: "private-upstream" }),
+      },
+    ]);
+    await notifications.updateSettings({ targets: [target] });
+    const attempt = await call("/v1/notifications/test", {
+      method: "POST",
+      body: JSON.stringify({ targetId: "ops" }),
+    });
+    expect(attempt.body).toMatchObject({
+      ok: false,
+      status: "unknown",
+      reason: "provider_result_unknown",
+    });
+    const confirmed = await call("/v1/notifications/test/confirm", {
+      method: "POST",
+      body: JSON.stringify({ targetId: "ops", eventId: attempt.body.eventId }),
+    });
+    expect(confirmed.status).toBe(200);
+    const report = await call("/v1/notifications/history-export");
+    expect(JSON.stringify(report.body)).not.toContain("private-upstream");
+    expect(report.body).toMatchObject({
+      items: [
+        {
+          kind: "test",
+          status: "unknown",
+          confirmedAt: confirmed.body.confirmedAt,
+        },
+      ],
+    });
+  });
+
+  it("exports all channel records while excluding identifiers, unknown fields and raw errors", async () => {
+    const { notifications } = await setup();
+    const record = {
+      id: "private-row",
+      targetId: "private-target",
+      eventId: "private-event",
+      at: "2026-12-30T02:00:00.000Z",
+      status: "failed" as const,
+      transport: "channel" as const,
+      reason: "private-reason",
+      channel: "private-channel",
+      body: "private-body",
+    };
+    const rows = [
+      { ...record, transport: "app" as const },
+      { ...record, targetId: "private-other" },
+      { ...record, channel: "smtp", reason: "address_rejected" },
+      ...Array.from({ length: 100 }, () => record),
+    ];
+    const handler = createThebeHttpHandler({
+      version: "test",
+      token: "owner",
+      notifications: {
+        ...notifications,
+        history: async (limit) => rows.slice(0, limit),
+      },
+    });
+    const get = (query: string, token = "owner") =>
+      handler.handle(
+        new Request(
+          "http://localhost/v1/notifications/history-export" + query,
+          {
+            headers: { "X-Thebe-Token": token },
+          }
+        )
+      );
+    expect((await get("", "wrong")).status).toBe(401);
+    expect((await get("?targetId=")).status).toBe(400);
+    expect((await get("?targetId=a&targetId=b")).status).toBe(400);
+    expect(await (await get("?targetId=missing")).json()).toMatchObject({
+      items: [],
+    });
+    const response = await get("?targetId=private-target");
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toContain("no-store");
+    expect(response.headers.get("content-disposition")).toContain(
+      "notification-history.json"
+    );
+    const text = await response.text();
+    expect(text).not.toContain("private-");
+    const report = JSON.parse(text);
+    expect(report.version).toBe(1);
+    expect(report.items).toHaveLength(101);
+    expect(report.items[0]).toEqual({
+      kind: "notification",
+      at: record.at,
+      status: "failed",
+      channel: "smtp",
+      reason: "address_rejected",
+    });
+    expect(report.items[100]).toEqual({
+      kind: "notification",
+      at: record.at,
+      status: "failed",
+    });
   });
 
   it("rejects invalid settings and an invalid send body", async () => {

@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { create, extract, WriteEntry } from "tar-v8";
@@ -20,7 +20,10 @@ await create({ file, prefix, gzip: true, portable: true }, [
   "LICENSE",
   "README.md",
   "package-lock.json",
-  new WriteEntry({ path: "package.json" }, JSON.stringify(app, null, 2)),
+  new WriteEntry(
+    { path: "package.json", mode: 0o644 },
+    JSON.stringify(app, null, 2)
+  ),
 ]);
 console.log(
   `Created ${file}. Extract it and run npm ci --omit=dev in ${prefix}.`
@@ -33,6 +36,8 @@ if (process.argv.includes("--check")) {
     execFileSync(process.execPath, args, { cwd, stdio: "inherit" });
   try {
     await extract({ file, cwd: root });
+    const { mode } = await stat(join(cwd, "package.json"));
+    if (!(mode & 0o400)) throw new Error("Archived package.json is unreadable");
     run(process.env.npm_execpath, "ci", "--omit=dev", "--no-fund");
     run(join(import.meta.dirname, "smoke.mjs"), "--dist", join(cwd, "dist"));
     run(

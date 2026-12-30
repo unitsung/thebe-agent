@@ -1,3 +1,4 @@
+import { createReportDelivery } from "../agent/observability/report-delivery.ts";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { ContainerInfoProvider } from "../agent/capabilities/containers.ts";
@@ -18,6 +19,7 @@ import { createDeviceRegistry } from "../delivery/http/access/devices.ts";
 import { createPushIdentity } from "./push/identity.ts";
 import { createPushInvitations } from "./push/invitations.ts";
 import { createPushRevocations } from "./push/revocations.ts";
+import { createRelayCapabilities } from "./push/capabilities.ts";
 import { createQuietHoursStore } from "../agent/communication/notifications/quiet-hours.ts";
 import {
   createQuietHoursNotifier,
@@ -35,9 +37,9 @@ import type { ProductBackgroundTaskProvider } from "../agent/orchestration/backg
 import type { OAuthHttpIntegration } from "../delivery/http/oauth/service.ts";
 import type { Source } from "../agent/events/sources/types.ts";
 import type { ChannelAdapter } from "../agent/communication/channels/types.ts";
-import { key } from "../agent/orchestration/tickets/helpers.ts";
 import {
   createNotificationService,
+  ticketNotificationTargetId,
   type NotificationService,
 } from "../agent/communication/notifications/service.ts";
 import { createNotificationChannelConfigService } from "../agent/communication/notifications/channel-config-service.ts";
@@ -56,6 +58,7 @@ import type { ImAdapterFactory } from "../agent/communication/im/types.ts";
 import { isPendingApproval } from "../agent/activity/types.ts";
 import {
   containerBinding,
+  storageBinding,
   createMachineServices,
   type ContainerConnection,
 } from "./instances/machines.ts";
@@ -226,9 +229,18 @@ export function createThebeApp(options: {
   const pushIdentity = relayUrl
     ? createPushIdentity({ dir: deviceDir })
     : undefined;
+  const capabilities =
+    relayUrl && options.pushPairingRequired
+      ? createRelayCapabilities({
+          relayUrl,
+          fetch: options.pushFetch,
+          now: clock,
+        })
+      : undefined;
   const pushRevocations =
-    relayUrl && pushIdentity && options.pushPairingRequired
+    relayUrl && pushIdentity && capabilities
       ? createPushRevocations({
+          capabilities,
           devices: deviceRegistry,
           identity: pushIdentity,
           relayUrl,
@@ -309,14 +321,7 @@ export function createThebeApp(options: {
     channels: readonly ChannelRef[] | undefined
   ): NotificationTarget[] =>
     (channels ?? []).map((channel) => ({
-      id: `ticket:${key(
-        "notification-target",
-        channel.source,
-        channel.thread,
-        ...Object.entries(channel.address ?? {})
-          .sort(([left], [right]) => left.localeCompare(right))
-          .flatMap(([name, value]) => [name, value])
-      )}`,
+      id: ticketNotificationTargetId(channel),
       channel,
       categories: "all",
       enabled: true,
@@ -344,12 +349,14 @@ export function createThebeApp(options: {
     },
     onPendingApproval: (record) => {
       const id = `${APPROVAL_PUSH_ID_PREFIX}${record.id}`;
+      const createdAt = Date.parse(record.createdAt);
       void notifyPush({
         category: APPROVAL_PUSH_CATEGORY,
         title: "Thebe",
         body: "An action is waiting for your approval.",
         deepLink: `thebe://approval/${encodeURIComponent(record.id)}`,
         id,
+        ...(Number.isFinite(createdAt) ? { createdAt } : {}),
       });
       void notifications.notify({
         id,
@@ -430,6 +437,18 @@ export function createThebeApp(options: {
         createdAt: clock().toISOString(),
       });
     },
+    onCostAlert: async (notice) => {
+      await Promise.all([
+        notifications.notify(notice),
+        notifyPush({
+          category: "thebe.activity",
+          title: notice.title,
+          body: notice.body,
+          deepLink: "thebe://usage",
+          id: notice.id,
+        }),
+      ]);
+    },
     onBackgroundBudgetPaused: async (notice) => {
       await notifyPush({
         category: "thebe.activity",
@@ -493,6 +512,7 @@ export function createThebeApp(options: {
     runtime: options.runtime,
     provider: options.provider,
     containerBinding: options.machines && containerBinding(options.machines),
+    storageBinding: options.machines && storageBinding(options.machines),
     auditPath: options.auditPath,
     agentStoreDir: options.agentStoreDir,
     sources: options.sources,
@@ -563,6 +583,17 @@ export function createThebeApp(options: {
               ) {
                 return { dropReason: "push notice expired" };
               }
+              if (capabilities) {
+                const support = await capabilities();
+                if (support.relayStatus === "unknown")
+                  throw new Error("Relay capabilities unavailable");
+                const supported =
+                  notice.category === "thebe.ticket"
+                    ? support.ticketAlertsAvailable
+                    : support.testPushAvailable;
+                if (!supported)
+                  return { dropReason: "Relay does not support this notice" };
+              }
               return { createdAt: Math.floor(createdAt / 1000) };
             }
             if (!isApprovalPush(notice)) {
@@ -598,6 +629,17 @@ export function createThebeApp(options: {
       inner: pushNotifier,
       quiet: quietHours,
       dir: deviceDir,
+      now: clock,
+      expiresAt(notice) {
+        if (
+          notice.createdAt !== undefined &&
+          (isApprovalPush(notice) ||
+            notice.category === "thebe.ticket" ||
+            notice.category === "thebe.push_test")
+        ) {
+          return notice.createdAt + APPROVAL_PUSH_MAX_AGE_MS;
+        }
+      },
     });
     void notifier.resume();
   }
@@ -635,6 +677,12 @@ export function createThebeApp(options: {
   // Start delivery only after every adapter, including the IM transport, is registered. A queued
   // notice must not be dropped as adapter_missing during startup.
   notifications.start();
+  const reports = createReportDelivery({
+    notifications,
+    now: clock,
+    read: agent.operationsReport,
+  });
+  reports.start();
   const prompt: ThebeAppPrompt = async (text) => {
     const result = await agent.prompt(text);
     return { text: result.text, tools: result.tools };
@@ -645,6 +693,7 @@ export function createThebeApp(options: {
   const unquiesce = agent.unquiesce.bind(agent);
   agent.quiesce = async () => {
     // Let an in-flight notice finish while its IM transport is still running, then stop the channel.
+    await reports.stop();
     await notifications.stop();
     await pushRevocations?.stop();
     await im?.stop();
@@ -659,6 +708,7 @@ export function createThebeApp(options: {
     await notifier?.resume();
     await im?.start();
     notifications.start();
+    reports.start();
   };
   const handler = createThebeHttpHandler({
     version: options.version ?? "0.1.0",
@@ -696,14 +746,23 @@ export function createThebeApp(options: {
               : {}),
           }
         : undefined,
-    quietHours,
-    pushOutbox: pushNotifier
+    quietHours: {
+      get: quietHours.get,
+      async set(value) {
+        const saved = await quietHours.set(value);
+        await notifier?.reschedule();
+        return saved;
+      },
+    },
+    pushOutbox: notifier
       ? {
-          status: pushNotifier.status,
-          history: pushNotifier.history,
+          status: notifier.status,
+          history: notifier.history,
           ...(options.pushPairingRequired
             ? {
+                capabilities,
                 syncRevocations: pushRevocations?.flush,
+                revocationCheck: pushRevocations?.revocationCheck,
                 async sendTest(relayDeviceId: string) {
                   const id = `device-test-${randomUUID()}`;
                   await notifyPush({

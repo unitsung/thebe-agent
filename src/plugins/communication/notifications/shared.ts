@@ -5,7 +5,25 @@ import type {
 
 export type HttpResult =
   | { kind: "response"; response: Response; body: unknown; text: string }
+  | { kind: "unreadable" }
   | { kind: "error"; error: unknown };
+
+async function readHttpResult(response: Response): Promise<HttpResult> {
+  let text: string;
+  try {
+    text = await response.text();
+  } catch {
+    if (response.ok) return { kind: "unreadable" };
+    return { kind: "response", response, body: undefined, text: "" };
+  }
+  let body: unknown;
+  try {
+    body = text ? JSON.parse(text) : undefined;
+  } catch {
+    body = undefined;
+  }
+  return { kind: "response", response, body, text };
+}
 
 export async function postJson(
   fetchImpl: typeof fetch,
@@ -28,14 +46,7 @@ export async function postJson(
       redirect: "error",
       signal: AbortSignal.timeout(options.timeoutMs ?? 10_000),
     });
-    const text = await response.text();
-    let parsed: unknown;
-    try {
-      parsed = text ? JSON.parse(text) : undefined;
-    } catch {
-      parsed = undefined;
-    }
-    return { kind: "response", response, body: parsed, text };
+    return readHttpResult(response);
   } catch (error) {
     return { kind: "error", error };
   }
@@ -52,9 +63,11 @@ export function classifyHttp(
   if (result.kind === "error") {
     return networkFailure(result.error);
   }
+  if (result.kind === "unreadable")
+    return { status: "unknown", reason: "provider_response_invalid" };
   const status = result.response.status;
   if (status >= 200 && status < 300) return { status: "sent" };
-  const detail = options.detail ?? responseDetail(result.body, result.text);
+  const detail = options.detail;
   const suffix = detail ? `: ${detail}` : "";
   if (status === 408 || status === 425 || status === 429) {
     return {
@@ -88,33 +101,10 @@ export function networkFailure(error: unknown): NotificationDeliveryAttempt {
     error && typeof error === "object" && "name" in error
       ? String((error as { name?: unknown }).name)
       : "";
-  const message =
-    error instanceof Error ? error.message : String(error ?? "network error");
   if (name === "TimeoutError" || name === "AbortError") {
-    return { status: "unknown", reason: `request timed out: ${message}` };
+    return { status: "unknown", reason: "request timed out" };
   }
-  return { status: "retry", reason: `network error: ${message}` };
-}
-
-export function responseDetail(body: unknown, text: string): string {
-  if (body && typeof body === "object" && !Array.isArray(body)) {
-    const row = body as Record<string, unknown>;
-    for (const key of ["error", "errmsg", "message", "description", "detail"]) {
-      const value = row[key];
-      if (typeof value === "string" && value.trim()) {
-        return value.trim().slice(0, 200);
-      }
-      if (value && typeof value === "object") {
-        const nested = value as Record<string, unknown>;
-        for (const nestedKey of ["message", "msg", "error"]) {
-          if (typeof nested[nestedKey] === "string") {
-            return String(nested[nestedKey]).trim().slice(0, 200);
-          }
-        }
-      }
-    }
-  }
-  return text.trim().slice(0, 200);
+  return { status: "retry", reason: "network error" };
 }
 
 export function retryAfter(response: Response): { retryAfterMs?: number } {
@@ -134,9 +124,30 @@ export function retryAfter(response: Response): { retryAfterMs?: number } {
 }
 
 export function truncate(text: string, limit: number): string {
-  return text.length <= limit
-    ? text
-    : `${text.slice(0, Math.max(0, limit - 1))}…`;
+  if (text.length <= limit) return text;
+  if (limit < 1) return "";
+  const end = limit - 1;
+  const splitPair =
+    text.charCodeAt(end) >= 0xdc00 && text.charCodeAt(end) <= 0xdfff;
+  return text.slice(0, splitPair ? end - 1 : end) + "…";
+}
+
+export function truncateWithLink(
+  text: string,
+  link: string | undefined,
+  limit: number
+): string {
+  const suffix = link && link.length + 2 < limit ? `\n\n${link}` : "";
+  return truncate(text, limit - suffix.length) + suffix;
+}
+
+export function truncateUtf8(text: string, maxBytes: number): string {
+  if (Buffer.byteLength(text) <= maxBytes) return text;
+  const remaining = maxBytes - Buffer.byteLength("…");
+  if (remaining < 0) return "";
+  const bytes = new Uint8Array(remaining);
+  const { read } = new TextEncoder().encodeInto(text, bytes);
+  return text.slice(0, read) + "…";
 }
 
 export function addressValue(
@@ -199,14 +210,7 @@ export async function postForm(
       redirect: "error",
       signal: AbortSignal.timeout(options.timeoutMs ?? 10_000),
     });
-    const text = await response.text();
-    let parsed: unknown;
-    try {
-      parsed = text ? JSON.parse(text) : undefined;
-    } catch {
-      parsed = undefined;
-    }
-    return { kind: "response", response, body: parsed, text };
+    return readHttpResult(response);
   } catch (error) {
     return { kind: "error", error };
   }

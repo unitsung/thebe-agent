@@ -70,14 +70,39 @@ On Operations, confirm before replacing unsaved settings.
 - **Usage** shows recorded tokens, metered runs, cache hit rate and estimated USD
   cost for today or the last 7 or 30 UTC days. Select a day in the chart to inspect
   uncached input, output, cache reads and writes. The model table covers the whole
-  selected period. Refresh to include newly finished runs.
+  selected period. Compare providers with the previous period, configure
+  fallback prices per million tokens and set monthly USD alerts. Unpriced
+  runs are flagged. Budget alerts do not pause work. The terminal `/usage`
+  command also shows the budget status.
 - **Operations** edits the daily background token limit (zero pauses automatic work),
   alert ratios in (0, 1], Eval mode and rules, agent defaults and permissions.
+  In **Eval policy**, choose **Chat model** for boolean answers from a general
+  model or **Decision model** for probabilities. Enter `provider/model` and
+  save to enable optional [rule comparisons](CORE-PRODUCT-HTTP.md#optional-classifier-comparisons).
+  Clear it and save to disable. **Compare recent decisions** reads the latest
+  200 Decisions and filters by the saved classifier and mode. It shows unavailable
+  counts, mean elapsed time for completed comparisons, and missed and extra
+  matches per current rule relative to the original assessment.
   Bypassing permissions requires confirmation. Use **Models** to change providers.
 - **Audit** filters read-only records by token identity, method and result. Use Next and
   Previous to page through matches.
-- **Schedules** creates and edits scheduled jobs, pauses or resumes them, runs
-  them immediately, and removes them.
+- **Needs attention** reads pending diagnosis approvals, runtime permissions,
+  MCP writes, suggested decisions and tickets needing attention. Open a row
+  to recheck its current state. Related requests retain their own approvals.
+  An unavailable source leaves other results visible. Access-denied sources
+  contribute no counts, previews or links. The overview has no write actions.
+- **Schedules** separates ordinary jobs from read-only inspections. Each list
+  can be refreshed after an error. Select a configured instance, save and
+  use **Run now** to check it. Manual checks can create tickets and send
+  alerts without a model. Open inspection details for coverage, findings,
+  recent audit timestamps and the linked ticket. Expand **Incident history**
+  to review diagnoses and possible shared causes. Select **Request restart
+  approval** or **Request start approval** on a qualifying container, confirm
+  **Send request**, then review it on your device. A successful write triggers
+  an automatic recheck. **Refresh history** shows the result. Use **Recheck
+  incident** for a fresh inspection. **Operations reports** shows UTC daily or
+  weekly totals, prior comparisons, a seven-period trend and a JSON export. To repair a quarantined
+  check, refresh connections, edit and save the binding, run it, then resume.
 - **Skills** imports, edits, enables, disables, and removes editable skills.
   Built-in skills can be disabled. Their files stay read-only. Search skills.sh
   and confirm the source before import. Review imported instructions before enabling.
@@ -85,12 +110,42 @@ On Operations, confirm before replacing unsaved settings.
   built-ins or search npm. Confirm the source before installation because plugins
   can run code on the Agent host.
 - **MCP** adds and manages remote MCP servers, checks connections, and lists
-  tool names and permission metadata. The page does not run tools.
+  tool names and permission metadata. Discover configured services and check
+  latency without invoking tools. Disable individual tools or restore their
+  original approval requirements.
+- **Notifications** lets you add a disabled target, send one immediate test,
+  and enable delivery after checking receipt. On a single trusted origin,
+  **Track the next test** records authorized receiver reports and signed-in
+  link opens separately from manual confirmation. Select **Daily report** or
+  **Weekly report** in **Edit target** to subscribe to completed UTC periods.
+  Clear the checkboxes to unsubscribe. You can also replace the server
+  credentials shared by all SMTP or Telegram targets. The page shows pending,
+  failed and unknown deliveries per target. Match the eight-character
+  reference in the received message before selecting **Confirm receipt**.
+  **Retry test** sends a new test. **Retry delivery** brings a queued
+  retry forward when available. Filter **Delivery history** by target
+  and choose **Export JSON** to download all matching retained records
+  without identifiers or message content. See [channel setup](configuration.en.md#multi-channel-notifications).
+- In **App push**, match the short registration ID when names repeat.
+  Each row shows the latest test, alert and retained failure.
+  Open **Delivery history** and select an event to inspect up to 20 recent
+  attempts. A storage warning means a restart may lose unsaved changes.
+  Check the quiet-hours release time and skipped events before retrying.
+  Choose **Export JSON** to download `push-history.json` for this device.
+  The file covers every retained page and includes the available attempts.
+  It omits identifiers, names, tokens, message text and raw errors.
+  Review timestamps before sharing the file. If the export fails, check
+  the storage warning and retry from the same page.
 - **App push** lists authorized phones separately from push registrations. The
   notification QR code lasts five minutes and requires HTTPS on the admin UI,
   API and pairing relay. With separate ports the code identifies the API.
   Pending registrations do not count as paired push devices. You can revoke
   phone access or push delivery independently and test delivery when available.
+  **Test push** follows the queued event and shows APNs acceptance, retry,
+  failure or uncertainty. Confirm receipt on the phone. Enable Ticket alerts
+  separately on each paired device. You can still turn them off during a
+  Relay outage. A pending revocation stops local pushes immediately and waits
+  for remote confirmation.
 - **Connectors** issues OAuth pairing codes and reviews or revokes connector
   grants.
 
@@ -101,11 +156,17 @@ client for those workflows. The TUI command registry is documented in
 
 In the terminal, `/usage` shows the same cross-session totals alongside the
 current session details. The history starts when metering is installed. A run
-counts once if the runtime reports new tokens, even if it includes multiple
-model calls. The total includes cache reads and writes. Cache hit rate divides
+counts once per model with new usage, even if the model answers several times
+in a single prompt. The total includes cache reads and writes. Cache hit rate divides
 cache reads by all input tokens, including cache writes. Missing prices do not
 contribute to the estimate. The separate background budget still excludes chat
 and cache reads. See the [usage API](CORE-PRODUCT-HTTP.md#model-usage).
+
+When Pi reports provider activity, `/usage` also shows the live session's HTTP
+response count, errors, rate limits and last status. HTTP 429 counts as both
+an error and a rate limit. First text measures the wait for visible text
+after a turn starts. A provider can omit HTTP events. These counters reset
+when the session closes. They exclude headers and message content.
 
 For startup and deployment, follow [DEPLOYMENT.md](DEPLOYMENT.md). `npm start`
 builds the server and Lite Admin assets before launching Core, so the Web page

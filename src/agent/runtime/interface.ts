@@ -16,12 +16,14 @@ export type NormalizedEvent =
       type: "tool_start";
       toolName: string;
       toolCallId: string;
+      parentToolCallId?: string;
       args?: unknown;
     }
   | {
       type: "tool_update";
       toolName: string;
       toolCallId: string;
+      parentToolCallId?: string;
       text?: string;
       args?: unknown;
     }
@@ -29,6 +31,7 @@ export type NormalizedEvent =
       type: "tool_end";
       toolName: string;
       toolCallId: string;
+      parentToolCallId?: string;
       isError: boolean;
       text: string;
       args?: unknown;
@@ -54,6 +57,7 @@ export type NormalizedEvent =
       permissionId: string;
       toolName: string;
       toolCallId: string;
+      parentToolCallId?: string;
       /** Redacted, truncated rendering of the tool input for the approval UI. */
       argsSummary?: string;
       /** Static risk hint: arbitrary-command tools are high, others standard. */
@@ -156,6 +160,22 @@ export type RuntimeModelRef = {
   modelId: string;
 };
 
+export type RuntimeClassificationRequest = RuntimeModelRef & {
+  /** Explicitly ask a chat model for booleans. Omit for native decision models. */
+  mode?: "chat";
+  state: Record<string, unknown>;
+  /** A yes/no question for each caller-owned key. */
+  questions: Record<string, string>;
+  signal: AbortSignal;
+};
+
+export type RuntimeClassificationResult = {
+  /** Native probabilities and chat booleans are kept distinct. Both are absent on failure. */
+  probabilities?: Record<string, number>;
+  matches?: Record<string, boolean>;
+  usage?: RuntimeUsageEntry["tokens"] & { cost?: number };
+};
+
 export type RuntimeModel = RuntimeModelRef & {
   displayName?: string;
   contextWindow?: number;
@@ -244,6 +264,7 @@ export type PermissionRequest = {
   permissionId: string;
   toolName: string;
   toolCallId: string;
+  parentToolCallId?: string;
   args?: unknown;
   argsSummary?: string;
   /** A live preview that requires an explicit decision on this one call. */
@@ -336,11 +357,14 @@ export type RuntimeMcpServer = {
   permission?: "read" | "confirm" | "admin";
   /** The tools (by the server's own name) the operator confirmed as read. */
   readTools?: string[];
+  /** Disabled by the operator, including for sessions already in progress. */
+  disabledTools?: string[];
 };
 
 export type RuntimeMcpCall = {
   toolName: string;
   toolCallId: string;
+  parentToolCallId?: string;
   input: unknown;
 };
 
@@ -363,6 +387,7 @@ export type RuntimeMcpOptions = {
 
 export type CreateRuntimeSessionOptions = {
   customTools: CustomToolDefinition[];
+  requestFinalCorrection?: (answer: string) => Promise<string | undefined>;
   /** Seed discovery per prompt. Hints change visibility only, never permissions. */
   turnToolHints?: (prompt: string) => readonly string[];
   recallMethods?: (prompt: string) => string;
@@ -417,8 +442,21 @@ export type ThebeSessionStats = {
   cost: number;
 };
 
+export type RuntimeUsageEntry = RuntimeModelRef & {
+  entryId: string;
+  tokens: Omit<ThebeSessionStats["tokens"], "total">;
+  cost: number;
+};
+
 export type ThebeSessionContext = {
   contextUsage: { usedTokens: number; maxTokens: number };
+  providerActivity?: {
+    responses: number;
+    errors: number;
+    rateLimited: number;
+    lastStatus?: number;
+    lastFirstTextMs?: number;
+  };
   estimatedCost?: { amount: number; currency: string };
   compaction: {
     lastCompactedAt?: string;
@@ -516,6 +554,10 @@ export interface RuntimeSession {
   setThinkingLevel(level: ThinkingLevel): Promise<void>;
   getThinkingInfo(): RuntimeThinkingInfo;
   getContextUsage(): Promise<ThebeSessionContext>;
+  usage?: {
+    cursor(): number;
+    since(cursor?: number): RuntimeUsageEntry[];
+  };
   listBackgroundTasks(): Promise<BackgroundTask[]>;
   stopBackgroundTask(taskId: string): Promise<void>;
   revert(): Promise<void>;
@@ -535,6 +577,9 @@ export interface RuntimeSession {
 
 export interface AgentRuntime {
   readonly runtimeId: string;
+  classify?(
+    input: RuntimeClassificationRequest
+  ): Promise<RuntimeClassificationResult>;
   /** Optional runtime-owned parsing; product policy still owns source order and enablement. */
   loadSkillDirectory?(directory: string): Promise<
     Array<{

@@ -1,4 +1,14 @@
+import { operationsReport } from "../../../../agent/observability/report-schema.ts";
 import { z } from "zod";
+import {
+  classifierModel,
+  classifierComparison,
+} from "../../../../agent/events/eval/classifier-schema.ts";
+import {
+  inspectionIncidentHistory,
+  incidentRestart,
+  repairTarget,
+} from "../../../../agent/orchestration/schedules/incident-schema.ts";
 import {
   recipeInput,
   recipeSchedule,
@@ -6,6 +16,9 @@ import {
 
 export function schedulesSchemas() {
   return {
+    OperationsReport: z.toJSONSchema(operationsReport, {
+      target: "openapi-3.0",
+    }),
     ProductGoalRun: {
       type: "object",
       required: [
@@ -33,6 +46,13 @@ export function schedulesSchemas() {
       io: "input",
     }),
     RecipeSchedule: z.toJSONSchema(recipeSchedule, {
+      target: "openapi-3.0",
+    }),
+    InspectionIncidentHistory: z.toJSONSchema(inspectionIncidentHistory, {
+      target: "openapi-3.0",
+    }),
+    InspectionTarget: z.toJSONSchema(repairTarget, { target: "openapi-3.0" }),
+    InspectionRestart: z.toJSONSchema(incidentRestart, {
       target: "openapi-3.0",
     }),
     ScheduleInput: {
@@ -195,6 +215,7 @@ export function schedulesSchemas() {
           description:
             "The model that weighs events; unset means Core's default.",
         },
+        classifier: z.toJSONSchema(classifierModel, { target: "openapi-3.0" }),
         revision: { type: "integer" },
         updatedAt: { type: "string", format: "date-time" },
       },
@@ -206,6 +227,12 @@ export function schedulesSchemas() {
       properties: {
         rules: { type: "array", items: { type: "string" } },
         acceptMode: { type: "string", enum: ["off", "observe", "auto"] },
+        classifier: {
+          ...z.toJSONSchema(classifierModel, { target: "openapi-3.0" }),
+          nullable: true,
+          description:
+            "Optional rule comparison only. Sends rules and limited event facts to the chosen provider. Use null to disable.",
+        },
         model: {
           type: "object",
           nullable: true,
@@ -245,6 +272,9 @@ export function schedulesSchemas() {
       properties: {
         id: { type: "string" },
         evalId: { type: "string" },
+        classifierComparison: z.toJSONSchema(classifierComparison, {
+          target: "openapi-3.0",
+        }),
         thread: {
           type: "string",
           description: "e.g. resource:container:emby",

@@ -1,6 +1,7 @@
 import { createJiti } from "jiti";
 
 const args = process.argv.slice(2);
+const paired = args.length === 1 && args[0] === "--paired";
 const apiKey = args.length ? process.env.THEBE_BENCHMARK_API_KEY : undefined;
 // Keep credentials out of worker environments, including the optional sampling key.
 for (const name of Object.keys(process.env)) {
@@ -23,24 +24,29 @@ const compatible =
       ["localhost", "127.0.0.1", "[::1]"].includes(endpoint.hostname)));
 if (
   args.length &&
+  !paired &&
   ((!catalog && !compatible) || !apiKey?.trim() || !args[1]?.trim())
 ) {
   console.error(
-    "Run npm run benchmark:orchestration [-- --live MODEL | --live-completions MODEL BASE_URL]. Live runs require THEBE_BENCHMARK_API_KEY."
+    "Run npm run benchmark:orchestration [-- --paired | --live MODEL | --live-completions MODEL BASE_URL]. Live runs require THEBE_BENCHMARK_API_KEY."
   );
   process.exitCode = 2;
 } else {
-  const { runBenchmark } = await createJiti(import.meta.url, {
-    fsCache: false,
-  }).import("../tests/support/orchestration/benchmark.ts");
-  const live = args.length
-    ? {
-        model: args[1],
-        apiKey,
-        completionsBaseUrl: endpoint?.href.replace(/\/$/, ""),
-      }
-    : undefined;
-  const report = await runBenchmark(live);
+  const { runBenchmark, runPairedBenchmark } = await createJiti(
+    import.meta.url,
+    {
+      fsCache: false,
+    }
+  ).import("../tests/support/orchestration/benchmark.ts");
+  const live =
+    catalog || compatible
+      ? {
+          model: args[1],
+          apiKey,
+          completionsBaseUrl: endpoint?.href.replace(/\/$/, ""),
+        }
+      : undefined;
+  const report = paired ? await runPairedBenchmark() : await runBenchmark(live);
   console.log(JSON.stringify(report, null, 2));
   if (report.samples.some((row) => !row.passed)) process.exitCode = 1;
 }

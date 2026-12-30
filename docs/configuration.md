@@ -683,6 +683,18 @@ export THEBE_DOCKER_PROXY_URL=http://127.0.0.1:2375   # 代理根地址，必须
 
 ## 多通道通知
 
+在 dev 管理台打开**通知渠道 → 添加目标**。新目标默认停用。保存后点**发送测试消息**，在预期的群聊、手机或邮箱核对收件，再启用自动投递。启用后默认接收所有类别。试发会绕过免打扰，服务商受理后仍需核对终端是否收到。
+
+| 渠道                             | 配置与核对                                                                                                                                                                                |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 企业微信群机器人、Slack、Discord | 填完整 Webhook 地址，按密钥保管。                                                                                                                                                         |
+| 钉钉、飞书                       | 填群机器人 Webhook 地址，开启加签时填写签名密钥。检查关键词和来源 IP 限制。                                                                                                               |
+| Bark、ntfy                       | 填服务地址及设备密钥或主题。确认手机已绑定或订阅对应主题。                                                                                                                                |
+| Telegram                         | 在“服务端凭据”保存机器人令牌。先与机器人对话或将它加入群聊，再填聊天 ID，需要时填话题 ID。`THEBE_TELEGRAM_API_BASE` 支持 HTTPS，回环地址允许 HTTP 测试。                                  |
+| SMTP 邮件                        | 在“服务端凭据”配置发件地址和 `smtp://user:password@host:587`（STARTTLS）或 `smtps://user:password@host:465`（隐式 TLS）。账号密码需做 URL 编码。填写 1 至 20 个收件地址，用英文逗号分隔。 |
+
+同一渠道的所有目标共用服务端凭据。更换服务地址时，请重新填写或清空遮罩凭据。若被拒收，请检查地址、密钥和发送权限。结果未知时先核对收件，再决定是否重发。停用、删除或改址后，队列不会再向旧目标重试，已经发出的请求无法撤回。
+
 `/v1/notifications/*` 把需要人知道的事件送到 owner 配置的目标；设备 Push（`/v1/devices` 与 Push Relay）仍是并行的另一条通道。
 
 - 设置保存在 `{agentStoreDir}/notifications/notifications.json`（0600），待发送队列保存在同目录的 `outbox.json`。适配器级凭据（bot token、SMTP 密码、企微 corp secret 等）优先来自 `{configDir}/notification-config.json`（0600，TUI `/notifications` 编辑）；未配置时回退到环境变量。地址自身携带的 token（钉钉 access token、webhook URL）保存在 0600 设置文件，读取时会被遮住。
@@ -693,7 +705,7 @@ export THEBE_DOCKER_PROXY_URL=http://127.0.0.1:2375   # 代理根地址，必须
 - `GET /v1/notifications/channels` 返回 App 渲染用的通道目录：id、名称、说明、地址字段、capabilities、主机是否已注册该适配器，以及未注册时的 `setup` 提示。App 的“设置 → 通知通道”通过该接口和 settings 接口编辑目标，并可发送测试通知；适配器凭据不落到 App 本地。设备 Push（APNs，经 Push Relay）仍在独立页面。
 - 类别：`attention`、`completed`、`failed`、`budget`、`watchdog`、`source_health`、`pipeline`。优先级：`critical`、`normal`、`low`。目标用 `categories` 和 `minPriority` 收窄自己。
 - `critical` 默认穿透静默时段；把 `criticalBypassesQuietHours` 设为 `false` 可关闭。普通和低优先级通知在静默窗口结束后才进入队列。`rateLimitPerHour` 是每目标每小时上限（0 表示不限），`critical` 不受限；滚动窗口只在内存中，重启会清零。
-- 投递是持久、至少一次、按目标串行的：同一 `id` 重试不会产生第二条；请求已发出但超时（TimeoutError/AbortError）记为 `unknown`，Core 重启后不会重放。连接失败/断连（refused、reset 等）属于可恢复错误，会按退避重试而非记为 `unknown`。
+- Core 按目标保存投递队列，重试保留原事件 ID。超时、成功响应读取中断或回执异常时，结果可能为 `unknown`，通道不会自动重放这类消息。连接失败和临时拒绝会退避重试。
 - `GET/PUT /v1/notifications/settings`、`GET /v1/notifications/channels`、`GET /v1/notifications/status`、`POST /v1/notifications/test`、`POST /v1/notifications/send` 都受 Core token 保护；写操作在 quiesce 时返回 503。`GET settings` 会遮住 `secret`、`token`、`password`、`apiKey`、Bark `deviceKey`、Pushover `user` 类字段和 URL 查询串里的凭据。
 - `POST /v1/notifications/send` 是 devloop 等外部发送方的入口，接受 `{id?, category, priority, title, body, deepLink?, ticketId?, goalId?}`；省略 `id` 时每次请求生成新 id，需要幂等时请自带稳定 id。它只入队并返回 202，实际投递由 outbox 完成。
 - 带 `digest`（`{windowMinutes, categories}`）的目标会把匹配的 `low`/`normal` 通知累积到窗口结束，只发一条摘要；`critical` 永远立即发送。摘要状态持久化在 `digests.json`，重启会保留窗口，并补发 Core 停机期间已结束的窗口。`GET /v1/notifications/status` 用 `digestPending` 报告尚未发出的条数。Goal 通知还会携带 Ticket 记录的 `ChannelRef` 作为事件级 target；它们与 owner targets 合并并按 channel 去重，最终仍由现有 ChannelAdapter 写回。

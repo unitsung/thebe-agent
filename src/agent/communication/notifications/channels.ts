@@ -81,7 +81,13 @@ const CATALOG: readonly CatalogEntry[] = [
     label: "Slack",
     description: "Slack incoming webhook.",
     addressFields: [
-      { key: "url", label: "Webhook URL", required: true, kind: "url" },
+      {
+        key: "url",
+        label: "Webhook URL",
+        required: true,
+        kind: "url",
+        secret: true,
+      },
     ],
   },
   {
@@ -89,7 +95,13 @@ const CATALOG: readonly CatalogEntry[] = [
     label: "Discord",
     description: "Discord channel webhook.",
     addressFields: [
-      { key: "url", label: "Webhook URL", required: true, kind: "url" },
+      {
+        key: "url",
+        label: "Webhook URL",
+        required: true,
+        kind: "url",
+        secret: true,
+      },
     ],
   },
   {
@@ -114,7 +126,13 @@ const CATALOG: readonly CatalogEntry[] = [
     label: "Microsoft Teams",
     description: "A Teams incoming webhook.",
     addressFields: [
-      { key: "url", label: "Webhook URL", required: true, kind: "url" },
+      {
+        key: "url",
+        label: "Webhook URL",
+        required: true,
+        kind: "url",
+        secret: true,
+      },
     ],
   },
   {
@@ -122,7 +140,13 @@ const CATALOG: readonly CatalogEntry[] = [
     label: "Google Chat",
     description: "A Google Chat space webhook.",
     addressFields: [
-      { key: "url", label: "Webhook URL", required: true, kind: "url" },
+      {
+        key: "url",
+        label: "Webhook URL",
+        required: true,
+        kind: "url",
+        secret: true,
+      },
     ],
   },
   {
@@ -130,7 +154,13 @@ const CATALOG: readonly CatalogEntry[] = [
     label: "Mattermost",
     description: "A Mattermost incoming webhook.",
     addressFields: [
-      { key: "url", label: "Webhook URL", required: true, kind: "url" },
+      {
+        key: "url",
+        label: "Webhook URL",
+        required: true,
+        kind: "url",
+        secret: true,
+      },
       {
         key: "channel",
         label: "Channel override",
@@ -187,7 +217,13 @@ const CATALOG: readonly CatalogEntry[] = [
     label: "Feishu bot",
     description: "A Feishu custom-bot webhook.",
     addressFields: [
-      { key: "url", label: "Webhook URL", required: false, kind: "url" },
+      {
+        key: "url",
+        label: "Webhook URL",
+        required: false,
+        kind: "url",
+        secret: true,
+      },
       {
         key: "secret",
         label: "Signing secret",
@@ -204,7 +240,13 @@ const CATALOG: readonly CatalogEntry[] = [
     label: "DingTalk",
     description: "A DingTalk custom robot.",
     addressFields: [
-      { key: "url", label: "Webhook URL", required: false, kind: "url" },
+      {
+        key: "url",
+        label: "Webhook URL",
+        required: false,
+        kind: "url",
+        secret: true,
+      },
       {
         key: "accessToken",
         label: "Access token",
@@ -228,7 +270,13 @@ const CATALOG: readonly CatalogEntry[] = [
     label: "WeCom",
     description: "A WeCom group robot or application message.",
     addressFields: [
-      { key: "url", label: "Robot webhook URL", required: false, kind: "url" },
+      {
+        key: "url",
+        label: "Robot webhook URL",
+        required: false,
+        kind: "url",
+        secret: true,
+      },
       {
         key: "toUser",
         label: "Application recipient",
@@ -425,7 +473,13 @@ const CATALOG: readonly CatalogEntry[] = [
     label: "Synology Chat",
     description: "A Synology Chat incoming webhook.",
     addressFields: [
-      { key: "url", label: "Webhook URL", required: true, kind: "url" },
+      {
+        key: "url",
+        label: "Webhook URL",
+        required: true,
+        kind: "url",
+        secret: true,
+      },
     ],
   },
   {
@@ -475,6 +529,15 @@ const CATALOG: readonly CatalogEntry[] = [
     setup: "Run /notifications apprise in the TUI, or set THEBE_APPRISE_URL.",
   },
 ];
+
+export function isSecretAddressField(source: string, key: string) {
+  const name = key === "webhookUrl" ? "url" : key;
+  return (
+    CATALOG.find((channel) => channel.id === source)?.addressFields.some(
+      (field) => field.key === name && field.secret
+    ) ?? false
+  );
+}
 
 /** Every catalog entry, annotated with whether the running host registered its adapter. */
 export function notificationChannels(

@@ -115,6 +115,13 @@ export function storageSchemas() {
               enum: ["online", "unauthorized", "offline", "error", "no_schema"],
             },
             checkedAt: { type: "string", format: "date-time" },
+            durationMs: { type: "integer", minimum: 0 },
+            capabilityCount: {
+              type: "integer",
+              minimum: 0,
+              description:
+                "All available MCP tools. The capability preview is limited to 40.",
+            },
             capabilities: { type: "array", items: { type: "string" } },
             containers: {
               type: "array",

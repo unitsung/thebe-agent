@@ -1,160 +1,310 @@
-import { mkdir, readFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
+import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
+import { z } from "zod";
 import { writeFileAtomic } from "../../atomic-write.ts";
 import {
   isQuiet,
   msUntilQuietEnds,
+  type QuietHours,
   type QuietHoursStore,
 } from "../../agent/communication/notifications/quiet-hours.ts";
+import type { NotificationDeliveryRecord } from "../../agent/communication/notifications/types.ts";
 import type { DurablePushNotifier, PushNotice } from "./notifier.ts";
 
 export const DEFAULT_HELD_NOTICES = 10;
+const RETRY_MS = 5000;
+const MAX_SKIPS = 100;
+const HELD_FILE = "quiet-held.json";
+const SKIPPED_FILE = "quiet-skipped.json";
 
 export type QuietHoursNotifier = DurablePushNotifier & {
-  /** After a start: send what was held before a restart if quiet hours are over, or wait for them to end. */
   resume(): Promise<void>;
+  reschedule(): Promise<void>;
   stop(): void;
 };
 
-/**
- * Holds pushes during the person's quiet hours and sends them when the window ends. The thing a push is
- * about (an approval waiting) is untouched: it stays in the list. Only the interruption is delayed. What is
- * held is kept on disk, so a restart in the middle of the night does not drop it, and it is bounded: past
- * `maxHeld` the oldest is dropped, the newest are what the person needs.
- */
+const notices = z.array(
+  z.object({
+    id: z.string(),
+    title: z.string(),
+    body: z.string(),
+    category: z.string(),
+    deepLink: z.string(),
+    ticket: z.string().optional(),
+    relayDeviceId: z.string().optional(),
+    createdAt: z.number().min(0).max(8.64e15).optional(),
+  })
+);
+
+const summary = z.object({
+  overflow: z.int().nonnegative(),
+  skipped: z.array(
+    z.object({
+      eventId: z.string(),
+      targetId: z.string(),
+      targeted: z.boolean().optional(),
+      at: z.iso.datetime(),
+      reason: z.enum([
+        "quiet_overflow",
+        "device_revoked",
+        "device_unsubscribed",
+      ]),
+    })
+  ),
+});
+
+type Skip = z.infer<typeof summary>["skipped"][number];
+
 export function createQuietHoursNotifier(options: {
   inner: DurablePushNotifier;
   quiet: QuietHoursStore;
   dir?: string;
   now?: () => Date;
   maxHeld?: number;
+  expiresAt?: (notice: PushNotice) => number | undefined;
 }): QuietHoursNotifier {
   const now = options.now ?? (() => new Date());
   const maxHeld = options.maxHeld ?? DEFAULT_HELD_NOTICES;
-  const file = options.dir ? join(options.dir, "quiet-held.json") : undefined;
-  let held: PushNotice[] = [];
-  let loaded = !file;
+  const { inner, dir } = options;
+  const blocked = new Set<string>();
+  let retrying = false;
+  let dirty = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
   let chain = Promise.resolve();
-  let flushing: Promise<void> | undefined;
+  let window: QuietHours | undefined;
 
-  function serial<T>(operation: () => Promise<T>): Promise<T> {
-    const result = chain.then(operation, operation);
-    chain = result.then(
-      () => undefined,
-      () => undefined
-    );
-    return result;
-  }
-
-  async function load(): Promise<void> {
-    if (loaded || !file) return;
-    loaded = true;
+  function load<T>(name: string, schema: z.ZodType<T>, empty: T): T {
+    if (!dir) return empty;
     try {
-      const saved = JSON.parse(await readFile(file, "utf8")) as PushNotice[];
-      if (Array.isArray(saved)) held = saved.slice(-maxHeld);
-    } catch {
-      // Nothing held.
+      return schema.parse(JSON.parse(readFileSync(join(dir, name), "utf8")));
+    } catch (error) {
+      if (!(
+        error instanceof Error &&
+        "code" in error &&
+        error.code === "ENOENT"
+      ))
+        blocked.add(name);
+      return empty;
     }
   }
 
-  async function save(): Promise<void> {
-    if (!file || !options.dir) return;
-    await mkdir(options.dir, { recursive: true });
-    await writeFileAtomic(file, `${JSON.stringify(held)}\n`, {
-      encoding: "utf8",
-      mode: 0o600,
-    });
+  // Older Core versions read quiet-held.json as an array on rollback.
+  let held: PushNotice[] = load(HELD_FILE, notices, []).slice(-maxHeld);
+  const log = load(SKIPPED_FILE, summary, { overflow: 0, skipped: [] });
+
+  async function save() {
+    if (!dirty || !dir) return;
+    await mkdir(dir, { recursive: true });
+    const mode = { mode: 0o600, flush: true };
+    if (!blocked.has(HELD_FILE))
+      await writeFileAtomic(
+        join(dir, HELD_FILE),
+        JSON.stringify(held) + "\n",
+        mode
+      );
+    if (log.skipped.length && !blocked.has(SKIPPED_FILE))
+      await writeFileAtomic(
+        join(dir, SKIPPED_FILE),
+        JSON.stringify(log) + "\n",
+        mode
+      );
+    dirty = false;
   }
 
-  function flush(): Promise<void> {
-    if (flushing) return flushing;
-    flushing = (async () => {
-      timer = undefined;
-      const state = await serial(async () => {
-        await load();
-        const window = await options.quiet.get();
-        if (window && isQuiet(window, now())) {
-          return {
-            held: true as const,
-            window,
-            notices: [] as PushNotice[],
-          };
+  function skip(notice: PushNotice, reason: Skip["reason"]) {
+    if (reason === "quiet_overflow") log.overflow++;
+    log.skipped.push({
+      eventId: notice.id,
+      targetId: notice.relayDeviceId ?? "quiet",
+      targeted: Boolean(notice.relayDeviceId),
+      at: now().toISOString(),
+      reason,
+    });
+    if (log.skipped.length > MAX_SKIPS) log.skipped.shift();
+  }
+
+  function hold(notice: PushNotice) {
+    const prior = held.find((row) => row.id === notice.id);
+    held = held.filter((row) => row.id !== notice.id);
+    held.push({
+      ...notice,
+      createdAt: prior?.createdAt ?? notice.createdAt ?? now().getTime(),
+    });
+    if (held.length > maxHeld) skip(held.shift()!, "quiet_overflow");
+    dirty = true;
+  }
+
+  function stop() {
+    stopped = true;
+    clearTimeout(timer);
+    timer = undefined;
+  }
+
+  function releaseTime() {
+    const at = now();
+    if (window && isQuiet(window, at))
+      return at.getTime() + msUntilQuietEnds(window, at);
+    return undefined;
+  }
+
+  function expires(notice: PushNotice, releaseAt: number | undefined) {
+    const deadline = options.expiresAt?.(notice);
+    return (
+      deadline !== undefined && releaseAt !== undefined && deadline <= releaseAt
+    );
+  }
+
+  async function release() {
+    while (held.length && !stopped) {
+      const notice = held[0]!;
+      if (inner.enqueueHeld && !(await inner.enqueueHeld(notice))) {
+        skip(
+          notice,
+          notice.relayDeviceId ? "device_revoked" : "device_unsubscribed"
+        );
+      } else {
+        if (!inner.enqueueHeld) await inner.notify(notice);
+        const storage = inner.status().storage;
+        if (
+          storage &&
+          (storage.unsavedChanges || (dir && storage.state !== "saved"))
+        ) {
+          retrying = true;
+          return;
         }
-        const notices = held;
-        held = [];
-        await save();
-        return { held: false as const, notices };
-      });
-      // Still inside the window (the person moved it later): keep holding.
-      if (state.held) {
-        arm(state.window);
-        return;
       }
-      for (const notice of state.notices) await options.inner.notify(notice);
-    })().finally(() => {
-      flushing = undefined;
-    });
-    return flushing;
+      held.shift();
+      dirty = true;
+    }
   }
 
-  function arm(
-    window: NonNullable<Awaited<ReturnType<QuietHoursStore["get"]>>>
-  ): void {
-    if (timer || stopped) return;
-    timer = setTimeout(() => void flush(), msUntilQuietEnds(window, now()));
-    timer.unref?.();
+  function reschedule(notice?: PushNotice): Promise<void> {
+    chain = chain.then(async () => {
+      clearTimeout(timer);
+      timer = undefined;
+      retrying = false;
+      let until: number | undefined;
+      try {
+        window = await options.quiet.get();
+        until = releaseTime();
+        if (until !== undefined || held.length) {
+          if (notice && until === undefined && held.length === maxHeld)
+            await release();
+          if (notice) hold(notice);
+          if (until === undefined && !retrying) await release();
+        } else if (notice) {
+          await inner.notify(notice);
+        }
+        await save();
+      } catch {
+        retrying = true;
+      }
+      if (stopped) return;
+      const delay = retrying
+        ? RETRY_MS
+        : held.length && until !== undefined
+          ? until - now().getTime()
+          : undefined;
+      if (delay !== undefined) {
+        timer = setTimeout(() => void reschedule(), delay);
+        timer.unref?.();
+      }
+    });
+    return chain;
   }
 
   return {
-    async notify(notice) {
-      const state = await serial(async () => {
-        await load();
-        const window = await options.quiet.get();
-        if (!window || !isQuiet(window, now())) return { held: false as const };
-        // The same event again replaces itself rather than being sent twice later.
-        held = [...held.filter((row) => row.id !== notice.id), notice].slice(
-          -maxHeld
-        );
-        await save();
-        return { held: true as const, window };
-      });
-      if (!state.held) {
-        await options.inner.notify(notice);
-        return;
-      }
-      arm(state.window);
-    },
+    notify: reschedule,
+    reschedule,
     async resume() {
       stopped = false;
-      options.inner.resume?.();
-      const count = await serial(async () => {
-        await load();
-        return held.length;
-      });
-      if (count === 0) return;
-      const window = await options.quiet.get();
-      if (window && isQuiet(window, now())) arm(window);
-      else await flush();
+      inner.resume?.();
+      await reschedule();
     },
-    flush() {
-      return options.inner.flush();
+    async flush() {
+      await reschedule();
+      await inner.flush();
     },
     status() {
-      return options.inner.status();
+      const status = inner.status();
+      const releaseAt = releaseTime();
+      const storageError = blocked.size > 0 || retrying;
+      if (!held.length && !log.overflow && !releaseAt && !storageError)
+        return status;
+      return {
+        ...status,
+        quiet: {
+          held: held.length,
+          overflow: log.overflow,
+          ...(releaseAt !== undefined
+            ? {
+                releaseAt: new Date(releaseAt).toISOString(),
+                expiresBeforeRelease: held.filter((row) =>
+                  expires(row, releaseAt)
+                ).length,
+              }
+            : {}),
+          ...(storageError ? { storageError: true } : {}),
+        },
+      };
     },
-    history: options.inner.history,
+    history(limit, devices) {
+      const releaseAt = releaseTime();
+      const rows: NotificationDeliveryRecord[] = inner.history(limit);
+      for (const row of held) {
+        if (retrying && rows.some((entry) => entry.eventId === row.id))
+          continue;
+        // Broadcast recipients can change until release. Project current subscriptions only.
+        const targets = row.relayDeviceId
+          ? [row.relayDeviceId]
+          : (devices?.flatMap((device) =>
+              !device.revocation &&
+              device.relayDeviceId &&
+              device.categories.includes(row.category)
+                ? [device.relayDeviceId]
+                : []
+            ) ?? ["quiet"]);
+        for (const targetId of targets)
+          rows.push({
+            id:
+              row.relayDeviceId || targetId === "quiet"
+                ? `quiet:${row.id}`
+                : `quiet:${targetId}:${row.id}`,
+            eventId: row.id,
+            targetId,
+            transport: "app",
+            at: new Date(row.createdAt ?? now().getTime()).toISOString(),
+            status: "queued",
+            reason:
+              releaseAt === undefined
+                ? "retry_pending"
+                : expires(row, releaseAt)
+                  ? "quiet_expiring"
+                  : "quiet_hours",
+            ...(releaseAt !== undefined
+              ? { nextAttemptAt: new Date(releaseAt).toISOString() }
+              : {}),
+          });
+      }
+      for (const { targeted, ...row } of log.skipped) {
+        if (devices && row.targetId === "quiet" && !targeted) continue;
+        rows.push({
+          ...row,
+          id: `quiet:${row.eventId}`,
+          transport: "app",
+          status: "skipped",
+        });
+      }
+      return rows
+        .sort((a, b) => b.at.localeCompare(a.at) || a.id.localeCompare(b.id))
+        .slice(0, limit);
+    },
     close() {
-      stopped = true;
-      if (timer) clearTimeout(timer);
-      timer = undefined;
-      options.inner.close();
+      stop();
+      inner.close();
     },
-    stop() {
-      stopped = true;
-      if (timer) clearTimeout(timer);
-      timer = undefined;
-    },
+    stop,
   };
 }

@@ -86,7 +86,11 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
   const loaded = loadAgentSettings(inputOptions);
   const { options, workspacePath, outputDirectory } = loaded;
   const now = options.now ?? (() => new Date());
-  const tokenUsage = createTokenUsage(options.agentStoreDir, now);
+  const tokenUsage = createTokenUsage(
+    options.agentStoreDir,
+    now,
+    options.onCostAlert
+  );
   const callerId = options.callerId ?? "default";
   const policy = createPolicyEngine({
     now,

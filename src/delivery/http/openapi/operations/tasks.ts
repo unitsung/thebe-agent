@@ -29,7 +29,7 @@ export const tasksOperations: Operation[] = [
   {
     method: "post",
     path: "/v1/action",
-    summary: "Execute an approved container_restart",
+    summary: "Execute an approved restart or inspection-bound container start",
     tag: "action",
     requestBody: { required: true },
     requestSchema: "ActionRequest",
@@ -132,7 +132,12 @@ export const tasksOperations: Operation[] = [
   {
     method: "get",
     path: "/v1/decisions",
-    summary: "List Eval decisions, newest first; ?thread= and ?limit= filter",
+    summary: "List Eval decisions, newest first",
+    parameters: [
+      queryParameter("thread"),
+      queryParameter("candidateOnly", { type: "boolean" }),
+      queryParameter("limit", { type: "integer", minimum: 1, maximum: 200 }),
+    ],
     tag: "ticket",
     responseSchema: "DecisionList",
   },

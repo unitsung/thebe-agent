@@ -243,7 +243,7 @@ describe("Thebe TUI (@earendil-works/pi-tui chat-simple)", () => {
       expect(agent.getSubagent(child.runId)?.status).toBe("running");
     });
 
-    const tui: TUI = new TuiMainScreen(new MemoryTerminal());
+    const tui = new TuiMainScreen(new MemoryTerminal());
     const { editor, dispose } = attachThebeChat(tui, {
       agent,
       sessionId: parent.thebeSessionId,
@@ -258,8 +258,11 @@ describe("Thebe TUI (@earendil-works/pi-tui chat-simple)", () => {
     ]);
     editor.onSubmit?.("run the command");
     await vi.waitFor(() => {
-      expect(agent.pendingPermissionIds()).not.toHaveLength(0);
+      expect(tui.getFocusedComponent()?.render(80).join("\n")).toContain(
+        "Allow bash once"
+      );
     });
+    expect(agent.pendingPermissionIds()).not.toHaveLength(0);
     expect(tui.hasOverlay()).toBe(true);
 
     (
@@ -1039,6 +1042,18 @@ describe("Thebe TUI agent slash commands", () => {
     const fake = createFakeRuntime();
     const agent = createThebeAgent({ runtime: fake.runtime, provider });
     const meta = await agent.createSession({ title: "usage-session" });
+    const context = await agent.getContextUsage(meta.thebeSessionId);
+    vi.spyOn(agent, "getContextUsage").mockResolvedValue({
+      ...context,
+      providerActivity: {
+        responses: 3,
+        errors: 1,
+        rateLimited: 1,
+        lastStatus: 200,
+        lastFirstTextMs: 85,
+      },
+    });
+    await agent.setCostBudget({ monthlyUsd: 10, warningPercent: 80 });
     const tui: TUI = new TuiMainScreen(new MemoryTerminal());
     const { handleSlash } = attachThebeChat(tui, {
       agent,
@@ -1054,10 +1069,15 @@ describe("Thebe TUI agent slash commands", () => {
     expect(allText).toContain("Token & Usage Details");
     expect(allText).toContain("All sessions (UTC");
     expect(allText).toContain("30 days");
+    expect(allText).toContain("Monthly budget");
+    expect(allText).toContain("alerts only");
     expect(allText).toContain(meta.thebeSessionId);
     expect(allText).toContain("Context Bar:");
     expect(allText).toContain("Total Turns:");
     expect(allText).toContain("Cache Hit Rate:");
+    expect(allText).toContain("Responses 3 · Errors 1 · Rate limited 1");
+    expect(allText).toContain("HTTP 200");
+    expect(allText).toContain("85 ms");
     expect(allText).toContain("Cached Tokens:");
     expect(allText).toContain("Auto-Compaction:");
   });
@@ -2115,8 +2135,8 @@ describe("Thebe TUI provider, model, and login apply the chosen item", () => {
       const { handleSlash } = attachThebeChat(tui, {
         agent,
         sessionId: meta.thebeSessionId,
-        disposeSandboxVms: async () => {
-          order.push("disposeSandboxVms");
+        disposeResources: async () => {
+          order.push("disposeResources");
         },
         onExit: (code) => {
           order.push(`exit:${code}`);
@@ -2128,7 +2148,7 @@ describe("Thebe TUI provider, model, and login apply the chosen item", () => {
       await vi.waitFor(() => {
         expect(exitCode).toBe(0);
       });
-      expect(order).toEqual(["quiesce", "disposeSandboxVms", "exit:0"]);
+      expect(order).toEqual(["quiesce", "disposeResources", "exit:0"]);
 
       order.length = 0;
       exitCode = undefined;
@@ -2136,7 +2156,7 @@ describe("Thebe TUI provider, model, and login apply the chosen item", () => {
       await vi.waitFor(() => {
         expect(exitCode).toBe(0);
       });
-      expect(order).toEqual(["quiesce", "disposeSandboxVms", "exit:0"]);
+      expect(order).toEqual(["quiesce", "disposeResources", "exit:0"]);
     } finally {
       exitSpy.mockRestore();
     }

@@ -50,6 +50,25 @@ function notice(id: string): Notification {
 }
 
 describe("notification outbox", () => {
+  it("respects a provider's ten minute rate limit", async () => {
+    let now = new Date("2026-11-14T10:00:00.000Z");
+    let calls = 0;
+    const outbox = createNotificationOutbox({
+      now: () => now,
+      send: async () =>
+        ++calls === 1
+          ? { status: "retry", reason: "provider_busy", retryAfterMs: 600_000 }
+          : { status: "sent" },
+    });
+    await outbox.enqueue([{ ...target, notification: notice("limited") }]);
+    await outbox.flush();
+    now = new Date("2026-11-14T10:09:59.000Z");
+    await outbox.flush();
+    expect(calls).toBe(1);
+    now = new Date("2026-11-14T10:10:00.000Z");
+    await outbox.flush();
+    expect(calls).toBe(2);
+  });
   it("delivers one notice per target in order and deduplicates the same event", async () => {
     let now = new Date("2026-11-14T10:00:00.000Z");
     const sent: string[] = [];

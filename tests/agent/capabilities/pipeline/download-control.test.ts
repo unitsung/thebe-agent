@@ -227,6 +227,59 @@ describe("download references in a conversation", () => {
     }
   });
 
+  it("keeps embedded torrent ids out of pages, provider errors, events and history", async () => {
+    const first = torrent(1);
+    const second = torrent(2);
+    const items = [first, second];
+    const repeated = `task_${first.id}_${second.id.toUpperCase()}_copy`;
+    for (const item of items)
+      Object.assign(item, {
+        name: repeated,
+        category: repeated,
+        message: `Failed ${repeated}`,
+        savePath: `/${repeated}`,
+        contentPath: `/${repeated}/file`,
+      });
+    const provider = downloads({
+      get: async (id) => items.find((item) => item.id === id),
+      listWithProblems: async () => ({
+        downloads: items,
+        unreachable: [`aria2: timeout_${second.id}`],
+      }),
+    });
+    const { agent, call, fake } = conversations(provider);
+    const full = await call("download_list", { limit: 2 });
+    const page = await call("download_list", { view: "full", offset: 1 });
+    const { ref } = page.value.downloads[0];
+    const detail = await call("download_status", { ref });
+    expect(detail.value).toMatchObject({
+      ref,
+      name: expect.stringContaining(ref),
+      message: expect.stringContaining("Failed"),
+      contentPath: expect.stringContaining("/file"),
+    });
+    provider.listWithProblems = async () => {
+      throw new Error(`qbittorrent: offline_${first.id}`);
+    };
+    fake.queueTurns([
+      {
+        kind: "tools",
+        calls: [{ name: "download_list", args: { view: "full" } }],
+      },
+    ]);
+    await agent.prompt("Check the queue");
+    expect(fake.inboundToolResults().at(-1)?.isError).toBe(true);
+    const visible = JSON.stringify([
+      full,
+      page,
+      detail,
+      fake.inboundToolResults(),
+      agent.events(),
+      await agent.loadMessages(agent.lastThebeSessionId()!),
+    ]).toLowerCase();
+    for (const item of items) expect(visible).not.toContain(item.id);
+  });
+
   it("rejects foreign, forged, expired and native references before lookup without echoing them", async () => {
     const dir = await mkdtemp(join(tmpdir(), "thebe-download-"));
     try {

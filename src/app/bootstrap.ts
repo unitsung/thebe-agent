@@ -94,12 +94,7 @@ export type ThebeBootstrap = {
   token: string;
   tokenGenerated: boolean;
   tokenPath?: string;
-  /**
-   * Stops the OS-sandbox proxies. Entry points await this once in-flight work
-   * has drained. Exposed here because delivery must not import the sandbox
-   * library (see `architecture.test.ts`).
-   */
-  disposeSandboxVms: () => Promise<void>;
+  disposeResources: () => Promise<void>;
   allowedHosts: string[];
   oauth?: ThebeOAuthService;
 };
@@ -478,7 +473,13 @@ export async function bootstrapThebe(
     token: tokenResolution.token,
     tokenGenerated: tokenResolution.generated,
     tokenPath: tokenResolution.path,
-    disposeSandboxVms: disposeOsSandbox,
+    async disposeResources() {
+      try {
+        await piRuntime.dispose();
+      } finally {
+        await disposeOsSandbox();
+      }
+    },
     allowedHosts,
     ...(oauth ? { oauth } : {}),
   };

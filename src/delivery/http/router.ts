@@ -1,3 +1,4 @@
+import { handleReportRoutes } from "./routes/operations/reports.ts";
 import { createDeviceRegistry } from "./access/devices.ts";
 import {
   createThebeHttpContext,
@@ -85,6 +86,7 @@ export function createThebeHttpRouter(options: ThebeHttpRouterOptions) {
     handleActionRoutes,
     handleArtifactRoutes,
     handleActivityRoutes,
+    handleReportRoutes,
     handleAuditRoutes,
     handleCapabilityRoutes,
     handleSubagentRoutes,
@@ -146,6 +148,8 @@ export function createThebeHttpRouter(options: ThebeHttpRouterOptions) {
           },
         });
       }
+
+      if (context.path.startsWith("/docs/")) return routeNotFound(context);
 
       for (const route of routes) {
         const response = await route(context);

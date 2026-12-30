@@ -6,6 +6,27 @@ Dates use YYYY-MM-DD.
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-30
+
+### Added
+
+- Review notification delivery and receipts, export per-device and channel history, and recover queued alerts.
+- Inspect storage and service incidents, request approval for a scoped repair, and recheck recovery on the original ticket.
+- Check MCP connection health and disable individual tools in active sessions.
+- View operations reports, per-model usage and monthly budget alerts in Lite Admin.
+- Compare event rules with a native decision model or a chat model. Comparisons are off by default and cannot authorize work.
+
+### Changed
+
+- Update Pi to 1.12 and require Node.js `^24.24.0` or `>=26.15.0`.
+- Show provider response and rate limit statistics in `/usage`. Attribute usage to each model without charging inherited history twice.
+
+### Fixed
+
+- Isolate forked sessions, restore compaction state on the active branch and filter incompatible tool declarations.
+- Coalesce overlapping container restart retries and redact one-time codes in tool summaries.
+- Preserve readable package metadata and dependency overrides in standalone installations.
+
 ## [0.2.0] - 2026-12-23
 
 ### Breaking changes
@@ -131,7 +152,8 @@ First public release of Thebe Core.
 
 [Original release notes](https://github.com/unitsung/thebe-agent/releases/tag/v0.1.0) · [Detailed 0.1.0 changelog](https://github.com/unitsung/thebe-agent/blob/v0.1.0/CHANGELOG.md)
 
-[Unreleased]: https://github.com/unitsung/thebe-agent/compare/v0.2.0...dev
+[Unreleased]: https://github.com/unitsung/thebe-agent/compare/v0.2.1...dev
+[0.2.1]: https://github.com/unitsung/thebe-agent/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/unitsung/thebe-agent/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/unitsung/thebe-agent/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/unitsung/thebe-agent/compare/v0.1.0...v0.1.1

@@ -42,6 +42,26 @@ export const capabilitiesOperations: Operation[] = [
     responseSchema: "TokenUsageReport",
   },
   {
+    method: "put",
+    path: PRODUCT_HTTP_PATH.costBudget,
+    summary:
+      "Set a UTC monthly USD alert budget or disable with monthlyUsd null. Does not pause work.",
+    tag: "metrics",
+    requestBody: { required: true },
+    requestSchema: "CostBudgetUpdate",
+    responseSchema: "CostBudget",
+  },
+  {
+    method: "put",
+    path: PRODUCT_HTTP_PATH.modelPrice,
+    summary:
+      "Set future fallback rates in USD per million tokens for one provider/model or remove with rates null",
+    tag: "metrics",
+    requestBody: { required: true },
+    requestSchema: "ModelPriceUpdate",
+    responseSchema: "ModelPriceUpdate",
+  },
+  {
     method: "get",
     path: PRODUCT_HTTP_PATH.usageSummary,
     summary: "Read today's autonomous token usage and durable daily budget",
@@ -294,7 +314,7 @@ export const capabilitiesOperations: Operation[] = [
   {
     method: "patch",
     path: `${PRODUCT_HTTP_PATH.mcpExtensions}/${PRODUCT_HTTP_SEGMENT.servers}/{name}`,
-    summary: "Enable or disable an MCP server",
+    summary: "Enable or disable an MCP server or individual tool",
     tag: "extensions",
     parameters: [idParameter("name")],
     requestBody: { required: true },

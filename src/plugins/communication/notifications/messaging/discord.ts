@@ -3,7 +3,13 @@ import type {
   NotificationSendInput,
 } from "../../../../agent/communication/notifications/types.ts";
 import type { ChannelRef } from "../../../../agent/events/sources/types.ts";
-import { addressValue, classifyHttp, postJson, truncate } from "../shared.ts";
+import {
+  addressValue,
+  classifyHttp,
+  httpUrl,
+  postJson,
+  truncateWithLink,
+} from "../shared.ts";
 
 const MAX_TEXT = 2_000;
 
@@ -21,11 +27,16 @@ export function createDiscordNotificationAdapter(
     async send(input: NotificationSendInput) {
       const url = webhookUrl(input.target.channel.address);
       if (!url) return { status: "discard", reason: "discord_url_missing" };
+      const { title, body, deepLink } = input.notification;
       const result = await postJson(
         send,
         url,
         {
-          content: truncate(render(input), MAX_TEXT - 20),
+          content: truncateWithLink(
+            `**${title}**\n\n${body}`,
+            deepLink,
+            MAX_TEXT
+          ),
           allowed_mentions: { parse: [] },
         },
         {
@@ -34,6 +45,18 @@ export function createDiscordNotificationAdapter(
         }
       );
       const attempt = classifyHttp(result);
+      if (attempt.status === "sent" && result.kind === "response") {
+        const body = result.body;
+        if (
+          !body ||
+          typeof body !== "object" ||
+          !("id" in body) ||
+          typeof body.id !== "string" ||
+          !/^\d{1,20}$/.test(body.id)
+        ) {
+          return { status: "unknown", reason: "provider_response_invalid" };
+        }
+      }
       // Discord reports its rate limit as a body field in seconds; Retry-After is not always sent.
       if (attempt.status === "retry" && result.kind === "response") {
         const retry = retryAfterMs(result.body);
@@ -47,30 +70,19 @@ export function createDiscordNotificationAdapter(
 function retryAfterMs(body: unknown): number | undefined {
   if (!body || typeof body !== "object" || Array.isArray(body))
     return undefined;
-  const seconds = (body as Record<string, unknown>).retry_after;
+  const seconds = "retry_after" in body ? body.retry_after : undefined;
   if (typeof seconds !== "number" || !Number.isFinite(seconds) || seconds < 0) {
     return undefined;
   }
   return Math.max(1_000, Math.min(seconds * 1_000, 5 * 60_000));
 }
 
-function render(input: NotificationSendInput): string {
-  const lines = [`**${input.notification.title}**`, input.notification.body];
-  if (input.notification.deepLink) lines.push(input.notification.deepLink);
-  return lines.join("\n\n");
-}
-
 function webhookUrl(
   address: Record<string, string> | undefined
 ): string | undefined {
-  const raw = addressValue(address, "url");
+  const raw = httpUrl(addressValue(address, "url"));
   if (!raw) return undefined;
-  try {
-    const url = new URL(raw);
-    if (url.protocol !== "https:" && url.protocol !== "http:") return undefined;
-    if (url.username || url.password) return undefined;
-    return url.toString();
-  } catch {
-    return undefined;
-  }
+  const url = new URL(raw);
+  url.searchParams.set("wait", "true");
+  return url.toString();
 }

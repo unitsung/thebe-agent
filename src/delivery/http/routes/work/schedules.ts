@@ -1,4 +1,6 @@
 import type { ScheduleInput } from "../../../../agent/orchestration/schedules/types.ts";
+import { repairTarget } from "../../../../agent/orchestration/schedules/incident-schema.ts";
+import { inspectionIncidents } from "../../../../agent/orchestration/schedules/incident-history.ts";
 import {
   agentUnavailable,
   quiescedWrite,
@@ -30,11 +32,26 @@ export async function handleScheduleRoutes(
       });
     }
     const rawId = parts[2];
-    if (request.method === "GET" && parts.length === 3 && rawId) {
+    const incidents = parts.length === 4 && parts[3] === "incidents";
+    if (
+      request.method === "GET" &&
+      (parts.length === 3 || incidents) &&
+      rawId
+    ) {
       const decodedId = decodeSegment(rawId, "schedule id");
       if (!decodedId.ok) return decodedId.response;
       if (!decodedId.value) return undefined;
-      return json(await agent.getSchedule(decodedId.value));
+      const schedule = await agent.getSchedule(decodedId.value);
+      if (!incidents) return json(schedule);
+      if (schedule.kind !== "recipe")
+        return json({ ok: false, error: "Inspection schedule not found" }, 404);
+      return json(
+        inspectionIncidents(
+          schedule,
+          await agent.listTickets(),
+          await agent.listActivity()
+        )
+      );
     }
     const blocked = quiescedWrite(context);
     if (blocked) return blocked;
@@ -44,6 +61,35 @@ export async function handleScheduleRoutes(
         201
       );
     if (!rawId) return undefined;
+    if (
+      request.method === "POST" &&
+      parts.length === 6 &&
+      parts[3] === "incidents" &&
+      (parts[5] === "request-restart" || parts[5] === "request-start")
+    ) {
+      const decoded = decodeSegment(rawId, "schedule id");
+      if (!decoded.ok) return decoded.response;
+      const ticketId = parts[4];
+      if (!decoded.value || !ticketId || !/^[a-f0-9]{32}$/.test(ticketId))
+        return invalidBody("Expected an inspection ticket ID");
+      const raw = (await request.text()).trim();
+      let target;
+      try {
+        target = repairTarget.safeParse(JSON.parse(raw || "{}"));
+      } catch {
+        return invalidBody("Expected a JSON object");
+      }
+      if (!target.success)
+        return invalidBody("Expected an optional resource fingerprint");
+      return json(
+        await agent.requestInspectionRestart(
+          decoded.value,
+          ticketId,
+          target.data.resource,
+          parts[5] === "request-start"
+        )
+      );
+    }
     const isScheduleAction =
       parts.length === 3 ||
       (request.method === "POST" && parts.length === 4 && parts[3] === "run");
