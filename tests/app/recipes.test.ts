@@ -822,6 +822,46 @@ it("opens one evidence-backed Ticket and owner notice per incident, including ac
   expect(second.create).not.toHaveBeenCalled();
 });
 
+it("restores pending opening diagnoses after a Ticket write failure and restart", async () => {
+  const bad = { ...healthy, health: "unhealthy" as const };
+  const provider = {
+    listContainers: vi.fn(async () => [bad]),
+    inspectContainer: vi.fn(async () => ({ ...bad, config: {} })),
+    getContainerLogs: vi.fn(async () => ""),
+    getStatusSummary: vi.fn(),
+    restartContainer: vi.fn(),
+  };
+  const first = start({ provider });
+  const { id } = (await (
+    await request("schedules", "POST", await input())
+  ).json()) as { id: string };
+  const path = join(dir, "tickets");
+  await rm(path, { recursive: true, force: true });
+  await writeFile(path, "");
+  const pending = await first.agent.runSchedule(id);
+  if (pending.kind !== "recipe") throw new Error("Expected an inspection");
+  const diagnosis = pending.incident?.openingDiagnoses?.diagnosis;
+  expect(diagnosis).toMatchObject({
+    code: "container_unhealthy",
+    restartSuggested: true,
+  });
+  await first.agent.quiesce();
+  await rm(path);
+  provider.inspectContainer.mockClear();
+  const second = start({
+    provider,
+    now: () => new Date("2026-12-18T12:01:00Z"),
+  });
+  await vi.advanceTimersByTimeAsync(1000);
+  const row = await second.agent.getSchedule(id);
+  expect(row).toMatchObject({ incident: { ticketId: expect.any(String) } });
+  expect(row).not.toHaveProperty("incident.openingDiagnoses");
+  expect(await second.agent.listTickets()).toMatchObject([
+    { inputs: [{ payload: { diagnosis } }] },
+  ]);
+  expect(provider.inspectContainer).not.toHaveBeenCalled();
+});
+
 it("retries recovery evidence after a Ticket write failure without another read or notification", async () => {
   const notifications = createNotificationService({});
   const notify = vi.spyOn(notifications, "notify");

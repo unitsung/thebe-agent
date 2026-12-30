@@ -4,7 +4,6 @@ import {
 } from "../../capabilities/pipeline/interface.ts";
 import {
   containerDiagnosis,
-  type IncidentDiagnoses,
   type Recipe,
   type Evidence,
   type Finding,
@@ -158,7 +157,7 @@ export function bindInspection(options: InspectionProviders, input: Recipe) {
 async function diagnose(
   preview: DiagnosisApi["preview"],
   candidates: Candidate[]
-): Promise<IncidentDiagnoses> {
+) {
   const controller = new AbortController();
   let deadline: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<undefined>((resolve) => {
@@ -204,7 +203,7 @@ export async function checkInspection(
   input: Recipe,
   manual: boolean,
   preview?: DiagnosisApi["preview"]
-): Promise<Evidence & { diagnoses?: IncidentDiagnoses }> {
+): Promise<Evidence & { diagnoses?: Awaited<ReturnType<typeof diagnose>> }> {
   const trigger = manual ? "manual" : "scheduled";
   const unavailable: Evidence = {
     trigger,

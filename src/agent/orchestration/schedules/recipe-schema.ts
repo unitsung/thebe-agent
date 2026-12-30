@@ -149,6 +149,12 @@ export const recipeSchedule = recipeInput.extend({
       triggerId: fingerprint,
       ticketId: fingerprint.optional(),
       retryAt: z.iso.datetime().optional(),
+      openingDiagnoses: z
+        .strictObject({
+          diagnosis: containerDiagnosis.optional(),
+          additionalDiagnoses: z.array(containerDiagnosis).max(2).optional(),
+        })
+        .optional(),
     })
     .optional(),
 });

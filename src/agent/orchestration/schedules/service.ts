@@ -182,14 +182,14 @@ export function createScheduleApi(options: {
         lastInspection: undefined,
       };
       await save(reserved);
-      const { completed, diagnoses } = await recipes().run(
+      const completed = await recipes().run(
         { ...reserved, lastInspection: row.lastInspection },
         manual
       );
       // Persist the trigger before entering the Ticket and notification stores.
       await save(completed);
       if (pendingIncidentUpdate(completed))
-        await save(await recipes().syncIncident(completed, diagnoses));
+        await save(await recipes().syncIncident(completed));
       return;
     }
     if (!manual && (await options.backgroundBudget?.exhausted())) {

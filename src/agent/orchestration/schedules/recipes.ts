@@ -121,7 +121,10 @@ export function createRecipeRunner(
         (!incident &&
           (result.status === "anomaly" || result.status === "assertion_failed"))
       )
-        incident = { triggerId: key("recipe-incident", row.id, randomUUID()) };
+        incident = {
+          triggerId: key("recipe-incident", row.id, randomUUID()),
+          ...(diagnoses ? { openingDiagnoses: diagnoses } : {}),
+        };
       const summary = JSON.stringify({
         ...row.recipe,
         ...result,
@@ -155,15 +158,13 @@ export function createRecipeRunner(
         .catch(() => {
           completed.lastError = "Could not append inspection audit.";
         });
-      return { completed, diagnoses };
+      return completed;
     },
-    async syncIncident(
-      row: RecipeSchedule,
-      diagnoses?: IncidentDiagnoses
-    ): Promise<RecipeSchedule> {
+    async syncIncident(row: RecipeSchedule): Promise<RecipeSchedule> {
       const { lastInspection, lastRunAt } = row;
       const incident = pendingIncidentUpdate(row);
       if (!incident || !lastInspection || !lastRunAt) return row;
+      let diagnoses: IncidentDiagnoses | undefined = incident.openingDiagnoses;
       const recovering = lastInspection.status === "passed";
       const first = lastInspection.findings[0];
       const reason = first?.reason;
@@ -257,7 +258,10 @@ export function createRecipeRunner(
         return {
           ...row,
           incident: {
-            ...incident,
+            triggerId: incident.triggerId,
+            ...(!ticketId && incident.openingDiagnoses
+              ? { openingDiagnoses: incident.openingDiagnoses }
+              : {}),
             ticketId,
             retryAt: new Date(options.now().getTime() + 60_000).toISOString(),
           },
