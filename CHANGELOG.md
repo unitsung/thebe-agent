@@ -6,6 +6,32 @@ Dates use YYYY-MM-DD.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-23
+
+### Breaking changes
+
+- Pi is now the only built-in runtime. The experimental DeepSeek Harness (DSH), its private MCP bridge, `dsh-ptc` and `dsh-office-kit` have been removed. External ACP and MCP remain available.
+- Remove calls to `PATCH /v1/runtime` and `POST /v1/plugins/dsh/toggle`. Use `GET /v1/runtime` for diagnostics. Clients must tolerate the removal of DSH capabilities, SDK version and plugin bundle fields. Sandbox mode is now `off` or `os`.
+- Core rejects unsupported runtime selections before generating credentials. Non-null `workspacePath` and `outputDirectory` values must be strings.
+
+### Changed
+
+- Apply settings only after saving successfully. Keep session permission overrides separate from persisted defaults.
+- Use the same trigger checks for live and replayed events. Drain startup replay in order during shutdown.
+- Share pending qBittorrent logins within each provider. Keep navigation and attachment checks consistent in Web Admin.
+
+### Fixed
+
+- Reuse the recorded Eval session after an interrupted start and check for an existing goal before starting work again.
+- Report malformed aria2 version and CloudSaver login responses as probe errors.
+- Ignore invalid optional settings individually while retaining valid provider and plugin preferences.
+
+### Upgrade from 0.1.2
+
+**Export any DSH conversations you need before upgrading.** Back up the data volume and configuration. Remove `THEBE_RUNTIME=dsh` and `"runtime": "dsh"` from the environment and `config.json`, or set both to `pi`. Configure a compatible provider under Models to continue using DeepSeek.
+
+Pi hides DSH history. The first new message in a former DSH main chat starts a fresh Pi session under the same chat ID. Original transcripts remain on disk. Verify authenticated `GET /v1/health` reports `0.2.0` and `GET /v1/runtime` reports `active: "pi"`. Keep the old image and matching backup for rollback.
+
 ## [0.1.2] - 2026-12-20
 
 ### Fixed
@@ -105,7 +131,8 @@ First public release of Thebe Core.
 
 [Original release notes](https://github.com/unitsung/thebe-agent/releases/tag/v0.1.0) · [Detailed 0.1.0 changelog](https://github.com/unitsung/thebe-agent/blob/v0.1.0/CHANGELOG.md)
 
-[Unreleased]: https://github.com/unitsung/thebe-agent/compare/v0.1.2...dev
+[Unreleased]: https://github.com/unitsung/thebe-agent/compare/v0.2.0...dev
+[0.2.0]: https://github.com/unitsung/thebe-agent/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/unitsung/thebe-agent/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/unitsung/thebe-agent/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/unitsung/thebe-agent/releases/tag/v0.1.0

@@ -67,6 +67,11 @@ Use `dev` for day-to-day development. Maintainers can push tested, signed-off
 commits directly, and CI runs after the push. Merge changes into `main` through
 the protected pull request workflow.
 
+## Release versions
+
+Follow [agent.md](agent.md). Increment only the patch number by one (`0.0.1`)
+from the latest published Core release. Reuse the same number for candidate revisions.
+
 ## Runtime and safety invariants
 
 - Do not import Pi SDK implementation types outside `src/adapters/pi/`.
