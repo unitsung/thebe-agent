@@ -132,7 +132,12 @@ export const tasksOperations: Operation[] = [
   {
     method: "get",
     path: "/v1/decisions",
-    summary: "List Eval decisions, newest first; ?thread= and ?limit= filter",
+    summary: "List Eval decisions, newest first",
+    parameters: [
+      queryParameter("thread"),
+      queryParameter("candidateOnly", { type: "boolean" }),
+      queryParameter("limit", { type: "integer", minimum: 1, maximum: 200 }),
+    ],
     tag: "ticket",
     responseSchema: "DecisionList",
   },

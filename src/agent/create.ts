@@ -607,6 +607,14 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
     resolveBackgroundBudgetSuggestion: (action) =>
       backgroundBudget.resolveSuggestion(action),
     async listDecisions(query) {
+      if (query?.candidateOnly) {
+        const rows = await candidates.project(
+          await decisionStore.list({ thread: query.thread })
+        );
+        return rows
+          .filter((row) => row.candidate && !row.dismissed)
+          .slice(0, query.limit ?? 200);
+      }
       return candidates.project(await decisionStore.list(query));
     },
     async getDecision(id) {

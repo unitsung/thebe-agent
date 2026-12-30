@@ -695,6 +695,7 @@ export interface ThebeAgent {
   listDecisions(query?: {
     thread?: string;
     limit?: number;
+    candidateOnly?: boolean;
   }): Promise<Decision[]>;
   getDecision(id: string): Promise<Decision | undefined>;
   /** Accept a positive Eval candidate as an explicit Ticket. The original Decision stays immutable. */

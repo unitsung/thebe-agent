@@ -156,7 +156,15 @@ export async function handleEvalRoutes(
       Number.isInteger(rawLimit) && rawLimit > 0
         ? Math.min(rawLimit, 200)
         : undefined;
-    return json({ decisions: await agent.listDecisions({ thread, limit }) });
+    return json({
+      decisions: await agent.listDecisions({
+        thread,
+        limit,
+        ...(context.url.searchParams.get("candidateOnly") === "true"
+          ? { candidateOnly: true }
+          : {}),
+      }),
+    });
   }
   const id = context.parts[2];
   const found =
