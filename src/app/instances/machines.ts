@@ -46,6 +46,43 @@ import {
 
 export type ContainerConnection = "arcane" | "docker_proxy";
 
+export function storageBinding(options: {
+  configDir: string;
+  env?: NodeJS.ProcessEnv;
+}): import("../../agent/orchestration/schedules/types.ts").StorageBinding {
+  const identity = createInstanceIdentity(options.configDir);
+  return (id) => {
+    const storage = loadStorageConfig({
+      path: join(options.configDir, "config.json"),
+      env: options.env ?? process.env,
+    });
+    for (const backend of storage.backends) {
+      if (backend.type !== "local") continue;
+      const target = identity({
+        id: "storage:" + backend.id,
+        source: storage.source === "env" ? "env" : "config",
+        connection: backend,
+      });
+      if (target.instanceId !== id) continue;
+      const roots = createFilesProvider(backend).inspectionRoots?.();
+      if (!roots?.length) return;
+      return {
+        ...target,
+        read: () =>
+          Promise.all(
+            roots.map(async (root) => {
+              const before = await stat(root.path);
+              const sample = await root.space();
+              if ((await stat(root.path)).dev !== before.dev)
+                throw new Error("Storage changed during inspection");
+              return { ...sample, device: String(before.dev) };
+            })
+          ),
+      };
+    }
+  };
+}
+
 function containerTarget(via: ContainerConnection, env: NodeJS.ProcessEnv) {
   return {
     id: `containers:${via}`,

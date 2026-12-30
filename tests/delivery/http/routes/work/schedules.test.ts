@@ -134,9 +134,29 @@ describe("schedule product HTTP", () => {
       additionalProperties: false,
       properties: {
         recipe: {
-          properties: {
-            capability: { enum: ["container_list", "download_list"] },
-          },
+          anyOf: expect.arrayContaining([
+            expect.objectContaining({
+              additionalProperties: false,
+              properties: expect.objectContaining({
+                capability: expect.objectContaining({
+                  enum: ["container_list", "download_list"],
+                }),
+              }),
+            }),
+            expect.objectContaining({
+              additionalProperties: false,
+              properties: expect.objectContaining({
+                capability: expect.objectContaining({
+                  enum: ["storage_space"],
+                }),
+              }),
+              required: expect.arrayContaining([
+                "alertBelowPercent",
+                "recoverAtPercent",
+                "consecutiveChecks",
+              ]),
+            }),
+          ]),
         },
       },
     });

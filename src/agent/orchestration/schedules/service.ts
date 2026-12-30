@@ -11,6 +11,9 @@ import { pendingIncidentUpdate, type RecipeRunner } from "./recipes.ts";
 import { isValidTimeZone, nextCronRun, parseCron } from "./cron.ts";
 import type { BackgroundBudgetService } from "../../observability/usage/budget.ts";
 
+const isCapacity = (row: ScheduleInput) =>
+  row.recipe?.capability === "storage_space";
+
 type GoalPort = Pick<ThebeAgent, "createSession" | "startGoal" | "listGoals">;
 
 /** A single Core process owns scheduling. Reservations are durable before a
@@ -34,61 +37,82 @@ export function createScheduleApi(options: {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let active = false;
 
-  async function persist(next: Schedule[]) {
+  async function persist(next: Schedule[], changed?: Schedule) {
     if (options.dir) {
       await mkdir(options.dir, { recursive: true });
-      const temporary = join(options.dir, `${randomUUID()}.tmp`);
-      await writeFile(temporary, JSON.stringify(next), {
-        encoding: "utf8",
-        mode: 0o600,
-      });
-      await rename(temporary, join(options.dir, "schedules.json"));
+      // Old readers reject a whole schedule file containing an unknown recipe.
+      for (const capacity of changed ? [isCapacity(changed)] : [false, true]) {
+        const data = JSON.stringify(
+          next.filter((item) => isCapacity(item) === capacity)
+        );
+        if (!changed && data === "[]") continue;
+        const temporary = join(options.dir, `${randomUUID()}.tmp`);
+        await writeFile(temporary, data, { encoding: "utf8", mode: 0o600 });
+        await rename(
+          temporary,
+          join(
+            options.dir,
+            capacity ? "capacity-schedules.json" : "schedules.json"
+          )
+        );
+      }
     }
     rows = next;
   }
 
   async function load() {
     if (loaded) return;
-    if (options.dir) {
-      try {
-        const data: unknown = JSON.parse(
-          await readFile(join(options.dir, "schedules.json"), "utf8")
-        );
-        if (!Array.isArray(data) || data.length > 200)
-          throw new Error("Invalid schedule store");
-        rows = data.map((value) => {
-          const row: Schedule =
-            value?.kind === "recipe" ? recipeSchedule.parse(value) : value;
-          validate(
-            row.kind === "recipe"
-              ? {
-                  kind: row.kind,
-                  title: row.title,
-                  recipe: row.recipe,
-                  startAt: row.startAt,
-                  intervalMinutes: row.intervalMinutes,
-                  cron: row.cron,
-                  timeZone: row.timeZone,
-                }
-              : row
-          );
-          if (!row.id || typeof row.enabled !== "boolean")
-            throw new Error("Invalid schedule store");
-          return row.dispatching
-            ? {
-                ...row,
-                dispatching: false,
-                lastError:
-                  row.kind === "recipe"
-                    ? "Core restarted during inspection."
-                    : "Core restarted during dispatch; inspect the linked Goal before scheduling another run.",
-              }
-            : row;
+    const dir = options.dir;
+    if (dir) {
+      const read = async (file: string, capacity: boolean) => {
+        const text = await readFile(join(dir, file), "utf8").catch((error) => {
+          if (error.code === "ENOENT") return "[]";
+          throw error;
         });
-        await persist(rows);
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-      }
+        const values: unknown = JSON.parse(text);
+        if (
+          !Array.isArray(values) ||
+          // An older Core can fill its own file while storage plans are hidden.
+          values.length > 200 ||
+          values.some((row) => !row || isCapacity(row) !== capacity)
+        )
+          throw new Error("Invalid schedule store");
+        return values;
+      };
+      const data = [
+        ...(await read("schedules.json", false)),
+        ...(await read("capacity-schedules.json", true)),
+      ];
+      rows = data.map((value) => {
+        const row: Schedule =
+          value?.kind === "recipe" ? recipeSchedule.parse(value) : value;
+        validate(
+          row.kind === "recipe"
+            ? {
+                kind: row.kind,
+                title: row.title,
+                recipe: row.recipe,
+                startAt: row.startAt,
+                intervalMinutes: row.intervalMinutes,
+                cron: row.cron,
+                timeZone: row.timeZone,
+              }
+            : row
+        );
+        if (!row.id || typeof row.enabled !== "boolean")
+          throw new Error("Invalid schedule store");
+        return row.dispatching
+          ? {
+              ...row,
+              dispatching: false,
+              lastError:
+                row.kind === "recipe"
+                  ? "Core restarted during inspection."
+                  : "Core restarted during dispatch; inspect the linked Goal before scheduling another run.",
+            }
+          : row;
+      });
+      await persist(rows);
     }
     loaded = true;
   }
@@ -112,7 +136,10 @@ export function createScheduleApi(options: {
     return row;
   };
   async function save(row: Schedule) {
-    await persist(rows.map((value) => (value.id === row.id ? row : value)));
+    await persist(
+      rows.map((value) => (value.id === row.id ? row : value)),
+      row
+    );
   }
 
   function recipes() {
@@ -138,7 +165,10 @@ export function createScheduleApi(options: {
         lastInspection: undefined,
       };
       await save(reserved);
-      const completed = await recipes().run(reserved, manual);
+      const completed = await recipes().run(
+        { ...reserved, lastInspection: row.lastInspection },
+        manual
+      );
       // Persist the trigger before entering the Ticket and notification stores.
       await save(completed);
       if (pendingIncidentUpdate(completed))
@@ -183,7 +213,7 @@ export function createScheduleApi(options: {
       lastError: undefined,
       dispatching: true,
     };
-    await save(reserved);
+    await save({ ...reserved });
     try {
       const session = await options.goals.createSession({
         title: row.title,
@@ -320,7 +350,7 @@ export function createScheduleApi(options: {
           updatedAt: stamp,
           nextRunAt: firstRun(normalized),
         };
-        await persist([...rows, row]);
+        await persist([...rows, row], row);
         return copy(row);
       }),
     updateSchedule: (id: string, input: ScheduleInput) =>
@@ -332,6 +362,12 @@ export function createScheduleApi(options: {
           throw httpError(
             400,
             "Cannot change a schedule's kind",
+            "invalid_body"
+          );
+        if (isCapacity(normalized) !== isCapacity(row))
+          throw httpError(
+            400,
+            "Create a separate storage inspection",
             "invalid_body"
           );
         if (row.kind === "recipe" && pendingIncidentUpdate(row))
@@ -358,14 +394,25 @@ export function createScheduleApi(options: {
           dispatching: row.dispatching,
         };
         if (edited.kind !== "recipe") edited.lastSessionId = row.lastSessionId;
-        else if (
-          row.kind === "recipe" &&
-          !row.quarantined &&
-          JSON.stringify(row.recipe) === JSON.stringify(edited.recipe)
-        ) {
-          edited.lastInspection = row.lastInspection;
-          edited.incident = row.incident;
-          edited.consecutiveDrift = row.consecutiveDrift;
+        else if (row.kind === "recipe" && !row.quarantined) {
+          const samePolicy =
+            JSON.stringify(row.recipe) === JSON.stringify(edited.recipe);
+          if (samePolicy) {
+            edited.lastInspection = row.lastInspection;
+            edited.consecutiveDrift = row.consecutiveDrift;
+          }
+          // Threshold edits reset pending samples but keep an open incident on the same disks.
+          if (
+            samePolicy ||
+            (isCapacity(row) &&
+              row.recipe.instanceId === edited.recipe.instanceId &&
+              row.recipe.connectionRevision ===
+                edited.recipe.connectionRevision)
+          ) {
+            edited.capacityBaseline = row.capacityBaseline;
+            edited.capacityAlerts = row.capacityAlerts;
+            edited.incident = row.incident;
+          }
         }
         const futureRecipe =
           edited.kind === "recipe" &&
@@ -405,8 +452,11 @@ export function createScheduleApi(options: {
     deleteSchedule: (id: string) =>
       serial(async () => {
         options.checkWritable();
-        find(id);
-        await persist(rows.filter((row) => row.id !== id));
+        const deleted = find(id);
+        await persist(
+          rows.filter((row) => row.id !== id),
+          deleted
+        );
       }),
     runSchedule: (id: string) =>
       serial(async () => {

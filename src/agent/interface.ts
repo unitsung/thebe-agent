@@ -144,6 +144,7 @@ export type CreateThebeAgentOptions = {
   provider: ContainerInfoProvider;
   /** Identity of the container provider advertised in the configured instance directory. */
   containerBinding?: () => InstanceBinding | undefined;
+  storageBinding?: import("./orchestration/schedules/types.ts").StorageBinding;
   onRecipeIncident?: (
     notice: import("./communication/notifications/types.ts").Notification
   ) => Promise<void>;

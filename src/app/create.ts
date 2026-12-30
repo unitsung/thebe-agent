@@ -57,6 +57,7 @@ import type { ImAdapterFactory } from "../agent/communication/im/types.ts";
 import { isPendingApproval } from "../agent/activity/types.ts";
 import {
   containerBinding,
+  storageBinding,
   createMachineServices,
   type ContainerConnection,
 } from "./instances/machines.ts";
@@ -498,6 +499,7 @@ export function createThebeApp(options: {
     runtime: options.runtime,
     provider: options.provider,
     containerBinding: options.machines && containerBinding(options.machines),
+    storageBinding: options.machines && storageBinding(options.machines),
     auditPath: options.auditPath,
     agentStoreDir: options.agentStoreDir,
     sources: options.sources,

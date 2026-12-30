@@ -1,4 +1,5 @@
-import { mkdtemp, rename, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { LocalFilesProvider } from "../../src/plugins/storage/pipeline/local-files.ts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -109,6 +110,95 @@ async function input(serviceType = "arcane") {
     },
   };
 }
+
+it("tracks unique volumes across restart, hysteresis and lost mounts without model work", async () => {
+  const child = await mkdtemp(join(dir, "volume-"));
+  await writeFile(
+    join(dir, "config.json"),
+    JSON.stringify({
+      storage: {
+        backends: [{ id: "disk", type: "local", roots: [dir, child] }],
+      },
+    })
+  );
+  const first = start();
+  const base = await input("local");
+  const recipe = {
+    ...base.recipe,
+    capability: "storage_space",
+    alertBelowPercent: 10,
+    recoverAtPercent: 20,
+    consecutiveChecks: 2,
+  };
+  expect(
+    (
+      await request("schedules", "POST", {
+        ...base,
+        recipe: { ...recipe, recoverAtPercent: 9 },
+      })
+    ).status
+  ).toBe(400);
+  const { id } = (await (
+    await request("schedules", "POST", { ...base, recipe })
+  ).json()) as { id: string };
+  const run = async () =>
+    (await (await request("schedules/" + id + "/run", "POST")).json()) as {
+      lastInspection: { status: string };
+    };
+  const real = await run();
+  expect(real).toMatchObject({
+    lastInspection: {
+      checked: 1,
+      volumes: [{ totalBytes: expect.any(Number) }],
+    },
+  });
+  expect(JSON.stringify(real)).not.toContain(dir);
+  const original = LocalFilesProvider.prototype.inspectionRoots;
+  let availableBytes = 0;
+  let totalBytes = 100;
+  const mock = vi
+    .spyOn(LocalFilesProvider.prototype, "inspectionRoots")
+    .mockImplementation(function (this: LocalFilesProvider) {
+      return original.call(this).map((root) => ({
+        ...root,
+        space: async () => ({ availableBytes, totalBytes }),
+      }));
+    });
+  try {
+    const status = async () => (await run()).lastInspection.status;
+    expect(await status()).toBe("watching");
+    await first.agent.quiesce();
+    const second = start();
+    expect(await status()).toBe("anomaly");
+    availableBytes = 15;
+    expect(await status()).toBe("anomaly");
+    totalBytes = 0;
+    expect(await status()).toBe("capacity_unknown");
+    totalBytes = 100;
+    await rename(child, child + "-away");
+    expect(await status()).toBe("mount_changed");
+    await rename(child + "-away", child);
+    expect(await status()).toBe("anomaly");
+    expect(await second.agent.listTickets()).toHaveLength(1);
+    availableBytes = 20;
+    expect(await status()).toBe("passed");
+    availableBytes = 0;
+    expect(await status()).toBe("watching");
+    expect(await status()).toBe("anomaly");
+    expect(await second.agent.listTickets()).toHaveLength(2);
+    expect(second.create).not.toHaveBeenCalled();
+    expect(first.create).not.toHaveBeenCalled();
+    await request("schedules", "POST", await input());
+    expect(
+      await readFile(join(dir, "schedules", "schedules.json"), "utf8")
+    ).not.toContain("storage_space");
+    expect(
+      await readFile(join(dir, "schedules", "capacity-schedules.json"), "utf8")
+    ).toContain("storage_space");
+  } finally {
+    mock.mockRestore();
+  }
+});
 
 it("rejects repeated healthy pages instead of satisfying minimum coverage", async () => {
   start({

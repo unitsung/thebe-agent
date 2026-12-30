@@ -261,6 +261,7 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
     recipes: createRecipeRunner({
       provider: options.provider,
       containerBinding: options.containerBinding,
+      storageBinding: options.storageBinding,
       downloads: options.pipeline?.downloads,
       audit: ctx.audit,
       tickets: ticketStore,

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { RecipeSchedule, RecipeInput } from "./recipe-schema.ts";
+import type { RecipeSchedule, RecipeInput, Evidence } from "./recipe-schema.ts";
 import type { CreateThebeAgentOptions } from "../../interface.ts";
 import {
   bindInspection,
@@ -16,6 +16,54 @@ import type { Trigger } from "../../events/sources/types.ts";
 import { httpError } from "../../types.ts";
 
 export type RecipeRunner = ReturnType<typeof createRecipeRunner>;
+
+function evaluateCapacity(row: RecipeSchedule, result: Evidence) {
+  const policy = row.recipe;
+  if (policy.capability !== "storage_space" || !result.volumes) return;
+  const ids = result.volumes.map((v) => v.resource).sort();
+  if (
+    row.capacityBaseline &&
+    (ids.length !== row.capacityBaseline.length ||
+      ids.some((id, i) => id !== row.capacityBaseline?.[i]))
+  ) {
+    result.status = "mount_changed";
+    result.volumes = undefined;
+    return;
+  }
+  const previous = new Map(
+    row.lastInspection?.volumes?.map((v) => [v.resource, v.lowReadings])
+  );
+  const active = new Set(row.capacityAlerts);
+  const alerts: string[] = [];
+  for (const sample of result.volumes) {
+    const low = sample.availablePercent < policy.alertBelowPercent;
+    sample.lowReadings = low
+      ? Math.min(
+          policy.consecutiveChecks,
+          (previous.get(sample.resource) ?? 0) + 1
+        )
+      : 0;
+    if (
+      sample.lowReadings >= policy.consecutiveChecks ||
+      (active.has(sample.resource) &&
+        sample.availablePercent < policy.recoverAtPercent)
+    ) {
+      alerts.push(sample.resource);
+      result.anomalies++;
+      if (result.findings.length < 10)
+        result.findings.push({
+          resource: sample.resource,
+          reason: "low_space",
+        });
+    }
+  }
+  result.status = result.anomalies
+    ? "anomaly"
+    : result.volumes.some((v) => v.lowReadings)
+      ? "watching"
+      : "passed";
+  return { capacityBaseline: ids, capacityAlerts: alerts };
+}
 
 export function pendingIncidentUpdate({
   incident,
@@ -49,6 +97,7 @@ export function createRecipeRunner(
     },
     async run(row: RecipeSchedule, manual: boolean): Promise<RecipeSchedule> {
       const result = await checkInspection(options, row.recipe, manual);
+      const capacity = evaluateCapacity(row, result);
       const consecutiveDrift =
         result.status === "contract_drift"
           ? (row.consecutiveDrift ?? 0) + 1
@@ -72,6 +121,7 @@ export function createRecipeRunner(
       const completed = {
         ...row,
         lastInspection: result,
+        ...capacity,
         incident,
         dispatching: false,
         consecutiveDrift,

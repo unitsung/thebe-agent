@@ -16,11 +16,11 @@ import { ProviderError } from "../../capabilities/containers.ts";
 
 export type InspectionProviders = Pick<
   CreateThebeAgentOptions,
-  "provider" | "containerBinding"
+  "provider" | "containerBinding" | "storageBinding"
 > & { downloads?: DownloadProvider };
 
 function evaluate<T extends { id: string }>(
-  input: Recipe,
+  input: Exclude<Recipe, { capability: "storage_space" }>,
   trigger: Evidence["trigger"],
   source: Inspection<T>,
   reason: (item: T) => Finding["reason"]
@@ -53,6 +53,54 @@ export function bindInspection(options: InspectionProviders, input: Recipe) {
   const matches = (target?: InstanceBinding) =>
     target?.instanceId === input.instanceId &&
     target.connectionRevision === input.connectionRevision;
+  if (input.capability === "storage_space") {
+    const target = options.storageBinding?.(input.instanceId);
+    if (!target || !matches(target)) return;
+    return async (trigger: Evidence["trigger"]): Promise<Evidence> => {
+      const samples = await target.read();
+      const volumes = new Map<
+        string,
+        NonNullable<Evidence["volumes"]>[number]
+      >();
+      for (const { device, totalBytes, availableBytes } of samples) {
+        if (
+          !device ||
+          !Number.isFinite(totalBytes) ||
+          totalBytes <= 0 ||
+          !Number.isFinite(availableBytes) ||
+          availableBytes < 0 ||
+          availableBytes > totalBytes
+        )
+          throw new Error("Invalid capacity");
+        const resource = key("storage-volume", input.instanceId, device);
+        // Scale bytes before division so 29 of 100 reaches a 29% threshold.
+        const availablePercent = (availableBytes * 100) / totalBytes;
+        if (!Number.isFinite(availablePercent))
+          throw new Error("Invalid capacity");
+        if (
+          (volumes.get(resource)?.availablePercent ?? Infinity) >
+          availablePercent
+        )
+          volumes.set(resource, {
+            resource,
+            totalBytes,
+            availableBytes,
+            availablePercent,
+            lowReadings: 0,
+          });
+      }
+      if (!volumes.size) throw new Error("Missing capacity");
+      return {
+        trigger,
+        status: "passed",
+        checked: volumes.size,
+        anomalies: 0,
+        flags: [],
+        findings: [],
+        volumes: [...volumes.values()],
+      };
+    };
+  }
   if (input.capability === "container_list") {
     if (!matches(options.containerBinding?.())) return;
     return async (trigger: Evidence["trigger"]) =>
@@ -115,6 +163,18 @@ export async function checkInspection(
     });
     const result = await Promise.race([read(trigger), timeout]).catch(
       (error): Evidence => {
+        if (input.capability === "storage_space") {
+          const code = (error as NodeJS.ErrnoException | null)?.code;
+          return {
+            ...unavailable,
+            status:
+              code === "EACCES" || code === "EPERM"
+                ? "unauthorized"
+                : code === "ENOENT" || code === "ENOTDIR"
+                  ? "mount_changed"
+                  : "capacity_unknown",
+          };
+        }
         if (error instanceof ProviderError && error.code === "CONTRACT_DRIFT")
           return { ...unavailable, status: "contract_drift" };
         if (error instanceof ProviderError && error.code === "UNAUTHORIZED")

@@ -3,14 +3,28 @@ import { INSPECTION_FLAGS } from "../../capabilities/inspections/fields.ts";
 import { ARIA2_INSPECTION_WINDOW } from "../../capabilities/pipeline/interface.ts";
 import { containsCredential } from "../../security/redaction.ts";
 
-const recipe = z.strictObject({
+const binding = {
   instanceId: z.string().regex(/^ins_[\w-]{43}$/),
   connectionRevision: z.string().regex(/^rev_[\w-]{43}$/),
-  capability: z.enum(["container_list", "download_list"]),
   contract: z.literal("inspection.v1"),
   assertion: z.literal("no_anomalies"),
-  minimumChecked: z.int().nonnegative().optional(),
-});
+} as const;
+const recipe = z.union([
+  z.strictObject({
+    ...binding,
+    capability: z.enum(["container_list", "download_list"]),
+    minimumChecked: z.int().nonnegative().optional(),
+  }),
+  z
+    .strictObject({
+      ...binding,
+      capability: z.literal("storage_space"),
+      alertBelowPercent: z.number().positive().lt(100),
+      recoverAtPercent: z.number().positive().max(100),
+      consecutiveChecks: z.int().min(1).max(100),
+    })
+    .refine((p) => p.alertBelowPercent < p.recoverAtPercent),
+]);
 const fingerprint = z.string().regex(/^[0-9a-f]{32}$/);
 const finding = z.strictObject({
   resource: fingerprint,
@@ -21,6 +35,7 @@ const finding = z.strictObject({
     "missing_health",
     "errored",
     "no_progress",
+    "low_space",
   ]),
 });
 const inspection = z.strictObject({
@@ -34,6 +49,9 @@ const inspection = z.strictObject({
     "offline",
     "unauthorized",
     "contract_drift",
+    "capacity_unknown",
+    "mount_changed",
+    "watching",
   ]),
   checked: z.int().nonnegative(),
   anomalies: z.int().nonnegative(),
@@ -56,6 +74,17 @@ const inspection = z.strictObject({
     )
     .optional(),
   findings: z.array(finding).max(10),
+  volumes: z
+    .array(
+      z.strictObject({
+        resource: fingerprint,
+        totalBytes: z.number().positive(),
+        availableBytes: z.number().nonnegative(),
+        availablePercent: z.number().min(0).max(100),
+        lowReadings: z.int().nonnegative(),
+      })
+    )
+    .optional(),
 });
 
 export const recipeInput = z.strictObject({
@@ -83,6 +112,8 @@ export const recipeSchedule = recipeInput.extend({
   lastError: z.string().optional(),
   dispatching: z.boolean().optional(),
   lastInspection: inspection.optional(),
+  capacityBaseline: z.array(fingerprint).optional(),
+  capacityAlerts: z.array(fingerprint).optional(),
   consecutiveDrift: z.int().nonnegative().optional(),
   quarantined: z.boolean().optional(),
   incident: z
