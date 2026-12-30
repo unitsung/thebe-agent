@@ -19,21 +19,42 @@ It is not a general agent platform or a chat gateway. That shapes the plan:
 - The selected runtime supplies the agent loop for interactive and background work.
 - Keep `/v1` and `/mcp` stable; clients built on them should not need Core-specific changes.
 
+## Development checks
+
+The working tree still reports 0.2.0. Use the commit and build digest to
+distinguish it from the published image. See [Deployment](docs/DEPLOYMENT.md)
+for the release checks.
+
+- [Lite Admin](docs/CORE-WEB-TUI.md) shows per-device push attempts, quiet
+  hours and retry status. Its read-only attention list refreshes each source
+  independently. Check notifications using local receivers before testing
+  delivery to an authorized account.
+- The maintainer confirmed APNs delivery in a manual test. The automated
+  compatibility checks use simulated APNs.
+- [Deterministic inspections](docs/CORE-PRODUCT-HTTP.md#deterministic-inspections)
+  keep incidents open across incomplete reads. The storage check tracks
+  consecutive low readings and recovery per device. Pause storage checks
+  before reverting to the published image.
+- [Isolated qBittorrent checks](docs/DOWNLOAD-REFERENCES.md) cover duplicate
+  names, 40-character hashes, approval and stale references.
+- The [paired benchmark](docs/ORCHESTRATION-BENCHMARK.md) exercises both read
+  paths with cold and reusable caches. Offline results support keeping the
+  current defaults. Provider costs and host-specific latency remain open.
+- The [Sonarr MCP pilot](docs/PROVIDER-MCP.md) uses a local service fixture.
+  [Container egress checks](docs/CONTAINER-EGRESS.md) exercise an opt-in
+  Docker network policy and its rollback.
+
 ## Next
 
-See [Deployment](docs/DEPLOYMENT.md) for release checks. These live checks remain
-open for [read-only inspections](docs/CORE-PRODUCT-HTTP.md#read-only-inspections).
-
-- Verify that an isolated qBittorrent instance handles 40-character hashes and
-  duplicate names without exposing raw IDs. Reject stale references after a
-  connection change or a switch to another session.
-- Test App pairing, object handoff, reconnects, push delivery and approval links.
-  Record simulator and device results separately for current and supported older iOS versions.
-- Compare direct and aggregated reads with the [orchestration benchmark](docs/ORCHESTRATION-BENCHMARK.md).
-  Alternate at least ten runs per cache condition with identical data, tasks and models.
-  Require lower cost or latency without more missed anomalies before changing the default.
-- Verify that `inspection.v1` deduplicates alerts, isolates incompatible responses,
-  detects recovery and delivers notifications before expanding App controls.
+- [ ] Verify pairing, reconnects and object handoff on current and oldest
+      supported iOS. Open an approval and a Ticket from the lock screen and
+      check the selected Core and object. Test push and access revocation separately.
+- [ ] Confirm receipt and link handling for each enabled third-party channel
+      in an authorized inbox, group or client.
+- [ ] Repeat the paired benchmark with a budgeted model and representative NAS.
+      Require lower cost or latency without more missed anomalies before changing defaults.
+- [ ] Validate read-only Sonarr access against an authorized installation before
+      expanding provider coverage.
 
 ## Later
 
@@ -43,10 +64,8 @@ open for [read-only inspections](docs/CORE-PRODUCT-HTTP.md#read-only-inspections
   not as new built-in `vendor.tool` modules; Core adds a built-in adapter only
   where it owns the semantics (the approval → execute → verify → receipt action
   path, as with containers and diagnosis).
-- **Container network policy.** The Pi host sandbox supports network rules.
-  The release container has no egress policy. Decide which deployments need
-  outbound restrictions and where operators should enforce them.
-  The current matrix and verified boundaries are in [docs/SANDBOX.md](docs/SANDBOX.md).
+- **Container network policy.** Verify additional runtimes and host network
+  modes separately. See the [sandbox boundaries](docs/SANDBOX.md).
 
 ## Candidate directions (identified, not scheduled)
 
