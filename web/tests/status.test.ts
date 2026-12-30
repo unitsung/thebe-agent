@@ -22,9 +22,57 @@ it("tracks exactly the queued test across retries without claiming device delive
       [{ ...item, status: "failed", reason: "relay_offline" }],
       "current"
     )
-  ).toBe("retry");
+  ).toBe("offline");
   for (const status of ["unknown", "failed", "queued", "skipped"])
     expect(testPushResult([{ ...item, status }], "current")).toBe(status);
+});
+
+it("distinguishes maintenance, temporary rejections and registration problems", () => {
+  const record = { transport: "app", eventId: "test" };
+  expect(
+    testPushResult(
+      [{ ...record, status: "queued", reason: "delivery_paused" }],
+      "test"
+    )
+  ).toBe("paused");
+  expect(
+    testPushResult(
+      [{ ...record, status: "failed", reason: "device_token_invalid" }],
+      "test"
+    )
+  ).toBe("invalid");
+  expect(
+    testPushResult(
+      [
+        {
+          ...record,
+          status: "failed",
+          reason: "apns_temporary_failure",
+          nextAttemptAt: "2027-01-01T00:00:00Z",
+        },
+      ],
+      "test"
+    )
+  ).toBe("retry");
+  expect(
+    testPushResult(
+      [{ ...record, status: "failed", reason: "apns_temporary_failure" }],
+      "test"
+    )
+  ).toBe("exhausted");
+  expect(
+    testPushResult(
+      [{ ...record, status: "unknown", reason: "relay_result_unknown" }],
+      "test"
+    )
+  ).toBe("unknown");
+  expect(
+    healthWarnings(
+      { push: { storage: { state: "write_error", unsavedChanges: 3 } } },
+      null,
+      (x) => x
+    ).join(" ")
+  ).toContain("3");
 });
 
 it("handles independent Relay features", async () => {

@@ -46,6 +46,40 @@ export function notificationsSchemas() {
       required: ["pending", "consecutiveFailures", "dropped"],
       properties: {
         quotaResetsAt: { type: "string", format: "date-time" },
+        storage: {
+          type: "object",
+          required: ["state", "unsavedChanges"],
+          properties: {
+            state: {
+              type: "string",
+              enum: ["saved", "memory_only", "write_error", "read_error"],
+            },
+            reason: {
+              type: "string",
+              enum: [
+                "permission_denied",
+                "io_error",
+                "disk_full",
+                "corrupt_file",
+                "unsupported_version",
+              ],
+            },
+            unsavedChanges: { type: "integer", minimum: 0 },
+            lastSavedAt: { type: "string", format: "date-time" },
+            quarantined: { type: "boolean" },
+          },
+        },
+        quiet: {
+          type: "object",
+          required: ["held", "overflow"],
+          properties: {
+            held: { type: "integer", minimum: 0 },
+            overflow: { type: "integer", minimum: 0 },
+            releaseAt: { type: "string", format: "date-time" },
+            expiresBeforeRelease: { type: "integer", minimum: 0 },
+            storageError: { type: "boolean" },
+          },
+        },
         pending: { type: "integer", minimum: 0 },
         consecutiveFailures: { type: "integer", minimum: 0 },
         dropped: { type: "integer", minimum: 0 },
@@ -209,6 +243,13 @@ export function notificationsSchemas() {
         },
         criticalBypassesQuietHours: { type: "boolean" },
         rateLimitPerHour: { type: "integer", minimum: 0 },
+        expectedUpdatedAt: {
+          type: "string",
+          format: "date-time",
+          writeOnly: true,
+          description:
+            "Optional. Return 409 if settings have changed since this revision.",
+        },
         updatedAt: { type: "string", format: "date-time" },
       },
     },

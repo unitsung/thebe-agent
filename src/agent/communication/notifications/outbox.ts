@@ -24,10 +24,20 @@ const OUTBOX_FILE = "outbox.json";
 
 type EntryState = "claimed" | "send_started";
 
+export type NotificationTargetOrigin = "settings" | "event";
+
+type QueuedNotice = {
+  target: NotificationTarget;
+  origin?: NotificationTargetOrigin;
+  notification: Notification;
+  notBefore?: Date;
+};
+
 export type NotificationOutboxEntry = {
   /** `<targetId>|<notificationId>` hashed: one logical notice per target. */
   id: string;
   targetId: string;
+  origin?: NotificationTargetOrigin;
   /** The full target is stored so a Ticket channel discovered at event time survives a restart. */
   target: NotificationTarget;
   channel: ChannelRef;
@@ -64,6 +74,7 @@ type OutboxState = {
 
 export type NotificationOutboxSend = (input: {
   targetId: string;
+  origin?: NotificationTargetOrigin;
   target: NotificationTarget;
   channel: ChannelRef;
   notification: Notification;
@@ -86,14 +97,7 @@ export function createNotificationOutbox(options: {
   pollIntervalMs?: number;
   onError?: (error: unknown) => void;
 }): {
-  enqueue(
-    entries: readonly {
-      target: NotificationTarget;
-      notification: Notification;
-      /** Delay delivery until this instant (quiet hours). */
-      notBefore?: Date;
-    }[]
-  ): Promise<void>;
+  enqueue(entries: readonly QueuedNotice[]): Promise<void>;
   flush(): Promise<Map<string, NotificationDeliveryAttempt>>;
   pending(): Promise<NotificationOutboxEntry[]>;
   history(limit: number): Promise<NotificationDeliveryRecord[]>;
@@ -195,13 +199,7 @@ export function createNotificationOutbox(options: {
       .slice(-MAX_FINISHED);
   }
 
-  async function enqueue(
-    entries: readonly {
-      target: NotificationTarget;
-      notification: Notification;
-      notBefore?: Date;
-    }[]
-  ): Promise<void> {
+  async function enqueue(entries: readonly QueuedNotice[]): Promise<void> {
     await serial(async () => {
       const known = new Set(state!.entries.map((entry) => entry.id));
       const finishedIds = new Set(state!.finished.map((row) => row.id));
@@ -220,6 +218,7 @@ export function createNotificationOutbox(options: {
         state!.entries.push({
           id,
           targetId: item.target.id,
+          origin: item.origin,
           target: cloneTarget(item.target),
           channel: cloneChannel(item.target.channel),
           notification: cloneNotification(item.notification),
@@ -281,6 +280,7 @@ export function createNotificationOutbox(options: {
     try {
       attempt = await options.send({
         targetId: entry.targetId,
+        origin: entry.origin,
         target: cloneTarget(entry.target),
         channel: cloneChannel(entry.channel),
         notification: cloneNotification(entry.notification),
@@ -313,7 +313,7 @@ export function createNotificationOutbox(options: {
         current.nextAttemptAt = new Date(
           now().getTime() +
             (attempt.retryAfterMs && attempt.retryAfterMs > 0
-              ? Math.min(MAX_RETRY_MS, attempt.retryAfterMs)
+              ? Math.min(10 * 60_000, attempt.retryAfterMs)
               : retryDelay(baseMs, current.attempts))
         ).toISOString();
       }
@@ -386,11 +386,14 @@ export function createNotificationOutbox(options: {
           eventId: entry.notification.id,
           at: entry.lastFailureAt ?? entry.createdAt,
           status: "queued",
-          ...(entry.lastError ? { reason: "retry_pending" } : {}),
+          ...(entry.lastError
+            ? { reason: "retry_pending", nextAttemptAt: entry.nextAttemptAt }
+            : {}),
         })
       );
       for (const entry of state!.finished) {
         const skipReason =
+          entry.reason === "target_changed" ||
           entry.reason === "rate_limited" ||
           entry.reason?.startsWith("adapter_missing:");
         records.push({
@@ -637,6 +640,9 @@ function isStoredEntry(value: unknown): value is StoredEntry {
     row.id.length > 0 &&
     typeof row.targetId === "string" &&
     row.targetId.length > 0 &&
+    (row.origin === undefined ||
+      row.origin === "settings" ||
+      row.origin === "event") &&
     isTarget(row.target) &&
     isChannel(row.channel) &&
     isNotification(row.notification) &&

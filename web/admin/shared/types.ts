@@ -86,6 +86,10 @@ export function healthWarnings(
         );
     }
   const push = health?.push as Json | undefined;
+  const storage = push?.storage as Json | undefined;
+  if (storage?.state === "write_error" || storage?.state === "read_error") {
+    warnings.push(t("Unsaved push changes") + " · " + storage.unsavedChanges);
+  }
   if (
     typeof push?.consecutiveFailures === "number" &&
     push.consecutiveFailures > 0

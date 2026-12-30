@@ -952,6 +952,7 @@ describe("push app composition", () => {
       await app.handler.handle(new Request("http://127.0.0.1:8787/v1/health"))
     ).json()) as Record<string, unknown>;
     expect(body.push).toEqual({
+      storage: { state: "saved", unsavedChanges: 0 },
       pending: 0,
       consecutiveFailures: 0,
       dropped: 0,

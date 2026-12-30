@@ -1,4 +1,4 @@
-import { type Operation, idParameter } from "../operation.ts";
+import { type Operation, idParameter, queryParameter } from "../operation.ts";
 
 export const communicationsOperations: Operation[] = [
   {
@@ -134,6 +134,12 @@ export const communicationsOperations: Operation[] = [
     path: "/v1/notifications/history",
     summary:
       "Read bounded delivery history for notification channels and App push",
+    parameters: [
+      queryParameter("transport", { type: "string", enum: ["app", "channel"] }),
+      queryParameter("targetId"),
+      queryParameter("eventId"),
+      queryParameter("limit", { type: "integer", minimum: 1, maximum: 100 }),
+    ],
     tag: "system",
   },
   {

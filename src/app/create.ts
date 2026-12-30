@@ -36,9 +36,9 @@ import type { ProductBackgroundTaskProvider } from "../agent/orchestration/backg
 import type { OAuthHttpIntegration } from "../delivery/http/oauth/service.ts";
 import type { Source } from "../agent/events/sources/types.ts";
 import type { ChannelAdapter } from "../agent/communication/channels/types.ts";
-import { key } from "../agent/orchestration/tickets/helpers.ts";
 import {
   createNotificationService,
+  ticketNotificationTargetId,
   type NotificationService,
 } from "../agent/communication/notifications/service.ts";
 import { createNotificationChannelConfigService } from "../agent/communication/notifications/channel-config-service.ts";
@@ -319,14 +319,7 @@ export function createThebeApp(options: {
     channels: readonly ChannelRef[] | undefined
   ): NotificationTarget[] =>
     (channels ?? []).map((channel) => ({
-      id: `ticket:${key(
-        "notification-target",
-        channel.source,
-        channel.thread,
-        ...Object.entries(channel.address ?? {})
-          .sort(([left], [right]) => left.localeCompare(right))
-          .flatMap(([name, value]) => [name, value])
-      )}`,
+      id: ticketNotificationTargetId(channel),
       channel,
       categories: "all",
       enabled: true,
@@ -354,12 +347,14 @@ export function createThebeApp(options: {
     },
     onPendingApproval: (record) => {
       const id = `${APPROVAL_PUSH_ID_PREFIX}${record.id}`;
+      const createdAt = Date.parse(record.createdAt);
       void notifyPush({
         category: APPROVAL_PUSH_CATEGORY,
         title: "Thebe",
         body: "An action is waiting for your approval.",
         deepLink: `thebe://approval/${encodeURIComponent(record.id)}`,
         id,
+        ...(Number.isFinite(createdAt) ? { createdAt } : {}),
       });
       void notifications.notify({
         id,
@@ -619,6 +614,17 @@ export function createThebeApp(options: {
       inner: pushNotifier,
       quiet: quietHours,
       dir: deviceDir,
+      now: clock,
+      expiresAt(notice) {
+        if (
+          notice.createdAt !== undefined &&
+          (isApprovalPush(notice) ||
+            notice.category === "thebe.ticket" ||
+            notice.category === "thebe.push_test")
+        ) {
+          return notice.createdAt + APPROVAL_PUSH_MAX_AGE_MS;
+        }
+      },
     });
     void notifier.resume();
   }
@@ -717,11 +723,18 @@ export function createThebeApp(options: {
               : {}),
           }
         : undefined,
-    quietHours,
-    pushOutbox: pushNotifier
+    quietHours: {
+      get: quietHours.get,
+      async set(value) {
+        const saved = await quietHours.set(value);
+        await notifier?.reschedule();
+        return saved;
+      },
+    },
+    pushOutbox: notifier
       ? {
-          status: pushNotifier.status,
-          history: pushNotifier.history,
+          status: notifier.status,
+          history: notifier.history,
           ...(options.pushPairingRequired
             ? {
                 capabilities,

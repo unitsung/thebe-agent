@@ -1,4 +1,5 @@
 import { mkdir, readFile } from "node:fs/promises";
+import { isSecretAddressField } from "./channels.ts";
 import { join } from "node:path";
 import { writeFileAtomic } from "../../../atomic-write.ts";
 import { parseQuietHours, type QuietHours } from "./quiet-hours.ts";
@@ -26,6 +27,7 @@ const MAX_ADDRESS_VALUE_LENGTH = 2048;
 const DEFAULT_RATE_LIMIT_PER_HOUR = 60;
 
 export class NotificationInputError extends Error {}
+export class NotificationSettingsConflict extends Error {}
 
 export type NotificationSettingsStore = {
   get(): Promise<NotificationSettings>;
@@ -99,9 +101,14 @@ export function createNotificationSettingsStore(options: {
     },
     async set(value) {
       const settings = parseNotificationSettings(value, now());
+      if (cached && settings.updatedAt <= cached.updatedAt) {
+        settings.updatedAt = new Date(
+          Date.parse(cached.updatedAt) + 1
+        ).toISOString();
+      }
+      await persist(settings);
       cached = settings;
       loading = Promise.resolve(settings);
-      await persist(settings);
       return settings;
     },
   };
@@ -156,7 +163,12 @@ export function redactNotificationSettings(
       channel: {
         ...target.channel,
         ...(target.channel.address
-          ? { address: redactAddress(target.channel.address) }
+          ? {
+              address: redactAddress(
+                target.channel.source,
+                target.channel.address
+              ),
+            }
           : {}),
       },
     })),
@@ -455,14 +467,18 @@ function parseBoolean(value: unknown, field: string): boolean {
 }
 
 const SECRET_KEY =
-  /^(?:secret|token|password|passwd|authorization|user)$|(?:secret|token|password|passwd|authorization|api[-_]?key|device[-_]?key)$/i;
+  /^(?:secret|token|password|passwd|authorization|user|key)$|(?:secret|token|password|passwd|authorization|api[-_]?key|device[-_]?key)$/i;
 
 function redactAddress(
+  source: string,
   address: Record<string, string>
 ): Record<string, string> {
   const redacted: Record<string, string> = {};
   for (const [key, value] of Object.entries(address)) {
-    redacted[key] = SECRET_KEY.test(key) ? "***REDACTED***" : redactUrl(value);
+    redacted[key] =
+      SECRET_KEY.test(key) || isSecretAddressField(source, key)
+        ? "***REDACTED***"
+        : redactUrl(value);
   }
   return redacted;
 }

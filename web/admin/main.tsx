@@ -59,6 +59,7 @@ import { Audit } from "./pages/operations/Audit.tsx";
 import { Overview } from "./pages/Overview.tsx";
 import { Usage } from "./pages/usage/Usage.tsx";
 import { Push } from "./pages/access/Push.tsx";
+import { Notifications } from "./pages/access/Notifications.tsx";
 import { Schedules } from "./pages/operations/Schedules.tsx";
 import { Skills } from "./pages/extensions/Skills.tsx";
 import { AdminLocaleProvider, useAdminLocale } from "./shared/locale.tsx";
@@ -82,6 +83,7 @@ const sections = [
   { key: "MCP", icon: <IconServer /> },
   { key: "ACP", icon: <IconTerminal /> },
   { key: "App push", icon: <IconBell /> },
+  { key: "Notifications", icon: <IconBell /> },
   { key: "Connectors", icon: <IconLink /> },
 ] as const;
 
@@ -308,7 +310,7 @@ function App() {
       if (current() && refreshed) setNotice(success);
       return current();
     } catch (reason) {
-      if (current()) setError(errorMessage(reason));
+      if (current()) setError(t(errorMessage(reason)));
       return false;
     } finally {
       if (current()) {
@@ -835,9 +837,18 @@ function App() {
             <Push
               devices={status.devices}
               pushIdentity={status.pushIdentity}
+              health={status.version}
               apiCall={apiCall}
               action={action}
               busy={busy}
+            />
+          )}
+          {section === "Notifications" && status && (
+            <Notifications
+              apiCall={apiCall}
+              action={action}
+              busy={busy}
+              updatedAt={lastUpdated}
             />
           )}
           {section === "Connectors" && status && (

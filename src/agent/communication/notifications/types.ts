@@ -1,5 +1,13 @@
-import type { QuietHours } from "./quiet-hours.ts";
 import type { ChannelRef } from "../../events/sources/types.ts";
+
+/** A daily window in which Core does not push. `start` after `end` runs past midnight (23:00 to 07:00). */
+export type QuietHours = {
+  /** `HH:mm`, 24-hour. */
+  start: string;
+  end: string;
+  /** An IANA zone such as `Asia/Shanghai`. Unset: the zone Core runs in. */
+  timeZone?: string;
+};
 
 /** What a notice is about. The App and the router use the same values. */
 export const NOTICE_CATEGORIES = [
@@ -122,6 +130,7 @@ export type NotificationDeliveryRecord = {
   at: string;
   status: "queued" | "accepted" | "failed" | "unknown" | "skipped";
   reason?: string;
+  nextAttemptAt?: string;
 } & ({ transport: "channel"; channel?: string } | { transport: "app" });
 
 export type NotificationTargetStatus = NotificationOutboxStatus & {

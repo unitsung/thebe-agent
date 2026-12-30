@@ -2,6 +2,8 @@ import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { writeFileAtomic } from "../../../atomic-write.ts";
 import { key } from "../../orchestration/tickets/helpers.ts";
+import { channelIdentity } from "./delivery.ts";
+import type { NotificationTargetOrigin } from "./outbox.ts";
 import type { Notification, NotificationTarget } from "./types.ts";
 
 const DIGEST_FILE = "digests.json";
@@ -10,6 +12,7 @@ const MAX_FINISHED_AGE_MS = 7 * 24 * 60 * 60 * 1_000;
 
 export type NotificationDigestEntry = {
   targetId: string;
+  origin?: NotificationTargetOrigin;
   target: NotificationTarget;
   /** First notice in the window; also the stable part of the summary id. */
   windowStartedAt: string;
@@ -34,12 +37,17 @@ export function createNotificationDigest(options: {
   now?: () => Date;
   emit: (
     target: NotificationTarget,
-    notification: Notification
+    notification: Notification,
+    origin: NotificationTargetOrigin
   ) => Promise<void>;
   onError?: (error: unknown) => void;
 }): {
   canDigest(target: NotificationTarget, notification: Notification): boolean;
-  add(target: NotificationTarget, notification: Notification): Promise<boolean>;
+  add(
+    target: NotificationTarget,
+    notification: Notification,
+    origin?: NotificationTargetOrigin
+  ): Promise<boolean>;
   flushDue(): Promise<void>;
   pending(): Promise<
     Array<{ targetId: string; count: number; windowEndsAt: string }>
@@ -112,20 +120,28 @@ export function createNotificationDigest(options: {
 
   async function add(
     target: NotificationTarget,
-    notification: Notification
+    notification: Notification,
+    origin: NotificationTargetOrigin = "settings"
   ): Promise<boolean> {
     if (!canDigest(target, notification)) return false;
     await flushDue();
     const accepted = await serial(async () => {
       const end = now().getTime() + windowMs(target);
       let entry = state!.entries.find((row) => row.targetId === target.id);
-      if (entry && Date.parse(entry.windowEndsAt) <= now().getTime()) {
+      if (
+        entry &&
+        (Date.parse(entry.windowEndsAt) <= now().getTime() ||
+          (entry.origin ?? "settings") !== origin ||
+          channelIdentity(entry.target.channel) !==
+            channelIdentity(target.channel))
+      ) {
         state!.entries = state!.entries.filter((row) => row !== entry);
         entry = undefined;
       }
       if (!entry) {
         entry = {
           targetId: target.id,
+          origin,
           target: cloneTarget(target),
           windowStartedAt: now().toISOString(),
           windowEndsAt: new Date(end).toISOString(),
@@ -163,14 +179,16 @@ export function createNotificationDigest(options: {
     for (const entry of due) {
       const summary = summarize(entry, now());
       try {
-        await options.emit(entry.target, summary);
+        await options.emit(entry.target, summary, entry.origin ?? "settings");
       } catch (error) {
         options.onError?.(error);
         continue;
       }
       await serial(async () => {
         state!.entries = state!.entries.filter(
-          (row) => row.targetId !== entry.targetId
+          (row) =>
+            row.targetId !== entry.targetId ||
+            row.windowStartedAt !== entry.windowStartedAt
         );
         await persist();
       });
@@ -288,6 +306,9 @@ function isEntry(value: unknown): value is NotificationDigestEntry {
   return (
     typeof row.targetId === "string" &&
     row.targetId.length > 0 &&
+    (row.origin === undefined ||
+      row.origin === "settings" ||
+      row.origin === "event") &&
     isTarget(row.target) &&
     typeof row.windowStartedAt === "string" &&
     Number.isFinite(Date.parse(row.windowStartedAt)) &&
@@ -328,6 +349,7 @@ function isNotification(value: unknown): value is Notification {
 function cloneEntry(entry: NotificationDigestEntry): NotificationDigestEntry {
   return {
     targetId: entry.targetId,
+    origin: entry.origin,
     target: cloneTarget(entry.target),
     windowStartedAt: entry.windowStartedAt,
     windowEndsAt: entry.windowEndsAt,

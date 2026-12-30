@@ -1,11 +1,14 @@
 import { randomUUID } from "node:crypto";
+import { key } from "../../orchestration/tickets/helpers.ts";
 import { notificationChannels } from "./channels.ts";
 import { createNotificationDigest } from "./digest.ts";
-import { deliverToAdapters } from "./delivery.ts";
+import { channelIdentity, deliverToAdapters } from "./delivery.ts";
 import { createNotificationOutbox } from "./outbox.ts";
-import { createNotificationRouter } from "./router.ts";
+import { createNotificationRouter, isEnabledTarget } from "./router.ts";
 import {
   createNotificationSettingsStore,
+  NotificationInputError,
+  NotificationSettingsConflict,
   parseNotification,
   redactNotificationSettings,
   type NotificationSettingsStore,
@@ -20,6 +23,19 @@ import type {
 } from "./types.ts";
 
 export type NotificationService = ReturnType<typeof createNotificationService>;
+
+export function ticketNotificationTargetId(
+  channel: NotificationTarget["channel"]
+): string {
+  return `ticket:${key(
+    "notification-target",
+    channel.source,
+    channel.thread,
+    ...Object.entries(channel.address ?? {})
+      .sort(([left], [right]) => left.localeCompare(right))
+      .flatMap(([name, value]) => [name, value])
+  )}`;
+}
 
 /**
  * The notification composition: settings, selection, and a durable outbox shared by HTTP and the
@@ -52,6 +68,24 @@ export function createNotificationService(options: {
     pollIntervalMs: options.pollIntervalMs,
     onError: options.onError,
     send: async (input) => {
+      const eventTarget =
+        input.origin === "event" ||
+        (input.origin === undefined &&
+          (input.notification.ticketId || input.notification.goalId) &&
+          input.targetId === ticketNotificationTargetId(input.target.channel));
+      if (!eventTarget) {
+        const current = (await settings.get()).targets.find(
+          (target) => target.id === input.targetId
+        );
+        if (
+          !current ||
+          !isEnabledTarget(current, input.notification) ||
+          channelIdentity(current.channel) !==
+            channelIdentity(input.target.channel)
+        ) {
+          return { status: "discard", reason: "target_changed" };
+        }
+      }
       return deliverToAdapters(adapterMap, {
         target: input.target,
         notification: input.notification,
@@ -66,10 +100,9 @@ export function createNotificationService(options: {
     dir: options.dir,
     now,
     onError: options.onError,
-    emit: async (target, notification) => {
+    emit: async (target, notification, origin) => {
       await routerRef.current?.notify(notification, {
-        onlyTargets: [target],
-        skipDigest: true,
+        digest: { target, origin },
       });
     },
   });
@@ -131,9 +164,28 @@ export function createNotificationService(options: {
     return redactNotificationSettings(await settings.get());
   }
 
-  async function updateSettings(value: unknown): Promise<NotificationSettings> {
-    const restored = restoreRedactedSecrets(value, await settings.get());
-    return redactNotificationSettings(await settings.set(restored));
+  let writes = Promise.resolve();
+  function updateSettings(value: unknown): Promise<NotificationSettings> {
+    const result = writes.then(async () => {
+      const current = await settings.get();
+      if (
+        value &&
+        typeof value === "object" &&
+        "expectedUpdatedAt" in value &&
+        value.expectedUpdatedAt !== current.updatedAt
+      ) {
+        throw new NotificationSettingsConflict(
+          "Settings changed. Review the current targets and try again."
+        );
+      }
+      const restored = restoreRedactedSecrets(value, current);
+      return redactNotificationSettings(await settings.set(restored));
+    });
+    writes = result.then(
+      () => undefined,
+      () => undefined
+    );
+    return result;
   }
 
   async function status(): Promise<NotificationStatus> {
@@ -213,26 +265,38 @@ function restoreRedactedSecrets(
     return value;
   }
   if (!Array.isArray(copy.targets)) return copy;
+  const masked = redactNotificationSettings(current);
   for (const target of copy.targets) {
     if (!target || typeof target !== "object" || Array.isArray(target))
       continue;
     const row = target as Record<string, unknown>;
     const id = typeof row.id === "string" ? row.id : undefined;
-    const existing = id
-      ? current.targets.find((candidate) => candidate.id === id)
-      : undefined;
+    const index = current.targets.findIndex((candidate) => candidate.id === id);
+    const existing = current.targets[index];
     if (!existing) continue;
     const channel = row.channel;
     if (!channel || typeof channel !== "object" || Array.isArray(channel)) {
       continue;
     }
+    if (!("source" in channel) || channel.source !== existing.channel.source)
+      continue;
     const address = (channel as Record<string, unknown>).address;
     if (!address || typeof address !== "object" || Array.isArray(address)) {
       continue;
     }
     const incoming = address as Record<string, unknown>;
+    const visible = masked.targets[index]?.channel.address;
+    const endpointChanged = ["url", "webhookUrl", "server"].some(
+      (field) =>
+        incoming[field] !== existing.channel.address?.[field] &&
+        incoming[field] !== visible?.[field]
+    );
     for (const [key, saved] of Object.entries(existing.channel.address ?? {})) {
       if (incoming[key] === "***REDACTED***") {
+        if (endpointChanged)
+          throw new NotificationInputError(
+            "Re-enter or clear the masked credentials after changing the server URL."
+          );
         incoming[key] = saved;
       } else if (
         typeof incoming[key] === "string" &&

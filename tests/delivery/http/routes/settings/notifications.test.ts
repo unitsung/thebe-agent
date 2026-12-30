@@ -95,6 +95,91 @@ const target = {
 };
 
 describe("notification HTTP routes", () => {
+  it("accepts only one concurrent edit of a target list revision", async () => {
+    const { call } = await setup();
+    const path = "/v1/notifications/settings";
+    const { updatedAt } = (await call(path)).body.settings as {
+      updatedAt: string;
+    };
+    const edit = (label: string) =>
+      call(path, {
+        method: "PUT",
+        body: JSON.stringify({
+          settings: {
+            expectedUpdatedAt: updatedAt,
+            targets: [{ ...target, label }],
+          },
+        }),
+      });
+    const results = await Promise.all([edit("first"), edit("second")]);
+    expect(results.map((row) => row.status).sort()).toEqual([200, 409]);
+    expect((await edit("stale")).body.code).toBe(
+      "notification_settings_changed"
+    );
+    expect((await call(path)).body.settings).toMatchObject({
+      targets: [{ label: results[0]?.status === 200 ? "first" : "second" }],
+    });
+  });
+  it("filters before limiting, even with over 100 newer pushes to another device", async () => {
+    const { notifications } = await setup();
+    const entries = Array.from({ length: 110 }, (_, i) => ({
+      id: String(i),
+      eventId: "event-" + i,
+      targetId: i === 109 ? "mine" : "other",
+      status: "accepted" as const,
+      transport: "app" as const,
+      at: new Date(1000000 - i).toISOString(),
+    }));
+    const handler = createThebeHttpHandler({
+      version: "test",
+      notifications,
+      pushOutbox: {
+        status: () => ({ pending: 0, dropped: 0, consecutiveFailures: 0 }),
+        history: (limit) => entries.slice(0, limit),
+      },
+    });
+    const fetchHistory = (query: string) =>
+      handler.handle(
+        new Request("http://localhost/v1/notifications/history?" + query)
+      );
+    expect(
+      await (await fetchHistory("transport=app&targetId=mine&limit=1")).json()
+    ).toEqual({ items: [entries[109]] });
+    expect(await (await fetchHistory("eventId=event-109")).json()).toEqual({
+      items: [entries[109]],
+    });
+    expect(
+      await (await fetchHistory("transport=channel&eventId=event-109")).json()
+    ).toEqual({ items: [] });
+    expect((await fetchHistory("transport=bad")).status).toBe(400);
+  });
+  it.each(["wecom", "dingtalk", "feishu-webhook", "discord", "slack"])(
+    "masks %s webhook credentials on round trip",
+    async (source) => {
+      const { call, dir } = await setup();
+      const url = "https://example.test/private-hook?key=supersecret";
+      const body = {
+        targets: [
+          { ...target, channel: { source, thread: "ops", address: { url } } },
+        ],
+      };
+      const put = (settings: unknown) =>
+        call("/v1/notifications/settings", {
+          method: "PUT",
+          body: JSON.stringify(settings),
+        });
+      expect(JSON.stringify((await put(body)).body)).not.toMatch(
+        /private-hook|supersecret/
+      );
+      const settings = (await call("/v1/notifications/settings")).body.settings;
+      expect(JSON.stringify(settings)).not.toMatch(/private-hook|supersecret/);
+      expect((await put(settings)).status).toBe(200);
+      const { createNotificationSettingsStore } =
+        await import("../../../../../src/agent/communication/notifications/settings.ts");
+      const current = await createNotificationSettingsStore({ dir }).get();
+      expect(current.targets[0]?.channel.address?.url).toBe(url);
+    }
+  );
   it("retains a public delivery outcome across Core restarts and deduplicates replay", async () => {
     const { notifications, sent, call, dir } = await setup();
     await call("/v1/notifications/settings", {

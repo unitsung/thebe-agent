@@ -20,11 +20,34 @@ export function testPushResult(items: unknown, id: string) {
   const item =
     Array.isArray(items) &&
     items.find((row) => row?.transport === "app" && row.eventId === id);
-  if (!item || item.status === "queued") return "queued";
+  if (!item) return "queued";
+  if (item.status === "unknown") return "unknown";
+  switch (item.reason) {
+    case "delivery_paused":
+      return "paused";
+    case "device_token_invalid":
+      return "invalid";
+    case "apns_temporary_failure":
+      return item.nextAttemptAt ? "retry" : "exhausted";
+    case "apns_rejected":
+      return "rejected";
+    case "push_quota_exceeded":
+      return "quota";
+    case "relay_offline":
+      return "offline";
+    case "notice_expired":
+      return "expired";
+    case "quiet_hours":
+      return "quiet";
+    case "quiet_expiring":
+      return "expiring";
+    case "quiet_overflow":
+      return "overflow";
+  }
+  if (item.status === "queued") return "queued";
   if (item.status === "accepted") return "accepted";
   if (item.status === "skipped") return "skipped";
-  if (item.reason === "retry_pending" || item.reason === "relay_offline")
-    return "retry";
+  if (item.reason === "retry_pending") return "retry";
   return item.status === "failed" ? "failed" : "unknown";
 }
 

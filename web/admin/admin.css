@@ -4,6 +4,10 @@ body {
 .admin-shell {
   min-height: 100dvh;
 }
+.notification-target {
+  border-top: 1px solid var(--semi-color-border);
+  padding-block: 16px 4px;
+}
 .topbar,
 .toolbar,
 .agent-access-row,

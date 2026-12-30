@@ -172,6 +172,113 @@ const chinese: Record<string, string> = {
   "Search npm": "在 npm 搜索插件",
   MCP: "MCP 服务",
   "App push": "App 配对与推送",
+  Notifications: "通知渠道",
+  "Notification targets": "通知目标",
+  "No notification targets yet.": "还没有通知目标。",
+  "Add target": "添加目标",
+  "Edit target": "编辑目标",
+  Channel: "渠道",
+  Loading: "加载中…",
+  Pending: "待发送",
+  Unknown: "结果未知",
+  "Last accepted": "最近受理",
+  "Send test": "发送测试消息",
+  "Could not load notification targets.": "无法加载通知目标。",
+  "Settings changed. Review the current targets and try again.":
+    "配置已有变动，请核对最新目标后重试。",
+  "Re-enter or clear the masked credentials after changing the server URL.":
+    "服务地址已变更。请重新输入或清空原有凭据。",
+  "Tests send one message immediately, even when a target is disabled or quiet hours are active.":
+    "测试会立即发送一条消息，即使目标已停用或当前处于免打扰时段。",
+  "New targets start disabled. Send a test, then enable the target to receive all categories.":
+    "新目标默认停用。请先发送测试消息，确认收件后再启用，默认接收所有类别的通知。",
+  "Remove this notification target?": "确认移除此通知目标？",
+  "Check the address and required fields.": "请检查目标地址和必填项。",
+  "Provider accepted the test. Check the destination for receipt.":
+    "服务商已受理测试消息，请在接收端确认收件。",
+  "Result unknown. Check the destination before retrying.":
+    "结果未知，请先核对收件情况再重试。",
+  "Temporarily unavailable. Test again later.":
+    "服务暂不可用，请稍后重新测试。",
+  "Rejected. Check credentials and destination permissions.":
+    "发送被拒绝，请检查凭据和目标权限。",
+  "Server credentials": "服务端凭据",
+  "These credentials apply to all targets on this channel. Saving replaces the current values.":
+    "该渠道的所有目标共用这些凭据。保存会替换原有值。",
+  "Credentials saved": "凭据已保存",
+  "Save credentials": "保存凭据",
+  "Bot token": "机器人令牌",
+  "SMTP URL": "SMTP 地址",
+  "From address": "发件地址",
+  "Webhook URL": "Webhook 地址",
+  "Robot webhook URL": "机器人 Webhook 地址",
+  "Chat id or @username": "聊天 ID 或 @用户名",
+  "Topic id": "话题 ID",
+  "Server or topic URL": "服务器或主题地址",
+  Topic: "主题",
+  "Access token": "访问令牌",
+  "Device key": "设备密钥",
+  "Signing secret": "签名密钥",
+  "Application recipient": "应用接收成员",
+  Recipients: "收件人",
+  Email: "电子邮件",
+  WeCom: "企业微信",
+  "Feishu bot": "飞书机器人",
+  DingTalk: "钉钉",
+  "Unsaved push changes": "未保存的推送变更",
+  "Unsaved notifications may be lost on restart. Check disk space and permissions. Core will retry.":
+    "当前有未保存的通知，重启可能丢失。请检查磁盘容量和目录权限，Core 会自动重试。",
+  "Core could not read the push queue. Preserve the data directory and check the last backup.":
+    "推送队列读取失败。请保留数据目录，核对最近的备份。",
+  "Push storage is disabled. Restarting clears the queue.":
+    "推送持久化未启用，重启会清空队列。",
+  "Core preserved a damaged queue separately. Check the backup before restoring.":
+    "损坏的队列原件已单独保留。恢复前请核对备份。",
+  "Queue saved": "队列已保存",
+  "Daily limit resets": "每日配额重置时间",
+  "Held during quiet hours": "免打扰暂存事件",
+  Evicted: "超限移除",
+  Release: "预计解除",
+  "Expiring before release": "解除前将过期",
+  "Pending quiet hours changes. Check disk space and permissions.":
+    "免打扰队列尚未保存或转交，请检查磁盘空间和权限。",
+  "Queued. Device receipt is unconfirmed.": "已排队，设备收件尚未确认。",
+  "APNs accepted the notification. Device receipt is unconfirmed.":
+    "APNs 已受理，设备收件尚未确认。",
+  "Result unknown. Check the device before retrying.":
+    "投递结果未知，重试前请核对手机收件情况。",
+  "Temporary failure. Core will retry.": "暂时失败，Core 将重试。",
+  "Delivery failed. Check the Relay configuration.":
+    "投递失败，请检查 Relay 配置。",
+  "Skipped. Check the subscription and approval status.":
+    "已跳过，请检查订阅和审批状态。",
+  "Relay maintenance. Core will retry automatically.":
+    "Relay 维护中，Core 将自动重试。",
+  "Relay offline. Check the connection.": "Relay 离线，请检查连接。",
+  "Waiting for quiet hours to end.": "等待免打扰结束。",
+  "This notification will expire during quiet hours.":
+    "本条通知在免打扰结束前会过期。",
+  "Removed because the quiet hours queue was full.":
+    "免打扰暂存已满，本条通知已移除。",
+  "Notification expired. Check the App for pending work.":
+    "通知已过期，请在 App 中查看待处理事项。",
+  "Daily limit reached. You can still handle approvals in the App.":
+    "今日配额已用尽，仍可在 App 中处理审批。",
+  "APNs temporarily refused delivery. Retries exhausted.":
+    "APNs 暂时拒绝投递，已达到重试上限。",
+  "Device token expired. Register again in the App.":
+    "设备令牌已失效，请在 App 中重新登记。",
+  "APNs rejected the request. Check the Relay configuration.":
+    "APNs 已拒绝请求，请检查 Relay 配置。",
+  "Delivery history": "投递历史",
+  "Could not load delivery history.": "无法加载投递历史。",
+  "No retained records for this device.": "可查询范围内没有该设备的记录。",
+  Alert: "实际提醒",
+  "Next attempt": "下次尝试",
+  "Run /notifications telegram in the TUI, or set THEBE_TELEGRAM_BOT_TOKEN.":
+    "请先填写服务端凭据，或设置 THEBE_TELEGRAM_BOT_TOKEN。",
+  "Run /notifications smtp in the TUI, or set THEBE_SMTP_URL and THEBE_SMTP_FROM.":
+    "请先填写服务端凭据，或设置 THEBE_SMTP_URL 和 THEBE_SMTP_FROM。",
   Connectors: "外部连接器",
   Connected: "已连接",
   "Refresh data": "刷新数据",

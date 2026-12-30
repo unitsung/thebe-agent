@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { isQuiet, msUntilQuietEnds } from "./quiet-hours.ts";
 import { channelIdentity, deliverToAdapters } from "./delivery.ts";
 import type { NotificationDigest } from "./digest.ts";
-import type { NotificationOutbox } from "./outbox.ts";
+import type { NotificationOutbox, NotificationTargetOrigin } from "./outbox.ts";
 import type { NotificationSettingsStore } from "./settings.ts";
 import {
   noticePriorityRank,
@@ -44,25 +44,37 @@ export function createNotificationRouter(options: {
     dispatch: {
       extraTargets?: readonly NotificationTarget[];
       onlyTargets?: readonly NotificationTarget[];
-      /** A digest summary must not be accumulated into another digest. */
-      skipDigest?: boolean;
+      digest?: { target: NotificationTarget; origin: NotificationTargetOrigin };
     } = {}
   ): Promise<NotificationDispatchResult> {
     const settings = await options.settings.get();
     const allowedChannels = dispatch.onlyTargets?.map((target) =>
       channelIdentity(target.channel)
     );
+    const digest = dispatch.digest;
     const targets = selectTargets(
       settings,
       notification,
-      dispatch.onlyTargets ?? dispatch.extraTargets
-    ).filter(
-      (target) =>
+      digest?.origin === "event"
+        ? [digest.target]
+        : (dispatch.onlyTargets ?? dispatch.extraTargets)
+    ).filter((target) => {
+      if (digest)
+        return (
+          target.id === digest.target.id &&
+          channelIdentity(target.channel) ===
+            channelIdentity(digest.target.channel)
+        );
+      return (
         !allowedChannels ||
         allowedChannels.includes(channelIdentity(target.channel))
-    );
+      );
+    });
     if (targets.length === 0) {
       return { id: notification.id, targets: [], skipped: 0 };
+    }
+    function origin(target: NotificationTarget): NotificationTargetOrigin {
+      return settings.targets.includes(target) ? "settings" : "event";
     }
     const accepted: NotificationTarget[] = [];
     const immediate: NotificationTarget[] = [];
@@ -90,11 +102,8 @@ export function createNotificationRouter(options: {
         accepted.push(target);
         continue;
       }
-      if (
-        !dispatch.skipDigest &&
-        options.digest?.canDigest(target, notification)
-      ) {
-        await options.digest.add(target, notification);
+      if (!digest && options.digest?.canDigest(target, notification)) {
+        await options.digest.add(target, notification, origin(target));
         accepted.push(target);
         continue;
       }
@@ -117,6 +126,7 @@ export function createNotificationRouter(options: {
     await options.outbox.enqueue(
       quietTargets.map(({ target, notBefore }) => ({
         target,
+        origin: origin(target),
         notification,
         ...(notBefore ? { notBefore } : {}),
       }))
@@ -186,23 +196,6 @@ export function createNotificationRouter(options: {
     };
   }
 
-  function isEnabledTarget(
-    target: NotificationTarget,
-    notification: Notification
-  ): boolean {
-    if (!target.enabled) return false;
-    if (
-      target.categories !== "all" &&
-      !target.categories.includes(notification.category)
-    ) {
-      return false;
-    }
-    const minimum = target.minPriority ?? "low";
-    return (
-      noticePriorityRank(notification.priority) >= noticePriorityRank(minimum)
-    );
-  }
-
   function selectTargets(
     settings: NotificationSettings,
     notification: Notification,
@@ -267,6 +260,23 @@ export function createNotificationRouter(options: {
     start: () => options.outbox.start(),
     stop: () => options.outbox.stop(),
   };
+}
+
+export function isEnabledTarget(
+  target: NotificationTarget,
+  notification: Notification
+): boolean {
+  if (!target.enabled) return false;
+  if (
+    target.categories !== "all" &&
+    !target.categories.includes(notification.category)
+  ) {
+    return false;
+  }
+  const minimum = target.minPriority ?? "low";
+  return (
+    noticePriorityRank(notification.priority) >= noticePriorityRank(minimum)
+  );
 }
 
 function adapterMap(

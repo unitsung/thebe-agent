@@ -1,6 +1,9 @@
 import { quiescedWrite, type ThebeHttpContext } from "../../context.ts";
 import { json, readJson } from "../../http-helpers.ts";
-import { NotificationInputError } from "../../../../agent/communication/notifications/settings.ts";
+import {
+  NotificationInputError,
+  NotificationSettingsConflict,
+} from "../../../../agent/communication/notifications/settings.ts";
 import {
   NOTIFICATION_CHANNEL_CONFIG_GROUPS,
   NotificationChannelConfigError,
@@ -86,6 +89,16 @@ export async function handleNotificationRoutes(
             : body;
         return json({ settings: await notifications.updateSettings(value) });
       } catch (error) {
+        if (error instanceof NotificationSettingsConflict) {
+          return json(
+            {
+              ok: false,
+              error: error.message,
+              code: "notification_settings_changed",
+            },
+            409
+          );
+        }
         if (error instanceof NotificationInputError) {
           return json(
             {
@@ -167,10 +180,28 @@ export async function handleNotificationRoutes(
         400
       );
     }
+    const query = context.url.searchParams;
+    const transport = query.get("transport");
+    const target = query.get("targetId");
+    const event = query.get("eventId");
+    if (transport !== null && transport !== "app" && transport !== "channel") {
+      return json(
+        { ok: false, error: "transport must be app or channel" },
+        400
+      );
+    }
+    const count =
+      target !== null || event !== null ? Number.MAX_SAFE_INTEGER : limit;
     const items = [
-      ...(await notifications.history(limit)),
-      ...(context.pushOutbox?.history?.(limit) ?? []),
-    ];
+      ...(transport === "app" ? [] : await notifications.history(count)),
+      ...(transport === "channel"
+        ? []
+        : (context.pushOutbox?.history?.(count) ?? [])),
+    ].filter(
+      (row) =>
+        (target === null || row.targetId === target) &&
+        (event === null || row.eventId === event)
+    );
     return json({
       items: items
         .sort(

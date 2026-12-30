@@ -18,6 +18,7 @@ import type {
   AdminAction,
   AdminApi,
   Device,
+  Json,
   PushIdentity,
 } from "../../shared/types.ts";
 import { expiryDelay, pathName, when } from "../../shared/types.ts";
@@ -26,12 +27,14 @@ import { useAdminLocale } from "../../shared/locale.tsx";
 export function Push({
   devices,
   pushIdentity,
+  health,
   apiCall,
   action,
   busy,
 }: {
   devices: Device[] | null;
   pushIdentity: PushIdentity | null;
+  health: Json;
   apiCall: AdminApi;
   action: AdminAction;
   busy: boolean;
@@ -208,6 +211,9 @@ export function Push({
             {t("Revoke")}
           </Button>
         </div>
+        {device.relayDeviceId && (
+          <DeviceHistory apiCall={apiCall} target={device.relayDeviceId} />
+        )}
       </List.Item>
     );
   }
@@ -215,6 +221,7 @@ export function Push({
   return (
     <>
       <Card title={t("Pair for push notifications")}>
+        <PushHealth push={health.push as Json | undefined} />
         {pushIdentity?.relayStatus === "approval_only" && (
           <Banner
             type="info"
@@ -308,6 +315,188 @@ export function Push({
   );
 }
 
+function PushHealth({ push }: { push?: Json }) {
+  const { t, language } = useAdminLocale();
+  if (!push) return null;
+  const storage = push.storage as Json | undefined;
+  const quiet = push.quiet as Json | undefined;
+  const warning =
+    storage?.state === "write_error"
+      ? t(
+          "Unsaved notifications may be lost on restart. Check disk space and permissions. Core will retry."
+        )
+      : storage?.state === "read_error"
+        ? t(
+            "Core could not read the push queue. Preserve the data directory and check the last backup."
+          )
+        : storage?.state === "memory_only"
+          ? t("Push storage is disabled. Restarting clears the queue.")
+          : null;
+  return (
+    <>
+      {warning && (
+        <Banner
+          type="warning"
+          closeIcon={null}
+          description={
+            warning +
+            " · " +
+            t("Unsaved push changes") +
+            " " +
+            String(storage?.unsavedChanges ?? 0)
+          }
+        />
+      )}
+      {storage?.quarantined === true && (
+        <Banner
+          type="warning"
+          closeIcon={null}
+          description={t(
+            "Core preserved a damaged queue separately. Check the backup before restoring."
+          )}
+        />
+      )}
+      {storage?.state === "saved" &&
+        typeof storage.lastSavedAt === "string" && (
+          <p>
+            {t("Queue saved")} · {when(storage.lastSavedAt, language)}
+          </p>
+        )}
+      {typeof push.quotaResetsAt === "string" && (
+        <p>
+          {t("Daily limit resets")} · {when(push.quotaResetsAt, language)}
+        </p>
+      )}
+      {quiet && (
+        <p>
+          {t("Held during quiet hours")} · {String(quiet.held)} · {t("Evicted")}{" "}
+          · {String(quiet.overflow)}
+          {typeof quiet.releaseAt === "string" &&
+            " · " + t("Release") + " " + when(quiet.releaseAt, language)}
+          {typeof quiet.expiresBeforeRelease === "number" &&
+            quiet.expiresBeforeRelease > 0 &&
+            " · " +
+              t("Expiring before release") +
+              " " +
+              quiet.expiresBeforeRelease}
+        </p>
+      )}
+      {quiet?.storageError === true && (
+        <Banner
+          type="warning"
+          closeIcon={null}
+          description={t(
+            "Pending quiet hours changes. Check disk space and permissions."
+          )}
+        />
+      )}
+    </>
+  );
+}
+
+function deliveryText(
+  result: ReturnType<typeof testPushResult>,
+  t: (value: string) => string
+) {
+  const messages = {
+    queued: t("Queued. Device receipt is unconfirmed."),
+    accepted: t(
+      "APNs accepted the notification. Device receipt is unconfirmed."
+    ),
+    unknown: t("Result unknown. Check the device before retrying."),
+    retry: t("Temporary failure. Core will retry."),
+    failed: t("Delivery failed. Check the Relay configuration."),
+    skipped: t("Skipped. Check the subscription and approval status."),
+    paused: t("Relay maintenance. Core will retry automatically."),
+    offline: t("Relay offline. Check the connection."),
+    quiet: t("Waiting for quiet hours to end."),
+    expiring: t("This notification will expire during quiet hours."),
+    overflow: t("Removed because the quiet hours queue was full."),
+    expired: t("Notification expired. Check the App for pending work."),
+    quota: t("Daily limit reached. You can still handle approvals in the App."),
+    exhausted: t("APNs temporarily refused delivery. Retries exhausted."),
+    invalid: t("Device token expired. Register again in the App."),
+    rejected: t("APNs rejected the request. Check the Relay configuration."),
+  };
+  return messages[result];
+}
+
+function DeviceHistory({
+  apiCall,
+  target,
+}: {
+  apiCall: AdminApi;
+  target: string;
+}) {
+  const { t, language } = useAdminLocale();
+  const [rows, setRows] = useState<Json[]>();
+  const [unavailable, setUnavailable] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [reload, setReload] = useState(0);
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    const query = new URLSearchParams({
+      transport: "app",
+      targetId: target,
+      limit: "100",
+    });
+    void apiCall("/v1/notifications/history?" + query)
+      .then(({ items }) => {
+        if (!active) return;
+        setRows(
+          Array.isArray(items)
+            ? items.filter(
+                (row) =>
+                  row?.targetId === target &&
+                  row.transport === "app" &&
+                  typeof row.eventId === "string"
+              )
+            : []
+        );
+        setUnavailable(false);
+      })
+      .catch(() => {
+        if (active) setUnavailable(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [apiCall, target, open, reload]);
+  return (
+    <details onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>{t("Delivery history")}</summary>
+      {unavailable ? (
+        <p>{t("Could not load delivery history.")}</p>
+      ) : !rows ? (
+        <p>{t("Loading")}</p>
+      ) : rows.length === 0 ? (
+        <p>{t("No retained records for this device.")}</p>
+      ) : (
+        rows.slice(0, 10).map((row) => (
+          <p key={String(row.id)}>
+            {t(
+              String(row.eventId).startsWith("device-test-")
+                ? "Test push"
+                : "Alert"
+            )}{" "}
+            · {when(String(row.at), language)} ·{" "}
+            {deliveryText(testPushResult([row], String(row.eventId)), t)}
+            {typeof row.nextAttemptAt === "string" &&
+              " · " +
+                t("Next attempt") +
+                " " +
+                when(row.nextAttemptAt, language)}
+          </p>
+        ))
+      )}
+      <Button size="small" onClick={() => setReload((value) => value + 1)}>
+        {t("Refresh data")}
+      </Button>
+    </details>
+  );
+}
+
 function TestResult({
   apiCall,
   id,
@@ -317,9 +506,10 @@ function TestResult({
   id: string;
   device: string;
 }) {
-  const { t } = useAdminLocale();
+  const { t, language } = useAdminLocale();
   const [result, setResult] =
     useState<ReturnType<typeof testPushResult>>("queued");
+  const [next, setNext] = useState<string>();
   const [refresh, setRefresh] = useState(0);
   useEffect(() => {
     let cancelled = false;
@@ -327,14 +517,31 @@ function TestResult({
     let checks = 0;
     async function check() {
       try {
-        const { items } = await apiCall("/v1/notifications/history");
+        const { items } = await apiCall(
+          "/v1/notifications/history?transport=app&eventId=" +
+            encodeURIComponent(id)
+        );
         if (cancelled) return;
+        const record = Array.isArray(items)
+          ? items.find((row) => row?.transport === "app" && row.eventId === id)
+          : undefined;
         const status = testPushResult(items, id);
-        setResult(status);
-        if (++checks < 5 && ["queued", "retry", "unknown"].includes(status))
-          timer = window.setTimeout(check, 1_000 * checks);
+        setResult(!record && checks >= 4 ? "unknown" : status);
+        setNext(
+          typeof record?.nextAttemptAt === "string"
+            ? record.nextAttemptAt
+            : undefined
+        );
+        if (
+          ++checks < 5 &&
+          ["queued", "retry", "unknown", "offline"].includes(status)
+        )
+          timer = window.setTimeout(check, 1000 * checks);
       } catch {
-        if (!cancelled) setResult("unknown");
+        if (!cancelled) {
+          setResult("unknown");
+          setNext(undefined);
+        }
       }
     }
     void check();
@@ -343,18 +550,11 @@ function TestResult({
       window.clearTimeout(timer);
     };
   }, [apiCall, id, refresh]);
-  const messages = {
-    queued: t("Test push queued. Device receipt is unconfirmed."),
-    accepted: t("APNs accepted the test. Device receipt is unconfirmed."),
-    unknown: t("Test push result unknown. Check the device."),
-    retry: t("Test push waiting for retry."),
-    failed: t("Test push failed."),
-    skipped: t("Test push skipped."),
-  };
   return (
     <p role="status">
-      {t("Test push")} · {device.slice(-6)} · {messages[result]}
-      {["queued", "unknown", "retry"].includes(result) && (
+      {t("Test push")} · {device.slice(-6)} · {deliveryText(result, t)}
+      {next && " · " + t("Next attempt") + " " + when(next, language)}
+      {(next || result === "queued" || result === "unknown") && (
         <Button
           size="small"
           theme="borderless"
