@@ -38,13 +38,15 @@ it("aggregates rotated audits across UTC days and weeks, limits comparison to el
     timestamp: string,
     method = "schedule.inspect",
     status = "passed",
-    result = "ok"
+    result = "ok",
+    source?: string
   ) {
     return (
       JSON.stringify({
         id: "private-" + timestamp,
         timestamp: timestamp + "Z",
         method,
+        source,
         parameterHash: "private",
         result,
         summary: JSON.stringify({
@@ -88,6 +90,20 @@ it("aggregates rotated audits across UTC days and weeks, limits comparison to el
         line("2026-12-30T12:00:01") +
         line("2026-12-30T08:00:00", "schedule.inspect", "offline") +
         line("2026-12-30T09:00:00", "container_restart") +
+        line(
+          "2026-12-30T09:00:01",
+          "container_restart",
+          "passed",
+          "ok",
+          "mcp"
+        ) +
+        line(
+          "2026-12-30T09:00:02",
+          "container_start",
+          "passed",
+          "error",
+          "mcp"
+        ) +
         line("2026-12-30T09:01:00", "container_start", "passed", "error") +
         line("2026-12-30T10:00:00", "activity.approval_denied") +
         "private-corruption\n"

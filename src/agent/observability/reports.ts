@@ -93,6 +93,8 @@ export async function buildOperationsReport(
       }
       case "container_restart":
       case "container_start":
+        // MCP envelopes include approval requests and polls. Actions emit their own receipts.
+        if (record.source === "mcp") return;
         if (record.result !== "ok" && record.result !== "error") return;
         for (const item of targets) {
           item.repairs++;
