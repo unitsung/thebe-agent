@@ -63,6 +63,21 @@ const facts = new Map([
   ],
   ["empty", normal.map((row) => source(row.instanceId, "checked_empty"))],
   [
+    "interrupted",
+    [
+      source(
+        "a-containers",
+        "online",
+        ["web", "unhealthy"],
+        ["db", "exited"],
+        ["proxy", "missing"]
+      ),
+      source("b-containers"),
+      source("a-downloads"),
+      source("b-downloads", "offline", ["sync", "error"]),
+    ],
+  ],
+  [
     "offline",
     [
       source("a-containers", "online", ["web", "unhealthy"]),
@@ -79,8 +94,22 @@ const actual =
 let passed = actual.length === expected.length;
 let missed = 0;
 let anomalies = 0;
+let missingCoverage = 0;
+let duplicates =
+  actual.length - new Set(actual.map((row) => row.instanceId)).size;
+let falsePositives = 0;
+for (const row of actual) {
+  const truth = expected.find((item) => item.instanceId === row.instanceId);
+  duplicates +=
+    row.findings.length - new Set(row.findings.map((f) => f.id)).size;
+  for (const finding of row.findings) {
+    if (!truth?.findings.some((value) => isDeepStrictEqual(value, finding)))
+      falsePositives++;
+  }
+}
 for (const source of expected) {
   const row = actual.find((r) => r.instanceId === source.instanceId);
+  if (row?.status !== source.status) missingCoverage++;
   if (
     row?.status !== source.status ||
     row.findings.length !== source.findings.length
@@ -97,4 +126,16 @@ for (const source of expected) {
     }
   }
 }
-process.stdout.write(JSON.stringify({ passed, missed, anomalies }));
+process.stdout.write(
+  JSON.stringify({
+    passed,
+    missed,
+    anomalies,
+    duplicates,
+    falsePositives,
+    missingCoverage,
+    unavailableSources: expected.filter((row) => row.status === "offline")
+      .length,
+    unavailableAnomalies: process.argv[2] === "interrupted" ? 1 : 0,
+  })
+);

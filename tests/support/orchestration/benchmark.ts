@@ -5,7 +5,12 @@ import {
   type LiveSample,
   type ScriptedTurn,
 } from "../../../src/adapters/pi/benchmark.ts";
-import { fixture, scenarios, type Scenario } from "./fixtures.ts";
+import {
+  fixture,
+  scenarios,
+  pairedScenarios,
+  type Scenario,
+} from "./fixtures.ts";
 import { grade } from "./grade.ts";
 
 type Source = { name: string; instanceId: string; displayName: string };
@@ -31,7 +36,7 @@ function reply(sources: Source[], observations: string[]): ScriptedTurn {
   return JSON.stringify(
     sources.map(({ instanceId }) => {
       const evidence = pages.filter((page) => page.instanceId === instanceId);
-      const flags = evidence[0]!.coverage?.flags ?? [];
+      const flags = evidence.flatMap((page) => page.coverage?.flags ?? []);
       return {
         instanceId,
         status: flags.includes("partial_offline")
@@ -55,6 +60,7 @@ function reply(sources: Source[], observations: string[]): ScriptedTurn {
 }
 
 const runtimes = ["direct", "codemode"] as const;
+const conditions = ["cold", "reusable"] as const;
 type Runtime = (typeof runtimes)[number];
 
 function codemodeTool(
@@ -121,6 +127,7 @@ function codemodeTool(
 export async function runSample({
   scenario,
   runtime,
+  condition,
   maxReads = 12,
   live,
   timeoutMs = live ? 60000 : 10000,
@@ -128,12 +135,20 @@ export async function runSample({
 }: {
   scenario: Scenario;
   runtime: Runtime;
+  condition?: (typeof conditions)[number];
   maxReads?: number;
   timeoutMs?: number;
   scriptedReply?: (observations: string[]) => ScriptedTurn;
   live?: LiveSample;
 }) {
-  const sources = fixture(scenario);
+  const { sources, providerReads } = fixture(scenario, !!condition);
+  const warmupStart = performance.now();
+  if (condition === "reusable") {
+    for (const source of sources) await source.read(0);
+  }
+  const warmupMs =
+    condition === "reusable" ? performance.now() - warmupStart : 0;
+  const warmupReads = providerReads();
   const inventory = sources.map(({ instanceId, displayName, name }) => ({
     instanceId,
     displayName,
@@ -150,6 +165,7 @@ export async function runSample({
     JSON.stringify(inventory),
   ].join("\n");
   let toolCalls = 0;
+  let completedReads = 0;
   const controller = new AbortController();
   const { signal } = controller;
   const exhaust = () => controller.abort("call_budget");
@@ -190,6 +206,7 @@ export async function runSample({
           throw new Error("Invalid source");
         toolCalls++;
         const page = (await source.read(offset)) as Omit<Page, "instanceId">;
+        completedReads++;
         observed.add(instanceId + ":" + offset);
         if (page.page?.nextOffset !== undefined)
           required.add(instanceId + ":" + page.page.nextOffset);
@@ -198,6 +215,9 @@ export async function runSample({
     })
   );
   const start = performance.now();
+  let toolResultBytes = 0;
+  const visibleTools =
+    runtime === "direct" ? tools : [codemodeTool(inventory, tools, signal)];
   const timeout = () => controller.abort("timeout");
   const timer = setTimeout(timeout, timeoutMs);
   if (timeoutMs <= 0) timeout();
@@ -206,8 +226,14 @@ export async function runSample({
     signal,
     exhaust,
     live,
-    tools:
-      runtime === "direct" ? tools : [codemodeTool(inventory, tools, signal)],
+    tools: visibleTools.map((tool) => ({
+      ...tool,
+      async execute(args) {
+        const result = await tool.execute(args);
+        toolResultBytes += Buffer.byteLength(result);
+        return result;
+      },
+    })),
     reply:
       scriptedReply ??
       ((observations) =>
@@ -229,32 +255,152 @@ export async function runSample({
       /* The oracle rejects malformed submissions. */
     }
   }
+  const missingReads = [...required].filter((key) => !observed.has(key)).length;
   const failure = signal.aborted
     ? String(signal.reason)
     : !answer
       ? metrics.stopReason === "length"
         ? "output_limit"
         : "model_error"
-      : [...required].some((key) => !observed.has(key))
+      : missingReads
         ? "incomplete_reads"
         : null;
-  const verdict = grade(scenario, failure ? null : submission);
+  const verdict = grade(scenario, submission);
+  const fixtureReads = providerReads() - warmupReads;
   return {
     scenario,
     runtime,
     task: scenario === "status" ? "single" : "two-nas",
-    fixtureVersion: 1,
-    protocolVersion: 2,
+    fixtureVersion: condition ? 2 : 1,
+    protocolVersion: condition ? 3 : 2,
+    condition,
+    warmupReads,
+    warmupMs,
+    fixtureReads,
+    pageCacheHits:
+      completedReads === toolCalls ? completedReads - fixtureReads : null,
+    taskBytes: Buffer.byteLength(task),
+    toolResultBytes,
+    answerBytes: answer === undefined ? null : Buffer.byteLength(answer),
+    missingReads,
     ...metrics,
     toolCalls,
     latencyMs,
     ...verdict,
+    passed: !failure && verdict.passed,
     failure: failure ?? (verdict.passed ? null : "incorrect"),
   };
 }
 
+type Sample = Awaited<ReturnType<typeof runSample>>;
+
+export function summarize(rows: Sample[]) {
+  const sum = (get: (row: Sample) => number) =>
+    rows.reduce((total, row) => total + get(row), 0);
+  function metered(get: (row: Sample) => number | null) {
+    let total = 0;
+    for (const row of rows) {
+      const value = get(row);
+      if (value === null) return null;
+      total += value;
+    }
+    return total;
+  }
+  const attempts = rows.length;
+  const successes = rows.filter((row) => row.passed).length;
+  const missed = sum((row) => row.missed);
+  const anomalies = sum((row) => row.anomalies);
+  const estimatedUsd = metered((row) => row.estimatedUsd);
+  const times = rows.map((row) => row.latencyMs).sort((a, b) => a - b);
+  const median =
+    (times[Math.floor((attempts - 1) / 2)]! +
+      times[Math.floor(attempts / 2)]!) /
+    2;
+  return {
+    attempts,
+    successes,
+    accuracy: successes / attempts,
+    missed,
+    anomalies,
+    missRate: anomalies ? missed / anomalies : null,
+    duplicates: sum((row) => row.duplicates),
+    falsePositives: sum((row) => row.falsePositives),
+    missingCoverage: sum((row) => row.missingCoverage),
+    unavailableSources: sum((row) => row.unavailableSources),
+    unavailableAnomalies: sum((row) => row.unavailableAnomalies),
+    missingReads: sum((row) => row.missingReads),
+    modelRounds: sum((row) => row.modelRounds),
+    modelToolCalls: sum((row) => row.modelToolCalls),
+    toolCalls: sum((row) => row.toolCalls),
+    fixtureReads: sum((row) => row.fixtureReads),
+    pageCacheHits: metered((row) => row.pageCacheHits),
+    warmupReads: sum((row) => row.warmupReads),
+    warmupMs: sum((row) => row.warmupMs),
+    taskBytes: sum((row) => row.taskBytes),
+    toolResultBytes: sum((row) => row.toolResultBytes),
+    answerBytes: metered((row) => row.answerBytes),
+    inputTokens: metered((row) => row.inputTokens),
+    outputTokens: metered((row) => row.outputTokens),
+    cacheReadTokens: metered((row) => row.cacheReadTokens),
+    cacheWriteTokens: metered((row) => row.cacheWriteTokens),
+    estimatedUsd,
+    estimatedUsdPerAttempt:
+      estimatedUsd === null ? null : estimatedUsd / attempts,
+    estimatedUsdPerSuccess:
+      estimatedUsd === null || !successes ? null : estimatedUsd / successes,
+    latencyMs: {
+      min: times[0],
+      median,
+      p95: times[Math.ceil(attempts * 0.95) - 1],
+      max: times.at(-1),
+    },
+  };
+}
+
+const rounds = 10;
+export function* pairedSchedule() {
+  for (let round = 1; round <= rounds; round++) {
+    for (const [index, scenario] of pairedScenarios.entries()) {
+      for (const condition of round % 2
+        ? conditions
+        : conditions.toReversed()) {
+        const directFirst =
+          (index + round + Number(condition === "cold")) % 2 === 0;
+        for (const runtime of directFirst ? runtimes : runtimes.toReversed()) {
+          yield { round, condition, scenario, runtime };
+        }
+      }
+    }
+  }
+}
+
+export async function runPairedBenchmark() {
+  const samples: (Sample & { round: number })[] = [];
+  for (const { round, ...options } of pairedSchedule()) {
+    samples.push({ round, ...(await runSample(options)) });
+  }
+  const summary = conditions.flatMap((condition) =>
+    runtimes.map((runtime) => ({
+      condition,
+      runtime,
+      ...summarize(
+        samples.filter(
+          (row) => row.condition === condition && row.runtime === runtime
+        )
+      ),
+    }))
+  );
+  return {
+    provider: "faux",
+    cacheRetentionRequested: "none",
+    rounds,
+    summary,
+    samples,
+  };
+}
+
 export async function runBenchmark(live?: LiveSample) {
-  const samples: Awaited<ReturnType<typeof runSample>>[] = [];
+  const samples: Sample[] = [];
   for (const [index, scenario] of scenarios.entries()) {
     // Rotate the starting engine to avoid always warming the host on the same arm.
     for (let j = 0; j < runtimes.length; j++) {
@@ -267,24 +413,7 @@ export async function runBenchmark(live?: LiveSample) {
       const rows = samples.filter(
         (row) => row.task === task && row.runtime === runtime
       );
-      const successes = rows.filter((row) => row.passed).length;
-      const missed = rows.reduce((sum, row) => sum + row.missed, 0);
-      const anomalies = rows.reduce((sum, row) => sum + row.anomalies, 0);
-      const estimatedUsdPerSuccess =
-        successes && rows.every((row) => row.estimatedUsd !== null)
-          ? rows.reduce((sum, row) => sum + row.estimatedUsd!, 0) / successes
-          : null;
-      return {
-        runtime,
-        task,
-        attempts: rows.length,
-        successes,
-        accuracy: successes / rows.length,
-        missed,
-        anomalies,
-        missRate: anomalies ? missed / anomalies : null,
-        estimatedUsdPerSuccess,
-      };
+      return { runtime, task, ...summarize(rows) };
     })
   );
   return {

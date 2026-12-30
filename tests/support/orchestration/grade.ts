@@ -17,5 +17,10 @@ export function grade(scenario: string, submission: unknown) {
     passed: boolean;
     missed: number;
     anomalies: number;
+    duplicates: number;
+    falsePositives: number;
+    missingCoverage: number;
+    unavailableSources: number;
+    unavailableAnomalies: number;
   };
 }

@@ -13,6 +13,84 @@ The offline run needs no NAS, model key or network. It runs 12 samples.
 A failed sample sets exit code 1 after the report is written. The benchmark
 does not change Core settings, default runtimes or plugin selection.
 
+### Compare cold and reusable pages
+
+Run the paired comparison offline. The CLI rejects combinations of
+`--paired` with live options.
+
+```sh
+mkdir -p .build/verification/orchestration
+npm run --silent benchmark:orchestration -- --paired > .build/verification/orchestration/paired.json
+```
+
+Protocol 3 uses fixture version 2. Each of ten rounds pairs both paths
+on seven scenarios under two cache conditions, for 280 samples. The path
+that starts a pair alternates each round for each scenario and condition.
+The first cache condition also alternates. Match rows by `round`, `condition`
+and `scenario`. Both sides use the same scripted model, task, permissions,
+inventory, pagination and expected findings.
+
+Each sample has a fresh Core `InspectionTurn` per host. The `cold` cache
+starts empty. In `reusable`, the runner reads offset zero from each source
+before the timed prompt. This simulates a repeated read in the same turn.
+Each uncached tool call makes one fixture provider read. The runner counts
+`pageCacheHits` by subtracting observed `fixtureReads` from completed
+`toolCalls`. It reports `null` if a read fails. A point lookup bypasses the
+cache. An offline download invalidates that host's cached pages. The report
+lists `warmupReads` and `warmupMs` separately. Include them when the first
+read is part of the work you want to measure.
+
+The seventh scenario, `interrupted`, takes one downloader offline on page
+two. Both paths must preserve the first finding and report the source as
+offline. The oracle counts the hidden anomaly in `unavailableAnomalies`.
+It scores `missed` against visible anomalies only. Compare both counts.
+`unavailableSources` counts offline and interrupted sources. A missing or
+incorrect source status increments `missingCoverage`. An unread source or
+advertised offset increments `missingReads`. The oracle counts repeated
+source IDs and repeated finding IDs within a source as `duplicates`.
+Unexpected findings, including wrong states, count as `falsePositives`.
+
+The summary groups all attempts by cache condition and path. It includes
+failures in the latency range, median, nearest-rank p95 and mean cost per
+attempt. UTF-8 byte counts cover the task, each model-visible tool result
+once and the final answer. They exclude repeated history and model protocol
+overhead. Provider token counts, cache hits and costs remain unknown offline.
+
+### Offline results
+
+Keep the current default and fallback. Across two consecutive runs on
+Node 26.15.1, Code Mode reduced model-visible calls and bytes. Its local
+latency was higher. The two runs used a shared two-CPU host. All 560
+samples passed. Each row below represents 70 attempts per run. Times are
+in milliseconds. The range spans both runs.
+
+| Cache    | Path      | Median, run 1 | Median, run 2 | p95, run 1 | p95, run 2 | Range           | Mean USD per attempt |
+| -------- | --------- | ------------: | ------------: | ---------: | ---------: | --------------- | -------------------- |
+| Cold     | Direct    |          2.16 |          2.85 |       8.17 |      10.10 | 0.75 to 13.24   | Unknown              |
+| Cold     | Code Mode |         55.61 |         54.45 |     104.20 |      91.08 | 42.38 to 244.65 | Unknown              |
+| Reusable | Direct    |          1.58 |          2.20 |       5.91 |       6.19 | 0.72 to 17.56   | Unknown              |
+| Reusable | Code Mode |         55.07 |         50.20 |     104.09 |      97.51 | 41.19 to 192.09 | Unknown              |
+
+Each group in each run detected all 120 visible anomalies. No sample
+duplicated a result, reported a false positive, skipped a required page
+or misreported source coverage. Twenty source checks had limited evidence.
+Ten anomalies remained hidden behind interrupted pages.
+
+Each path requested 310 pages per group. Cold runs had zero hits. The
+reusable groups had 220 page hits and 90 fixture reads after 250 warmup
+reads. Direct used 180 model requests and 310 model-visible tool calls
+that returned 127,380 bytes. Code Mode used 140 requests and 70 calls
+that returned 24,820 bytes.
+
+Each Code Mode sample creates and closes a QuickJS sandbox. In a separate
+check, ten calls to `runCodemode` with only `return "ok"` and no tools
+took 51.82 to 215.95 ms, with a median of 67.33 ms. Sandbox overhead alone
+can dominate these scripted requests. Ten repetitions per scenario give
+little evidence about tail latency. Real NAS latency, provider prompt
+cache hits, tokens and total cost remain unknown. Consider a change only
+if the cost or latency improvement repeats on representative workloads
+without more misses or less evidence coverage.
+
 ### Scope
 
 Each scenario runs on both Pi paths. The starting path rotates. Every
@@ -65,7 +143,9 @@ Final JSON submissions are limited to 32,768 characters.
 ### Optional live sampling
 
 Live sampling sends synthetic task data to the selected provider and can incur
-charges. Supply `THEBE_BENCHMARK_API_KEY` through the operator environment.
+charges. Confirm the budget separately before sampling. Both live commands
+use the six-scenario protocol. Supply `THEBE_BENCHMARK_API_KEY` through the
+operator environment.
 Select one OpenAI chat model in the installed Pi catalog for the entire run.
 
 ```sh
