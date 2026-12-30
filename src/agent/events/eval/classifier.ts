@@ -132,34 +132,37 @@ export function createEvalClassifier(options: {
         timer.unref?.();
       });
       started = performance.now();
-      const reply = await Promise.race([
-        cancelled,
-        options.runtime.classify({
+      // An aborted provider can still report billable usage after cancellation wins.
+      const metered = options.runtime
+        .classify({
           providerId: model.providerId,
           modelId: model.modelId,
           ...(model.mode ? { mode: model.mode } : {}),
           state: { events: eventFacts(triggers) },
           questions,
           signal,
-        }),
-      ]);
+        })
+        .then(async (reply) => {
+          if (reply?.usage) {
+            const { cost, ...tokens } = reply.usage;
+            await Promise.all([
+              options.recordEntries("eval-classifier", [
+                { ...model, entryId: decision.id, tokens, cost: cost ?? 0 },
+              ]),
+              options.budget.record({
+                ...reply.usage,
+                id: "classifier:" + decision.id,
+              }),
+            ]);
+          }
+          return reply;
+        });
+      const reply = await Promise.race([cancelled, metered]);
       clearTimeout(timer);
       const base = {
         ...meta(),
         ...(reply?.usage ? { usage: reply.usage } : {}),
       };
-      if (reply?.usage) {
-        const { cost, ...tokens } = reply.usage;
-        await Promise.all([
-          options.recordEntries("eval-classifier", [
-            { ...model, entryId: decision.id, tokens, cost: cost ?? 0 },
-          ]),
-          options.budget.record({
-            ...reply.usage,
-            id: "classifier:" + decision.id,
-          }),
-        ]);
-      }
       if (!reply || signal.aborted) {
         return {
           ...base,

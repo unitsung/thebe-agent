@@ -37,12 +37,13 @@ async function setup(classify?: AgentRuntime["classify"]) {
     exhausted: vi.fn(async () => false),
     record: vi.fn(async () => true),
   };
+  const recordEntries = vi.fn(async () => {});
   const classifier = createEvalClassifier({
     runtime: { classify },
     decisions,
     policy,
     budget,
-    recordEntries: async () => {},
+    recordEntries,
   });
   const accept = vi.fn(async () => ({ ticketId: "ticket-1" }));
   const service = createEvalService({
@@ -71,7 +72,16 @@ async function setup(classify?: AgentRuntime["classify"]) {
     );
     return rows[0]!;
   }
-  return { classifier, policy, run, read, rules, budget, accept };
+  return {
+    classifier,
+    policy,
+    run,
+    read,
+    rules,
+    budget,
+    accept,
+    recordEntries,
+  };
 }
 
 afterEach(() => vi.useRealTimers());
@@ -189,6 +199,31 @@ describe("Eval classifier comparisons", () => {
     });
     expect((await s.read(2)).classifierComparison).toMatchObject({
       reason: "busy",
+    });
+  });
+  it("charges both ledgers once when the provider reports usage on abort", async () => {
+    const tokens = { input: 11, output: 2, cacheRead: 0, cacheWrite: 0 };
+    const usage = { ...tokens, cost: 0.01 };
+    const s = await setup(
+      ({ signal }) =>
+        new Promise((resolve) => {
+          signal.addEventListener("abort", () => resolve({ usage }), {
+            once: true,
+          });
+        })
+    );
+    await s.run();
+    s.classifier.cancel();
+    const decision = await s.read();
+    expect(decision.classifierComparison).toMatchObject({
+      reason: "cancelled",
+    });
+    expect(s.recordEntries).toHaveBeenCalledExactlyOnceWith("eval-classifier", [
+      { ...model, entryId: decision.id, tokens, cost: usage.cost },
+    ]);
+    expect(s.budget.record).toHaveBeenCalledExactlyOnceWith({
+      ...usage,
+      id: "classifier:" + decision.id,
     });
   });
   it("aborts on cancellation and allows later comparisons", async () => {
