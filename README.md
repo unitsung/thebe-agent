@@ -14,7 +14,7 @@ Run it on a NAS, a mini PC, a Raspberry Pi, or a cloud server. Use it five ways:
 
 The name comes from Thebe, a moon of Jupiter (Jupiter XIV), pronounced /ˈθiːbi/.
 
-> **[v0.1.2](https://github.com/unitsung/thebe-agent/releases/tag/v0.1.2)** · Upgrading from 0.1.0? Review the [breaking changes](CHANGELOG.md#breaking-changes) and [security guidance](SECURITY.md) before deployment.
+> **[v0.2.0](https://github.com/unitsung/thebe-agent/releases/tag/v0.2.0)** · Export DSH conversations before upgrading. Review the [migration steps](CHANGELOG.md#upgrade-from-012) and [security guidance](SECURITY.md).
 
 ## What it can do
 
@@ -31,15 +31,20 @@ With services configured, it can also:
 - **Notifications & IM**: Deliver alerts through 25+ built-in owner notification channels (`webhook`, `ntfy`, `Bark`, `Telegram`, `QQ`, `iMessage`, `Slack`, `Discord`, `SMTP`, `Apprise`, etc.) with quiet hours and retryable outbox delivery, plus two-way IM chat (Telegram, QQ, local `imsg`)
 - **Skills, MCP & web search**: Load skills, connect external MCP servers from `.thebe/mcp.json`, and search the web through your own SearXNG instance (off until `THEBE_WEB_SEARCH_URL` is set)
 
+In a dev source build, open **Notifications → Add target**. Save, send one test and check the receiving app or inbox before enabling automatic delivery. See [channel setup and troubleshooting](docs/configuration.en.md#multi-channel-notifications).
+
 Models, service URLs, and credentials are documented in the [configuration guide](docs/configuration.en.md).
 
 ## Quick start
 
-During development, build the container from this repository. See the [deployment guide](docs/DEPLOYMENT.md):
+Use `ghcr.io/unitsung/thebe-agent:0.2.0` or build the container from source. Before starting, prepare writable data and workspace directories as described in the [deployment guide](docs/DEPLOYMENT.md). Run these commands in a fresh checkout to build locally.
 
 ```bash
 cd deploy
+umask 077
 cp .env.example .env
+mkdir -p data workspace
+# Verify the container user node can write to both mounts before starting.
 docker compose up -d --build
 docker compose ps
 ```
@@ -52,7 +57,7 @@ cp .env.example .env.local
 THEBE_WORKSPACE_DIR=/srv/thebe-workspace npm start
 ```
 
-Thebe Agent does not ship a model. With Pi you can configure providers from the terminal UI (`/settings`) or through `GET /v1/provider`. Connect services with the [configuration guide](docs/configuration.en.md).
+Thebe Agent does not ship a model. Configure a provider and select a model in the Web console under **Providers & models** or in the terminal with `/settings`. `GET /v1/provider` only lists providers and authentication methods. Connect services with the [configuration guide](docs/configuration.en.md).
 
 ## Using Thebe Agent
 
@@ -128,7 +133,7 @@ thebe token create "Media reader" --scope mcp:read \
 
 **In the terminal.** `npm run tui` builds and starts the interactive UI. After a build, `node dist/cli.js` (or `thebe`, the package's `bin`) does the same, and `thebe -p "list my containers"` runs one prompt and exits. `thebe --help` lists the session and MCP subcommands, and `thebe doctor` reports the isolation posture.
 
-**Over HTTP.** Every `/v1` route needs the token. The API reference is served at `/docs` (Swagger UI), with the raw spec at `/openapi.json`; neither needs a token.
+**Over HTTP.** Protected routes require valid credentials. `POST /v1/access/login` checks the username and password. `POST /v1/access/redeem` checks a one-time phone code. The `/web/` shell, `/docs` and `/openapi.json` load without a token.
 
 ```bash
 curl -s -H "X-Thebe-Token: $TOKEN" http://127.0.0.1:8787/v1/capabilities
@@ -136,13 +141,13 @@ curl -s -H "X-Thebe-Token: $TOKEN" http://127.0.0.1:8787/v1/capabilities
 
 ## Ecosystem & companion services
 
-- **Thebe App** ([app.thebe.cc](https://app.thebe.cc/en/), private repo `unitsung/thebe`): Native iOS / iPadOS workspace client for homelab operations, media playback, approvals, and Agent chat.
-- **Official Push Relay** (private repo `unitsung/thebe-relay`): Closed-source APNs relay operated for official App Store builds (`THEBE_PUSH_RELAY_PAIRING=required`). Self-hosted Thebe Agent instances do **not** require `thebe-relay` or Apple credentials — use the 25+ built-in owner notification channels directly on your server.
-- **Portal & Documentation** ([thebe.cc](https://www.thebe.cc/en/), [docs.thebe.cc](https://docs.thebe.cc/en/), repo `unitsung/thebe-site`): Bilingual product site, documentation hub, and `llms.txt` index.
+- Use [Thebe App](https://app.thebe.cc/en/) on iPhone or iPad to manage services, play media, review approvals and chat with your Agent.
+- Self-hosted installations can use the built-in notification channels directly. For official push, configure the HTTPS relay URL and `THEBE_PUSH_RELAY_PAIRING=required` in the [deployment guide](docs/DEPLOYMENT.md). Allow notifications and complete Agent verification and App Attest on a supported device. Enroll again after migration.
+- See the [website](https://www.thebe.cc/en/) and [documentation](https://docs.thebe.cc/en/) in English or Chinese.
 
 ## Safety in short
 
-A token grants full access unless created with `--scope` (see above), which limits it to `/mcp`. The container listens on loopback by default; put anything wider behind TLS (Tailscale or a reverse proxy) and list the host names in `THEBE_ALLOWED_HOSTS`. The default permission mode asks before editing files or running commands, shell commands are risk-graded and run in an OS sandbox on a host, tool output and MCP data are treated as untrusted, secrets are redacted, and every call is written to an append-only audit log (`audit.jsonl` in the agent store). [SECURITY.md](SECURITY.md) has the full model and how to report a vulnerability.
+A token grants full access unless created with `--scope` (see above), which limits it to `/mcp`. Compose publishes the API on host loopback by default. Use TLS for remote access and list extra untrusted hostnames in `THEBE_ALLOWED_HOSTS`. The default permission mode asks before editing files or running commands, shell commands are risk-graded and run in an OS sandbox on a host, tool output and MCP data are treated as untrusted, secrets are redacted, and every call is written to an append-only audit log (`audit.jsonl` in the agent store). [SECURITY.md](SECURITY.md) has the full model and how to report a vulnerability.
 
 ## Responsible use
 
