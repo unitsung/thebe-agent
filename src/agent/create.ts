@@ -26,6 +26,7 @@ import { createTriggerStore } from "./events/sources/store.ts";
 import type { Source, Trigger } from "./events/sources/types.ts";
 import { createCorrelationStore } from "./events/correlations.ts";
 import { createDecisionStore } from "./events/eval/decision-store.ts";
+import { createEvalClassifier } from "./events/eval/classifier.ts";
 import { createEvalDispositionStore } from "./events/eval/disposition-store.ts";
 import { createPolicyStore } from "./events/eval/policy-store.ts";
 import type { Policy } from "./events/eval/types.ts";
@@ -337,7 +338,15 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
       skill: { name: skill.name, digest: skill.contentHash },
     };
   });
+  const classifier = createEvalClassifier({
+    runtime: options.runtime,
+    recordEntries: ctx.tokenUsage.recordEntries,
+    budget: backgroundBudget,
+    decisions: decisionStore,
+    policy: policyStore,
+  });
   const evalService = createEvalService({
+    observeDecision: classifier.observe,
     policy: policyStore,
     decisions: decisionStore,
     sources: [
@@ -590,7 +599,9 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
       return withModes(await policyStore.get());
     },
     async setPolicy(input) {
-      return withModes(await policyStore.set(input));
+      const policy = await policyStore.set(input);
+      classifier.cancel();
+      return withModes(policy);
     },
     getTokenUsage: async (days) => ctx.tokenUsage.report(days),
     getBackgroundBudgetSummary: () => backgroundBudget.summary(),
@@ -611,16 +622,24 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
         const rows = await candidates.project(
           await decisionStore.list({ thread: query.thread })
         );
-        return rows
-          .filter((row) => row.candidate && !row.dismissed)
-          .slice(0, query.limit ?? 200);
+        return decisionStore.withComparisons(
+          rows
+            .filter((row) => row.candidate && !row.dismissed)
+            .slice(0, query.limit ?? 200)
+        );
       }
-      return candidates.project(await decisionStore.list(query));
+      return decisionStore.withComparisons(
+        await candidates.project(await decisionStore.list(query))
+      );
     },
     async getDecision(id) {
       const decision = await decisionStore.get(id);
       if (!decision) return undefined;
-      return (await candidates.project([decision]))[0];
+      return (
+        await decisionStore.withComparisons(
+          await candidates.project([decision])
+        )
+      )[0];
     },
     async acceptDecision(decisionId) {
       return candidates.accept(decisionId);
@@ -778,8 +797,10 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
       ctx.stopReaper();
       goalWatchdog.stop();
       evalService.stop();
+      classifier.cancel();
       await sourceRunner.stop();
       await evalService.idle();
+      await classifier.idle();
       await residentRecovery;
       await residentMainSession.stop();
       await channelNotifier.stop();

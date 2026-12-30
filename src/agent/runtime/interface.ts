@@ -160,6 +160,22 @@ export type RuntimeModelRef = {
   modelId: string;
 };
 
+export type RuntimeClassificationRequest = RuntimeModelRef & {
+  /** Explicitly ask a chat model for booleans. Omit for native decision models. */
+  mode?: "chat";
+  state: Record<string, unknown>;
+  /** A yes/no question for each caller-owned key. */
+  questions: Record<string, string>;
+  signal: AbortSignal;
+};
+
+export type RuntimeClassificationResult = {
+  /** Native probabilities and chat booleans are kept distinct. Both are absent on failure. */
+  probabilities?: Record<string, number>;
+  matches?: Record<string, boolean>;
+  usage?: RuntimeUsageEntry["tokens"] & { cost?: number };
+};
+
 export type RuntimeModel = RuntimeModelRef & {
   displayName?: string;
   contextWindow?: number;
@@ -559,6 +575,9 @@ export interface RuntimeSession {
 
 export interface AgentRuntime {
   readonly runtimeId: string;
+  classify?(
+    input: RuntimeClassificationRequest
+  ): Promise<RuntimeClassificationResult>;
   /** Optional runtime-owned parsing; product policy still owns source order and enablement. */
   loadSkillDirectory?(directory: string): Promise<
     Array<{

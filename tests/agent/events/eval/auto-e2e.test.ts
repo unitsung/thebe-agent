@@ -162,6 +162,108 @@ const decisionsOf = (app: Awaited<ReturnType<typeof start>>["app"]) =>
   app.agent.listDecisions();
 
 describe("auto, end to end on a Core with a Docker stand-in", () => {
+  it("compares rules only after a Decision is visible and charges the classifier once", async () => {
+    const { app, d, fake } = await start("observe");
+    const base = "http://127.0.0.1:8787/v1/";
+    const put = (classifier: unknown) =>
+      app.handler.handle(
+        new Request(base + "policy", {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ classifier }),
+        })
+      );
+    const classifier = { providerId: "typesafe", modelId: "jev-latest" };
+    expect((await put({ ...classifier, modelId: " " })).status).toBe(400);
+    expect(await (await put(classifier)).json()).toMatchObject({
+      classifier,
+      acceptMode: "observe",
+    });
+    const usage = {
+      input: 9,
+      output: 2,
+      cacheWrite: 1,
+      cacheRead: 3,
+      cost: 0.003,
+    };
+    let release!: () => void;
+    const reply = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const classify = vi.fn(async () => {
+      await reply;
+      return { probabilities: { rule_0: 0.01 }, usage };
+    });
+    fake.runtime.classify = classify;
+    d.set("emby", "exited");
+    await vi.advanceTimersByTimeAsync(1000);
+    await vi.waitFor(() => expect(classify).toHaveBeenCalledTimes(1));
+    const [row] = await decisionsOf(app);
+    expect(row).toMatchObject({ outcome: "ignore", wouldAccept: true });
+    expect(row!.classifierComparison).toBeUndefined();
+    const before = (await app.agent.getBackgroundBudgetSummary()).usage;
+    release();
+    await vi.waitFor(async () =>
+      expect((await decisionsOf(app))[0]?.classifierComparison).toBeDefined()
+    );
+    const expected = {
+      ...classifier,
+      status: "disagree",
+      usage,
+      rules: [
+        {
+          ruleId: row!.matchedRuleIds[0],
+          probability: 0.01,
+          assessed: true,
+          classified: false,
+        },
+      ],
+    };
+    const get = async (path: string) =>
+      (await app.handler.handle(new Request(base + path))).json();
+    expect(await get("decisions/" + row!.id)).toMatchObject({
+      classifierComparison: expected,
+      wouldAccept: true,
+    });
+    expect(await get("decisions?candidateOnly=true")).toMatchObject({
+      decisions: [{ classifierComparison: expected }],
+    });
+    expect((await app.agent.getBackgroundBudgetSummary()).usage.counted).toBe(
+      before.counted + 12
+    );
+    expect((await app.agent.getTokenUsage()).models).toContainEqual(
+      expect.objectContaining({
+        ...classifier,
+        runs: 1,
+        total: 15,
+        cost: usage.cost,
+      })
+    );
+    expect(await app.agent.listTickets()).toHaveLength(0);
+    expect(await (await put(null)).json()).not.toHaveProperty("classifier");
+    await app.agent.quiesce();
+  });
+
+  it("does not let a classifier turn a negative auto assessment into work", async () => {
+    const { app, d, fake } = await start("auto", "ignore");
+    fake.runtime.classify = async () => ({ probabilities: { rule_0: 1 } });
+    await app.agent.setPolicy({
+      classifier: { providerId: "typesafe", modelId: "jev-latest" },
+    });
+    d.set("emby", "exited");
+    await vi.advanceTimersByTimeAsync(1000);
+    await vi.waitFor(async () =>
+      expect((await decisionsOf(app))[0]).toMatchObject({
+        outcome: "ignore",
+        wouldAccept: false,
+        classifierComparison: { status: "disagree" },
+      })
+    );
+    expect(await app.agent.listTickets()).toHaveLength(0);
+    expect(d.requests).toEqual([]);
+    await app.agent.quiesce();
+  });
+
   it("takes a stopped container on as a Ticket, and its executor restarts it under the Mandate", async () => {
     const { app, d } = await start("auto");
     d.set("emby", "exited");

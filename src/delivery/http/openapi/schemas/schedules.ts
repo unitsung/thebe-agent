@@ -1,5 +1,9 @@
 import { z } from "zod";
 import {
+  classifierModel,
+  classifierComparison,
+} from "../../../../agent/events/eval/classifier-schema.ts";
+import {
   recipeInput,
   recipeSchedule,
 } from "../../../../agent/orchestration/schedules/recipe-schema.ts";
@@ -195,6 +199,7 @@ export function schedulesSchemas() {
           description:
             "The model that weighs events; unset means Core's default.",
         },
+        classifier: z.toJSONSchema(classifierModel, { target: "openapi-3.0" }),
         revision: { type: "integer" },
         updatedAt: { type: "string", format: "date-time" },
       },
@@ -206,6 +211,12 @@ export function schedulesSchemas() {
       properties: {
         rules: { type: "array", items: { type: "string" } },
         acceptMode: { type: "string", enum: ["off", "observe", "auto"] },
+        classifier: {
+          ...z.toJSONSchema(classifierModel, { target: "openapi-3.0" }),
+          nullable: true,
+          description:
+            "Optional rule comparison only. Sends rules and limited event facts to the chosen provider. Use null to disable.",
+        },
         model: {
           type: "object",
           nullable: true,
@@ -245,6 +256,9 @@ export function schedulesSchemas() {
       properties: {
         id: { type: "string" },
         evalId: { type: "string" },
+        classifierComparison: z.toJSONSchema(classifierComparison, {
+          target: "openapi-3.0",
+        }),
         thread: {
           type: "string",
           description: "e.g. resource:container:emby",

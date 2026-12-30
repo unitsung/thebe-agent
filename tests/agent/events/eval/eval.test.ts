@@ -140,6 +140,10 @@ describe("policy", () => {
     const base = await policy.set({ rules: ["a"] });
     const v = (p: typeof base, s = "container-health") => policyVersion(p, s);
     expect(v(base)).toBe(v(base));
+    const classifier = { providerId: "typesafe", modelId: "jev-latest" };
+    expect(v(await policy.set({ classifier }))).toBe(v(base));
+    expect((await policy.set({ rules: ["a"] })).classifier).toEqual(classifier);
+    expect((await policy.set({ classifier: null })).classifier).toBeUndefined();
     expect(v(base)).not.toBe(v(await policy.set({ rules: ["b"] })));
     expect(v(base)).not.toBe(v(base, ""));
     expect(

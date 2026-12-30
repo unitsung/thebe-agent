@@ -1,3 +1,7 @@
+import type { RuntimeModelRef } from "../../runtime/interface.ts";
+import type { ClassifierComparison } from "./classifier-schema.ts";
+export type { ClassifierComparison } from "./classifier-schema.ts";
+
 export type AcceptMode = "off" | "observe" | "auto";
 
 /** One rule the person wrote in plain words, e.g. "Restart a media server that stopped, but not at night". */
@@ -40,7 +44,9 @@ export type Policy = {
    */
   acceptMode: AcceptMode;
   /** The model that weighs Triggers. Unset: Core's default model. A cheap one is the point. */
-  model?: { providerId: string; modelId: string };
+  model?: RuntimeModelRef;
+  /** Optional second opinion. Has no authority over the Decision or its Mandate. */
+  classifier?: RuntimeModelRef & { mode?: "chat" };
   /** Counts up on every change; the version below is what a Decision records. */
   revision: number;
   updatedAt: string;
@@ -63,6 +69,8 @@ export type NotTakenOn =
   | "accept_failed";
 
 export type Decision = {
+  /** Joined on product reads after the optional comparison finishes. */
+  classifierComparison?: ClassifierComparison;
   id: string;
   evalId: string;
   thread: string;

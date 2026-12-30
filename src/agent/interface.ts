@@ -89,6 +89,7 @@ import type { Source, Trigger } from "./events/sources/types.ts";
 import type { ChannelAdapter } from "./communication/channels/types.ts";
 import type { SourceHealth } from "./events/sources/runner.ts";
 import type { Decision, Policy } from "./events/eval/types.ts";
+import type { PolicyInput } from "./events/eval/policy-store.ts";
 import type { EvalUnavailableNotice } from "./events/eval/service.ts";
 import type {
   BackgroundBudgetNotice,
@@ -686,11 +687,7 @@ export interface ThebeAgent {
   }): Promise<TicketTaskView>;
   /** The rules and mode Eval weighs events by. Changing it never rewrites a past Decision. */
   getPolicy(): Promise<Policy & { modes: string[] }>;
-  setPolicy(input: {
-    rules?: unknown;
-    acceptMode?: unknown;
-    model?: unknown;
-  }): Promise<Policy & { modes: string[] }>;
+  setPolicy(input: PolicyInput): Promise<Policy & { modes: string[] }>;
   /** What Eval decided, newest first. In observe, `wouldAccept` marks what Core would have taken on. */
   listDecisions(query?: {
     thread?: string;

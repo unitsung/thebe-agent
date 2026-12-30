@@ -13,6 +13,7 @@ import type {
 } from "../../agent/runtime/interface.ts";
 import { PI_RUNTIME_ID } from "../../agent/runtime/interface.ts";
 import { createPiRuntimeAuth } from "./auth/oauth.ts";
+import { classify } from "./classify.ts";
 import {
   modelKey,
   resolveModelRef as resolvePiModel,
@@ -245,6 +246,10 @@ export async function createPiCodingAgentRuntime(
 
   return {
     runtimeId: PI_RUNTIME_ID,
+    async classify(input) {
+      if (quiesced || input.signal.aborted) return {};
+      return classify(modelRuntime, input);
+    },
     async loadSkillDirectory(directory) {
       return sdk
         .loadSkillsFromDir({ dir: directory, source: "path" })
