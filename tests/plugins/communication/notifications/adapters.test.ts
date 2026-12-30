@@ -123,7 +123,7 @@ describe("webhook notification adapter", () => {
 
 describe("telegram notification adapter", () => {
   it("sends a truncated message and respects a 429 retry_after", async () => {
-    let reply = response(200, { ok: true });
+    let reply = response(200, { ok: true, result: { message_id: 1 } });
     const fetchMock = vi.fn(async () => reply);
     const adapter = createTelegramNotificationAdapter({
       botToken: "bot-token",
@@ -259,7 +259,7 @@ describe("Slack notification adapter", () => {
     const adapter = createSlackNotificationAdapter({
       fetch: async (_url, init) => {
         payload = JSON.parse(String(init?.body)) as Record<string, unknown>;
-        return response(200, "ok");
+        return new Response("ok");
       },
     });
     const address = { url: "https://hooks.slack.com/services/x" };
@@ -280,7 +280,7 @@ describe("Discord notification adapter", () => {
     const adapter = createDiscordNotificationAdapter({
       fetch: async (_url, init) => {
         payload = JSON.parse(String(init?.body)) as Record<string, unknown>;
-        return response(204, undefined);
+        return response(200, { id: "123456789" });
       },
     });
     const address = { url: "https://discord.com/api/webhooks/x" };

@@ -284,7 +284,7 @@ describe("Pushover notification adapter", () => {
       await adapter.send(input("pushover", { user: PUSHOVER_USER }))
     ).toMatchObject({
       status: "discard",
-      reason: expect.stringContaining("user identifier"),
+      reason: "provider_refused (400)",
     });
   });
 });

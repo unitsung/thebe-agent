@@ -3,6 +3,7 @@ import type {
   NotificationSendInput,
 } from "../../../../agent/communication/notifications/types.ts";
 import type { ChannelRef } from "../../../../agent/events/sources/types.ts";
+import { fitJsonText } from "../json-text.ts";
 import {
   addressValue,
   classifyHttp,
@@ -10,10 +11,12 @@ import {
   postJson,
   renderNotice,
   truncate,
+  truncateUtf8,
 } from "../shared.ts";
 
 const DEFAULT_SERVER = "https://ntfy.sh";
 const MAX_TEXT = 4_096;
+const MAX_JSON_BYTES = 8_192;
 const MAX_TITLE = 250;
 
 /**
@@ -37,29 +40,45 @@ export function createNtfyNotificationAdapter(
     async send(input: NotificationSendInput) {
       const target = ntfyTarget(input.target.channel.address);
       if (!target) return { status: "discard", reason: "ntfy_topic_missing" };
-      const result = await postJson(
-        send,
-        target.server,
-        {
-          topic: target.topic,
-          title: truncate(input.notification.title, MAX_TITLE),
-          message: truncate(renderNotice(input), MAX_TEXT),
-          priority: priorityFor(input),
-          tags: [input.notification.category],
-          ...(input.notification.deepLink
-            ? { click: input.notification.deepLink }
-            : {}),
+      const payload = {
+        topic: target.topic,
+        title: truncate(input.notification.title, MAX_TITLE),
+        message: "",
+        priority: priorityFor(input),
+        tags: [input.notification.category],
+        ...(input.notification.deepLink
+          ? { click: input.notification.deepLink }
+          : {}),
+      };
+      if (Buffer.byteLength(JSON.stringify(payload)) >= MAX_JSON_BYTES)
+        delete payload.click;
+      const message = truncateUtf8(renderNotice(input), MAX_TEXT);
+      const encoded = fitJsonText(message, {
+        envelope: payload,
+        maxBytes: MAX_JSON_BYTES,
+      });
+      // Replacing a JSON escape with an ellipsis can increase decoded UTF-8 size.
+      payload.message = truncateUtf8(encoded, MAX_TEXT);
+      const result = await postJson(send, target.server, payload, {
+        timeoutMs: options.timeoutMs ?? 10_000,
+        headers: {
+          "idempotency-key": input.idempotencyKey,
+          ...(target.token ? { authorization: `Bearer ${target.token}` } : {}),
         },
-        {
-          timeoutMs: options.timeoutMs ?? 10_000,
-          headers: {
-            "idempotency-key": input.idempotencyKey,
-            ...(target.token
-              ? { authorization: `Bearer ${target.token}` }
-              : {}),
-          },
+      });
+      if (result.kind === "response" && result.response.ok) {
+        const body = result.body;
+        if (
+          !body ||
+          typeof body !== "object" ||
+          !("id" in body) ||
+          typeof body.id !== "string" ||
+          !body.id.trim() ||
+          ("topic" in body && body.topic !== target.topic)
+        ) {
+          return { status: "unknown", reason: "provider_response_invalid" };
         }
-      );
+      }
       return classifyHttp(result);
     },
   };
@@ -74,9 +93,12 @@ function ntfyTarget(
   const explicit = addressValue(address, "topic");
   const topic = explicit ?? lastPathSegment(url);
   if (!topic || !/^[-_A-Za-z0-9]{1,64}$/.test(topic)) return undefined;
-  // With a topic in the address, `url` is the server root, including any reverse-proxy subpath.
-  // A pasted topic URL is split into its origin and last path segment.
-  const server = explicit ? url.toString().replace(/\/$/, "") : url.origin;
+  if (!explicit) {
+    url.pathname = url.pathname.replace(/\/[^/]+\/*$/, "");
+    url.search = "";
+    url.hash = "";
+  }
+  const server = url.toString().replace(/\/$/, "");
   const token = addressValue(address, "token");
   return { server, topic, ...(token ? { token } : {}) };
 }

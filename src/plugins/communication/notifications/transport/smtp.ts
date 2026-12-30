@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { connect as netConnect, type Socket } from "node:net";
+import { connect as netConnect, isIP, type Socket } from "node:net";
 import { connect as tlsConnect, type TLSSocket } from "node:tls";
 import type {
   NotificationAdapter,
@@ -9,6 +9,7 @@ import type { ChannelRef } from "../../../../agent/events/sources/types.ts";
 import { addressValue, truncate } from "../shared.ts";
 
 const MAX_BODY = 100_000;
+const MAILBOX = /^[^@,\s<>]+@[^@,\s<>]+$/;
 
 type SmtpResponse = { code: number; lines: string[] };
 
@@ -33,8 +34,8 @@ export function createSmtpNotificationAdapter(options: {
       const to = mailboxes(input.target.channel.address);
       if (to.length === 0)
         return { status: "discard", reason: "mail_to_missing" };
-      if (!options.from.trim()) {
-        return { status: "discard", reason: "smtp_from_missing" };
+      if (!MAILBOX.test(options.from.trim())) {
+        return { status: "discard", reason: "smtp_from_invalid" };
       }
       try {
         await deliver(options.url, options.from.trim(), to, input, timeoutMs);
@@ -46,18 +47,13 @@ export function createSmtpNotificationAdapter(options: {
         if (error instanceof SmtpRefusal) {
           return {
             status: error.code >= 500 ? "discard" : "retry",
-            reason: `smtp ${error.code}: ${error.message}`.slice(0, 300),
+            reason: error.message,
           };
         }
         if (error instanceof SmtpInterrupted) {
           return { status: "unknown", reason: error.message };
         }
-        return {
-          status: "retry",
-          reason: `smtp connection failed: ${
-            error instanceof Error ? error.message : String(error)
-          }`.slice(0, 300),
-        };
+        return { status: "retry", reason: "smtp_connection_failed" };
       }
     },
   };
@@ -73,29 +69,36 @@ async function deliver(
   const config = parseSmtpUrl(rawUrl);
   let socket: Socket | TLSSocket;
   const secure = config.secure;
+  const tlsHost = isIP(config.host)
+    ? { host: config.host }
+    : { host: config.host, servername: config.host };
   socket = secure
     ? tlsConnect({
-        host: config.host,
+        ...tlsHost,
         port: config.port,
-        servername: config.host,
       })
     : netConnect({ host: config.host, port: config.port });
   socket.setTimeout(timeoutMs);
   let connection = new SmtpConnection(socket);
   let dataStarted = false;
   try {
-    await expect(await connection.next(), 220);
-    await connection.command("EHLO thebe.local", 250);
+    expect(await connection.next(), 220);
+    let hello = await connection.command("EHLO thebe.local", 250);
     if (!secure && config.starttls) {
       await connection.command("STARTTLS", 220);
       connection.detach();
-      socket = tlsConnect({ socket, servername: config.host });
+      socket = tlsConnect({ socket, ...tlsHost });
       socket.setTimeout(timeoutMs);
       connection = new SmtpConnection(socket);
-      await connection.command("EHLO thebe.local", 250);
+      hello = await connection.command("EHLO thebe.local", 250);
     }
     if (config.username) {
-      await authenticate(connection, config.username, config.password ?? "");
+      await authenticate(
+        connection,
+        hello,
+        config.username,
+        config.password ?? ""
+      );
     }
     await connection.command(`MAIL FROM:<${from}>`, 250);
     for (const recipient of to) {
@@ -104,15 +107,11 @@ async function deliver(
     await connection.command("DATA", 354);
     dataStarted = true;
     await connection.write(message(from, to, input));
-    await expect(await connection.next(), 250);
+    expect(await connection.next(), 250);
     await connection.command("QUIT", 221).catch(() => undefined);
   } catch (error) {
-    if (dataStarted && !(error instanceof SmtpRefusal)) {
-      throw new SmtpInterrupted(
-        `smtp interrupted after DATA: ${
-          error instanceof Error ? error.message : String(error)
-        }`
-      );
+    if (dataStarted && (!(error instanceof SmtpRefusal) || error.code < 400)) {
+      throw new SmtpInterrupted("smtp_result_unknown");
     }
     throw error;
   } finally {
@@ -122,18 +121,28 @@ async function deliver(
 
 async function authenticate(
   connection: SmtpConnection,
+  hello: SmtpResponse,
   username: string,
   password: string
 ): Promise<void> {
-  const plain = Buffer.from(`\0${username}\0${password}`, "utf8").toString(
-    "base64"
-  );
-  try {
-    await connection.command(`AUTH PLAIN ${plain}`, 235, 503);
-    return;
-  } catch (error) {
-    if (!(error instanceof SmtpRefusal) || error.code !== 504) throw error;
+  const methods = hello.lines
+    .find((line) => /^250[ -]AUTH[ =]/i.test(line))
+    ?.slice(9)
+    .toUpperCase()
+    .split(/\s+/);
+  if (!methods || methods.includes("PLAIN")) {
+    const plain = Buffer.from(`\0${username}\0${password}`, "utf8").toString(
+      "base64"
+    );
+    try {
+      await connection.command(`AUTH PLAIN ${plain}`, 235);
+      return;
+    } catch (error) {
+      if (!(error instanceof SmtpRefusal) || error.code !== 504) throw error;
+    }
   }
+  if (methods && !methods.includes("LOGIN"))
+    throw new SmtpConfigError("smtp_auth_unsupported");
   await connection.command("AUTH LOGIN", 334);
   await connection.command(
     Buffer.from(username, "utf8").toString("base64"),
@@ -145,15 +154,28 @@ async function authenticate(
   );
 }
 
+function encodedSubject(title: string): string {
+  // RFC 2047 limits each header line to 76 characters including the field name.
+  const words: string[] = [];
+  let word = "";
+  for (const character of truncate(title, 200)) {
+    if (Buffer.byteLength(word + character) > 39) {
+      words.push(word);
+      word = "";
+    }
+    word += character;
+  }
+  if (word) words.push(word);
+  return words
+    .map((value) => `=?UTF-8?B?${Buffer.from(value).toString("base64")}?=`)
+    .join("\r\n ");
+}
+
 function message(
   from: string,
   to: string[],
   input: NotificationSendInput
 ): string {
-  const subject = `=?UTF-8?B?${Buffer.from(
-    truncate(input.notification.title, 200),
-    "utf8"
-  ).toString("base64")}?=`;
   const body = Buffer.from(
     [
       truncate(input.notification.body, MAX_BODY),
@@ -162,11 +184,11 @@ function message(
     "utf8"
   )
     .toString("base64")
-    .replace(/.{1,76}/g, "$&\r\n");
+    .replace(/.{76}(?=.)/g, "$&\r\n");
   return [
     `From: ${from}`,
     `To: ${to.join(", ")}`,
-    `Subject: ${subject}`,
+    `Subject: ${encodedSubject(input.notification.title)}`,
     `Date: ${new Date().toUTCString()}`,
     `Message-ID: <${createHash("sha256")
       .update(input.idempotencyKey)
@@ -227,16 +249,9 @@ class SmtpConnection {
     });
   }
 
-  async command(line: string, ...expected: number[]): Promise<boolean> {
+  async command(line: string, ...expected: number[]): Promise<SmtpResponse> {
     this.socket.write(`${line}\r\n`);
-    const response = await this.next();
-    if (!expected.includes(response.code)) {
-      throw new SmtpRefusal(
-        response.code,
-        response.lines.at(-1) ?? "unexpected response"
-      );
-    }
-    return true;
+    return expect(await this.next(), ...expected);
   }
 
   write(text: string): Promise<void> {
@@ -271,11 +286,8 @@ class SmtpConnection {
 }
 
 class SmtpRefusal extends Error {
-  constructor(
-    readonly code: number,
-    message: string
-  ) {
-    super(message);
+  constructor(readonly code: number) {
+    super(`smtp ${code}`);
   }
 }
 
@@ -284,23 +296,16 @@ class SmtpConfigError extends Error {}
 
 function expect(response: SmtpResponse, ...codes: number[]): SmtpResponse {
   if (!codes.includes(response.code)) {
-    throw new SmtpRefusal(
-      response.code,
-      response.lines.at(-1) ?? "unexpected response"
-    );
+    throw new SmtpRefusal(response.code);
   }
   return response;
 }
 
 function responseEnd(buffer: string): number {
-  const lines = buffer.split("\r\n");
-  let offset = 0;
-  for (const line of lines) {
-    if (line.length === 0 && offset === buffer.length) return -1;
-    if (/^\d{3} /.test(line)) return offset + line.length + 2;
-    offset += line.length + 2;
-  }
-  return -1;
+  const reply = /^([2-5]\d\d)(?:-[^\r\n]*\r\n\1)*(?: [^\r\n]*)?\r\n/.exec(
+    buffer
+  );
+  return reply ? reply[0].length : -1;
 }
 
 function parseSmtpUrl(raw: string): {
@@ -312,32 +317,35 @@ function parseSmtpUrl(raw: string): {
   password?: string;
 } {
   let url: URL;
+  let username: string;
+  let password: string;
   try {
     url = new URL(raw);
+    username = decodeURIComponent(url.username);
+    password = decodeURIComponent(url.password);
   } catch {
-    throw new SmtpConfigError("SMTP URL is invalid");
+    throw new SmtpConfigError("smtp_url_invalid");
   }
   const secure = url.protocol === "smtps:";
-  if (url.protocol !== "smtp:" && !secure) {
-    throw new SmtpConfigError("SMTP URL must start with smtp:// or smtps://");
+  if (!url.hostname || (url.protocol !== "smtp:" && !secure)) {
+    throw new SmtpConfigError("smtp_url_invalid");
   }
   const port = url.port ? Number(url.port) : secure ? 465 : 587;
   return {
-    host: url.hostname,
+    host: url.hostname.replace(/^\[|\]$/g, ""),
     port,
     secure,
     starttls: secure || url.searchParams.get("starttls") !== "false",
-    ...(url.username ? { username: decodeURIComponent(url.username) } : {}),
-    ...(url.password ? { password: decodeURIComponent(url.password) } : {}),
+    ...(username ? { username, password } : {}),
   };
 }
 
 function mailboxes(address: Record<string, string> | undefined): string[] {
   const raw = addressValue(address, "to");
   if (!raw) return [];
-  return raw
-    .split(",")
-    .map((item) => item.trim())
-    .filter((item) => /^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/.test(item))
-    .slice(0, 20);
+  const recipients = raw.split(",").map((item) => item.trim());
+  return recipients.length <= 20 &&
+    recipients.every((item) => MAILBOX.test(item))
+    ? recipients
+    : [];
 }

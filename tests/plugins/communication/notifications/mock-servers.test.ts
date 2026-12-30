@@ -21,6 +21,7 @@ import { createNextcloudTalkNotificationAdapter } from "../../../../src/plugins/
 import { createNtfyNotificationAdapter } from "../../../../src/plugins/communication/notifications/push/ntfy.ts";
 import { createSignalNotificationAdapter } from "../../../../src/plugins/communication/notifications/messaging/signal.ts";
 import { createSlackNotificationAdapter } from "../../../../src/plugins/communication/notifications/workplace/slack.ts";
+import { createTelegramNotificationAdapter } from "../../../../src/plugins/communication/notifications/messaging/telegram.ts";
 import { createSynologyChatNotificationAdapter } from "../../../../src/plugins/communication/notifications/workplace/synology-chat.ts";
 import { createTeamsNotificationAdapter } from "../../../../src/plugins/communication/notifications/workplace/teams.ts";
 import { createWebhookNotificationAdapter } from "../../../../src/plugins/communication/notifications/transport/webhook.ts";
@@ -175,13 +176,33 @@ describe("mock-server end-to-end delivery", () => {
   });
 
   it("discord", async () => {
-    const server = await sink({ status: 204 });
+    const server = await sink({ body: '{"id":"123456789"}' });
     await deliver(createDiscordNotificationAdapter(), "discord", {
-      url: `${server.url}/discord`,
+      url: `${server.url}/discord?thread_id=7&wait=false`,
     });
-    expect(server.received[0]!.url).toBe("/discord");
+    expect(server.received[0]!.url).toBe("/discord?thread_id=7&wait=true");
     expect(json(server.received[0]!)).toMatchObject({
       allowed_mentions: { parse: [] },
+    });
+  });
+
+  it("sends a Telegram notification through a host-configured local Bot API", async () => {
+    const server = await sink({
+      body: '{"ok":true,"result":{"message_id":123}}',
+    });
+    await deliver(
+      createTelegramNotificationAdapter({
+        botToken: "test-token",
+        apiBase: server.url,
+      }),
+      "telegram",
+      { chatId: "-100123", threadId: "7" }
+    );
+    expect(server.received[0]!.url).toBe("/bottest-token/sendMessage");
+    expect(json(server.received[0]!)).toMatchObject({
+      chat_id: "-100123",
+      message_thread_id: 7,
+      text: expect.stringContaining("thebe://goal/42"),
     });
   });
 

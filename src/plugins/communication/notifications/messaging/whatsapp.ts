@@ -1,17 +1,16 @@
+import { z } from "zod";
 import type {
   NotificationAdapter,
   NotificationSendInput,
 } from "../../../../agent/communication/notifications/types.ts";
 import type { ChannelRef } from "../../../../agent/events/sources/types.ts";
-import {
-  addressValue,
-  classifyHttp,
-  postJson,
-  responseDetail,
-  truncate,
-} from "../shared.ts";
+import { addressValue, classifyHttp, postJson, truncate } from "../shared.ts";
 
 const MAX_TEXT = 4_096;
+const receipt = z.object({
+  messages: z.array(z.object({ id: z.string().trim().min(1) })).nonempty(),
+  error: z.never().optional(),
+});
 
 /**
  * WhatsApp Cloud API. The Meta access token and phone-number id are host configuration; a target names
@@ -68,12 +67,11 @@ export function createWhatsAppNotificationAdapter(options: {
           },
         }
       );
-      return classifyHttp(result, {
-        detail: responseDetail(
-          result.kind === "response" ? result.body : undefined,
-          result.kind === "response" ? result.text : ""
-        ),
-      });
+      if (result.kind !== "response" || !result.response.ok)
+        return classifyHttp(result);
+      if (!receipt.safeParse(result.body).success)
+        return { status: "unknown", reason: "provider_response_invalid" };
+      return { status: "sent" };
     },
   };
 }

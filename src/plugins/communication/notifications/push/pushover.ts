@@ -52,20 +52,18 @@ export function createPushoverNotificationAdapter(options: {
         timeoutMs: options.timeoutMs ?? 10_000,
         headers: { "idempotency-key": input.idempotencyKey },
       });
-      const attempt = classifyHttp(result);
-      if (result.kind !== "response" || !result.body) return attempt;
-      const row = result.body as Record<string, unknown>;
-      if (row.status === 1) return { status: "sent" };
-      if (result.response.ok && row.status !== 1) {
-        const errors = Array.isArray(row.errors)
-          ? row.errors
-              .filter((item): item is string => typeof item === "string")
-              .join("; ")
-              .slice(0, 200)
-          : "pushover refused the notice";
-        return { status: "discard", reason: errors };
+      if (result.kind !== "response" || !result.response.ok)
+        return classifyHttp(result);
+      if (
+        result.body &&
+        typeof result.body === "object" &&
+        "status" in result.body
+      ) {
+        if (result.body.status === 1) return { status: "sent" };
+        if (result.body.status === 0)
+          return { status: "discard", reason: "provider_refused" };
       }
-      return attempt;
+      return { status: "unknown", reason: "provider_response_invalid" };
     },
   };
 }
