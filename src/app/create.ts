@@ -739,6 +739,7 @@ export function createThebeApp(options: {
             ? {
                 capabilities,
                 syncRevocations: pushRevocations?.flush,
+                revocationCheck: pushRevocations?.revocationCheck,
                 async sendTest(relayDeviceId: string) {
                   const id = `device-test-${randomUUID()}`;
                   await notifyPush({

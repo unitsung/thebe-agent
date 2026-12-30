@@ -122,6 +122,89 @@ const advance = (seconds: number) =>
   vi.advanceTimersByTimeAsync(seconds * 1000);
 
 describe("push outbox", () => {
+  it.each([1, 17, 60])(
+    "honors a %is test limit without spending transient retries or daily quota",
+    async (seconds) => {
+      const { relay, notifier, dir } = await setup();
+      relay.state.respond = () =>
+        Response.json(
+          { code: "push_test_rate_limited", error: "private-token" },
+          { status: 429, headers: { "Retry-After": String(seconds) } }
+        );
+      await notifier.notify({
+        ...notice("device-test-a"),
+        category: "thebe.push_test",
+        relayDeviceId: "relay-1",
+      });
+      await notifier.flush();
+      expect(notifier.status()).toMatchObject({
+        pending: 1,
+        consecutiveFailures: 0,
+        dropped: 0,
+      });
+      expect(notifier.status().quotaResetsAt).toBeUndefined();
+      const nextAttemptAt = new Date(Date.now() + seconds * 1000).toISOString();
+      expect(notifier.history(1)[0]).toMatchObject({
+        reason: "push_test_rate_limited",
+        nextAttemptAt,
+      });
+      notifier.close();
+      relay.state.respond = undefined;
+      const restarted = await setup({ dir, relay, devices: [] });
+      await advance(seconds - 1);
+      expect(relay.received).toHaveLength(0);
+      await advance(1);
+      await restarted.notifier.flush();
+      expect(relay.received.map((r) => r.id)).toEqual(["device-test-a"]);
+      restarted.notifier.close();
+      const restored = await setup({ dir, relay, devices: [] });
+      expect(restored.notifier.history(1)[0]).toMatchObject({
+        status: "accepted",
+        attempts: [
+          {
+            at: "2026-11-04T12:00:00.000Z",
+            status: "queued",
+            reason: "push_test_rate_limited",
+            nextAttemptAt,
+          },
+          { at: nextAttemptAt, status: "accepted" },
+        ],
+      });
+      expect(JSON.stringify(restored.notifier.history(1))).not.toContain(
+        "private-token"
+      );
+    }
+  );
+  it("retains only the latest 20 attempts of a prolonged outage per device and event", async () => {
+    const { relay, notifier } = await setup({ devices: ["one", "two"] });
+    relay.state.respond = (id) =>
+      id === "one"
+        ? Response.json({ code: "delivery_paused" }, { status: 503 })
+        : undefined;
+    await notifier.notify(notice("shared"));
+    await notifier.flush();
+    await advance(60 * 21);
+    relay.state.respond = undefined;
+    await advance(60);
+    const rows = notifier.history(2);
+    expect(rows).toMatchObject([
+      {
+        eventId: "shared",
+        targetId: "one",
+        status: "accepted",
+        attempts: expect.arrayContaining([
+          { at: "2026-11-04T12:22:00.000Z", status: "accepted" },
+        ]),
+      },
+      {
+        eventId: "shared",
+        targetId: "two",
+        status: "accepted",
+        attempts: [{ at: "2026-11-04T12:00:00.000Z", status: "accepted" }],
+      },
+    ]);
+    expect(rows[0]?.attempts).toHaveLength(20);
+  });
   it("paces the backlog per device even when retries fall a millisecond apart", async () => {
     const { relay, notifier } = await setup();
     relay.state.respond = () =>
@@ -183,6 +266,19 @@ describe("push outbox", () => {
             at: Date.now(),
             outcome: "dropped",
             reason: "relay-private",
+            attempts: [
+              {
+                status: "failed",
+                at: new Date().toISOString(),
+                reason: "private-token",
+              },
+              {
+                status: "failed",
+                at: new Date().toISOString(),
+                reason: "apns_rejected",
+                body: "private-token",
+              },
+            ],
           },
         ],
       })
@@ -290,6 +386,11 @@ describe("push outbox", () => {
     expect(restart.notifier.history(1)[0]).toMatchObject({
       status: "unknown",
       reason: "relay_result_unknown",
+      attempts: [
+        { status: "unknown", reason: "relay_result_unknown" },
+        { status: "queued", reason: "delivery_paused" },
+        { status: "failed", reason: "apns_rejected" },
+      ],
     });
     expect(JSON.stringify(restart.notifier.status())).not.toContain(
       "private-token"

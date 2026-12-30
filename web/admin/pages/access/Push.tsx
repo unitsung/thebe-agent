@@ -12,7 +12,15 @@ import {
   Tooltip,
 } from "@douyinfe/semi-ui-19";
 import { IconSearch } from "@douyinfe/semi-icons";
-import { isPairedForPush, testPushResult } from "../../shared/status.ts";
+import {
+  isPairedForPush,
+  pushDeliveryResult,
+  testPushResult,
+} from "../../shared/status.ts";
+import type {
+  NotificationDeliveryRecord,
+  NotificationDeliveryStep,
+} from "../../../../src/agent/communication/notifications/types.ts";
 import qrcode from "../../../vendor/qrcode-generator/qrcode.mjs";
 import type {
   AdminAction,
@@ -25,6 +33,7 @@ import { expiryDelay, pathName, when } from "../../shared/types.ts";
 import { useAdminLocale } from "../../shared/locale.tsx";
 
 export function Push({
+  refresh,
   devices,
   pushIdentity,
   health,
@@ -32,6 +41,7 @@ export function Push({
   action,
   busy,
 }: {
+  refresh: () => Promise<boolean>;
   devices: Device[] | null;
   pushIdentity: PushIdentity | null;
   health: Json;
@@ -41,7 +51,11 @@ export function Push({
 }) {
   const { t, language } = useAdminLocale();
   const [search, setSearch] = useState("");
-  const [test, setTest] = useState<{ id: string; device: string } | null>(null);
+  const [test, setTest] = useState<{
+    id: string;
+    device: string;
+    previous?: string;
+  } | null>(null);
   const [invitation, setInvitation] = useState<{
     image: string;
     expiresAt: string;
@@ -109,7 +123,7 @@ export function Push({
     const path = `/v1/push/devices/${pathName(device.registrationId)}`;
     const status =
       device.revocation === "pending"
-        ? t("Push stopped locally. Waiting for Relay confirmation.")
+        ? t("Revocation pending")
         : device.revocation
           ? `${t("Revocation")}: ${t(device.revocation)}`
           : device.relayDeviceId
@@ -118,13 +132,7 @@ export function Push({
     return (
       <List.Item key={device.registrationId} className="paired-device">
         <Tooltip
-          content={
-            <>
-              {device.registrationId}
-              <br />
-              {device.categories.join(", ") || t("No categories")}
-            </>
-          }
+          content={<>{device.categories.join(", ") || t("No categories")}</>}
         >
           <Typography.Text strong>
             {device.alias ||
@@ -170,15 +178,15 @@ export function Push({
               type="primary"
               disabled={!isPairedForPush(device) || busy}
               onClick={() =>
-                void action(
-                  async () => {
-                    const { id } = await apiCall(path + "/test", "POST", {});
-                    if (typeof id === "string")
-                      setTest({ id, device: device.registrationId });
-                  },
-                  "",
-                  false
-                )
+                void action(async () => {
+                  const { id } = await apiCall(path + "/test", "POST", {});
+                  if (typeof id === "string")
+                    setTest({
+                      id,
+                      device: device.registrationId,
+                      previous: device.delivery?.latestTest?.eventId,
+                    });
+                }, "")
               }
             >
               {t("Test push")}
@@ -194,7 +202,7 @@ export function Push({
                 title: t("Stop push notifications for this device?"),
                 content: [
                   device.alias || device.platform,
-                  device.registrationId,
+                  device.registrationId.slice(-6),
                   t("App access is managed separately."),
                 ].join(" · "),
                 okText: t("Revoke"),
@@ -212,7 +220,22 @@ export function Push({
           </Button>
         </div>
         {device.relayDeviceId && (
-          <DeviceHistory apiCall={apiCall} target={device.relayDeviceId} />
+          <DeviceHistory
+            refresh={refresh}
+            key={device.relayDeviceId}
+            apiCall={apiCall}
+            device={device}
+            target={device.relayDeviceId}
+            testId={
+              test?.device === device.registrationId &&
+              (!device.delivery?.latestTest ||
+                [test.id, test.previous].includes(
+                  device.delivery.latestTest.eventId
+                ))
+                ? test.id
+                : undefined
+            }
+          />
         )}
       </List.Item>
     );
@@ -238,14 +261,6 @@ export function Push({
             description={t(
               "Relay capabilities could not be verified. Core will still attempt approval alerts."
             )}
-          />
-        )}
-        {test && (
-          <TestResult
-            key={test.id}
-            apiCall={apiCall}
-            id={test.id}
-            device={test.device}
           />
         )}
         {pairingIssue ? (
@@ -395,10 +410,13 @@ function PushHealth({ push }: { push?: Json }) {
 }
 
 function deliveryText(
-  result: ReturnType<typeof testPushResult>,
+  result: ReturnType<typeof testPushResult> | "missing" | "unavailable",
   t: (value: string) => string
 ) {
   const messages = {
+    limited: t("Test rate limit reached. Core will retry automatically."),
+    missing: t("No retained record"),
+    unavailable: t("Could not load delivery history."),
     queued: t("Queued. Device receipt is unconfirmed."),
     accepted: t(
       "APNs accepted the notification. Device receipt is unconfirmed."
@@ -421,39 +439,110 @@ function deliveryText(
   return messages[result];
 }
 
-function DeviceHistory({
-  apiCall,
-  target,
+function DeliveryStep({
+  step,
+  historical,
 }: {
-  apiCall: AdminApi;
-  target: string;
+  step?: NotificationDeliveryStep;
+  historical?: boolean;
 }) {
   const { t, language } = useAdminLocale();
-  const [rows, setRows] = useState<Json[]>();
+  if (!step) return t("No retained record");
+  const result = pushDeliveryResult(step);
+  if (historical && step.nextAttemptAt) {
+    const reasons: Record<string, string> = {
+      retry: t("Temporary failure"),
+      limited: t("Test rate limit reached"),
+      paused: t("Relay maintenance"),
+      offline: t("Relay offline"),
+      unknown: t("Unknown"),
+    };
+    return (
+      <>
+        {when(step.at, language)} · {reasons[result] ?? deliveryText(result, t)}
+      </>
+    );
+  }
+  return (
+    <>
+      {when(step.at, language)} · {deliveryText(result, t)}
+      {step.nextAttemptAt &&
+        " · " + t("Next attempt") + " " + when(step.nextAttemptAt, language)}
+    </>
+  );
+}
+
+function DeliveryEvent({ row }: { row: NotificationDeliveryRecord }) {
+  const { t } = useAdminLocale();
+  const label = (
+    <>
+      {t(row.eventId.startsWith("device-test-") ? "Test push" : "Alert")} ·{" "}
+      {row.eventId.slice(-8)} · <DeliveryStep step={row} />
+    </>
+  );
+  if (
+    !row.attempts?.length ||
+    (row.attempts.length === 1 && row.attempts[0]?.status === row.status)
+  )
+    return <p>{label}</p>;
+  return (
+    <details>
+      <summary>{label}</summary>
+      {t("Attempts (latest 20)")}
+      <ol>
+        {row.attempts.map((step, index) => (
+          <li key={index}>
+            <DeliveryStep step={step} historical />
+          </li>
+        ))}
+      </ol>
+    </details>
+  );
+}
+
+const PAGE_SIZE = 10;
+
+function DeviceHistory({
+  refresh,
+  apiCall,
+  target,
+  device,
+  testId,
+}: {
+  refresh: () => Promise<boolean>;
+  apiCall: AdminApi;
+  target: string;
+  device: Device;
+  testId?: string;
+}) {
+  const { t, language } = useAdminLocale();
+  const [rows, setRows] = useState<NotificationDeliveryRecord[]>();
+  const [offset, setOffset] = useState(0);
+  const [next, setNext] = useState<number>();
   const [unavailable, setUnavailable] = useState(false);
   const [open, setOpen] = useState(false);
-  const [reload, setReload] = useState(0);
   useEffect(() => {
     if (!open) return;
     let active = true;
     const query = new URLSearchParams({
       transport: "app",
       targetId: target,
-      limit: "100",
+      limit: String(PAGE_SIZE),
+      offset: String(offset),
     });
     void apiCall("/v1/notifications/history?" + query)
-      .then(({ items }) => {
+      .then(({ items, nextOffset }) => {
         if (!active) return;
+        if (!Array.isArray(items)) throw new Error();
         setRows(
-          Array.isArray(items)
-            ? items.filter(
-                (row) =>
-                  row?.targetId === target &&
-                  row.transport === "app" &&
-                  typeof row.eventId === "string"
-              )
-            : []
+          items.filter(
+            (row) =>
+              row?.targetId === target &&
+              row.transport === "app" &&
+              typeof row.eventId === "string"
+          )
         );
+        setNext(typeof nextOffset === "number" ? nextOffset : undefined);
         setUnavailable(false);
       })
       .catch(() => {
@@ -462,54 +551,104 @@ function DeviceHistory({
     return () => {
       active = false;
     };
-  }, [apiCall, target, open, reload]);
+  }, [apiCall, target, open, offset, device]);
+  const { latestTest, latestAlert, lastFailure } = device.delivery ?? {};
+  const check = device.revocationCheck;
   return (
-    <details onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary>{t("Delivery history")}</summary>
-      {unavailable ? (
-        <p>{t("Could not load delivery history.")}</p>
-      ) : !rows ? (
-        <p>{t("Loading")}</p>
-      ) : rows.length === 0 ? (
-        <p>{t("No retained records for this device.")}</p>
-      ) : (
-        rows.slice(0, 10).map((row) => (
-          <p key={String(row.id)}>
-            {t(
-              String(row.eventId).startsWith("device-test-")
-                ? "Test push"
-                : "Alert"
-            )}{" "}
-            · {when(String(row.at), language)} ·{" "}
-            {deliveryText(testPushResult([row], String(row.eventId)), t)}
-            {typeof row.nextAttemptAt === "string" &&
-              " · " +
-                t("Next attempt") +
-                " " +
-                when(row.nextAttemptAt, language)}
-          </p>
-        ))
+    <div className="push-delivery">
+      {device.revocation === "pending" && (
+        <p>{t("Push stopped locally. Waiting for Relay confirmation.")}</p>
       )}
-      <Button size="small" onClick={() => setReload((value) => value + 1)}>
-        {t("Refresh data")}
-      </Button>
-    </details>
+      {check && (
+        <p>
+          {t("Last revocation check")} · {when(check.lastAt, language)} ·{" "}
+          {t("Next check")} · {when(check.nextAt, language)}
+        </p>
+      )}
+      {testId ? (
+        <TestResult
+          key={testId}
+          apiCall={apiCall}
+          target={target}
+          id={testId}
+          latest={latestTest}
+        />
+      ) : (
+        <p>
+          {t("Latest test")} · <DeliveryStep step={latestTest} />
+        </p>
+      )}
+      <p>
+        {t("Latest alert")} · <DeliveryStep step={latestAlert} />
+      </p>
+      {lastFailure &&
+        lastFailure.id !== latestAlert?.id &&
+        lastFailure.id !== latestTest?.id && (
+          <p>
+            {t("Last failed delivery")} · {lastFailure.eventId.slice(-8)} ·{" "}
+            <DeliveryStep step={lastFailure} />
+          </p>
+        )}
+      <details onToggle={(event) => setOpen(event.currentTarget.open)}>
+        <summary>{t("Delivery history")}</summary>
+        {unavailable ? (
+          <p>{t("Could not load delivery history.")}</p>
+        ) : !rows ? (
+          <p>{t("Loading")}</p>
+        ) : rows.length === 0 ? (
+          <p>{t("No retained records for this device.")}</p>
+        ) : (
+          rows.map((row) => <DeliveryEvent key={row.id} row={row} />)
+        )}
+        <div className="row-actions">
+          {offset > 0 && (
+            <Button
+              size="small"
+              onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
+            >
+              {t("Previous")}
+            </Button>
+          )}
+          {next !== undefined && (
+            <Button size="small" onClick={() => setOffset(next)}>
+              {t("Next")}
+            </Button>
+          )}
+          <Button size="small" onClick={() => void refresh()}>
+            {t("Refresh data")}
+          </Button>
+        </div>
+      </details>
+      {([latestTest, latestAlert].some(
+        (row) => row?.status === "accepted" || row?.status === "unknown"
+      ) ||
+        testId) && (
+        <Typography.Text type="tertiary">
+          {t(
+            "Check notification permissions, connectivity and receipt on the device."
+          )}
+        </Typography.Text>
+      )}
+    </div>
   );
 }
 
 function TestResult({
   apiCall,
   id,
-  device,
+  target,
+  latest,
 }: {
   apiCall: AdminApi;
   id: string;
-  device: string;
+  target: string;
+  latest?: NotificationDeliveryRecord;
 }) {
   const { t, language } = useAdminLocale();
   const [result, setResult] =
-    useState<ReturnType<typeof testPushResult>>("queued");
+    useState<Parameters<typeof deliveryText>[0]>("queued");
   const [next, setNext] = useState<string>();
+  const [at, setAt] = useState<string>();
   const [refresh, setRefresh] = useState(0);
   useEffect(() => {
     let cancelled = false;
@@ -518,15 +657,25 @@ function TestResult({
     async function check() {
       try {
         const { items } = await apiCall(
-          "/v1/notifications/history?transport=app&eventId=" +
-            encodeURIComponent(id)
+          "/v1/notifications/history?" +
+            new URLSearchParams({
+              transport: "app",
+              eventId: id,
+              targetId: target,
+            })
         );
         if (cancelled) return;
         const record = Array.isArray(items)
-          ? items.find((row) => row?.transport === "app" && row.eventId === id)
+          ? items.find(
+              (row) =>
+                row?.transport === "app" &&
+                row.eventId === id &&
+                row.targetId === target
+            )
           : undefined;
-        const status = testPushResult(items, id);
-        setResult(!record && checks >= 4 ? "unknown" : status);
+        const status = testPushResult([record], id);
+        setResult(!record && checks >= 4 ? "missing" : status);
+        setAt(record?.at);
         setNext(
           typeof record?.nextAttemptAt === "string"
             ? record.nextAttemptAt
@@ -539,7 +688,8 @@ function TestResult({
           timer = window.setTimeout(check, 1000 * checks);
       } catch {
         if (!cancelled) {
-          setResult("unknown");
+          setResult("unavailable");
+          setAt(undefined);
           setNext(undefined);
         }
       }
@@ -549,12 +699,14 @@ function TestResult({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [apiCall, id, refresh]);
+  }, [apiCall, id, target, refresh, latest]);
   return (
     <p role="status">
-      {t("Test push")} · {device.slice(-6)} · {deliveryText(result, t)}
+      {t("Latest test")} · {at && when(at, language) + " · "}
+      {deliveryText(result, t)}
       {next && " · " + t("Next attempt") + " " + when(next, language)}
-      {(next || result === "queued" || result === "unknown") && (
+      {(next ||
+        ["queued", "unknown", "unavailable", "missing"].includes(result)) && (
         <Button
           size="small"
           theme="borderless"

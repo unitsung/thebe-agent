@@ -138,6 +138,7 @@ export const communicationsOperations: Operation[] = [
       queryParameter("transport", { type: "string", enum: ["app", "channel"] }),
       queryParameter("targetId"),
       queryParameter("eventId"),
+      queryParameter("offset", { type: "integer", minimum: 0 }),
       queryParameter("limit", { type: "integer", minimum: 1, maximum: 100 }),
     ],
     tag: "system",

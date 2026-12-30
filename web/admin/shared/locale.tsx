@@ -271,6 +271,22 @@ const chinese: Record<string, string> = {
   "APNs rejected the request. Check the Relay configuration.":
     "APNs 已拒绝请求，请检查 Relay 配置。",
   "Delivery history": "投递历史",
+  "Latest test": "最近测试",
+  "Revocation pending": "撤销待同步",
+  "Latest alert": "最近提醒",
+  "Test rate limit reached": "触发测试推送频率限制",
+  "Temporary failure": "暂时失败",
+  "Relay maintenance": "Relay 维护中",
+  "Relay offline": "Relay 离线",
+  "Last failed delivery": "最近投递失败",
+  "Last revocation check": "上次检查撤销同步",
+  "Next check": "下次检查",
+  "Attempts (latest 20)": "投递尝试（最近 20 次）",
+  "No retained record": "可查范围内无记录",
+  "Test rate limit reached. Core will retry automatically.":
+    "测试推送过于频繁，Core 将自动重试。",
+  "Check notification permissions, connectivity and receipt on the device.":
+    "请核对设备通知权限、网络和实际收件情况。",
   "Could not load delivery history.": "无法加载投递历史。",
   "No retained records for this device.": "可查询范围内没有该设备的记录。",
   Alert: "实际提醒",

@@ -29,6 +29,16 @@ it("tracks exactly the queued test across retries without claiming device delive
 
 it("distinguishes maintenance, temporary rejections and registration problems", () => {
   const record = { transport: "app", eventId: "test" };
+  for (const [reason, result] of [
+    ["push_test_rate_limited", "limited"],
+    ["push_quota_exceeded", "quota"],
+    ["quiet_hours", "quiet"],
+    ["retry_pending", "retry"],
+  ]) {
+    expect(
+      testPushResult([{ ...record, status: "queued", reason }], "test")
+    ).toBe(result);
+  }
   expect(
     testPushResult(
       [{ ...record, status: "queued", reason: "delivery_paused" }],

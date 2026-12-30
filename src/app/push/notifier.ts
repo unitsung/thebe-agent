@@ -1,5 +1,9 @@
+import { z } from "zod";
 import { openPushOutbox } from "./outbox-storage.ts";
-import type { DeviceRegistry } from "../../delivery/http/access/devices.ts";
+import type {
+  DeviceRegistration,
+  DeviceRegistry,
+} from "../../delivery/http/access/devices.ts";
 import type { PushOutboxStatus } from "../../delivery/http/http-helpers.ts";
 import { pushEventMessage, type PushIdentity } from "./identity.ts";
 import type { NotificationDeliveryRecord } from "../../agent/communication/notifications/types.ts";
@@ -34,7 +38,10 @@ export type DurablePushNotifier = PushNotifier & {
   /** Attempts everything that is due now and waits for those attempts to finish. */
   flush(): Promise<void>;
   status(): PushOutboxStatus;
-  history(limit: number): NotificationDeliveryRecord[];
+  history(
+    limit: number,
+    devices?: DeviceRegistration[]
+  ): NotificationDeliveryRecord[];
   /** Stops the retry timer. Queued notices stay on disk. */
   close(): void;
   /** Re-arms the retry scheduler after a temporary quiesce. */
@@ -59,6 +66,7 @@ type OutboxEntry = {
   nextAttemptAt: number;
   createdAt?: number;
   lastAttemptAt?: number;
+  attempts?: PushAttempt[];
   lastOutcome?: "failed" | "unknown";
   lastReason?:
     | "relay_offline"
@@ -75,6 +83,7 @@ type Finished = {
   status?: "failed" | "skipped" | "unknown";
   reason?: string;
   at: number;
+  attempts?: PushAttempt[];
 };
 
 type SequenceState = {
@@ -99,11 +108,57 @@ const MAX_RETRY_SECONDS = 300;
 const MAX_TRANSIENT_FAILURES = 3;
 const MAX_QUEUE_LENGTH = 200;
 const MAX_FINISHED = 1000;
+const MAX_ATTEMPTS = 20;
 const RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+
+const pushAttempt = z.object({
+  at: z.iso.datetime(),
+  status: z.enum(["queued", "accepted", "unknown", "skipped", "failed"]),
+  reason: z
+    .enum([
+      "relay_offline",
+      "apns_temporary_failure",
+      "delivery_paused",
+      "retry_pending",
+      "relay_result_unknown",
+      "device_token_invalid",
+      "device_revoked",
+      "device_unsubscribed",
+      "push_quota_exceeded",
+      "push_test_rate_limited",
+      "apns_rejected",
+      "notice_expired",
+      "approval_resolved",
+      "routing_skipped",
+      "provider_rejected",
+    ])
+    .optional(),
+  nextAttemptAt: z.iso.datetime().optional(),
+});
+type PushAttempt = z.infer<typeof pushAttempt>;
+
+// Damaged optional diagnostics must not invalidate queued work or deduplication keys.
+function retainedAttempts(value: unknown): PushAttempt[] | undefined {
+  if (!Array.isArray(value)) return;
+  return value.slice(-MAX_ATTEMPTS).flatMap((row) => {
+    const result = pushAttempt.safeParse(row);
+    return result.success ? [result.data] : [];
+  });
+}
+
+function recordAttempt(entry: OutboxEntry, step: PushAttempt) {
+  const attempts = (entry.attempts ??= []);
+  attempts.push(step);
+  if (attempts.length > MAX_ATTEMPTS) attempts.shift();
+}
 
 type Outcome =
   | { kind: "delivered" }
-  | { kind: "paused"; seconds: number }
+  | {
+      kind: "paused";
+      seconds: number;
+      reason: "delivery_paused" | "push_test_rate_limited";
+    }
   | { kind: "unknown" }
   | { kind: "obsolete"; reason: string }
   | { kind: "permanent"; reason: string }
@@ -168,7 +223,10 @@ export function createPushNotifier(options: {
       throw new Error("Invalid push outbox");
     }
     const cutoff = now().getTime() - RETENTION_MS;
-    const entries = stored.entries;
+    const entries = stored.entries.map((entry) => ({
+      ...entry,
+      attempts: retainedAttempts(entry.attempts),
+    }));
     const pendingQueues = new Set(entries.map((entry) => entry.queue));
     const seq: Record<string, SequenceState> = {};
     entries.forEach((entry) => {
@@ -198,7 +256,11 @@ export function createPushNotifier(options: {
     const finished = stored.finished
       .filter((entry) => entry.at >= cutoff)
       .slice(-MAX_FINISHED)
-      .map((entry) => ({ ...entry, reason: safeDiagnostic(entry.reason) }));
+      .map((entry) => ({
+        ...entry,
+        reason: safeDiagnostic(entry.reason),
+        attempts: retainedAttempts(entry.attempts),
+      }));
     return {
       version: 1,
       seq,
@@ -223,6 +285,13 @@ export function createPushNotifier(options: {
     status?: Finished["status"]
   ): void {
     state.entries = state.entries.filter((candidate) => candidate !== entry);
+    const at = now().getTime();
+    if (reason !== "queue full")
+      recordAttempt(entry, {
+        at: new Date(at).toISOString(),
+        status: outcome === "delivered" ? "accepted" : (status ?? "failed"),
+        reason: reason ? finishedReason({ reason, status }) : undefined,
+      });
     state.finished.push({
       queue: entry.queue,
       device: entry.device,
@@ -233,7 +302,8 @@ export function createPushNotifier(options: {
           ? "unknown"
           : status,
       reason,
-      at: now().getTime(),
+      at,
+      attempts: entry.attempts,
     });
     if (state.finished.length > MAX_FINISHED) {
       state.finished.splice(0, state.finished.length - MAX_FINISHED);
@@ -332,8 +402,17 @@ export function createPushNotifier(options: {
     if (outcome.kind === "paused") {
       entry.lastAttemptAt = now().getTime();
       entry.nextAttemptAt = entry.lastAttemptAt + outcome.seconds * 1000;
-      entry.lastReason = "delivery_paused";
+      entry.lastReason =
+        outcome.reason === "delivery_paused"
+          ? "delivery_paused"
+          : "retry_pending";
       if (entry.lastOutcome !== "unknown") delete entry.lastOutcome;
+      recordAttempt(entry, {
+        at: new Date(entry.lastAttemptAt).toISOString(),
+        status: "queued",
+        reason: outcome.reason,
+        nextAttemptAt: new Date(entry.nextAttemptAt).toISOString(),
+      });
     } else if (outcome.kind === "obsolete") {
       finish(entry, "dropped", outcome.reason, "skipped");
     } else if (outcome.kind === "quota") {
@@ -375,7 +454,7 @@ export function createPushNotifier(options: {
           reason === "apns_temporary_failure"
             ? reason
             : `${entry.transientFailures} transient failures, last: ${reason}`,
-          entry.lastOutcome
+          "failed"
         );
       } else {
         const seconds = Math.min(
@@ -383,6 +462,15 @@ export function createPushNotifier(options: {
           FIRST_RETRY_SECONDS * 2 ** (entry.failures - 1)
         );
         entry.nextAttemptAt = now().getTime() + seconds * 1000;
+        recordAttempt(entry, {
+          at: new Date(entry.lastAttemptAt).toISOString(),
+          status: outcome.kind === "unknown" ? "unknown" : "failed",
+          reason:
+            outcome.kind === "unknown"
+              ? "relay_result_unknown"
+              : entry.lastReason,
+          nextAttemptAt: new Date(entry.nextAttemptAt).toISOString(),
+        });
       }
     }
     persist();
@@ -462,7 +550,12 @@ export function createPushNotifier(options: {
         return { kind: "unknown" };
       return { kind: "unavailable", reason: "relay unreachable" };
     }
-    return relayOutcome(response, now().getTime(), createdAt !== undefined);
+    return relayOutcome(
+      response,
+      now().getTime(),
+      createdAt !== undefined,
+      entry.category
+    );
   }
 
   async function enqueueHeld(notice: PushNotice): Promise<boolean> {
@@ -508,13 +601,16 @@ export function createPushNotifier(options: {
             entry.lastAttemptAt ?? entry.createdAt ?? entry.nextAttemptAt
           ).toISOString(),
           status: entry.lastOutcome ?? "queued",
+          attempts: entry.attempts?.slice(),
           ...(entry.lastAttemptAt !== undefined
             ? {
                 nextAttemptAt: new Date(entry.nextAttemptAt).toISOString(),
                 reason:
                   entry.lastOutcome === "unknown"
                     ? "relay_result_unknown"
-                    : (entry.lastReason ?? "retry_pending"),
+                    : (entry.attempts?.at(-1)?.reason ??
+                      entry.lastReason ??
+                      "retry_pending"),
               }
             : {}),
         })
@@ -526,6 +622,7 @@ export function createPushNotifier(options: {
           targetId: entry.device,
           transport: "app",
           at: new Date(entry.at).toISOString(),
+          attempts: entry.attempts?.slice(),
           status:
             entry.outcome === "delivered"
               ? "accepted"
@@ -589,7 +686,7 @@ export function createPushNotifier(options: {
   };
 }
 
-function finishedReason(entry: Finished): string {
+function finishedReason(entry: Pick<Finished, "status" | "reason">) {
   if (entry.status === "unknown") return "relay_result_unknown";
   switch (entry.reason) {
     case "device_token_invalid":
@@ -615,7 +712,8 @@ function finishedReason(entry: Finished): string {
 async function relayOutcome(
   response: Response,
   now: number,
-  signedV3: boolean
+  signedV3: boolean,
+  category: string
 ): Promise<Outcome> {
   const status = response.status;
   if (response.ok && !signedV3) return { kind: "delivered" };
@@ -646,10 +744,23 @@ async function relayOutcome(
   ) {
     return {
       kind: "paused",
+      reason: "delivery_paused",
       seconds: Math.min(
         MAX_RETRY_SECONDS,
         Math.max(FIRST_RETRY_SECONDS, seconds ?? 60)
       ),
+    };
+  }
+  if (
+    status === 429 &&
+    category === "thebe.push_test" &&
+    code === "push_test_rate_limited"
+  ) {
+    return {
+      kind: "paused",
+      reason: code,
+      seconds:
+        seconds !== undefined && seconds >= 1 && seconds <= 60 ? seconds : 60,
     };
   }
   if (status === 429 && code === "push_quota_exceeded") {

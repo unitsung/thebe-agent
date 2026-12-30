@@ -17,6 +17,7 @@ import {
   pushEventMessage,
 } from "../../../src/app/push/identity.ts";
 import { createPushNotifier } from "../../../src/app/push/notifier.ts";
+import { createNotificationService } from "../../../src/agent/communication/notifications/service.ts";
 
 const dirs: string[] = [];
 const apps: Array<ReturnType<typeof createThebeApp>> = [];
@@ -401,6 +402,16 @@ describe("push notifier", () => {
         "https://relay.example/v1/registrations/revoke-by-core",
       ])
     );
+    expect(await (await call("push/devices")).json()).toMatchObject({
+      devices: [
+        {
+          revocationCheck: {
+            lastAt: expect.any(String),
+            nextAt: expect.any(String),
+          },
+        },
+      ],
+    });
     await apps.at(-1)?.agent.quiesce();
     online = true;
     const restored = makeApp();
@@ -412,6 +423,123 @@ describe("push notifier", () => {
       })
     );
     expect(requests).toHaveLength(2);
+  });
+  it("keeps same-name device failures visible after newer successes and restart", async () => {
+    const dir = await tempDir();
+    let time = Date.parse("2026-11-04T12:00:00Z");
+    const now = () => new Date(time);
+    const devices = createDeviceRegistry({ dir, now });
+    for (const relayDeviceId of ["a", "b"]) {
+      await devices.register({
+        platform: "ios",
+        alias: "Phone",
+        relayDeviceId,
+        categories: ["thebe.permission"],
+        token: "private-" + relayDeviceId,
+      });
+    }
+    const start = () =>
+      createPushNotifier({
+        dir,
+        now,
+        devices: createDeviceRegistry({ dir, now }),
+        identity: createPushIdentity({ dir }),
+        relayUrl: "https://relay.example",
+        fetch: async (_, init) => {
+          const { relayDeviceId, id } = JSON.parse(String(init?.body));
+          return id === "alert" && relayDeviceId === "b"
+            ? Response.json({ error: "private-response" }, { status: 410 })
+            : Response.json({ ok: true });
+        },
+      });
+    const notice = {
+      id: "alert",
+      category: "thebe.permission",
+      title: "private-title",
+      body: "private-body",
+      deepLink: "private-link",
+    };
+    const first = start();
+    try {
+      await first.notify(notice);
+      await first.flush();
+      time += 1000;
+      await first.notify({
+        ...notice,
+        id: "device-test-123",
+        category: "thebe.push_test",
+        relayDeviceId: "b",
+      });
+      await first.flush();
+      time += 1000;
+      await first.notify({ ...notice, id: "new-alert" });
+      await first.flush();
+    } finally {
+      first.close();
+    }
+    const restored = start();
+    try {
+      const handler = createThebeHttpHandler({
+        version: "test",
+        deviceRegistry: createDeviceRegistry({ dir, now }),
+        pushOutbox: restored,
+        notifications: createNotificationService({ adapters: [] }),
+      });
+      const read = async (path: string) => {
+        const result = await handler.handle(
+          new Request("http://localhost/v1/" + path)
+        );
+        expect(result.status).toBe(200);
+        const json = await result.json();
+        expect(JSON.stringify(json)).not.toMatch(/private-|tokenDigest/);
+        return json;
+      };
+      expect(await read("health")).toMatchObject({
+        push: { consecutiveFailures: 0 },
+      });
+      expect(await read("push/devices")).toMatchObject({
+        devices: [
+          {
+            alias: "Phone",
+            relayDeviceId: "a",
+            delivery: {
+              latestAlert: { eventId: "new-alert", status: "accepted" },
+            },
+          },
+          {
+            alias: "Phone",
+            relayDeviceId: "b",
+            delivery: {
+              latestAlert: { eventId: "new-alert", status: "accepted" },
+              latestTest: { eventId: "device-test-123", status: "accepted" },
+              lastFailure: { eventId: "alert", reason: "device_token_invalid" },
+            },
+          },
+        ],
+      });
+      for (const [device, status] of [
+        ["a", "accepted"],
+        ["b", "failed"],
+      ]) {
+        expect(
+          await read(
+            "notifications/history?transport=app&eventId=alert&targetId=" +
+              device
+          )
+        ).toMatchObject({
+          items: [
+            {
+              targetId: device,
+              eventId: "alert",
+              status,
+              attempts: [{ status }],
+            },
+          ],
+        });
+      }
+    } finally {
+      restored.close();
+    }
   });
   it("test-pushes only to the selected registration and retains it across token rotation", async () => {
     const events: { relayDeviceId: string; category: string }[] = [];

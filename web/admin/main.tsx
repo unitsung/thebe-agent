@@ -835,6 +835,7 @@ function App() {
             )}
           {section === "App push" && status && (
             <Push
+              refresh={refresh}
               devices={status.devices}
               pushIdentity={status.pushIdentity}
               health={status.version}

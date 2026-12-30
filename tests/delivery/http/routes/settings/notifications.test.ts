@@ -120,7 +120,7 @@ describe("notification HTTP routes", () => {
       targets: [{ label: results[0]?.status === 200 ? "first" : "second" }],
     });
   });
-  it("filters before limiting, even with over 100 newer pushes to another device", async () => {
+  it("filters before pagination with over 100 newer records across devices and channels", async () => {
     const { notifications } = await setup();
     const entries = Array.from({ length: 110 }, (_, i) => ({
       id: String(i),
@@ -132,7 +132,15 @@ describe("notification HTTP routes", () => {
     }));
     const handler = createThebeHttpHandler({
       version: "test",
-      notifications,
+      notifications: {
+        ...notifications,
+        history: async (limit) =>
+          entries.slice(0, Math.min(limit, 109)).map((row) => ({
+            ...row,
+            id: "channel-" + row.id,
+            transport: "channel" as const,
+          })),
+      },
       pushOutbox: {
         status: () => ({ pending: 0, dropped: 0, consecutiveFailures: 0 }),
         history: (limit) => entries.slice(0, limit),
@@ -152,6 +160,18 @@ describe("notification HTTP routes", () => {
       await (await fetchHistory("transport=channel&eventId=event-109")).json()
     ).toEqual({ items: [] });
     expect((await fetchHistory("transport=bad")).status).toBe(400);
+    expect((await fetchHistory("offset=-1")).status).toBe(400);
+    expect(
+      await (
+        await fetchHistory("transport=app&targetId=other&offset=107&limit=1")
+      ).json()
+    ).toEqual({
+      items: [entries[107]],
+      nextOffset: 108,
+    });
+    expect(await (await fetchHistory("targetId=mine&limit=1")).json()).toEqual({
+      items: [entries[109]],
+    });
   });
   it.each(["wecom", "dingtalk", "feishu-webhook", "discord", "slack"])(
     "masks %s webhook credentials on round trip",

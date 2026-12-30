@@ -248,29 +248,43 @@ export function createQuietHoursNotifier(options: {
         },
       };
     },
-    history(limit) {
+    history(limit, devices) {
       const releaseAt = releaseTime();
       const rows: NotificationDeliveryRecord[] = inner.history(limit);
       for (const row of held) {
         if (retrying && rows.some((entry) => entry.eventId === row.id))
           continue;
-        rows.push({
-          id: `quiet:${row.id}`,
-          eventId: row.id,
-          targetId: row.relayDeviceId ?? "quiet",
-          transport: "app",
-          at: new Date(row.createdAt ?? now().getTime()).toISOString(),
-          status: "queued",
-          reason:
-            releaseAt === undefined
-              ? "retry_pending"
-              : expires(row, releaseAt)
-                ? "quiet_expiring"
-                : "quiet_hours",
-          ...(releaseAt !== undefined
-            ? { nextAttemptAt: new Date(releaseAt).toISOString() }
-            : {}),
-        });
+        // Broadcast recipients can change until release. Project current subscriptions only.
+        const targets = row.relayDeviceId
+          ? [row.relayDeviceId]
+          : (devices?.flatMap((device) =>
+              !device.revocation &&
+              device.relayDeviceId &&
+              device.categories.includes(row.category)
+                ? [device.relayDeviceId]
+                : []
+            ) ?? []);
+        for (const targetId of targets.length ? targets : ["quiet"])
+          rows.push({
+            id:
+              row.relayDeviceId || targetId === "quiet"
+                ? `quiet:${row.id}`
+                : `quiet:${targetId}:${row.id}`,
+            eventId: row.id,
+            targetId,
+            transport: "app",
+            at: new Date(row.createdAt ?? now().getTime()).toISOString(),
+            status: "queued",
+            reason:
+              releaseAt === undefined
+                ? "retry_pending"
+                : expires(row, releaseAt)
+                  ? "quiet_expiring"
+                  : "quiet_hours",
+            ...(releaseAt !== undefined
+              ? { nextAttemptAt: new Date(releaseAt).toISOString() }
+              : {}),
+          });
       }
       for (const row of log.skipped)
         rows.push({

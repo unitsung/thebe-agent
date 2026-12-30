@@ -21,8 +21,20 @@ export function testPushResult(items: unknown, id: string) {
     Array.isArray(items) &&
     items.find((row) => row?.transport === "app" && row.eventId === id);
   if (!item) return "queued";
+  return pushDeliveryResult(item);
+}
+
+export function pushDeliveryResult(item: {
+  status?: unknown;
+  reason?: unknown;
+  nextAttemptAt?: unknown;
+}) {
   if (item.status === "unknown") return "unknown";
   switch (item.reason) {
+    case "push_test_rate_limited":
+      return "limited";
+    case "retry_pending":
+      return "retry";
     case "delivery_paused":
       return "paused";
     case "device_token_invalid":
@@ -47,7 +59,6 @@ export function testPushResult(items: unknown, id: string) {
   if (item.status === "queued") return "queued";
   if (item.status === "accepted") return "accepted";
   if (item.status === "skipped") return "skipped";
-  if (item.reason === "retry_pending") return "retry";
   return item.status === "failed" ? "failed" : "unknown";
 }
 

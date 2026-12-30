@@ -181,6 +181,13 @@ export async function handleNotificationRoutes(
       );
     }
     const query = context.url.searchParams;
+    const offset = Number(query.get("offset") ?? 0);
+    if (!Number.isSafeInteger(offset) || offset < 0) {
+      return json(
+        { ok: false, error: "offset must be a nonnegative integer" },
+        400
+      );
+    }
     const transport = query.get("transport");
     const target = query.get("targetId");
     const event = query.get("eventId");
@@ -191,12 +198,20 @@ export async function handleNotificationRoutes(
       );
     }
     const count =
-      target !== null || event !== null ? Number.MAX_SAFE_INTEGER : limit;
+      target !== null || event !== null
+        ? Number.MAX_SAFE_INTEGER
+        : offset + limit + 1;
+    const devices =
+      target !== null && transport !== "channel"
+        ? (await context.deviceRegistry?.list())?.filter(
+            (device) => device.relayDeviceId === target
+          )
+        : undefined;
     const items = [
       ...(transport === "app" ? [] : await notifications.history(count)),
       ...(transport === "channel"
         ? []
-        : (context.pushOutbox?.history?.(count) ?? [])),
+        : (context.pushOutbox?.history?.(count, devices) ?? [])),
     ].filter(
       (row) =>
         (target === null || row.targetId === target) &&
@@ -208,7 +223,8 @@ export async function handleNotificationRoutes(
           (left, right) =>
             right.at.localeCompare(left.at) || left.id.localeCompare(right.id)
         )
-        .slice(0, limit),
+        .slice(offset, offset + limit),
+      ...(items.length > offset + limit ? { nextOffset: offset + limit } : {}),
     });
   }
   if (path === "/v1/notifications/test" && request.method === "POST") {

@@ -1,3 +1,4 @@
+import type { NotificationDeliveryRecord } from "../../../src/agent/communication/notifications/types.ts";
 import type { GoalSchedule } from "../../../src/agent/orchestration/schedules/types.ts";
 import type {
   HomelabCapability,
@@ -30,6 +31,12 @@ export type Device = {
   categories: string[];
   relayDeviceId?: string;
   revocation?: string;
+  revocationCheck?: { lastAt: string; nextAt: string };
+  delivery?: {
+    latestTest?: NotificationDeliveryRecord;
+    latestAlert?: NotificationDeliveryRecord;
+    lastFailure?: NotificationDeliveryRecord;
+  };
 };
 export interface OAuthConnection {
   id: string;

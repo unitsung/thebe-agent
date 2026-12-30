@@ -3,7 +3,7 @@ import type { NotificationService } from "../../agent/communication/notification
 import type { NotificationChannelConfigService } from "../../agent/communication/notifications/channel-config-service.ts";
 import type { ImGateway } from "../../agent/communication/im/gateway.ts";
 import { json } from "./http-helpers.ts";
-import type { DeviceRegistry } from "./access/devices.ts";
+import type { DeviceRegistration, DeviceRegistry } from "./access/devices.ts";
 import type { PushOutboxStatus } from "./http-helpers.ts";
 import type { QuietHoursStore } from "../../agent/communication/notifications/quiet-hours.ts";
 import type { TokenCaller } from "./access/token-store.ts";
@@ -37,10 +37,16 @@ export type ThebeHttpContext = {
   /** Push delivery state for the health response; absent when push is off. */
   pushOutbox?: {
     status(): PushOutboxStatus;
-    history?(limit: number): NotificationDeliveryRecord[];
+    history?(
+      limit: number,
+      devices?: DeviceRegistration[]
+    ): NotificationDeliveryRecord[];
     capabilities?(refresh?: boolean): Promise<RelayCapabilities>;
     sendTest?(relayDeviceId: string): Promise<string>;
     syncRevocations?(): Promise<void>;
+    revocationCheck?(
+      registrationId: string
+    ): { lastAt: string; nextAt: string } | undefined;
   };
   /** The daily window in which Core holds its pushes. */
   quietHours?: QuietHoursStore;

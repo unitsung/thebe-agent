@@ -49,6 +49,24 @@ async function setup(
 }
 
 describe("quiet hours notifier", () => {
+  it("projects held alerts only for currently subscribed devices before fan-out", async () => {
+    const { notifier } = await setup({ now: new Date("2026-11-06T23:30:00Z") });
+    const registry = createDeviceRegistry();
+    for (const relayDeviceId of ["one", "two", "three"])
+      await registry.register({
+        relayDeviceId,
+        token: "private-" + relayDeviceId,
+        platform: "ios",
+        categories: relayDeviceId === "two" ? [] : ["thebe.permission"],
+      });
+    await notifier.notify(notice("shared"));
+    expect(notifier.history(10, await registry.list())).toMatchObject([
+      { eventId: "shared", targetId: "one", reason: "quiet_hours" },
+      { eventId: "shared", targetId: "three", reason: "quiet_hours" },
+    ]);
+    expect(notifier.status().quiet?.held).toBe(1);
+    notifier.close();
+  });
   it("releases older notices before a new arrival at the end of quiet hours", async () => {
     const clock = { now: new Date("2026-11-06T23:30:00Z") };
     const { sent, notifier } = await setup(clock);

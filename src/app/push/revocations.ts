@@ -72,6 +72,14 @@ export function createPushRevocations(options: {
 
   return {
     flush,
+    revocationCheck(registrationId: string) {
+      const retry = retries.get(registrationId);
+      if (!retry) return;
+      return {
+        lastAt: new Date(retry.after - retry.delay).toISOString(),
+        nextAt: new Date(retry.after).toISOString(),
+      };
+    },
     start() {
       if (timer) return;
       timer = setInterval(() => void flush(), 15_000);

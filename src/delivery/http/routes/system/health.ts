@@ -7,6 +7,26 @@ import {
 import { QuietHoursError } from "../../../../agent/communication/notifications/quiet-hours.ts";
 import { decodeSegment } from "../../protocol/parsing.ts";
 import { handleCompatibility } from "./compat.ts";
+import type { NotificationDeliveryRecord } from "../../../../agent/communication/notifications/types.ts";
+
+type DeviceDelivery = {
+  latestTest?: NotificationDeliveryRecord;
+  latestAlert?: NotificationDeliveryRecord;
+  lastFailure?: NotificationDeliveryRecord;
+};
+
+function deviceDeliveries(rows: NotificationDeliveryRecord[]) {
+  const summaries = new Map<string, DeviceDelivery>();
+  for (const { attempts: _attempts, ...row } of rows) {
+    const summary = summaries.get(row.targetId) ?? {};
+    if (row.eventId.startsWith("device-test-")) summary.latestTest ??= row;
+    else summary.latestAlert ??= row;
+    if (row.status === "failed" && !row.nextAttemptAt)
+      summary.lastFailure ??= row;
+    summaries.set(row.targetId, summary);
+  }
+  return summaries;
+}
 
 /** Health, event collection, device-registration, and legacy message routes. */
 export async function handleHealthEventsCompatibility(
@@ -220,9 +240,24 @@ export async function handleHealthEventsCompatibility(
     );
   }
   if (path === "/v1/push/devices" && request.method === "GET") {
-    return deviceRegistry
-      ? json({ devices: await deviceRegistry.listManaged() })
-      : json({ ok: false, error: "Device registry unavailable" }, 503);
+    if (!deviceRegistry)
+      return json({ ok: false, error: "Device registry unavailable" }, 503);
+    const devices = await deviceRegistry.listManaged();
+    const summaries = deviceDeliveries(
+      context.pushOutbox?.history?.(Number.MAX_SAFE_INTEGER, devices) ?? []
+    );
+    return json({
+      devices: devices.map((device) => ({
+        ...device,
+        delivery: device.relayDeviceId
+          ? summaries.get(device.relayDeviceId)
+          : undefined,
+        revocationCheck:
+          device.revocation === "pending"
+            ? context.pushOutbox?.revocationCheck?.(device.registrationId)
+            : undefined,
+      })),
+    });
   }
   if (
     parts.length === 4 &&
