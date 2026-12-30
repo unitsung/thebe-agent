@@ -79,6 +79,9 @@ jobs:
       - name: Smoke
         run: npm run smoke
 
+      - name: Exercise local notification receivers
+        run: node scripts/smoke-notifications.mjs
+
   success:
     name: Success
     if: always()
