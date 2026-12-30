@@ -137,8 +137,8 @@ To publish to Docker Hub, configure the repository Actions secrets
 `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` with write access to the target
 repository. Run **Publish container image** on a version tag from `main` and
 set `dockerhub_image` to `namespace/repository` without a registry or tag.
-This updates the version, minor, major, short SHA and `latest` tags for
-Linux amd64 and arm64. Leave the field empty to publish to GHCR only.
+This publishes both `v0.2.1` and `0.2.1` for tag `v0.2.1`, plus minor,
+major, short SHA and `latest` tags for Linux amd64 and arm64. Leave the field empty to publish to GHCR only.
 
 ### 2.1 Build the container image on this host
 
