@@ -14,7 +14,7 @@ async function cleanup(): Promise<void> {
   if (cleaned) return;
   cleaned = true;
   await app.agent.quiesce().catch(() => {});
-  await app.disposeSandboxVms().catch(() => {});
+  await app.disposeResources().catch(() => {});
 }
 
 function stop(): void {

@@ -12,6 +12,7 @@ export type SubagentExecutionRun = ActivityRun & {
 };
 
 export type SubagentSessionFactory = (input: {
+  canContinue: () => boolean;
   publishListing?: PublishListing;
   runId: string;
   parentSessionId: string;
@@ -58,6 +59,7 @@ export async function executeSubagentRun(
     await deps.onSnapshot?.(run);
     deps.notify(run);
     session = await deps.createSession({
+      canContinue: () => !run.cancelRequested && run.turns < run.maxTurns,
       publishListing: run.publishListing,
       runId: run.runId,
       parentSessionId: run.parentSessionId,

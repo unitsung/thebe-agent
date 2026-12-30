@@ -121,12 +121,12 @@ export function modelKey(model: PiModelShape): string {
   return `${model.provider}/${model.id}`;
 }
 
-export function resolveModelRef(
-  getModel: (providerId: string, modelId: string) => unknown,
+export function resolveModelRef<T extends PiModelShape>(
+  getModel: (providerId: string, modelId: string) => T | undefined,
   providerId: string,
   modelId: string
-): PiModelShape | undefined {
-  return getModel(providerId, modelId) as PiModelShape | undefined;
+): T | undefined {
+  return getModel(providerId, modelId);
 }
 
 /**
@@ -154,7 +154,7 @@ export function withoutPlaceholderLimits<
 /** Discovery uses the configured service origin, never a shared catalogue. */
 export async function discoverProviderModels(
   configuration: RuntimeProviderConfiguration,
-  auth: { apiKey?: string; headers?: Record<string, string> },
+  auth: { apiKey?: string; headers?: Record<string, string | null> },
   request: typeof fetch = fetch
 ): Promise<RuntimeProviderConfiguration["models"]> {
   const base = configuration.baseUrl.replace(/\/+$/, "");
@@ -168,10 +168,11 @@ export async function discoverProviderModels(
       : configuration.api === "anthropic-messages"
         ? [`${base}/v1/models`, `${base}/models`]
         : [`${base}/models`, `${base}/v1/models`];
-  const headers: Record<string, string> = {
-    Accept: "application/json",
-    ...auth.headers,
-  };
+  const headers: Record<string, string> = { Accept: "application/json" };
+  for (const [name, value] of Object.entries(auth.headers ?? {})) {
+    if (value === null) delete headers[name];
+    else headers[name] = value;
+  }
   if (auth.apiKey) {
     if (configuration.api === "anthropic-messages") {
       headers["x-api-key"] = auth.apiKey;

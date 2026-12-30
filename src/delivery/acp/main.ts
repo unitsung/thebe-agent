@@ -38,7 +38,7 @@ try {
   try {
     await app.quiesce();
   } finally {
-    await app.disposeSandboxVms();
+    await app.disposeResources();
     clearTimeout(force);
     process.removeListener("SIGINT", stop);
     process.removeListener("SIGTERM", stop);

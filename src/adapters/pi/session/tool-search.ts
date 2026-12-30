@@ -9,6 +9,8 @@
  * Pi itself is untouched: this replaces only the extension Core registers.
  */
 
+import { isMcpInputSchemaDeclarable } from "@earendil-works/pi-mcp";
+
 const DEFAULT_LIMIT = 8;
 /** A tool must score at least this share of the best match. */
 const RELATIVE_FLOOR = 0.4;
@@ -133,23 +135,30 @@ export function rankTools(
 
 type ToolsApi = {
   getActiveTools(): string[];
-  getAllTools(): Array<SearchableTool & { exposure?: string }>;
+  getAllTools(): Array<
+    SearchableTool & { exposure?: string; parameters?: unknown }
+  >;
   setActiveTools(names: string[]): void;
 };
 
-function isSearchable(exposure: string | undefined): boolean {
-  return exposure === "codemode" || exposure === "deferred";
+function discoveryTools(api: ToolsApi) {
+  const previous = api.getActiveTools();
+  const active = new Set(previous);
+  const tools = api.getAllTools().filter((tool) => {
+    if (tool.exposure !== "codemode" && tool.exposure !== "deferred")
+      return false;
+    if (isMcpInputSchemaDeclarable(tool.parameters)) return true;
+    active.delete(tool.name);
+    return false;
+  });
+  return { previous, active, tools };
 }
 
 function searchAndLoad(api: ToolsApi, query: string, limit: number) {
-  const active = api.getActiveTools();
-  const candidates = api
-    .getAllTools()
-    .filter(
-      (tool) => isSearchable(tool.exposure) && !active.includes(tool.name)
-    );
+  const { previous, active, tools } = discoveryTools(api);
+  const candidates = tools.filter((tool) => !active.has(tool.name));
   const matches = rankTools(query, candidates, limit);
-  if (matches.length > 0)
+  if (matches.length > 0 || previous.length !== active.size)
     api.setActiveTools([...active, ...matches.map((m) => m.name)]);
   return matches.map((m) => ({
     name: m.name,
@@ -186,23 +195,18 @@ export function createRelevantToolSearchExtension(
       pi.on("before_agent_start", ({ prompt, systemPrompt, messageType }) => {
         // Retain direct tools and extension-owned controls. Clear the last request's
         // discoveries once per user prompt, never between model calls in a tool loop.
-        const deferred = new Set(
-          pi
-            .getAllTools()
-            .filter((tool) => tool.exposure === "deferred")
-            .map((tool) => tool.name)
-        );
-        const previous = pi.getActiveTools();
-        const active = previous.filter((name) => !deferred.has(name));
+        const { previous, active, tools } = discoveryTools(pi);
         const hints = new Set(turnHints(prompt));
-        for (const name of deferred) {
-          if (hints.has(name)) active.push(name);
+        for (const tool of tools) {
+          if (tool.exposure !== "deferred") continue;
+          if (hints.has(tool.name)) active.add(tool.name);
+          else active.delete(tool.name);
         }
         if (
-          active.length !== previous.length ||
-          active.some((name, i) => name !== previous[i])
+          active.size !== previous.length ||
+          previous.some((name) => !active.has(name))
         ) {
-          pi.setActiveTools(active);
+          pi.setActiveTools([...active]);
         }
         const context =
           messageType !== "custom" && prompt && recallMethods?.(prompt);

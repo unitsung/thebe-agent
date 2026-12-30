@@ -60,7 +60,7 @@ export function startThebeTui(
         shutdownThebeTui({
           tui,
           agent: options.agent,
-          disposeSandboxVms: options.disposeSandboxVms,
+          disposeResources: options.disposeResources,
           exit: options.onExit,
         });
         return { consume: true };

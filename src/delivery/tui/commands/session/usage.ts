@@ -22,6 +22,7 @@ export async function handleUsageCommand(
   };
   let estimatedCost: { amount: number; currency: string } | undefined;
   let ctxStats: ThebeSessionContext["sessionStats"];
+  let activity: ThebeSessionContext["providerActivity"];
   let sessionName: string | undefined = meta.title;
   try {
     const ctx = await agent.getContextUsage(id);
@@ -29,6 +30,7 @@ export async function handleUsageCommand(
     compaction = ctx.compaction;
     estimatedCost = ctx.estimatedCost;
     ctxStats = ctx.sessionStats;
+    activity = ctx.providerActivity;
     if (ctx.sessionName) sessionName = ctx.sessionName;
   } catch {}
   const msgs = await agent.loadMessages(id);
@@ -146,6 +148,17 @@ export async function handleUsageCommand(
     `  File:            ${sessionFile}`,
     `  ID:              ${meta.thebeSessionId}`,
     `  Model:           ${host.currentModel} · Thinking: ${host.currentThinking}`,
+    ...(activity
+      ? [
+          `  Live provider:   Responses ${activity.responses} · Errors ${activity.errors} · Rate limited ${activity.rateLimited}`,
+          ...(activity.lastStatus !== undefined
+            ? [`  Last response:   HTTP ${activity.lastStatus}`]
+            : []),
+          ...(activity.lastFirstTextMs !== undefined
+            ? [`  First text:      ${activity.lastFirstTextMs} ms`]
+            : []),
+        ]
+      : []),
     "",
     chalk.bold("Messages:"),
     `  Total:           ${totalMessagesCount}`,

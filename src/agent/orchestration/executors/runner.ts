@@ -249,20 +249,33 @@ function reportedRemaining(output: string): string | undefined {
   return line && !/^(none|n\/a|-)\.?$/i.test(line) ? line : undefined;
 }
 
+function reviewFooter(output: string) {
+  const verdict = output
+    .match(/^VERDICT:[ \t]*(pass|fail|blocked)[ \t]*$/im)?.[1]
+    ?.toLowerCase();
+  const evidence = output.match(/^EVIDENCE:(.*)$/im)?.[1]?.trim();
+  const hasEvidence = Boolean(
+    evidence &&
+    !/^(none|-)\.?$|not (run|verified)|pending|unknown|n\/a|missing/i.test(
+      evidence
+    )
+  );
+  return { verdict, hasEvidence };
+}
+
+export function reviewerCorrection(output: string): string | undefined {
+  const { verdict, hasEvidence } = reviewFooter(output);
+  if (verdict === "pass" && !hasEvidence)
+    return "Your pass verdict lacks evidence. Use only results you already observed. Do not call tools or take new actions. Return the VERDICT, EVIDENCE and REMAINING lines again. Cite the command or artifact and its observed result, or change the verdict to fail.";
+}
+
 /** Parses only the independent review contract; worker prose cannot complete a goal. */
 export function reviewGoalEvidence(
   goal: string,
   criteria: string[] | undefined,
   latestOutput: string
 ): GoalReviewResult {
-  const verdict = latestOutput
-    .match(/^VERDICT:\s*(pass|fail|blocked)\s*$/im)?.[1]
-    ?.toLowerCase();
-  const evidence = latestOutput.match(/^EVIDENCE:\s*(.+)$/im)?.[1]?.trim();
-  const hasEvidence = Boolean(
-    evidence &&
-    !/not (run|verified)|pending|unknown|n\/a|missing/i.test(evidence)
-  );
+  const { verdict, hasEvidence } = reviewFooter(latestOutput);
   const words = latestOutput.toLowerCase();
   const remainingTasks = (criteria ?? []).filter((criterion) => {
     const terms = criterion

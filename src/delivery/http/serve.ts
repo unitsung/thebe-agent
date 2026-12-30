@@ -44,7 +44,7 @@ const {
   configDir,
   workspacePath,
   quiesce,
-  disposeSandboxVms,
+  disposeResources,
   allowedHosts,
   oauth,
 } = await bootstrapThebe({
@@ -147,9 +147,7 @@ const shutdown = (signal: string) => {
   ])
     .catch(() => {})
     .finally(async () => {
-      // Requests have drained. Close the OS-sandbox proxies so they do not
-      // outlive Core.
-      await disposeSandboxVms().catch(() => {});
+      await disposeResources().catch(() => {});
       clearTimeout(force);
       process.exit(0);
     });
@@ -171,7 +169,7 @@ restartCallback = async () => {
   } catch {
     // ignore drain error on restart
   }
-  await disposeSandboxVms().catch(() => {});
+  await disposeResources().catch(() => {});
   clearTimeout(force);
   if (restartMode === "respawn") {
     const child = spawn(process.execPath, process.argv.slice(1), {

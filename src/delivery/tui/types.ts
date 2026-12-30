@@ -72,11 +72,7 @@ export type ThebeTuiOptions = {
     | Promise<ThebeOAuthPairingCode>;
   /** Lists and revokes authorised MCP OAuth connectors when the gateway is enabled. */
   oauthConnectors?: ThebeOAuthConnectorAdmin;
-  /**
-   * Stops the OS-sandbox proxies. The host that bootstrapped Core supplies it;
-   * delivery never imports the sandbox library (see `architecture.test.ts`).
-   */
-  disposeSandboxVms?: () => Promise<void>;
+  disposeResources?: () => Promise<void>;
   /** Exit handler override used by tests instead of terminating the process. */
   onExit?: (code: number) => void;
 };

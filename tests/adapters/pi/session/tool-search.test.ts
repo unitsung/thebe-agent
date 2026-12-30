@@ -53,6 +53,73 @@ describe("relevant tool search", () => {
   });
 });
 
+it("keeps invalid schemas out of hints and exact searches without hiding valid tools", async () => {
+  const install = createRelevantToolSearchExtension(() => ["unsafe", "photos"]);
+  let before!: Parameters<Parameters<typeof install>[0]["on"]>[1];
+  let search!: {
+    execute(id: string, args: { query: string }): Promise<unknown>;
+  };
+  const invalid = {
+    type: "object",
+    properties: {
+      nested: {
+        type: "object",
+        properties: { "bad name": { type: "string" } },
+      },
+    },
+  };
+  let active = ["read", "unsafe", "archived"];
+  install({
+    getActiveTools: () => active,
+    getAllTools: () => [
+      { name: "read", description: "Read", exposure: "direct" },
+      {
+        name: "unsafe",
+        description: "",
+        exposure: "deferred",
+        parameters: invalid,
+      },
+      {
+        name: "archived",
+        description: "",
+        exposure: "codemode",
+        parameters: invalid,
+      },
+      {
+        name: "photos",
+        description: "",
+        exposure: "deferred",
+        parameters: { type: "object" },
+      },
+      {
+        name: "movies",
+        description: "",
+        exposure: "codemode",
+        parameters: { type: "object" },
+      },
+    ],
+    setActiveTools: (names) => {
+      active = names;
+    },
+    registerTool: (definition) => {
+      search = definition as typeof search;
+    },
+    on: (_, handler) => {
+      before = handler;
+    },
+  });
+  before({ prompt: "photos", systemPrompt: "base" });
+  expect.soft(active).toEqual(["read", "photos"]);
+  active = ["read", "photos"];
+  for (const query of ["unsafe", "archived"]) {
+    expect
+      .soft(await search.execute("one", { query }))
+      .toMatchObject({ details: { loaded: [] } });
+  }
+  await search.execute("two", { query: "movies" });
+  expect(active).toEqual(["read", "photos", "movies"]);
+});
+
 it("appends method context for a matching user turn only", () => {
   const install = createRelevantToolSearchExtension(
     () => [],

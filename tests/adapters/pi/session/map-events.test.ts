@@ -5,6 +5,31 @@ import {
 } from "../../../../src/adapters/pi/session/map-events.ts";
 
 describe("mapPiEvent", () => {
+  it.each(["start", "update", "end"])(
+    "keeps a nested tool's parent on %s",
+    (phase) => {
+      const call = {
+        toolCallId: "child",
+        parentToolCallId: "script",
+        toolName: "catalog",
+      };
+      expect(
+        mapPiEvent({ type: `tool_execution_${phase}`, ...call })
+      ).toMatchObject({
+        ...call,
+        type: `tool_${phase}`,
+      });
+    }
+  );
+
+  it("ends the session only after retries and continuations settle", () => {
+    expect(mapPiEvent({ type: "agent_end" })).toBeUndefined();
+    expect(mapPiEvent({ type: "agent_settled" })).toEqual({
+      type: "session_end",
+      text: "",
+    });
+  });
+
   it("keeps fenced tool JSON parseable after masking header lines", () => {
     const event = mapPiEvent({
       type: "tool_execution_end",

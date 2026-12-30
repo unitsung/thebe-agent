@@ -5,6 +5,7 @@ import type {
 
 export type TokenTotals = ThebeSessionStats["tokens"] & {
   runs: number;
+  unpricedRuns?: number;
   cost: number;
 };
 

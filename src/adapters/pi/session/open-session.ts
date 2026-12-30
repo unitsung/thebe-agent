@@ -1,3 +1,9 @@
+import type {
+  ExtensionAPI,
+  LoadExtensionsResult,
+  ModelRuntime,
+  SessionManager,
+} from "@earendil-works/pi-coding-agent";
 import { createStaleToolResultExtension } from "./stale-tool-results.ts";
 import { createRelevantToolSearchExtension } from "./tool-search.ts";
 import { randomUUID } from "node:crypto";
@@ -38,7 +44,8 @@ import {
 import { toPiTool } from "./pi-tools.ts";
 import { createToolNameMap } from "./pi-tools.ts";
 import { wrapSession as wrapPiSession } from "./wrap-session.ts";
-import type { PiModelShape } from "../config/model-config.ts";
+import { createProviderObserver } from "./provider-activity.ts";
+
 import type { BackgroundTaskRegistry } from "./background-tasks.ts";
 
 const sessionToolControllers = new WeakMap<
@@ -147,6 +154,7 @@ function createDynamicPermissionPort(
           permissionId: request.permissionId,
           toolName: request.toolName,
           toolCallId: request.toolCallId,
+          parentToolCallId: request.parentToolCallId,
           argsSummary: request.argsSummary,
           risk: request.risk,
         });
@@ -294,15 +302,12 @@ export async function openPiSession(
       ReturnType<typeof loadRuntimePreferences>,
       "plugins" | "autoCompact"
     >;
-    sessionManager: InstanceType<PiSdk["SessionManager"]>;
+    sessionManager: SessionManager;
     cwd: string;
     agentDir?: string;
-    modelRuntime: InstanceType<PiSdk["ModelRuntime"]>;
+    modelRuntime: ModelRuntime;
     defaultModel?: unknown;
-    resolveModelRef: (
-      providerId: string,
-      modelId: string
-    ) => PiModelShape | undefined;
+    resolveModelRef: ModelRuntime["getModel"];
     acquireLive: (session: PiSession, cleanup: () => void) => () => void;
     backgroundTasks: BackgroundTaskRegistry;
   }
@@ -346,23 +351,67 @@ export async function openPiSession(
   const hostHandle = attachEntryToHost(host, initialEntry);
   const getActiveState = () => host.active() ?? initialEntry;
   const permissionHandler = createDynamicPermissionPort(getActiveState);
+  const observeProvider = createProviderObserver(sessionManager);
   async function loadSessionExtensions() {
     const extensionRuntime = sdk.createExtensionRuntime();
-    let permissionExtension: unknown[] = [];
+    let permissionExtension: LoadExtensionsResult["extensions"] = [];
     try {
       permissionExtension = [
         await sdk.loadExtensionFromFactory(
-          (pi: {
-            on: (
-              event: string,
-              handler: (payload: {
-                toolName: string;
-                toolCallId?: string;
-                input?: unknown;
-              }) => Promise<unknown>
-            ) => void;
-          }) => {
+          (pi: ExtensionAPI) => {
+            observeProvider(pi);
+            let correcting = false;
+            const correct = create.requestFinalCorrection;
+            if (correct) {
+              pi.on("turn_end", (event, ctx) => {
+                if (correcting && event.toolResults.length) ctx.abort();
+              });
+              pi.on("agent_before_settle", async (event, ctx) => {
+                const { context } = event;
+                if (
+                  correcting ||
+                  event.outcome !== "completed" ||
+                  event.continue ||
+                  context.canContinue ||
+                  context.pendingMessages.length
+                )
+                  return;
+                const answer = context.llmMessages.at(-1);
+                if (
+                  answer?.role !== "assistant" ||
+                  answer.stopReason !== "stop"
+                )
+                  return;
+                const content = await correct(
+                  answer.content
+                    .filter((part) => part.type === "text")
+                    .map((part) => part.text)
+                    .join("")
+                );
+                if (!content || ctx.signal?.aborted || ctx.hasPendingMessages())
+                  return;
+                correcting = true;
+                return {
+                  entries: [
+                    ...event.entries,
+                    {
+                      type: "custom_message" as const,
+                      customType: "thebe.final-correction",
+                      content,
+                      display: false,
+                    },
+                  ],
+                  continue: true,
+                };
+              });
+            }
             pi.on("tool_call", async (event) => {
+              if (correcting)
+                return {
+                  block: true,
+                  reason: "Final correction cannot run tools",
+                  terminate: true,
+                };
               const state = getActiveState();
               if (!state.create.permissionHandler) {
                 return undefined;
@@ -380,6 +429,7 @@ export async function openPiSession(
                 permissionId,
                 toolName,
                 toolCallId: event.toolCallId ?? permissionId,
+                parentToolCallId: event.parentToolCallId,
                 args: event.input,
                 argsSummary: summarizeArgs(event.input),
                 risk: permissionRisk(toolName),
@@ -488,7 +538,7 @@ export async function openPiSession(
         eventBus: sdk.createEventBus(),
         runtime: extensionRuntime,
       });
-      permissionExtension.push(...(communityExts as never[]));
+      permissionExtension.push(...communityExts);
     }
     return { extensions: permissionExtension, runtime: extensionRuntime };
   }
@@ -566,7 +616,7 @@ export async function openPiSession(
     "providerId" in args.defaultModel
       ? (args.defaultModel as RuntimeModelRef)
       : undefined);
-  let resolvedModel: unknown = requestedModel
+  let resolvedModel = requestedModel
     ? args.resolveModelRef(requestedModel.providerId, requestedModel.modelId)
     : undefined;
   if (requestedModel && !resolvedModel) {
@@ -598,7 +648,7 @@ export async function openPiSession(
     cwd: create.cwd ?? cwd,
     agentDir: args.agentDir,
     modelRuntime: args.modelRuntime,
-    model: resolvedModel as never,
+    model: resolvedModel,
     // New sessions start at `off`, which sends no effort parameter, so the
     // provider's own default applies. Existing sessions must omit this option
     // so Pi can restore their persisted level.
@@ -622,7 +672,7 @@ export async function openPiSession(
   sessionWorkspaces.set(session as object, initialWorkspacePath);
   sessionHosts.set(session as object, host);
   const wrappedSession = wrapPiSession(
-    session as PiSession,
+    session,
     create,
     listeners,
     args.resolveModelRef,
@@ -635,7 +685,7 @@ export async function openPiSession(
     {
       onActivate: hostHandle.activate,
       onDetach: hostHandle.detach,
-      attachLive: (cleanup) => acquireLive(session as PiSession, cleanup),
+      attachLive: (cleanup) => acquireLive(session, cleanup),
     }
   );
   return wrappedSession;

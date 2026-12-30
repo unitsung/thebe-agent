@@ -1,4 +1,6 @@
 import { RESERVED_SUBAGENT_TOOLS } from "./profiles.ts";
+import { reviewerCorrection } from "../executors/runner.ts";
+import type { RuntimeSession } from "../../runtime/interface.ts";
 import type { PublishListing } from "../../capabilities/inspections/listing-cards.ts";
 import {
   GOAL_REPORT_TOOL_NAME,
@@ -113,6 +115,7 @@ export function createSubagentApi(
     maxConcurrent: options.maxSubagentConcurrency,
     maxPerParent: options.maxSubagentsPerParent,
     createSession: async ({
+      canContinue,
       runId,
       parentSessionId,
       profile,
@@ -165,8 +168,28 @@ export function createSubagentApi(
         ...childTools,
         ...homeTools.map((tool) => tool.name),
       ]);
-      const session = await options.runtime.createSession({
+      const reviewer =
+        profile.name === "goal-reviewer" || profile.name === "ticket-reviewer";
+      const session: RuntimeSession = await options.runtime.createSession({
         ...childOptions,
+        requestFinalCorrection: reviewer
+          ? async (answer) => {
+              const correction = reviewerCorrection(answer);
+              if (!correction || !canContinue()) return;
+              if (backgroundBudget) {
+                const { sessionStats } = await session.getContextUsage();
+                if (!sessionStats) return;
+                const { input, output, cacheWrite } = sessionStats.tokens;
+                const { budget } = await backgroundBudget.summary();
+                if (
+                  budget.paused ||
+                  input + output + cacheWrite >= budget.remainingTokens
+                )
+                  return;
+              }
+              return canContinue() ? correction : undefined;
+            }
+          : undefined,
         ...(profile.readOnly && childOptions.mcp
           ? { mcp: readOnlyMcpOptions(childOptions.mcp) }
           : {}),

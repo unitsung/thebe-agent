@@ -10,7 +10,10 @@ import {
   redactToolOutput,
   summarizeArgs,
 } from "../../../agent/security/redaction.ts";
-import { StdioTransport } from "@earendil-works/pi-mcp";
+import {
+  STATELESS_PROTOCOL_VERSION,
+  StdioTransport,
+} from "@earendil-works/pi-mcp";
 import { mcpServerEnv } from "../../../agent/extensions/mcp-env.ts";
 import { fenceToolOutput } from "../../../agent/security/session-policies.ts";
 import type { PiSdk } from "../sdk/load-pi.ts";
@@ -49,7 +52,9 @@ export function toPiMcpConfig(servers: readonly RuntimeMcpServer[]) {
         enabled: server.enabled,
         ...(server.description ? { description: server.description } : {}),
         ...(server.exposure ? { exposure: server.exposure } : {}),
-        ...(server.protocol ? { protocol: server.protocol } : {}),
+        ...((server.protocol === STATELESS_PROTOCOL_VERSION ||
+          server.protocol === "auto") &&
+          ({ protocol: server.protocol } as const)),
       },
     })),
     errors: [] as string[],
@@ -88,11 +93,18 @@ export function createToolGuardExtension(
       );
 
   return (pi: GuardPi): void => {
+    if (mcp) {
+      pi.on("tool_execution_end", ({ toolCallId }) => {
+        started.delete(toolCallId);
+      });
+      pi.on("agent_settled", () => started.clear());
+    }
     pi.on(
       "tool_call",
       async (event: {
         toolName: string;
         toolCallId?: string;
+        parentToolCallId?: string;
         input?: unknown;
       }) => {
         if (!mcp || !sdk.isMcpToolName(event.toolName)) return undefined;
@@ -100,6 +112,7 @@ export function createToolGuardExtension(
         const call = {
           toolName: event.toolName,
           toolCallId,
+          parentToolCallId: event.parentToolCallId,
           input: event.input,
         };
         const blocked = await mcp.beforeCall(call);
@@ -125,6 +138,7 @@ export function createToolGuardExtension(
           permissionId: randomUUID(),
           toolName: event.toolName,
           toolCallId,
+          parentToolCallId: event.parentToolCallId,
           args: event.input,
           argsSummary: summarizeArgs(event.input),
           risk: "high",
@@ -172,6 +186,7 @@ export function createToolGuardExtension(
             {
               toolName: event.toolName,
               toolCallId: event.toolCallId,
+              parentToolCallId: event.parentToolCallId,
               input: event.input,
             },
             {
