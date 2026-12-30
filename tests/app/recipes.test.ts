@@ -1,8 +1,11 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { ContainerSummary } from "../../src/agent/capabilities/containers.ts";
+import {
+  ProviderError,
+  type ContainerSummary,
+} from "../../src/agent/capabilities/containers.ts";
 import type {
   DownloadItem,
   DownloadProvider,
@@ -194,10 +197,69 @@ it("ticks and audits a restored recipe with zero budget and no runtime session",
   expect(resume).not.toHaveBeenCalled();
 });
 
-it("opens one evidence-backed Ticket and owner notice per incident, including across restart", async () => {
-  const notifications = createNotificationService({});
+async function startWithSubscribedDevice() {
+  const channelIds: string[] = [];
+  const pushIds: string[] = [];
+  const notifications = createNotificationService({
+    dir: join(dir, "notifications"),
+    adapters: [
+      {
+        id: "webhook",
+        accepts: () => true,
+        send: async ({ notification }) => {
+          channelIds.push(notification.id);
+          return { status: "sent" };
+        },
+      },
+    ],
+  });
+  await notifications.updateSettings({
+    targets: [
+      {
+        id: "test",
+        channel: { source: "webhook", thread: "test" },
+        categories: "all",
+        enabled: true,
+      },
+    ],
+  });
   const notify = vi.spyOn(notifications, "notify");
-  const first = start({ notifications });
+  const options = {
+    notifications,
+    pushRelayUrl: "https://relay.example",
+    pushPairingRequired: true,
+    pushFetch: async (_url, init) => {
+      if (init?.method === "GET")
+        return Response.json({
+          protocol: "thebe-push-v3",
+          events: ["thebe.permission", "thebe.ticket"],
+        });
+      pushIds.push(JSON.parse(String(init?.body)).id);
+      return Response.json({ ok: true });
+    },
+  } satisfies Partial<Parameters<typeof createThebeApp>[0]>;
+  const first = start(options);
+  const device = (await (
+    await request("devices", "POST", {
+      token: "test",
+      platform: "ios",
+      relayDeviceId: "paired",
+    })
+  ).json()) as { registrationId: string };
+  expect(
+    (
+      await request("push/devices/" + device.registrationId, "PATCH", {
+        ticketAlerts: true,
+      })
+    ).status
+  ).toBe(200);
+  return { first, options, notify, channelIds, pushIds };
+}
+
+it("opens one evidence-backed Ticket and owner notice per incident, including across restart", async () => {
+  const { first, options, notify, channelIds, pushIds } =
+    await startWithSubscribedDevice();
+  const { notifications } = options;
   const body = await input();
   const { id } = (await (await request("schedules", "POST", body)).json()) as {
     id: string;
@@ -214,6 +276,7 @@ it("opens one evidence-backed Ticket and owner notice per incident, including ac
   const tickets = await first.agent.listTickets();
   expect(tickets).toHaveLength(1);
   const ticketId = tickets[0]!.id;
+  const triggerId = tickets[0]!.inputs[0]!.triggerId;
   expect(tickets[0]).toMatchObject({
     mandate: { requester: "schedule" },
     assignments: [],
@@ -239,12 +302,27 @@ it("opens one evidence-backed Ticket and owner notice per incident, including ac
   expect(await (await request("tickets/" + ticketId)).json()).toEqual(
     tickets[0]
   );
+  await notifications.flush();
+  await vi.waitFor(() => expect(pushIds).toEqual(["recipe-" + triggerId]));
+  expect(channelIds).toEqual(pushIds);
   await first.agent.quiesce();
-  const second = start({ notifications });
+  const second = start(options);
+  for (const [code, status] of [
+    ["UNREACHABLE", "offline"],
+    ["UNAUTHORIZED", "unauthorized"],
+  ] as const) {
+    second.listContainers.mockRejectedValueOnce(
+      new ProviderError(code, "secret value")
+    );
+    expect(await (await run()).json()).toMatchObject({
+      incident: { triggerId, ticketId },
+      lastInspection: { status },
+    });
+  }
   second.listContainers.mockResolvedValue([bad]);
   const repeated = await (await run()).json();
   expect(repeated).toMatchObject({
-    incident: { ticketId },
+    incident: { ticketId, triggerId },
     lastInspection: { status: "anomaly", checked: 1 },
   });
   expect(await second.agent.listTickets()).toEqual(tickets);
@@ -253,12 +331,93 @@ it("opens one evidence-backed Ticket and owner notice per incident, including ac
   expect(
     JSON.stringify([repeated, tickets, audit, notify.mock.calls])
   ).not.toMatch(/untrusted-id|secret value/);
-  second.listContainers.mockResolvedValueOnce([healthy]);
-  await run();
-  await run();
+  second.listContainers
+    .mockResolvedValueOnce([healthy])
+    .mockResolvedValueOnce([healthy]);
+  expect(await (await run()).json()).not.toHaveProperty("incident");
+  expect(await (await run()).json()).not.toHaveProperty("incident");
+  const recovered = await (await request("tickets/" + ticketId)).json();
+  expect(recovered).toMatchObject({
+    id: ticketId,
+    assignments: [],
+    inputs: [
+      { triggerId, kind: "anomaly" },
+      {
+        kind: "recovered",
+        payload: {
+          recoveredTriggerId: triggerId,
+          status: "passed",
+          checked: 1,
+          anomalies: 0,
+          findings: [],
+        },
+      },
+    ],
+  });
+  expect(notify).toHaveBeenCalledTimes(1);
+  const next = await second.agent.runSchedule(id);
+  if (next.kind !== "recipe" || !next.incident)
+    throw new Error("Expected a new incident");
+  const nextTriggerId = next.incident.triggerId;
+  expect(nextTriggerId).not.toBe(triggerId);
+  expect(next.incident.ticketId).not.toBe(ticketId);
+  const history = await second.agent.listAudit({ method: "schedule.inspect" });
+  expect(history.entries.map((entry) => JSON.parse(entry.summary!))).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ status: "passed", triggerId, ticketId }),
+      expect.objectContaining({ status: "anomaly", triggerId: nextTriggerId }),
+    ])
+  );
+  await notifications.flush();
+  await vi.waitFor(() =>
+    expect(pushIds).toEqual(["recipe-" + triggerId, "recipe-" + nextTriggerId])
+  );
+  expect(channelIds).toEqual(pushIds);
   expect(await second.agent.listTickets()).toHaveLength(2);
   expect(notify).toHaveBeenCalledTimes(2);
   expect(second.create).not.toHaveBeenCalled();
+});
+
+it("retries recovery evidence after a Ticket write failure without another read or notification", async () => {
+  const notifications = createNotificationService({});
+  const notify = vi.spyOn(notifications, "notify");
+  const first = start({ notifications });
+  const { id } = (await (
+    await request("schedules", "POST", await input())
+  ).json()) as { id: string };
+  first.listContainers.mockResolvedValueOnce([
+    { ...healthy, health: "unhealthy" },
+  ]);
+  await vi.advanceTimersByTimeAsync(1000);
+  const incident = await first.agent.getSchedule(id);
+  if (incident.kind !== "recipe" || !incident.incident?.ticketId)
+    throw new Error("Expected a scheduled incident");
+  const { ticketId } = incident.incident;
+  const path = join(dir, "tickets");
+  await rename(path, path + ".saved");
+  await writeFile(path, "");
+  const pending = await first.agent.runSchedule(id);
+  expect(pending).toMatchObject({
+    lastInspection: { status: "passed" },
+    lastError: "Inspection recovery pending.",
+    incident: { ticketId, retryAt: "2026-12-18T12:01:00.000Z" },
+  });
+  expect((await request("schedules/" + id + "/run", "POST")).status).toBe(409);
+  await first.agent.quiesce();
+  await rm(path);
+  await rename(path + ".saved", path);
+  const second = start({
+    notifications,
+    now: () => new Date("2026-12-18T12:01:00Z"),
+  });
+  await vi.advanceTimersByTimeAsync(1000);
+  const row = await second.agent.getSchedule(id);
+  expect(row).toMatchObject({ incident: undefined, lastError: undefined });
+  expect(await second.agent.listTickets()).toMatchObject([
+    { id: ticketId, inputs: [{ kind: "anomaly" }, { kind: "recovered" }] },
+  ]);
+  expect(notify).toHaveBeenCalledTimes(1);
+  expect(second.listContainers).not.toHaveBeenCalled();
 });
 
 it("keeps the Ticket visible during a notification outage and retries only the original escalation", async () => {
@@ -318,7 +477,11 @@ it("checks only the bound engine, catches tail failures, distinguishes limited c
     get: vi.fn(),
     list,
   };
-  const aria = { ...engine, service: "aria2", list: vi.fn(async () => []) };
+  const aria = {
+    ...engine,
+    service: "aria2",
+    list: vi.fn(async (): Promise<DownloadItem[]> => []),
+  };
   const downloads = createAgentDownloadHub([engine, aria], {
     configDir: dir,
     env: {},
@@ -383,6 +546,28 @@ it("checks only the bound engine, catches tail failures, distinguishes limited c
     lastInspection: { status: "assertion_failed", flags: ["checked_empty"] },
   });
   expect(await agent.listTickets()).toHaveLength(2);
+  const failed: DownloadItem = {
+    ...item,
+    engine: "aria2",
+    id: "a".repeat(16),
+    phase: "error",
+  };
+  aria.list
+    .mockResolvedValueOnce([failed])
+    .mockResolvedValueOnce([])
+    .mockResolvedValueOnce([failed]);
+  const initial = await agent.runSchedule(ariaId);
+  if (initial.kind !== "recipe" || !initial.incident)
+    throw new Error("Expected an aria2 incident");
+  expect(await agent.runSchedule(ariaId)).toMatchObject({
+    lastInspection: { status: "window_limited", checked: 0 },
+    incident: initial.incident,
+  });
+  expect(await agent.runSchedule(ariaId)).toMatchObject({
+    lastInspection: { status: "anomaly" },
+    incident: initial.incident,
+  });
+  expect(await agent.listTickets()).toHaveLength(3);
   list.mockClear();
   save("updated");
   expect(await agent.runSchedule(qbId)).toMatchObject({

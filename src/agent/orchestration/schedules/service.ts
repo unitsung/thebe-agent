@@ -7,7 +7,7 @@ import type { ThebeAgent } from "../../interface.ts";
 import type { GoalRun } from "../../types.ts";
 import type { GoalSchedule, Schedule, ScheduleInput } from "./types.ts";
 import { recipeInput, recipeSchedule } from "./recipe-schema.ts";
-import { pendingEscalation, type RecipeRunner } from "./recipes.ts";
+import { pendingIncidentUpdate, type RecipeRunner } from "./recipes.ts";
 import { isValidTimeZone, nextCronRun, parseCron } from "./cron.ts";
 import type { BackgroundBudgetService } from "../../observability/usage/budget.ts";
 
@@ -126,8 +126,8 @@ export function createScheduleApi(options: {
     if (row.kind === "recipe") {
       if (row.quarantined)
         throw httpError(409, "Revise the quarantined recipe first");
-      if (pendingEscalation(row))
-        throw httpError(409, "Inspection escalation pending");
+      if (pendingIncidentUpdate(row))
+        throw httpError(409, "Inspection incident update pending");
       const stamp = options.now().toISOString();
       const reserved = {
         ...(manual ? row : advance(row)),
@@ -141,8 +141,8 @@ export function createScheduleApi(options: {
       const completed = await recipes().run(reserved, manual);
       // Persist the trigger before entering the Ticket and notification stores.
       await save(completed);
-      if (pendingEscalation(completed))
-        await save(await recipes().escalate(completed));
+      if (pendingIncidentUpdate(completed))
+        await save(await recipes().syncIncident(completed));
       return;
     }
     if (!manual && (await options.backgroundBudget?.exhausted())) {
@@ -270,13 +270,13 @@ export function createScheduleApi(options: {
       if (options.isQuiesced()) return;
       for (const row of rows.slice()) {
         if (row.kind === "recipe") {
-          const pending = pendingEscalation(row);
+          const pending = pendingIncidentUpdate(row);
           if (pending) {
             if (
               !pending.retryAt ||
               Date.parse(pending.retryAt) <= options.now().getTime()
             )
-              await save(await recipes().escalate(row));
+              await save(await recipes().syncIncident(row));
             continue;
           }
         }
@@ -334,8 +334,8 @@ export function createScheduleApi(options: {
             "Cannot change a schedule's kind",
             "invalid_body"
           );
-        if (row.kind === "recipe" && pendingEscalation(row))
-          throw httpError(409, "Inspection escalation pending");
+        if (row.kind === "recipe" && pendingIncidentUpdate(row))
+          throw httpError(409, "Inspection incident update pending");
         if (normalized.kind === "recipe") recipes().check(normalized);
         // Editing a title or goal must not move the next run. Recompute only
         // when the recurrence itself changed, and skip occurrences already

@@ -17,10 +17,17 @@ import { httpError } from "../../types.ts";
 
 export type RecipeRunner = ReturnType<typeof createRecipeRunner>;
 
-export function pendingEscalation({ incident }: RecipeSchedule) {
-  return incident && (!incident.ticketId || incident.retryAt)
-    ? incident
-    : undefined;
+export function pendingIncidentUpdate({
+  incident,
+  lastInspection,
+}: RecipeSchedule) {
+  if (!incident) return;
+  if (
+    !incident.ticketId ||
+    incident.retryAt ||
+    lastInspection?.status === "passed"
+  )
+    return incident;
 }
 
 export function createRecipeRunner(
@@ -48,8 +55,6 @@ export function createRecipeRunner(
           : 0;
       const quarantined = consecutiveDrift >= 2;
       let incident = row.incident;
-      if (result.status === "passed" || result.status === "window_limited")
-        incident = undefined;
       if (
         quarantined ||
         (!incident &&
@@ -62,6 +67,7 @@ export function createRecipeRunner(
         consecutiveDrift,
         quarantined,
         triggerId: incident?.triggerId,
+        ticketId: incident?.ticketId,
       });
       const completed = {
         ...row,
@@ -89,27 +95,48 @@ export function createRecipeRunner(
         });
       return completed;
     },
-    async escalate(row: RecipeSchedule): Promise<RecipeSchedule> {
+    async syncIncident(row: RecipeSchedule): Promise<RecipeSchedule> {
       const { lastInspection, lastRunAt } = row;
-      const incident = pendingEscalation(row);
+      const incident = pendingIncidentUpdate(row);
       if (!incident || !lastInspection || !lastRunAt) return row;
+      const recovering = lastInspection.status === "passed";
       let ticketId = incident.ticketId;
       const thread = "schedule:" + row.id;
       const trigger: Trigger = {
-        id: incident.triggerId,
+        id: recovering
+          ? key("recipe-recovery", incident.triggerId)
+          : incident.triggerId,
         source: "schedule",
-        kind: lastInspection.status,
+        kind: recovering ? "recovered" : lastInspection.status,
         human: false,
         at: lastRunAt,
         threads: [thread],
         payload: {
           scheduleId: row.id,
           recipe: row.recipe,
+          ...(recovering ? { recoveredTriggerId: incident.triggerId } : {}),
           ...lastInspection,
           consecutiveDrift: row.consecutiveDrift,
         },
       };
+      const attach = (id: string) =>
+        options.tickets.attachToTicket({
+          ticketId: id,
+          triggers: [trigger],
+          attachedAt: trigger.at,
+        });
       try {
+        const lastError = incident.retryAt ? undefined : row.lastError;
+        if (recovering) {
+          const attached = ticketId && (await attach(ticketId));
+          return {
+            ...row,
+            incident: undefined,
+            lastError: attached
+              ? lastError
+              : "Original inspection Ticket unavailable.",
+          };
+        }
         const title = row.quarantined
           ? "Inspection quarantined. Review the changed provider contract."
           : trigger.kind === "assertion_failed"
@@ -126,11 +153,7 @@ export function createRecipeRunner(
             requester: trigger.source,
             triggers: [trigger],
           });
-          const attached = await options.tickets.attachToTicket({
-            ticketId: ticket.id,
-            triggers: [trigger],
-            attachedAt: trigger.at,
-          });
+          const attached = await attach(ticket.id);
           if (!attached) throw new Error("Inspection Ticket unavailable");
           ticketId = ticket.id;
         }
@@ -146,7 +169,7 @@ export function createRecipeRunner(
         return {
           ...row,
           incident: { triggerId: trigger.id, ticketId },
-          lastError: incident.retryAt ? undefined : row.lastError,
+          lastError,
         };
       } catch {
         return {
@@ -156,7 +179,9 @@ export function createRecipeRunner(
             ticketId,
             retryAt: new Date(options.now().getTime() + 60_000).toISOString(),
           },
-          lastError: "Inspection escalation pending.",
+          lastError: recovering
+            ? "Inspection recovery pending."
+            : "Inspection escalation pending.",
         };
       }
     },
