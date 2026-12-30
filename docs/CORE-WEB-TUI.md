@@ -76,8 +76,17 @@ On Operations, confirm before replacing unsaved settings.
   Bypassing permissions requires confirmation. Use **Models** to change providers.
 - **Audit** filters read-only records by token identity, method and result. Use Next and
   Previous to page through matches.
-- **Schedules** creates and edits scheduled jobs, pauses or resumes them, runs
-  them immediately, and removes them.
+- **Needs attention** reads pending diagnosis approvals, runtime permissions,
+  MCP writes, suggested decisions and tickets needing attention. Open a row
+  to recheck its current state. Related requests retain their own approvals.
+  An unavailable source leaves other results visible. Access-denied sources
+  contribute no counts, previews or links. The overview has no write actions.
+- **Schedules** separates ordinary jobs from read-only inspections. Each list
+  can be refreshed after an error. Select a configured instance, save and
+  use **Run now** to check it. Manual checks can create tickets and send
+  alerts without a model. Open inspection details for coverage, findings,
+  recent audit timestamps and the linked ticket. To repair a quarantined
+  check, refresh connections, edit and save the binding, run it, then resume.
 - **Skills** imports, edits, enables, disables, and removes editable skills.
   Built-in skills can be disabled. Their files stay read-only. Search skills.sh
   and confirm the source before import. Review imported instructions before enabling.
@@ -86,6 +95,15 @@ On Operations, confirm before replacing unsaved settings.
   can run code on the Agent host.
 - **MCP** adds and manages remote MCP servers, checks connections, and lists
   tool names and permission metadata. The page does not run tools.
+- **Notifications** lets you add a disabled target, send one immediate test,
+  and enable delivery after checking receipt. You can also replace the server
+  credentials shared by all SMTP or Telegram targets. The page shows pending,
+  failed and unknown deliveries per target. See [channel setup](configuration.en.md#multi-channel-notifications).
+- In **App push**, match the short registration ID when names repeat.
+  Each row shows the latest test, alert and retained failure.
+  Open **Delivery history** and select an event to inspect up to 20 recent
+  attempts. A storage warning means a restart may lose unsaved changes.
+  Check the quiet-hours release time and skipped events before retrying.
 - **App push** lists authorized phones separately from push registrations. The
   notification QR code lasts five minutes and requires HTTPS on the admin UI,
   API and pairing relay. With separate ports the code identifies the API.

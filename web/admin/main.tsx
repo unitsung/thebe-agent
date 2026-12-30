@@ -61,6 +61,8 @@ import { Usage } from "./pages/usage/Usage.tsx";
 import { Push } from "./pages/access/Push.tsx";
 import { Notifications } from "./pages/access/Notifications.tsx";
 import { Schedules } from "./pages/operations/Schedules.tsx";
+import { Inspections } from "./pages/operations/Inspections.tsx";
+import { PendingWork } from "./pages/operations/Pending.tsx";
 import { Skills } from "./pages/extensions/Skills.tsx";
 import { AdminLocaleProvider, useAdminLocale } from "./shared/locale.tsx";
 import {
@@ -72,6 +74,7 @@ import type { AdminApi } from "./shared/types.ts";
 
 const sections = [
   { key: "Overview", icon: <IconHome /> },
+  { key: "Needs attention", icon: <IconBell /> },
   { key: "Chat", icon: <IconComment /> },
   { key: "Providers & models", icon: <IconAIStrokedLevel1 /> },
   { key: "Usage", icon: <IconHistogram /> },
@@ -787,6 +790,22 @@ function App() {
               }}
               onNavigate={navigate}
             />
+          )}
+          {section === "Needs attention" && status && (
+            <PendingWork apiCall={apiCall} updated={lastUpdated ?? undefined} />
+          )}
+          {section === "Schedules" && status && (
+            <Inspections
+              apiCall={apiCall}
+              action={action}
+              busy={busy}
+              updated={lastUpdated ?? undefined}
+            />
+          )}
+          {section === "Schedules" && status?.schedules === null && (
+            <Button onClick={() => void refresh()}>
+              {t("Retry schedules")}
+            </Button>
           )}
           {section === "Schedules" && status?.schedules && (
             <Schedules
