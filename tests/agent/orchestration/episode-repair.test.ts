@@ -71,6 +71,32 @@ it("previews the exact missing pair without issuing a write or authorizing a lib
   expect(mediaReads).not.toContain("mcp__episodes__apply");
 });
 
+it("binds discovered destinations to the Emby series and never issues a choice on a scope conflict", async () => {
+  const matched = await evaluate({
+    ...preview,
+    resolvedSeriesId: page.items[0]!.id,
+  });
+  expect(matched).toMatchObject({
+    status: "approval_required",
+    results: { targetResolution: "verified_automatic" },
+  });
+  for (const failure of [
+    { ...preview, resolvedSeriesId: "another" },
+    { error: "ambiguous_season_folder" },
+    { error: "outside_scope" },
+  ]) {
+    const result = await evaluate(failure);
+    expect(result.status).toBe(
+      failure.error === "outside_scope"
+        ? "repair_unavailable"
+        : failure.error
+          ? "review_repair"
+          : "incomplete"
+    );
+    expect(result).not.toHaveProperty("results.repair.selection");
+  }
+});
+
 it("rejects changed identity, cross-drive copying, mismatched subtitles and incomplete seasons", async () => {
   for (const delta of [
     { episode: 8 },

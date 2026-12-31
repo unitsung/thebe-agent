@@ -274,7 +274,8 @@ class Library:
                 require(
                     detail.get("Type") == "Episode"
                     and detail.get("Id") == item["Id"]
-                    and detail.get("SeriesId") == c["seriesId"]
+                    and detail.get("SeriesId")
+                    == c.get("physicalSeriesId", c["seriesId"])
                     and detail.get("SeasonId") == c["seasonId"]
                     and detail.get("ParentIndexNumber") == season
                     and detail.get("IndexNumber") == number

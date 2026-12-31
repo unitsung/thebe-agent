@@ -2,6 +2,7 @@ import type { ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import { z } from "zod";
 import {
   checkMedia,
+  episodeLookupFailure,
   mediaCheckParameters,
   mediaReads,
 } from "../../../agent/orchestration/media-check.ts";
@@ -72,9 +73,7 @@ export function mediaCheckExtension(pi: {
                 name === "mcp__episodes__status" ||
                 name === "mcp__episodes__preview"
               )
-                return z
-                  .object({ error: z.literal("outside_scope") })
-                  .parse(reply.structuredContent);
+                return episodeLookupFailure.parse(reply.structuredContent);
               return z
                 .object({
                   error: z.enum([

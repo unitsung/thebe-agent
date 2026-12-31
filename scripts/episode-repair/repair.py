@@ -7,6 +7,7 @@ import threading
 import time
 from pathlib import Path
 
+import discovery
 import quark
 from library import (
     Library,
@@ -23,8 +24,9 @@ from library import (
 
 
 class Repair:
-    def __init__(self, settings):
+    def __init__(self, settings, *, automatic=False):
         self.library = Library(settings)
+        self.automatic = automatic
         self.c = settings
         self.state = Path(settings["state"])
         self.lock = threading.Lock()
@@ -90,9 +92,26 @@ class Repair:
     def key(self, number):
         return self.state / f"{self.c['seriesId']}-{self.c['season']}-{number}.json"
 
+    def receipt(self, number, **result):
+        if self.automatic:
+            result["binding"] = discovery.binding(self.c, number)
+        return json.dumps(result).encode()
+
+    def read_receipt(self, number):
+        path = self.key(number)
+        if not path.exists():
+            return {}
+        receipt = json.loads(path.read_bytes())
+        if self.automatic or "binding" in receipt:
+            require(
+                receipt.get("binding") == discovery.binding(self.c, number),
+                "target_changed",
+            )
+        return receipt
+
     def record(self, number, **result):
         path = self.key(number)
-        data = json.dumps(result).encode()
+        data = self.receipt(number, **result)
         tmp = path.with_suffix(".tmp")
         tmp.write_bytes(data)
         tmp.replace(path)
@@ -145,8 +164,8 @@ class Repair:
             event = self.publishing.get(number)
         if event:
             event.wait(timeout=6)
-        path = self.key(number)
-        receipt = json.loads(path.read_bytes()) if path.exists() else {}
+        receipt = self.read_receipt(number)
+        receipt.pop("binding", None)
         if receipt.get("status") in ("claimed", "transferring", "publishing"):
             if event:
                 return {"status": receipt["status"], "checkAfterSeconds": 6}
@@ -222,6 +241,8 @@ class Repair:
         else:
             return status
         plan = self.target(number, baseline)
+        if self.automatic:
+            plan["directoryEvidence"] = discovery.check_directory(self.c, number)
         self.validate_target(plan)
         files = self.files(plan)
         if files:
@@ -327,7 +348,7 @@ class Repair:
             files = self.files(plan)
             expected = plan["sizes"] if plan["action"] == "publish" else []
             require([r["size"] for r in files] == expected, "source_changed")
-            create_only(self.key(number), b'{"status":"claimed"}')
+            create_only(self.key(number), self.receipt(number, status="claimed"))
             event = threading.Event()
             self.publishing[number] = event
             try:
@@ -341,6 +362,11 @@ class Repair:
 
     def check_index(self, plan):
         number = plan["episode"]
+        if self.automatic:
+            current = discovery.resolve(
+                self.c, self.c["title"], self.c["season"], number
+            )
+            require(all(self.c[k] == v for k, v in current.items()), "target_changed")
         if plan.get("baseline"):
             require(
                 number in self.alternates
@@ -351,6 +377,12 @@ class Repair:
             require(not self.library.episode(number), "already_indexed")
 
     def validate_target(self, plan):
+        if self.automatic:
+            require(
+                discovery.check_directory(self.c, plan["episode"])
+                == plan["directoryEvidence"],
+                "target_changed",
+            )
         target = self.target(plan["episode"], plan.get("baseline"))
         require(
             all(plan[key] == value for key, value in target.items()), "target_changed"

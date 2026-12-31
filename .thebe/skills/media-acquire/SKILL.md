@@ -26,6 +26,10 @@ For alternate_unavailable offer to set up the matching target.
 For an explicit request to fill one gap, use `media_check` with intent
 `repair`, query (series title), season and episode. It checks Emby first.
 An existing match ends the repair. Use `library` alone for read-only questions.
+The connector can resolve a mounted season from Emby. Do not ask for internal
+IDs, paths or tokens. For `review_repair` inspect `results.repair`. If an
+identity, NFO or mount check failed, explain which check needs attention and
+stop. A configured season's episode list takes priority over automatic lookup.
 Never order the whole season or copy to a second drive to get playback.
 Prefer a verified CDN redirect, then the original drive via OpenList. Never
 put a CDN ticket, cookie, signed URL or subtitle text in the chat.

@@ -2,17 +2,34 @@
 
 import hmac
 import json
+import re
 import sys
+import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
-from library import Stop
+import discovery
+from library import Stop, require
 from repair import Repair
 
 
 class Targets:
     def __init__(self, config):
+        self.config = config
+        self.pending = {}
+        self.lock = threading.Lock()
         self.routes = {}
-        targets = config.get("targets", [{}])
+        targets = config.get("targets", [] if config.get("autoRoots") else [{}])
+        if config.get("autoRoots"):
+            require(
+                not {"numberedRelease", "alternateEpisodes", "seriesId", "seasonId"}
+                & config.keys(),
+                "invalid_auto_scope",
+            )
+            for root in config["autoRoots"]:
+                discovery.directory(root["local"])
+                discovery.directory(root["embyFolder"])
         for item in targets:
             if (
                 "targets" in config
@@ -38,15 +55,61 @@ class Targets:
                     raise ValueError("Ambiguous episode scope")
                 self.routes[key] = repair
 
-    def call(self, name, args):
-        if not isinstance(args, dict):
-            raise Stop("invalid_arguments")
-        repair = self.routes.get(
-            (args.get("title"), args.get("season"), args.get("episode"))
+    def automatic(self, key):
+        title, season, number = key
+        require(
+            self.config.get("autoRoots")
+            and not any(k[:2] == key[:2] for k in self.routes),
+            "outside_scope",
         )
-        if not repair:
-            raise Stop("outside_scope")
-        return repair.call(name, args)
+        target = discovery.resolve(self.config, title, season, number)
+        return Repair({**self.config, **target}, automatic=True)
+
+    def call(self, name, args):
+        require(isinstance(args, dict), "invalid_arguments")
+        key = (args.get("title"), args.get("season"), args.get("episode"))
+        title, season, number = key
+        require(
+            isinstance(title, str)
+            and 0 < len(title) <= 128
+            and type(season) is int
+            and season > 0
+            and type(number) is int
+            and number > 0,
+            "invalid_arguments",
+        )
+        if key in self.routes:
+            return self.routes[key].call(name, args)
+        require(
+            name in ("preview", "apply", "status") and not args.get("alternate"),
+            "outside_scope",
+        )
+        with self.lock:
+            now = time.monotonic()
+            self.pending = {
+                k: (deadline, repair)
+                for k, (deadline, repair) in self.pending.items()
+                if deadline > now or repair.publishing
+            }
+            active = self.pending.get(key)
+        if name == "apply":
+            require(active, "invalid_or_used_selection")
+            repair = active[1]
+        elif active and active[1].publishing:
+            repair = active[1]
+        else:
+            repair = self.automatic(key)
+            if name == "preview" and active:
+                require(active[1].c == repair.c, "target_changed")
+                repair = active[1]
+        result = repair.call(name, args)
+        if result["status"] == "approval_required":
+            with self.lock:
+                previous = self.pending.get(key)
+                require(not previous or previous[1] is repair, "target_changed")
+                require(previous or len(self.pending) < 32, "too_many_plans")
+                self.pending[key] = (time.monotonic() + 600, repair)
+        return {**result, "resolvedSeriesId": repair.c["seriesId"]}
 
 
 def tools():
@@ -180,14 +243,29 @@ def verify_publications(targets):
     """Check the original drive and companions even if Emby already has an item."""
     failures = 0
     checked = 0
-    for (title, season, number), repair in targets.routes.items():
-        path = repair.key(number)
+    entries = {r.key(k[2]): (k, r) for k, r in targets.routes.items()}
+    if targets.config.get("autoRoots"):
+        for path in Path(targets.config["state"]).glob("*-*-*.json"):
+            if path not in entries and re.fullmatch(
+                r"[0-9]+-[0-9]+-[0-9]+\.json", path.name
+            ):
+                entries[path] = None
+    for path, entry in entries.items():
         if not path.is_file():
             continue
         checked += 1
-        result = {"title": title, "season": season, "episode": number}
+        result = {}
         try:
-            receipt = json.loads(path.read_bytes())
+            if entry is None:
+                scope = json.loads(path.read_bytes())["binding"]
+                key = (scope["title"], scope["season"], scope["episode"])
+                repair = targets.automatic(key)
+                require(path == repair.key(key[2]), "target_changed")
+            else:
+                key, repair = entry
+            title, season, number = key
+            result.update(title=title, season=season, episode=number)
+            receipt = repair.read_receipt(number)
             if receipt.get("status") not in (
                 "indexed",
                 "refreshing",
@@ -204,6 +282,25 @@ def verify_publications(targets):
     return 1 if failures or not checked else 0
 
 
+def locate(targets, title, season, number):
+    """Verify the mount and local gap without any provider search or writes."""
+    key = title, season, number
+    repair = targets.routes.get(key) or targets.automatic(key)
+    existing = repair.library.episode(number)
+    result = {
+        "mode": "auto" if repair.automatic else "configured",
+        "season": season,
+        "episode": number,
+    }
+    if existing:
+        return {**result, "status": "existing", "versions": existing["versions"]}
+    plan = repair.target(number)
+    if repair.automatic:
+        plan["directoryEvidence"] = discovery.check_directory(repair.c, number)
+    repair.validate_target(plan)
+    return {**result, "status": "gap", "sourceFiles": len(repair.files(plan))}
+
+
 if __name__ == "__main__":
     with open("/run/episodes.json") as config:
         settings = json.load(config)
@@ -213,6 +310,21 @@ if __name__ == "__main__":
     targets = Targets(settings)
     if sys.argv[1:] == ["--verify-published"]:
         raise SystemExit(verify_publications(targets))
+    if len(sys.argv) == 5 and sys.argv[1] == "--locate":
+        try:
+            print(
+                json.dumps(
+                    locate(targets, sys.argv[2], int(sys.argv[3]), int(sys.argv[4]))
+                )
+            )
+        except Exception as error:  # noqa: BLE001 - hide provider details
+            print(
+                json.dumps(
+                    {"error": str(error) if isinstance(error, Stop) else "check_failed"}
+                )
+            )
+            raise SystemExit(1) from None
+        raise SystemExit(0)
     if sys.argv[1:]:
         raise SystemExit("Unknown argument")
     server = ThreadingHTTPServer(("0.0.0.0", 9082), Handler)

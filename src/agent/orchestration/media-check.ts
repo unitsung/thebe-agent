@@ -178,8 +178,27 @@ const repair = z.discriminatedUnion("action", [
   }),
 ]);
 
+export const episodeLookupFailure = z.object({
+  error: z.enum([
+    "outside_scope",
+    "ambiguous_series",
+    "ambiguous_season_folder",
+    "season_folder_mismatch",
+    "identity_mismatch",
+    "need_unique_episode_nfo",
+    "season_not_writable",
+    "partial_season",
+    "target_changed",
+    "wrong_episode",
+    "local_entry_exists",
+    "partial_or_ambiguous_pair",
+    "need_source",
+  ]),
+});
+
 async function checkPublication(
   intent: "library" | "repair" | "alternate",
+  seriesId: string,
   title: string,
   season: number,
   episode: number,
@@ -199,11 +218,24 @@ async function checkPublication(
     intent === "library" ? episodeStatus : episodePreview,
     { title, season, episode, ...(existing ? { alternate: true } : {}) }
   );
-  if (
-    intent === "alternate" &&
-    z.object({ error: z.literal("outside_scope") }).safeParse(response).success
-  )
-    return "alternate_unavailable";
+  const failure = episodeLookupFailure.safeParse(response);
+  if (failure.success) {
+    if (failure.data.error === "outside_scope" && intent === "library")
+      return "episode_not_listed";
+    results.repair = { reason: failure.data.error };
+    if (failure.data.error === "outside_scope")
+      return intent === "alternate"
+        ? "alternate_unavailable"
+        : "repair_unavailable";
+    return "review_repair";
+  }
+  const resolved = z
+    .object({ resolvedSeriesId: ref.optional() })
+    .parse(response);
+  if (resolved.resolvedSeriesId !== undefined) {
+    if (resolved.resolvedSeriesId !== seriesId) return "incomplete";
+    results.targetResolution = "verified_automatic";
+  }
   const ready = z
     .object({
       status: z.literal("source_ready"),
@@ -239,12 +271,7 @@ async function checkPublication(
   }
   if (
     intent === "library" &&
-    z
-      .union([
-        z.object({ status: z.literal("not_listed") }),
-        z.object({ error: z.literal("outside_scope") }),
-      ])
-      .safeParse(response).success
+    z.object({ status: z.literal("not_listed") }).safeParse(response).success
   )
     return "episode_not_listed";
   const pending = z
@@ -409,6 +436,7 @@ async function checkEpisode(
       return "episode_not_listed";
     return checkPublication(
       q.intent,
+      series.id,
       series.title,
       q.season,
       q.episode,
@@ -454,6 +482,7 @@ async function checkEpisode(
       return "stream_unconfirmed";
     const outcome = await checkPublication(
       "alternate",
+      series.id,
       series.title,
       q.season,
       q.episode,
