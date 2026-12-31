@@ -26,7 +26,9 @@ Submit the approved selection once to `mcp__episodes__apply` with title,
 season and episode. Keep the runtime permission check. On timeout or restart,
 use `mcp__episodes__status` for this identity. Never retry a write.
 If source_ready, return the OpenList libraryCard unchanged in a thebe:library
-fence and say Emby indexing is pending. Do not retry or claim playback.
+fence. Invite the user to tap it in Thebe using their matching OpenList connection.
+Emby indexing is pending but optional for this card. Do not retry or infer
+that playback failed or succeeded before the client has tried it.
 After indexing, use `media_check` intent `library` for the same episode.
 Only return its verified episode card. Confirm playback in the client separately.
 

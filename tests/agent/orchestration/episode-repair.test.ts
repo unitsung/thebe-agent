@@ -132,7 +132,10 @@ it("hands off only the published OpenList pair while Emby is indexing", async ()
   expect(await evaluate(ready)).toMatchObject({
     status: "source_ready",
     checked: reads,
-    results: { libraryCard },
+    results: {
+      libraryCard,
+      repair: { canOpenWith: "thebe_openlist", requiresEmbyIndex: false },
+    },
   });
   const different = {
     ...libraryCard,

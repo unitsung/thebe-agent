@@ -166,7 +166,11 @@ async function prepareRepair(
     .safeParse(response);
   if (ready.success) {
     const { libraryCard, ...evidence } = ready.data;
-    results.repair = evidence;
+    results.repair = {
+      ...evidence,
+      canOpenWith: "thebe_openlist",
+      requiresEmbyIndex: false,
+    };
     results.libraryCard = libraryCard;
     return "source_ready";
   }
