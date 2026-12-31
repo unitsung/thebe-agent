@@ -134,6 +134,57 @@ export class MediaBrowserAdapter implements MediaLibraryProvider {
     }
   }
 
+  async inspectMovie(id: string) {
+    if (this.flavorId !== "emby") return;
+    const data = await this.requestJson(
+      `/Users/${this.userId}/Items/${mediaItemPathSegment(id)}?Fields=MediaSources,ProviderIds`
+    );
+    if (
+      Array.isArray(data) ||
+      data.Id !== id ||
+      data.IsMissing === true ||
+      data.LocationType === "Virtual" ||
+      (data.Type !== "Movie" && data.Type !== "Video")
+    )
+      return;
+    const item = mapMediaItemDetail(data);
+    if (!item) return;
+    const sources = data.MediaSources;
+    // Movie cards open the default source. A probe of one version cannot
+    // establish which one the client will use when several are available.
+    if (
+      !Array.isArray(sources) ||
+      sources.length !== 1 ||
+      typeof sources[0]?.Id !== "string" ||
+      !/^[\w.:-]{1,256}$/.test(sources[0].Id)
+    )
+      return { ...item, stream: "unconfirmed" };
+    const stream = await this.probeSource(
+      id,
+      sources[0].Id,
+      sources[0].Size,
+      AbortSignal.timeout(12000)
+    );
+    return { ...item, stream };
+  }
+
+  private probeSource(
+    itemId: string,
+    sourceId: string,
+    size: unknown,
+    signal: AbortSignal
+  ) {
+    return probeVideo({
+      fetchImpl: this.fetchImpl,
+      url: `${this.streamBase}${this.flavor.pathPrefix}/Videos/${mediaItemPathSegment(itemId)}/stream`,
+      sourceId,
+      size,
+      streamHosts: this.streamHosts,
+      headers: this.flavor.authHeaders(this.apiKey),
+      signal,
+    });
+  }
+
   async inspectSeason(
     id: string,
     season: number,
@@ -223,18 +274,14 @@ export class MediaBrowserAdapter implements MediaLibraryProvider {
           })
         : undefined;
     if (!verifyStream) return { ...result, sidecars };
-    const url = `${this.streamBase}${this.flavor.pathPrefix}/Videos/${mediaItemPathSegment(report.itemId)}/stream`;
     const checked = [];
     for (const [index, version] of versions.entries()) {
-      const stream = await probeVideo({
-        fetchImpl: this.fetchImpl,
-        url,
-        sourceId: version.sourceId,
-        size: sources[index]?.Size,
-        streamHosts: this.streamHosts,
-        headers: this.flavor.authHeaders(this.apiKey),
-        signal,
-      });
+      const stream = await this.probeSource(
+        report.itemId,
+        version.sourceId,
+        sources[index]?.Size,
+        signal
+      );
       checked.push({ ...version, stream });
     }
     return { ...result, versions: checked, ...(sidecars ? { sidecars } : {}) };

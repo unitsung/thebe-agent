@@ -99,7 +99,7 @@ const title = z.object({
   type: label.nullish(),
 });
 const catalog = z.object({ items: z.array(title), total: n.optional() });
-const seriesPage = catalog.extend({
+const identifiedPage = catalog.extend({
   items: z
     .array(
       title.extend({
@@ -589,7 +589,7 @@ const sidecarReport = z.object({
 });
 
 async function findSubtitles(
-  series: z.infer<typeof seriesPage>["items"][number],
+  series: z.infer<typeof identifiedPage>["items"][number],
   season: number,
   episode: number,
   available: ReadonlySet<string>,
@@ -742,7 +742,7 @@ async function checkEpisode(
     !available.has("emby_item")
   )
     return "unavailable";
-  const page = seriesPage.parse(
+  const page = identifiedPage.parse(
     await call("emby_search", {
       query: q.query,
       itemTypes: ["Series"],
@@ -1117,6 +1117,51 @@ const receipts = {
   cue: z.object({ ref, status: label, files: n, verified: z.boolean() }),
 };
 
+async function checkMovie(
+  q: Check,
+  response: unknown,
+  call: Read,
+  results: Record<string, unknown>
+) {
+  const page = identifiedPage.parse(response);
+  results.emby = page.items.map((item) => title.parse(item));
+  if (page.total !== undefined && page.total !== page.items.length)
+    return "partial";
+  const [match] = page.items;
+  if (!match || page.items.length !== 1 || !q.query) return "review_existing";
+  const identity = (item: typeof match) =>
+    item.providerIds?.Tmdb ?? item.providerIds?.tmdb;
+  const tmdb = identity(match);
+  if (
+    (match.type !== "Movie" && match.type !== "Video") ||
+    match.title.toLowerCase() !== q.query.toLowerCase() ||
+    (match.type === "Video" && !tmdb?.match(/^[1-9]\d*$/)) ||
+    (q.tmdbId && tmdb !== String(q.tmdbId)) ||
+    (q.year && match.year != null && match.year !== q.year)
+  )
+    return "review_existing";
+  const item = identifiedPage.shape.items.element
+    .extend({ stream: label })
+    .parse(await call("emby_item", { id: match.id, verifyStream: true }));
+  if (
+    item.id !== match.id ||
+    item.title !== match.title ||
+    item.type !== match.type ||
+    (match.year != null && item.year !== match.year) ||
+    (q.year && item.year !== q.year && (item.year != null || !q.tmdbId)) ||
+    identity(item) !== tmdb
+  )
+    return "review_existing";
+  if (item.stream !== "header_verified") return "stream_unconfirmed";
+  results.emby = [title.parse(item)];
+  results.movie = {
+    stream: "video_header_only",
+    ...(tmdb && /^[1-9]\d*$/.test(tmdb) ? { tmdbId: tmdb } : {}),
+  };
+  results.libraryCard = { provider: "emby", kind: "movie", item_id: item.id };
+  return "movie_found";
+}
+
 function progressRead(q: Check) {
   const keys = (["jobId", "runId", "ref"] as const).filter(
     (key) => q[key] !== undefined
@@ -1242,17 +1287,27 @@ export async function checkMedia(
               type,
             })),
           };
-        } else
-          page = catalog.parse(
-            await call(tool, {
-              query: q.query,
-              limit: 5,
-              ...(q.year ? { year: q.year } : {}),
-              ...(q.type
-                ? { itemTypes: [q.type === "movie" ? "Movie" : "Series"] }
-                : {}),
-            })
-          );
+        } else {
+          // A movie STRM with an NFO in a home-video library is a Video,
+          // and Emby can index its TMDB ID without a production year.
+          const movie = provider === "emby" && q.type === "movie";
+          const response = await call(tool, {
+            query: q.query,
+            limit: 5,
+            ...(q.year && !movie ? { year: q.year } : {}),
+            ...(q.type
+              ? { itemTypes: movie ? ["Movie", "Video"] : [type] }
+              : {}),
+          });
+          page = catalog.parse(response);
+          if (
+            movie &&
+            q.intent === "library" &&
+            page.items.length &&
+            available.has("emby_item")
+          )
+            return report(await checkMovie(q, response, call, results));
+        }
         matches += page.items.length;
         incomplete ||=
           (page.total ?? 0) > page.items.length ||

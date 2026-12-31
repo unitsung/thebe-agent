@@ -11,6 +11,41 @@ function jsonResponse(status: number, body: unknown): Response {
 const USER_ID = "e8837bc1-ad67-520e-8cd2-f629e3155721";
 
 describe("MediaBrowserAdapter as emby", () => {
+  it("probes only an unambiguous movie source and keeps its signed path private", async () => {
+    const source = { Id: "s1", Size: 8000, Path: "private-link" };
+    let probes = 0;
+    const adapter = new MediaBrowserAdapter("emby", {
+      baseUrl: "http://emby.internal:8096",
+      apiKey: "emby-key",
+      userId: USER_ID,
+      fetch: async (url, init) => {
+        if (String(url).includes("/Items/"))
+          return jsonResponse(200, {
+            Id: "42",
+            Name: "Sample",
+            Type: "Video",
+            MediaSources: probes ? [source, source] : [source],
+          });
+        probes++;
+        expect(new URL(String(url)).searchParams.get("MediaSourceId")).toBe(
+          "s1"
+        );
+        expect(new Headers(init?.headers).get("Range")).toBe("bytes=0-4095");
+        const block = new Uint8Array(4096);
+        block.set([0x1a, 0x45, 0xdf, 0xa3]);
+        return new Response(block, {
+          status: 206,
+          headers: { "Content-Range": "bytes 0-4095/8000" },
+        });
+      },
+    });
+    const movie = await adapter.inspectMovie("42");
+    expect(movie?.stream).toBe("header_verified");
+    expect(JSON.stringify(movie)).not.toContain("private-link");
+    expect((await adapter.inspectMovie("42"))?.stream).toBe("unconfirmed");
+    expect(probes).toBe(1);
+  });
+
   it("lists libraries, recent items, and sessions with X-Emby-Token", async () => {
     const seen: { url: string; token: string | null }[] = [];
     const adapter = new MediaBrowserAdapter("emby", {

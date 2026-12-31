@@ -6,6 +6,72 @@ import {
 } from "../../../src/agent/orchestration/media-check.ts";
 
 describe("media checks", () => {
+  it("checks an Emby movie STRM even when the home video index omits the year", async () => {
+    const entry = {
+      id: "video-1",
+      title: "Sample",
+      type: "Video",
+      providerIds: { Tmdb: "775" },
+    };
+    const read = vi.fn(async (tool: string) =>
+      tool === "emby_search"
+        ? { items: [entry], total: 1 }
+        : { ...entry, year: 1902, stream: "header_verified" }
+    );
+    const report = await checkMedia(
+      {
+        intent: "library",
+        query: "Sample",
+        type: "movie",
+        tmdbId: 775,
+        year: 1902,
+      },
+      new Set(mediaReads),
+      read
+    );
+    expect(report).toMatchObject({
+      status: "movie_found",
+      results: {
+        emby: [{ title: "Sample", type: "Video", year: 1902 }],
+        libraryCard: { provider: "emby", kind: "movie", item_id: "video-1" },
+      },
+    });
+    expect(read.mock.calls).toEqual([
+      [
+        "emby_search",
+        { query: "Sample", limit: 5, itemTypes: ["Movie", "Video"] },
+      ],
+      ["emby_item", { id: "video-1", verifyStream: true }],
+    ]);
+  });
+
+  it("withholds a movie card on an ambiguous, stale or unverified source", async () => {
+    const entry = { id: "1", title: "Sample", type: "Movie", year: 1902 };
+    for (const [items, detail, status] of [
+      [[entry, entry], {}, "review_existing"],
+      [
+        [{ ...entry, year: undefined }],
+        { ...entry, year: 1903, stream: "header_verified" },
+        "review_existing",
+      ],
+      [[{ ...entry, type: "Video" }], {}, "review_existing"],
+      [
+        [entry],
+        { ...entry, id: "2", stream: "header_verified" },
+        "review_existing",
+      ],
+      [[entry], { ...entry, stream: "timeout" }, "stream_unconfirmed"],
+    ] as const) {
+      const report = await checkMedia(
+        { intent: "library", query: "Sample", type: "movie", year: 1902 },
+        new Set(mediaReads),
+        async (tool) => (tool === "emby_search" ? { items } : detail)
+      );
+      expect(report.status).toBe(status);
+      expect(report).not.toHaveProperty("results.libraryCard");
+    }
+  });
+
   it("does not turn a library question or a missing integration into discovery", async () => {
     const tools = new Set([
       "emby_search",

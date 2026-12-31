@@ -7,6 +7,12 @@ description: Find a movie or series in the Emby or Jellyfin library and read its
 
 Use Core's library lookup tools.
 
+For a film use media_check with intent library, type movie, title alone as
+query and known year and tmdbId. Emby may index a movie STRM as Video.
+On movie_found use results.libraryCard unchanged in one thebe:library fence.
+Only the stream header was checked. Never send a card for an ambiguous
+match or failed check. Never order another copy for a lookup.
+
 For a specific Emby episode in Code Mode, call media_check with intent library,
 query (series title only), season and episode. Omit provider unless the user
 explicitly limits the lookup to Emby. On a confirmed gap, library may verify

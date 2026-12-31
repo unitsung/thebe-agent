@@ -102,6 +102,17 @@ export function createMediaLibraryTools(
         });
       } else if (
         name === "emby_item" &&
+        args.verifyStream === true &&
+        args.season === undefined &&
+        args.episode === undefined &&
+        args.verifySubtitles === undefined &&
+        args.sourceId === undefined
+      ) {
+        if (!provider.inspectMovie)
+          throw new Error("Movie stream check unavailable");
+        result = await provider.inspectMovie(requiredString(args.id, "id"));
+      } else if (
+        name === "emby_item" &&
         (args.season !== undefined ||
           args.episode !== undefined ||
           args.verifySubtitles !== undefined ||

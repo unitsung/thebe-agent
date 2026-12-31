@@ -87,6 +87,9 @@ export interface MediaLibraryProvider {
   listSessions(): Promise<MediaSession[]>;
   searchItems(query: MediaSearchQuery): Promise<MediaSearchPage>;
   getItem(id: string): Promise<MediaItemDetail | undefined>;
+  inspectMovie?(
+    id: string
+  ): Promise<(MediaItemDetail & { stream: string }) | undefined>;
   inspectSeason?(
     id: string,
     season: number,
@@ -149,7 +152,7 @@ export type MediaLookupToolName =
   | JellyfinLookupToolName
   | ImmichSearchToolName;
 
-const MEDIA_ITEM_TYPES = ["Movie", "Series", "Episode"] as const;
+const MEDIA_ITEM_TYPES = ["Movie", "Series", "Episode", "Video"] as const;
 
 export const MEDIA_LIBRARY_SEARCH_SCHEMA = {
   type: "object",
@@ -160,7 +163,7 @@ export const MEDIA_LIBRARY_SEARCH_SCHEMA = {
     itemTypes: {
       type: "array",
       items: { type: "string", enum: [...MEDIA_ITEM_TYPES] },
-      description: "Movie, Series, or Episode. Default Movie and Series.",
+      description: "Movie, Series, Episode or Video. Default Movie and Series.",
     },
     startIndex: { type: "integer", description: "Page offset, default 0" },
     limit: { type: "integer", description: "1-40, default 20" },
@@ -211,7 +214,7 @@ export const MEDIA_LOOKUP_SCHEMAS: Record<
       verifyStream: {
         type: "boolean",
         description:
-          "For one episode only, check the first 4096 bytes of each static stream. Does not start playback.",
+          "For one movie, video or episode, check the first 4096 bytes of a static stream. Does not start playback.",
       },
       verifySubtitles: {
         type: "boolean",

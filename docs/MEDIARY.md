@@ -125,6 +125,8 @@ Thebe iOS 使用已有的 Emby 连接。巡影设置中开启私人影院直连�
 
 在 Code Mode 查 Emby 单集时，给 `media_check` 传 `intent: "library"`、纯片名 `query`、`season` 和 `episode`。只有唯一匹配且版本指向同一条目时才返回 `episode_found`。按需将 `results.libraryCard` 原样放入 `thebe:library` 围栏。iOS 用已连接的 Emby 复核剧名、季和集号。部分结果或版本指向不同条目时不发卡片。限定 `provider: "emby"` 时，缺集只报告 `episode_not_listed`。未指定服务时，完整索引有缺口才会只读核对[已有的单集入口](EPISODE-REPAIR.md)。核验通过会返回 `source_ready` 和 OpenList 卡片。两条路径都不会自动查找新资源、转存或改进度。
 
+查一部电影时，传 `intent: "library"`、`type: "movie"`、纯片名 `query` 和已知的 `tmdbId`、`year`。Emby 会同时查电影和家庭视频库中的 `Video`。家庭视频条目须有 TMDB 编号。年份缺失时，只有相同的 TMDB 编号能满足带年份的查询。只在片名唯一、详情一致、来源唯一且静态流通过视频头检查时返回 `movie_found`。将 `results.libraryCard` 原样放入 `thebe:library` 围栏。多版本或身份不明时不发卡片，不触发新订单。视频头检查无法证明 App 已解码。
+
 没有 Code Mode 时，对 Emby 返回的剧集 ID，使用 `emby_item` 的 `season` 和可选 `episode`。核对编号断档、合并集、候选版本和字幕轨道。编号断档只覆盖已知的最大集号。播放器验收需要记录实际选择的服务、视频读流、首帧和字幕显示。302 跳转或 STRM 文件存在都不能单独证明可播。
 
 Immich 通过 Core 的 `/mcp` 提供 `immich_statistics`、`immich_albums`、`immich_assets` 和 `immich_search`。只核验连通性时优先使用统计，语义检索失败不能视为相册为空。
