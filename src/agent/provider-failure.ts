@@ -2,20 +2,40 @@
 export type ProviderFailure = {
   /** HTTP status Core answers with: 502 for an upstream fault, 429 when the provider is rate limiting. */
   status: 429 | 502;
-  code: "provider_auth_failed" | "provider_rate_limited" | "provider_error";
+  code:
+    | "provider_auth_failed"
+    | "provider_rate_limited"
+    | "provider_error"
+    | "model_not_found";
   /** One readable sentence; the provider's own wording is kept, its JSON envelope is not. */
   message: string;
 };
 
-/** Runtimes surface a provider failure as `<status> <body>` or `<status>: <body>`; anything else is not a provider failure. */
+/** Accept both a bare HTTP status and the provider-labelled form from Pi. */
 export function describeProviderFailure(
   raw: string
 ): ProviderFailure | undefined {
-  const match = /^(\d{3})(?::?\s+([\s\S]*))?$/.exec(raw.trim());
+  const text = raw.trim();
+  const match =
+    /^(\d{3})(?::?\s+([\s\S]*))?$/.exec(text) ??
+    /^[\w.-]{1,128} API error \((\d{3})\):\s*([\s\S]*)$/.exec(text);
   if (!match) return undefined;
   const upstream = Number(match[1]);
   if (upstream < 400 || upstream > 599) return undefined;
   const detail = providerMessage(match[2] ?? "") || `HTTP ${upstream}`;
+  // Some gateways append the entire private model directory to this error.
+  if (
+    upstream === 404 &&
+    (/^magpie knows no model\b/i.test(detail) ||
+      /"(?:code|type)"\s*:\s*"model_not_found"/.test(match[2] ?? ""))
+  ) {
+    return {
+      status: 502,
+      code: "model_not_found",
+      message:
+        "The provider does not recognize this model. Refresh its model list and select an available model. Check any earlier tool actions before resubmitting.",
+    };
+  }
   if (upstream === 401 || upstream === 403) {
     return {
       status: 502,

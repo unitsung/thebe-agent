@@ -316,7 +316,9 @@ Research is budgeted per answer because every result is resent on later turns: a
 Local verification update (2026-10-06): provider configuration supports
 credential-redacted GET, PUT and DELETE at `/v1/provider/{providerId}/config`.
 Model discovery with `/v1/model?provider=…&refresh=true` queries that configured
-provider's model endpoint. Explicit custom definitions remain editable, and
+provider's model endpoint. Its response contains IDs currently advertised to
+the configured credential. Local listings also retain configured aliases, so
+presence in a local listing alone cannot prove an ID still works. Explicit custom definitions remain editable, and
 deleting a custom provider removes its stored credentials and legacy overrides.
 
 `GET /v1/main-session/model` returns `{model: {providerId, modelId}}` or
@@ -1392,6 +1394,14 @@ fault: it answers `502` with `code` `provider_auth_failed` (the provider returne
 `provider_error`, or `429` with `provider_rate_limited`, and `error` carries the provider's own
 sentence without its JSON envelope. Unknown routes answer `404` `not_found`, a missing or wrong
 token `401` `unauthorized`.
+
+A provider that rejects the chosen model with a recognized model-missing
+404 returns `502 model_not_found`. Refresh that provider, select an advertised
+ID, and test it. Core omits the gateway's suggestions from this error and does
+not switch providers. Prompt timeouts return `504 ttfb_timeout` before the
+first content event or `504 idle_timeout` after progress stops. Before sending a
+new prompt, check any tool receipts. Neither error rolls back a completed
+operation or authorizes replay.
 
 ## Runtime and operations
 

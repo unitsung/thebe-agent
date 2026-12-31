@@ -2,6 +2,36 @@ import { describe, expect, it, vi } from "vitest";
 import { createStreamGuard } from "../../../src/agent/security/stream-guard.ts";
 
 describe("StreamGuard", () => {
+  it("does not re-arm a settled watchdog or abort again when late events arrive", async () => {
+    vi.useFakeTimers();
+    try {
+      const events: string[] = [];
+      const guard = createStreamGuard({
+        ttfbMs: 10,
+        idleMs: 10,
+        watchdogMs: 15,
+        abort: async () => {
+          guard.noteContent();
+          guard.notifyAgentEnd();
+        },
+        onEvent: (kind) => events.push(kind),
+      });
+      guard.beginRun();
+      guard.armTtfb();
+      await vi.advanceTimersByTimeAsync(100);
+      expect(guard.timeoutKind()).toBe("ttfb_timeout");
+      expect(events).toEqual(["ttfb_timeout"]);
+      guard.beginRun();
+      expect(guard.timeoutKind()).toBeUndefined();
+      guard.armTtfb();
+      guard.noteContent();
+      await vi.advanceTimersByTimeAsync(100);
+      expect(events).toEqual(["ttfb_timeout", "idle_timeout"]);
+      guard.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it("aborts on TTFB timeout and records ttfb_timeout", async () => {
     const abort = vi.fn();
     const events: string[] = [];

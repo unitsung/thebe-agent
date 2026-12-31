@@ -14,7 +14,10 @@ import { hashParameters, type createAuditLog } from "../security/audit-log.ts";
 import type { createPolicyEngine } from "../security/policy-engine.ts";
 import type { PermissionControl } from "../security/permission-control.ts";
 import { redactErrorMessage } from "../security/redaction.ts";
-import { createStreamGuard } from "../security/stream-guard.ts";
+import {
+  createStreamGuard,
+  type StreamGuardTimeoutKind,
+} from "../security/stream-guard.ts";
 import type { createTokenUsage } from "../observability/usage/tokens.ts";
 import type { createDownloadReferences } from "../capabilities/pipeline/download-references.ts";
 import type { createListingCards } from "../capabilities/inspections/listing-cards.ts";
@@ -208,6 +211,14 @@ export function createPromptRunner(dependencies: PromptDependencies) {
             .catch(() => {}),
       });
       const unsub = opened.session.subscribe((event) => {
+        // Pi may end a cancelled request normally. Only publish the timeout as terminal.
+        if (
+          guard.timeoutKind() &&
+          ["session_end", "interrupted", "error"].includes(event.type)
+        ) {
+          guard.notifyAgentEnd();
+          return;
+        }
         if (
           event.type === "tool_watchdog_timeout" ||
           (event.type === "tool_end" && event.isError) ||
@@ -255,9 +266,13 @@ export function createPromptRunner(dependencies: PromptDependencies) {
           await opened.session.prompt(
             evidence ? { ...body, text: body.text + "\n\n" + evidence } : body
           );
+        const timeout = guard.timeoutKind();
+        if (timeout) throw streamTimeout(timeout);
         if (mode === "prompt") autoSummary.schedule(sid);
         return promptResult(opened.session, runEvents, sid);
-      } catch (error) {
+      } catch (cause) {
+        const timeout = guard.timeoutKind();
+        const error = timeout ? streamTimeout(timeout) : cause;
         const message = redactErrorMessage(error);
         if (!state.abortRequested.delete(sid))
           eventLog.appendEvent(sid, { type: "error", message });
@@ -289,6 +304,16 @@ export function createPromptRunner(dependencies: PromptDependencies) {
   }
 
   return { interruptSession, runPrompt };
+}
+
+function streamTimeout(kind: StreamGuardTimeoutKind) {
+  return httpError(
+    504,
+    kind === "ttfb_timeout"
+      ? "Timed out waiting for the first response. Check the selected model and its provider."
+      : "The session stopped responding. Check tool receipts before resubmitting any actions.",
+    kind
+  );
 }
 
 function promptResult(

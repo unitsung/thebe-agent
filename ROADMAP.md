@@ -29,6 +29,7 @@
 
 - [x] [Goal 和 Ticket 评审](src/agent/orchestration/executors/runner.ts)在声称通过却缺少证据时最多补答一次。已验证补答禁用工具，预算不足不补答，证据仍为空不通过。
 - [x] Code Mode 的调用、审批和拒绝事件保留父调用 ID。终端 `/usage` 显示[当前会话响应统计](docs/CORE-WEB-TUI.md)。真实终端与模拟模型已复验。
+- [x] NAS 的 Pi 主会话用真实 DeepSeek 和 1 秒首响应等待验证 504，未执行工具。恢复同一会话后，失效别名返回 502 和 model_not_found，手动选用服务当前列出的模型后核对到指定分集、来源和配对字幕。ACP 审批超时仍返回 cancelled。网关间歇超时的根因及自然语言回复一致性仍待观察。
 
 - [x] [事件评估旁路对照](docs/CORE-PRODUCT-HTTP.md#optional-classifier-comparisons)默认关闭。Web 支持通用对话模型和原生决策模型，按模式分别统计逐规则差异。Linux 上使用 Node.js 24.24.0 和 26.15.1 从构建产物调用 Pi 1.12 的 Jev 接口，用模拟 HTTP 响应验证了规则差异、用量、重启回读与去重。工单和权限继续使用原评估结果。
 - [ ] 使用经授权的脱敏样本和真实决策模型，人工复核逐规则漏报、误报，测量耗时与费用。当前没有启用自动初筛。

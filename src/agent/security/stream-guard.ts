@@ -32,6 +32,7 @@ export function createStreamGuard(options: StreamGuardOptions = {}) {
   let forceKilled = false;
   let firstContentSeen = false;
   let settled = false;
+  let timeout: StreamGuardTimeoutKind | undefined;
 
   function setAbort(fn: () => void | Promise<void>): void {
     abortFn = fn;
@@ -71,6 +72,7 @@ export function createStreamGuard(options: StreamGuardOptions = {}) {
     clearTimers();
     clearWatchdog();
     forceKilled = false;
+    timeout = undefined;
     firstContentSeen = false;
     settled = false;
   }
@@ -91,14 +93,17 @@ export function createStreamGuard(options: StreamGuardOptions = {}) {
   }
 
   async function fireAbort(kind: StreamGuardTimeoutKind): Promise<void> {
-    if (settled) {
+    if (settled || timeout) {
       return;
     }
+    timeout = kind;
+    clearTimers();
+    armWatchdog();
     onEvent?.(kind);
     try {
       await abortFn?.();
-    } finally {
-      armWatchdog();
+    } catch {
+      // An abort failure does not settle the runtime. Keep the watchdog armed.
     }
   }
 
@@ -107,7 +112,7 @@ export function createStreamGuard(options: StreamGuardOptions = {}) {
   }
 
   function resetIdle(): void {
-    if (settled) {
+    if (settled || timeout) {
       return;
     }
     if (idle !== undefined) {
@@ -154,6 +159,7 @@ export function createStreamGuard(options: StreamGuardOptions = {}) {
     armTtfb,
     dispose,
     beginRun,
+    timeoutKind: () => timeout,
     wasForceKilled: () => forceKilled,
   };
 }

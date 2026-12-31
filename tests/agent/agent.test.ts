@@ -561,8 +561,13 @@ describe("Thebe agent", () => {
       watchdogMs: 40,
     });
     const start = Date.now();
-    await expect(thebe.send("ping")).rejects.toThrow();
+    await expect(thebe.send("ping")).rejects.toMatchObject({
+      status: 504,
+      code: "ttfb_timeout",
+    });
     expect(Date.now() - start).toBeLessThan(10_000);
+    fake.queueTurns([{ kind: "text", text: "recovered" }]);
+    expect((await thebe.send("next")).text).toBe("recovered");
   });
 
   it("resolves and tracks StorageRegistry default FilesProvider for pipeline jobs without static pipeline.files", async () => {

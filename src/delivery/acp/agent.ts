@@ -148,6 +148,12 @@ async function prompt(
     if (failure) throw new Error(failure);
     if (!sentText && !signal.aborted && !interrupted) message(result.text);
   } catch (error) {
+    if (
+      error instanceof Error &&
+      "code" in error &&
+      (error.code === "ttfb_timeout" || error.code === "idle_timeout")
+    )
+      interrupted = true;
     if (!signal.aborted && !interrupted)
       throw acp.RequestError.internalError(
         undefined,

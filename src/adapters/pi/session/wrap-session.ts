@@ -33,6 +33,7 @@ import type {
   BashOperations,
 } from "./background-tasks.ts";
 import { httpError } from "../../../agent/types.ts";
+import { describeProviderFailure } from "../../../agent/provider-failure.ts";
 
 const THINKING_LEVELS = [
   "off",
@@ -87,9 +88,12 @@ export function wrapSession(
         errorMessage?: string;
       };
       if (message.role === "assistant") {
-        return message.stopReason === "error"
-          ? new Error(message.errorMessage || "Model request failed")
-          : undefined;
+        if (message.stopReason !== "error") return;
+        const raw = message.errorMessage || "Model request failed";
+        const failure = describeProviderFailure(raw);
+        if (failure?.code === "model_not_found")
+          return httpError(failure.status, failure.message, failure.code);
+        return new Error(raw);
       }
       if (message.role === "user") return undefined;
     }

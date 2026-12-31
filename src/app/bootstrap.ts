@@ -378,6 +378,7 @@ export async function bootstrapThebe(
     ),
     evalMaxPerHour,
     dailyBackgroundTokenBudget: parseDailyBackgroundTokenBudget(process.env),
+    ttfbMs: firstResponseTimeout(process.env.THEBE_FIRST_RESPONSE_TIMEOUT_MS),
     maxProactiveWords: parseMaxProactiveWords(process.env),
     dailyBackgroundTokenBudgetThresholds:
       parseDailyBackgroundTokenBudgetThresholds(process.env),
@@ -583,6 +584,12 @@ export function parseMaxProactiveWords(
   if (!raw) return undefined;
   const value = Number(raw);
   return Number.isSafeInteger(value) && value > 0 ? value : undefined;
+}
+
+function firstResponseTimeout(value: string | undefined) {
+  const ms = positiveInt(value);
+  // Node clamps an overflowing delay to one millisecond.
+  return ms && ms <= 2_147_483_647 ? ms : undefined;
 }
 
 function positiveInt(value: string | undefined): number | undefined {

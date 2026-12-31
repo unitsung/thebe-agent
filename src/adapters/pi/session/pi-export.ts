@@ -3,11 +3,8 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { RuntimeExport } from "../../../agent/runtime/interface.ts";
-import {
-  redactStructured,
-  redactToolOutput,
-} from "../../../agent/security/redaction.ts";
-import { mapPiMessages } from "./map-events.ts";
+import { redactStructured } from "../../../agent/security/redaction.ts";
+import { mapPiMessages, publicModelError } from "./map-events.ts";
 import { piDistUrl } from "../sdk/load-pi.ts";
 
 type AgentSession = {
@@ -58,7 +55,7 @@ function safeEntry(line: string): string {
       }
     }
     if (typeof message.errorMessage === "string")
-      message.errorMessage = redactToolOutput(message.errorMessage);
+      message.errorMessage = publicModelError(message.errorMessage);
     if (message.stopReason === "error")
       message.content = redactStructured(message.content);
   } else if (["toolResult", "tool", "bashExecution"].includes(message.role)) {

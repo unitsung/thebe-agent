@@ -9,6 +9,14 @@ import {
   summarizeArgs,
 } from "../../../agent/security/redaction.ts";
 import { episodeDisplay } from "./episode-title.ts";
+import { describeProviderFailure } from "../../../agent/provider-failure.ts";
+
+export function publicModelError(message: string) {
+  const failure = describeProviderFailure(message);
+  return failure?.code === "model_not_found"
+    ? failure.message
+    : redactToolOutput(message);
+}
 
 type AgentSessionEvent = {
   type: string;
@@ -186,7 +194,7 @@ export function mapPiMessages(
         role: "assistant",
         text:
           message.stopReason === "error"
-            ? redactToolOutput(text || message.errorMessage || "")
+            ? publicModelError(text || message.errorMessage || "")
             : (display?.render(text) ?? text) ||
               redactToolOutput(message.errorMessage ?? ""),
         thinking: contentThinking(message.content),

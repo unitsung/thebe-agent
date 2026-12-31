@@ -44,4 +44,21 @@ describe("describeProviderFailure", () => {
     expect(describeProviderFailure("200 ok")).toBeUndefined();
     expect(describeProviderFailure("4040 widgets")).toBeUndefined();
   });
+
+  it("recognizes Pi's provider prefix without echoing a gateway's private catalog", () => {
+    const failure = describeProviderFailure(
+      'magpie API error (404): {"code":null,"message":"magpie knows no model old. Name a model as provider/model (as /v1/models lists it).","type":"not_found_error"}'
+    );
+    expect(failure).toMatchObject({ status: 502, code: "model_not_found" });
+    expect(failure?.message).not.toContain("old");
+    expect(
+      describeProviderFailure("gateway API error (404): missing endpoint")?.code
+    ).toBe("provider_error");
+    expect(
+      describeProviderFailure("gateway API error (429): busy")?.status
+    ).toBe(429);
+    expect(
+      describeProviderFailure("gateway API error (401): invalid")?.code
+    ).toBe("provider_auth_failed");
+  });
 });

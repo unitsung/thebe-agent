@@ -95,6 +95,9 @@ On Operations, confirm before replacing unsaved settings.
   **Test model** sends a short billable request outside chat. **Set as main model**
   selects the model for the shared Agent conversation without starting a turn.
   The App's direct connection keeps its own settings.
+  If a gateway no longer recognizes a saved model, refresh its model list and
+  test an ID returned by that gateway. Existing aliases remain configured.
+  After a timeout, check the operation's receipt before requesting another write.
 - **ACP** shows sessions created by ACP clients using this Agent's storage.
   Enter the local workspace path to copy a stdio client configuration.
   The client launches an installed `thebe-acp` locally.

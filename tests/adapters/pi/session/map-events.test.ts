@@ -140,6 +140,20 @@ describe("mapPiEvent", () => {
 });
 
 describe("mapPiMessages", () => {
+  it("keeps a rejected model's private route suggestions out of session history", () => {
+    const [message] = mapPiMessages([
+      {
+        role: "assistant",
+        stopReason: "error",
+        errorMessage:
+          'magpie API error (404): {"message":"magpie knows no model old. Try private-route."}',
+        content: [],
+      },
+    ]);
+    expect(message?.isError).toBe(true);
+    expect(message?.text).toContain("Refresh");
+    expect(message?.text).not.toContain("private-route");
+  });
   it("restores a verified quoted series in the local episode card only for the matching turn", () => {
     const title = "汤摇庄的幽奈同学";
     const alias = "series_" + "a".repeat(10);

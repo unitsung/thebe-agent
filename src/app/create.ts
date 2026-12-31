@@ -165,6 +165,7 @@ export function createThebeApp(options: {
   mainSessionModel?: import("../agent/runtime/interface.ts").RuntimeModelRef;
   allowedHosts?: string[];
   sessionIdleTimeoutMs?: number;
+  ttfbMs?: number;
   modelResultLimit?: number;
   autoCompact?: boolean;
   autoSummary?: boolean;
@@ -531,6 +532,7 @@ export function createThebeApp(options: {
     model: options.model,
     mainSessionModel: options.mainSessionModel,
     sessionIdleTimeoutMs: options.sessionIdleTimeoutMs,
+    ttfbMs: options.ttfbMs,
     modelResultLimit: options.modelResultLimit,
     autoCompact: options.autoCompact,
     autoSummary: options.autoSummary,
