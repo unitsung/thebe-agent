@@ -8,7 +8,9 @@ import { createStaleToolResultExtension } from "./stale-tool-results.ts";
 import { createRelevantToolSearchExtension } from "./tool-search.ts";
 import { mediaCheckExtension } from "./media-check.ts";
 import { mediaReads } from "../../../agent/orchestration/media-check.ts";
+import { maskModelPayload } from "../../../agent/security/model-privacy.ts";
 import { randomUUID } from "node:crypto";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type {
   CreateRuntimeSessionOptions,
   NormalizedEvent,
@@ -563,6 +565,20 @@ export async function openPiSession(
       });
       permissionExtension.push(...communityExts);
     }
+    // Run last so that additions made by other extensions are also filtered.
+    permissionExtension.push(
+      await sdk.loadExtensionFromFactory(
+        (pi: ExtensionAPI) => {
+          pi.on("before_provider_request", ({ payload }) =>
+            maskModelPayload(payload)
+          );
+        },
+        create.cwd ?? cwd,
+        sdk.createEventBus(),
+        extensionRuntime,
+        "thebe://model-privacy"
+      )
+    );
     return { extensions: permissionExtension, runtime: extensionRuntime };
   }
   const loadedExtensions = await loadSessionExtensions();

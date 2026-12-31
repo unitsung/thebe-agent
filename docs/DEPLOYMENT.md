@@ -815,6 +815,15 @@ Check that a standalone CLI lookup finishes without waiting for a paired App.
 Only the HTTP server delivers paired App requests. Pi's native tools work
 independently of that transport.
 
+### Live check for model privacy
+
+In an isolated CLI session on a configured host, use the host's own private
+IPv4 address to identify a real read-only task. At the outbound client, block
+the request if its model messages contain the literal address. Record only
+whether the address was absent and the placeholder present. Check the next
+model request after the tool returns, then verify the result against the
+service. Never use a credential as test input or log request bodies.
+
 ## 11. Troubleshooting
 
 | Symptom                                                  | Cause                                                                     | Fix                                                                                                                                            |

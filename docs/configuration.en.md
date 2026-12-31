@@ -21,6 +21,19 @@ authorized environment handles server changes.
 For deployment and operations (container shape, production variables, TLS,
 health checks, upgrade, backup, release gate) see [DEPLOYMENT.md](DEPLOYMENT.md).
 
+## Text privacy before model calls
+
+Pi sessions filter outgoing text at `before_provider_request`. This includes
+instructions, user messages, history, tool arguments and results. Rules mask
+recognized credentials, private keys, email addresses, mainland Chinese mobile
+and ID numbers, and private IPv4 addresses. Configure connections privately.
+The model sees placeholders and cannot connect to a new host using them.
+
+This leaves local records intact. Images, binary attachments, tool parameter
+schemas, calls outside this hook and direct traffic to external services such
+as search are outside its scope. Patterns can miss private data or match
+ordinary text. Keep credentials and personal records out of chat.
+
 ## Files and directories
 
 User configuration lives in:
