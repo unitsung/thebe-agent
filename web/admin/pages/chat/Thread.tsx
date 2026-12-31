@@ -8,7 +8,7 @@ import {
   IconTerminal,
 } from "@douyinfe/semi-icons";
 import { useAdminLocale } from "../../shared/locale.tsx";
-import thebeIcon from "../../thebe-icon.png";
+import thebeIcon from "../../thebe-icon.svg?no-inline";
 import { CopyButton } from "./CopyButton.tsx";
 import { Markdown } from "./Markdown.tsx";
 import { splitSuggestions } from "./suggestions.ts";

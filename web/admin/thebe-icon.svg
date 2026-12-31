@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 100 100">
+  <style>@media(prefers-color-scheme: dark){rect{fill:#101420}#band0 stop:nth-child(1){stop-color:#3987FF}#band0 stop:nth-child(2){stop-color:#43DFFF}#band1 stop:nth-child(1){stop-color:#8965FF}#band1 stop:nth-child(2){stop-color:#AF82FF}#band1 stop:nth-child(3){stop-color:#E7A0FF}#band2 stop:nth-child(1){stop-color:#FF5489}#band2 stop:nth-child(2){stop-color:#FF7A58}#band2 stop:nth-child(3){stop-color:#FFC35C}}</style>
+  <defs>
+    <linearGradient id="band0" gradientUnits="userSpaceOnUse" x1="15" y1="51" x2="56" y2="13"><stop offset="0%" stop-color="#163FFA"/><stop offset="100%" stop-color="#00B5F4"/></linearGradient>
+    <linearGradient id="band1" gradientUnits="userSpaceOnUse" x1="22" y1="66" x2="74" y2="26"><stop offset="0%" stop-color="#5324DE"/><stop offset="50%" stop-color="#8A48FA"/><stop offset="100%" stop-color="#BA69F5"/></linearGradient>
+    <linearGradient id="band2" gradientUnits="userSpaceOnUse" x1="17" y1="82" x2="84" y2="44"><stop offset="0%" stop-color="#EC2563"/><stop offset="50%" stop-color="#FF5050"/><stop offset="100%" stop-color="#FF9D31"/></linearGradient>
+  </defs>
+  <rect rx="22.5" width="100" height="100" fill="#FFFFFF"/>
+  <path fill="url(#band0)" fill-rule="evenodd" d="M12.000 24.000C20.000 16.000 31.000 12.000 44.000 12.000C52.000 12.000 59.500 14.000 65.500 17.300C48.000 18.500 40.000 51.000 16.000 54.500C13.000 38.000 27.000 25.000 47.000 23.000Q29.000 18.000 12.000 24.000Z"/>
+  <path fill="url(#band1)" fill-rule="evenodd" d="M19.000 63.000C48.000 56.000 50.000 26.000 66.000 23.000C91.000 18.000 52.000 86.000 19.000 63.000ZM66.600 37.000L66.600 37.000C66.600 34.459 64.541 32.400 62.000 32.400C59.459 32.400 57.400 34.459 57.400 37.000C57.400 39.541 59.459 41.600 62.000 41.600C64.541 41.600 66.600 39.541 66.600 37.000Z"/>
+  <path fill="url(#band2)" fill-rule="evenodd" d="M12.000 76.000C48.000 86.000 65.000 63.000 81.500 33.000C95.000 74.000 48.000 106.000 12.000 76.000Z"/>
+</svg>

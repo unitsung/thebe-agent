@@ -39,7 +39,7 @@ import {
 } from "@douyinfe/semi-icons";
 import "@douyinfe/semi-ui-19/dist/css/semi.css";
 import "./admin.css";
-import thebeIcon from "./thebe-icon.png";
+import thebeIcon from "./thebe-icon.svg?no-inline";
 import { AdminApiError, errorMessage, request } from "./shared/api.ts";
 import {
   readSession,
