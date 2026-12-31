@@ -32,6 +32,16 @@ a series, another episode or a player URL. Catalog evidence cannot prove playbac
 - Page with `startIndex` and `limit` (1-40). The default types are Movie and Series.
 - Keep the item id, title, type, and year from the result. A later request such as "the second one" must still resolve to that id.
 
+## Check subtitles for one episode
+
+Use `media_check` with intent `subtitles`, query, season and episode.
+Include an exact `sourceId` for an already chosen version. Ask on ambiguity.
+For an explicit subtitle search add `searchSubtitles: true` and omit provider.
+Distinguish original tracks, distinct byte-identical SRT export groups and
+unchecked tracks. Han characters do not prove language or translation.
+Duration checks cannot prove sync. Report Mediary candidates separately.
+Do not display subtitle text or change the library.
+
 ## Read the record
 
 - Call `emby_item` or `jellyfin_item` with that verified id before describing the overview, genres, or cast.

@@ -18,6 +18,43 @@ const items = [1, 2, 3, 4, 5, 6, 8].map((IndexNumber) => ({
 const season = { Items: items, TotalRecordCount: items.length };
 const first = summarizeSeason(season, 1, 1);
 
+it("keeps subtitle searches episode-specific and respects Emby-only requests", async () => {
+  for (const args of [
+    { ...request, searchSubtitles: true },
+    { ...request, intent: "subtitles", episode: undefined },
+    {
+      ...request,
+      intent: "subtitles",
+      provider: "emby",
+      searchSubtitles: true,
+    },
+    { ...request, intent: "subtitles", sourceId: "../" },
+    { ...request, intent: "repair", sourceId: "mediasource_369046" },
+  ]) {
+    const visited: string[] = [];
+    const result = await checkMedia(args, tools, async (tool) =>
+      visited.push(tool)
+    );
+    expect(result.status).toBe("invalid_request");
+    expect(visited).toEqual([]);
+  }
+});
+
+it("does not switch to a subtitle provider when the library lookup is denied", async () => {
+  const result = await checkMedia(
+    { ...request, intent: "subtitles", searchSubtitles: true },
+    tools,
+    async () => {
+      throw Error("denied");
+    }
+  );
+  expect(result).toMatchObject({
+    status: "incomplete",
+    checked: ["emby_search"],
+  });
+  expect(result).not.toHaveProperty("results.libraryCard");
+});
+
 it("does not assume all Chinese subtitles share a script", async () => {
   const subtitles = ["zh-CN", "zh"].map((language, index) => ({
     language,

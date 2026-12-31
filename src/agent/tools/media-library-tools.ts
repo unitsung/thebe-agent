@@ -102,13 +102,22 @@ export function createMediaLibraryTools(
         });
       } else if (
         name === "emby_item" &&
-        (args.season !== undefined || args.episode !== undefined)
+        (args.season !== undefined ||
+          args.episode !== undefined ||
+          args.verifySubtitles !== undefined ||
+          args.sourceId !== undefined)
       ) {
         const season = integerOptional(args.season);
         const episode = integerOptional(args.episode);
+        const sourceId =
+          args.sourceId === undefined
+            ? undefined
+            : requiredString(args.sourceId, "sourceId");
         if (
           !provider.inspectSeason ||
-          (args.verifyStream === true && episode === undefined) ||
+          (sourceId !== undefined && args.verifySubtitles !== true) ||
+          ((args.verifyStream === true || args.verifySubtitles === true) &&
+            episode === undefined) ||
           season === undefined ||
           season < 0 ||
           (args.episode !== undefined && (episode === undefined || episode < 1))
@@ -120,7 +129,8 @@ export function createMediaLibraryTools(
           requiredString(args.id, "id"),
           season,
           episode,
-          args.verifyStream === true
+          args.verifyStream === true,
+          args.verifySubtitles === true ? { sourceId } : undefined
         );
       } else {
         result = await provider.getItem(requiredString(args.id, "id"));

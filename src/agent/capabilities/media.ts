@@ -41,6 +41,21 @@ export type MediaSearchPage = {
   total?: number;
 };
 
+export type SubtitleInspection = {
+  sourceId: string;
+  externalTracks: number;
+  unchecked: number;
+  groups: {
+    indexes: number[];
+    cues: number;
+    untimedBlocks: number;
+    hanCues: number;
+    firstMs: number;
+    lastMs: number;
+    durationCheck: "within" | "overrun" | "unknown";
+  }[];
+};
+
 export type MediaSession = {
   id: string;
   title: string;
@@ -76,8 +91,11 @@ export interface MediaLibraryProvider {
     id: string,
     season: number,
     episode?: number,
-    verifyStream?: boolean
-  ): Promise<ReturnType<typeof summarizeSeason>>;
+    verifyStream?: boolean,
+    subtitles?: { sourceId?: string }
+  ): Promise<
+    ReturnType<typeof summarizeSeason> & { sidecars?: SubtitleInspection }
+  >;
 }
 
 export interface PhotoLibraryProvider {
@@ -194,6 +212,16 @@ export const MEDIA_LOOKUP_SCHEMAS: Record<
         type: "boolean",
         description:
           "For one episode only, check the first 4096 bytes of each static stream. Does not start playback.",
+      },
+      verifySubtitles: {
+        type: "boolean",
+        description:
+          "Inspect external text tracks of one episode locally. Returns counts and timing only.",
+      },
+      sourceId: {
+        type: "string",
+        description:
+          "For verifySubtitles, select one exact Emby media source when multiple versions exist.",
       },
     },
   },

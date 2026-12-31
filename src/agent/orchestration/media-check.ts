@@ -16,6 +16,7 @@ const input = z.strictObject({
     "progress",
     "repair",
     "receipt",
+    "subtitles",
     "alternate",
   ]),
   query: z
@@ -36,6 +37,8 @@ const input = z.strictObject({
   season: positive.optional(),
   episode: positive.optional(),
   numbered: z.literal(true).optional(),
+  sourceId: ref.optional(),
+  searchSubtitles: z.literal(true).optional(),
   year: positive.optional(),
   jobId: ref.optional(),
   runId: ref.optional(),
@@ -50,6 +53,7 @@ const strmTasks = "mcp__openstrm__tasks_list";
 const strmSearch = "mcp__openstrm__strm_search";
 const episodePreview = "mcp__episodes__preview";
 const episodeStatus = "mcp__episodes__status";
+const subtitleSearch = "mcp__mediary__subtitle_search";
 const sources = {
   mediary: "mcp__mediary__search",
   cue: "mcp__cue__search",
@@ -67,6 +71,7 @@ export const mediaReads = [
   "emby_item",
   episodePreview,
   episodeStatus,
+  subtitleSearch,
   jellyfinMcp,
   strmTasks,
   strmSearch,
@@ -525,6 +530,68 @@ function subtitleEvidence(
   };
 }
 
+const sidecarReport = z.object({
+  sourceId: ref,
+  externalTracks: n,
+  unchecked: n,
+  groups: z
+    .array(
+      z
+        .object({
+          indexes: z.array(n).min(1).max(12),
+          cues: positive,
+          untimedBlocks: n,
+          hanCues: n,
+          firstMs: n,
+          lastMs: positive,
+          durationCheck: z.enum(["within", "overrun", "unknown"]),
+        })
+        .refine((g) => g.hanCues <= g.cues && g.firstMs < g.lastMs)
+    )
+    .max(12),
+});
+
+async function findSubtitles(
+  series: z.infer<typeof seriesPage>["items"][number],
+  season: number,
+  episode: number,
+  available: ReadonlySet<string>,
+  call: Read,
+  results: Record<string, unknown>
+) {
+  const id = series.providerIds?.Tmdb ?? series.providerIds?.tmdb;
+  if (!available.has(subtitleSearch) || !id || !/^[1-9]\d{0,9}$/.test(id)) {
+    results.subtitleSearch = {
+      status: !id ? "missing_identity" : "unavailable",
+    };
+    return;
+  }
+  const answer = await call(subtitleSearch, {
+    query: series.title,
+    type: "tv",
+    tmdbId: Number(id),
+    season,
+    episode,
+  });
+  const found = z
+    .object({
+      count: n,
+      partial: z.boolean(),
+      items: z.array(z.object({ language: label.nullish() })).max(12),
+    })
+    .parse(answer);
+  if (found.items.length !== Math.min(found.count, 12))
+    throw new Error("Invalid candidate count");
+  results.subtitleSearch = {
+    status: found.partial ? "partial" : found.count ? "candidates" : "empty",
+    candidates: found.count,
+    sampleLanguages: [
+      ...new Set(found.items.flatMap((v) => (v.language ? [v.language] : []))),
+    ],
+    versionMatch: "unverified",
+  };
+}
+
 async function checkEpisode(
   q: Check,
   available: ReadonlySet<string>,
@@ -535,6 +602,7 @@ async function checkEpisode(
   if (
     (q.intent === "receipt" && q.provider) ||
     (q.intent !== "library" &&
+      q.intent !== "subtitles" &&
       q.intent !== "receipt" &&
       q.intent !== "repair" &&
       q.intent !== "alternate") ||
@@ -599,14 +667,19 @@ async function checkEpisode(
     receipt = result;
   }
 
-  const data = episodeReport.parse(
-    await call("emby_item", {
-      id: series.id,
-      season: q.season,
-      episode: q.episode,
-      verifyStream: true,
-    })
-  );
+  const raw = await call("emby_item", {
+    id: series.id,
+    season: q.season,
+    episode: q.episode,
+    verifyStream: true,
+    ...(q.intent === "subtitles"
+      ? {
+          verifySubtitles: true,
+          ...(q.sourceId ? { sourceId: q.sourceId } : {}),
+        }
+      : {}),
+  });
+  const data = episodeReport.parse(raw);
   if (data.season !== q.season || data.episode !== q.episode)
     return "incomplete";
   results.episode = data;
@@ -614,6 +687,19 @@ async function checkEpisode(
     return "partial";
   if (!data.listed) {
     if (data.versionCount || q.intent === "receipt") return "incomplete";
+    if (q.intent === "subtitles") {
+      if (q.sourceId) return "review_existing";
+      if (q.searchSubtitles)
+        await findSubtitles(
+          series,
+          q.season,
+          q.episode,
+          available,
+          call,
+          results
+        );
+      return "episode_not_listed";
+    }
     if (q.intent === "alternate") return "need_existing_episode";
     if (q.intent === "library" && q.provider === "emby")
       return "episode_not_listed";
@@ -653,6 +739,57 @@ async function checkEpisode(
   const readable = data.versions.filter(
     (version) => version.stream === "header_verified"
   );
+  if (q.intent === "subtitles") {
+    const selected = q.sourceId
+      ? data.versions.find((v) => v.sourceId === q.sourceId)
+      : ids.length === 1
+        ? first
+        : undefined;
+    if (!selected) return "review_existing";
+    const { sidecars } = z.object({ sidecars: sidecarReport }).parse(raw);
+    const external = selected.subtitles.filter((t) => t.external);
+    const checked = sidecars.groups.flatMap((g) => g.indexes);
+    if (
+      sidecars.sourceId !== selected.sourceId ||
+      external.length !== sidecars.externalTracks ||
+      checked.length + sidecars.unchecked !== external.length ||
+      checked.length > 12 ||
+      new Set(checked).size !== checked.length ||
+      checked.some((i) => external.filter((t) => t.index === i).length !== 1)
+    )
+      return "incomplete";
+    // Keep single-version internal IDs out of the narrative evidence.
+    // The episode card carries the item ID needed by the client.
+    if (ids.length === 1) {
+      results.episode = {
+        ...data,
+        versions: [{ ...selected, itemId: undefined, sourceId: undefined }],
+      };
+    }
+    results.selectedSubtitles = {
+      ...subtitleEvidence(selected),
+      ...sidecars,
+      sourceId: ids.length === 1 ? undefined : selected.sourceId,
+      distinctSrtExports: sidecars.groups.length,
+      textLanguage: "unverified",
+      originalStylesCompared: false,
+      sync: "unverified",
+      translation: "unverified",
+    };
+    if (q.searchSubtitles)
+      await findSubtitles(
+        series,
+        q.season,
+        q.episode,
+        available,
+        call,
+        results
+      );
+    if (selected.stream !== "header_verified") return "stream_unconfirmed";
+    results.libraryCard =
+      ids.length === 1 ? card : { ...card, source_id: selected.sourceId };
+    return "episode_found";
+  }
   if (receipt) {
     const selected = receipt.sourceId
       ? readable.find((v) => v.sourceId === receipt.sourceId)
@@ -833,6 +970,12 @@ export async function checkMedia(
   const parsed = input.safeParse(args);
   if (!parsed.success) return { status: "invalid_request" };
   const q = parsed.data;
+  if (
+    ((q.sourceId || q.searchSubtitles) && q.intent !== "subtitles") ||
+    (q.intent === "subtitles" &&
+      (!q.episode || (q.provider && q.searchSubtitles)))
+  )
+    return { status: "invalid_request" };
   if (q.numbered && (q.intent !== "repair" || q.season !== 1 || !q.episode))
     return { status: "invalid_request" };
   const checked: string[] = [];

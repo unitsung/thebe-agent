@@ -17,6 +17,7 @@ import {
   type MediaSession,
 } from "../../../agent/capabilities/media.ts";
 import { probeVideo } from "./stream-probe.ts";
+import { inspectSidecars } from "./subtitle-probe.ts";
 
 /**
  * Emby and Jellyfin speak the same MediaBrowser REST API: the same Views, Items/Latest, Sessions and Items
@@ -137,7 +138,8 @@ export class MediaBrowserAdapter implements MediaLibraryProvider {
     id: string,
     season: number,
     episode?: number,
-    verifyStream = false
+    verifyStream = false,
+    subtitles?: { sourceId?: string }
   ) {
     const path = `/Shows/${mediaItemPathSegment(id)}/Episodes?UserId=${encodeURIComponent(this.userId)}&Season=${season}&Fields=MediaSources,MediaStreams&Limit=500`;
     const report = summarizeSeason(
@@ -179,13 +181,48 @@ export class MediaBrowserAdapter implements MediaLibraryProvider {
       versions,
       versionCount: verified.versionCount,
     };
-    if (!verifyStream || versions.length !== verified.versionCount)
+    if (
+      (!verifyStream && !subtitles) ||
+      versions.length !== verified.versionCount
+    )
       return result;
     const sources = detail.MediaSources;
     const ids = new Set(versions.map((v) => v.sourceId));
     if (!Array.isArray(sources) || ids.size !== versions.length || ids.has(""))
       return { ...result, partial: true };
     const signal = AbortSignal.timeout(12_000);
+    const target =
+      subtitles?.sourceId === undefined
+        ? versions.length === 1
+          ? 0
+          : -1
+        : versions.findIndex((v) => v.sourceId === subtitles.sourceId);
+    const selected = versions[target];
+    const sidecars =
+      subtitles &&
+      selected &&
+      /^[A-Za-z0-9_-]+$/.test(selected.sourceId) &&
+      /^[0-9]+$/.test(report.itemId)
+        ? await inspectSidecars({
+            fetchImpl: this.fetchImpl,
+            headers: this.flavor.authHeaders(this.apiKey),
+            url:
+              this.baseUrl +
+              this.flavor.pathPrefix +
+              "/Videos/" +
+              report.itemId +
+              "/" +
+              selected.sourceId +
+              "/Subtitles",
+            sourceId: selected.sourceId,
+            durationTicks:
+              sources[target]?.RunTimeTicks ??
+              (versions.length === 1 ? detail.RunTimeTicks : undefined),
+            tracks: selected.subtitles,
+            signal,
+          })
+        : undefined;
+    if (!verifyStream) return { ...result, sidecars };
     const url = `${this.streamBase}${this.flavor.pathPrefix}/Videos/${mediaItemPathSegment(report.itemId)}/stream`;
     const checked = [];
     for (const [index, version] of versions.entries()) {
@@ -200,7 +237,7 @@ export class MediaBrowserAdapter implements MediaLibraryProvider {
       });
       checked.push({ ...version, stream });
     }
-    return { ...result, versions: checked };
+    return { ...result, versions: checked, ...(sidecars ? { sidecars } : {}) };
   }
 
   private async sameSeries(

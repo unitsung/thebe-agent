@@ -17,8 +17,21 @@ assert(
 );
 const reads = {
   emby_search: (args) => emby.searchItems(args),
-  emby_item: ({ id, season, episode, verifyStream }) =>
-    emby.inspectSeason(id, season, episode, verifyStream),
+  emby_item: ({
+    id,
+    season,
+    episode,
+    verifyStream,
+    verifySubtitles,
+    sourceId,
+  }) =>
+    emby.inspectSeason(
+      id,
+      season,
+      episode,
+      verifyStream,
+      verifySubtitles ? { sourceId } : undefined
+    ),
 };
 const report = await checkMedia(
   {
@@ -72,6 +85,60 @@ if (expected === 1 || !verified) {
     assert(source_id && source_id === passed[index].sourceId);
     assert.equal(episodeCard.item_id, passed[index].itemId);
     if (libraryCard) assert.deepEqual(episodeCard, libraryCard);
+  }
+}
+if (process.env.THEBE_CHECK_SUBTITLES === "1") {
+  const inspect = (sourceId) =>
+    checkMedia(
+      {
+        intent: "subtitles",
+        provider: "emby",
+        query,
+        season: Number(season),
+        episode: Number(episode),
+        sourceId,
+      },
+      new Set(Object.keys(reads)),
+      (name, args) => reads[name](args)
+    );
+  if (expected > 1) {
+    const ambiguous = await inspect();
+    assert.equal(ambiguous.status, "review_existing");
+    assert(
+      !ambiguous.results.libraryCard && !ambiguous.results.selectedSubtitles
+    );
+  }
+  for (const version of passed) {
+    const checked = await inspect(expected > 1 ? version.sourceId : undefined);
+    assert.equal(checked.status, "episode_found");
+    assert.deepEqual(checked.checked, ["emby_search", "emby_item"]);
+    const summary = checked.results.selectedSubtitles;
+    assert.equal(summary.sourceId, expected > 1 ? version.sourceId : undefined);
+    assert.equal(summary.textLanguage, "unverified");
+    assert.equal(summary.originalStylesCompared, false);
+    assert.equal(summary.unchecked, 0);
+    assert.equal(summary.sync, "unverified");
+    assert.equal(summary.translation, "unverified");
+    assert.equal(checked.results.libraryCard.item_id, version.itemId);
+    if (expected > 1)
+      assert.equal(checked.results.libraryCard.source_id, version.sourceId);
+    const indexes = version.subtitles
+      .filter((t) => t.external)
+      .map((t) => t.index);
+    assert.equal(summary.externalTracks, indexes.length);
+    assert.deepEqual(
+      summary.groups.flatMap((g) => g.indexes).sort(),
+      indexes.sort()
+    );
+    assert.equal(summary.distinctSrtExports, summary.groups.length);
+    console.log(
+      "Inspected external tracks",
+      indexes.length,
+      "distinct exports",
+      summary.groups.length,
+      "cues",
+      summary.groups.map((g) => g.cues)
+    );
   }
 }
 console.log(
