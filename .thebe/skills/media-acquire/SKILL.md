@@ -43,8 +43,11 @@ there is no next page. Never treat an unread share as a confirmed non-match.
 Stop on incomplete results, conflicting versions or missing configuration.
 Offer to guide setup of the optional episodes connector if unavailable.
 Explain the exact files, provider, route and destination before approval.
+Only if the user accepts a numbered edition to fill a first-season gap, set
+`numbered:true` on `media_check` intent repair, preview pages and apply.
+Do not set it on status or use it to replace an existing episode.
 For save_video_and_publish the preview matched an entire numbered release but
-only the one listed MP4 will be saved. This is an alternate version. The new
+only the one listed MP4 or MKV will be saved. This is a different edition. The new
 playback entry gets descriptive metadata, no external SRT. A label in the
 filename is not evidence that captions work. Respect any required edition.
 Submit the approved selection once to `mcp__episodes__apply` with title,

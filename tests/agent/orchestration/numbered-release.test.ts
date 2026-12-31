@@ -71,3 +71,71 @@ it("rejects credits, other episodes, conflicting directories and extra files", a
     expect(result).not.toHaveProperty("results.repair");
   }
 });
+
+it("binds a discovered MKV to an explicit request, the Emby year and the complete first-season range", async () => {
+  const title = "汤摇庄的幽奈同学";
+  const observed = {
+    ...preview,
+    target: title,
+    numbered: true,
+    year: 2018,
+    episode: 2,
+    directory: "T丨汤摇庄的幽奈同学（2018）1-12全集",
+    files: ["TYZ.1080P.02.mkv"],
+    bytes: [755881502],
+    resolvedSeriesId: "series",
+  };
+  const args = {
+    query: title,
+    intent: "repair",
+    season: 1,
+    episode: 2,
+    numbered: true,
+  };
+  const check = (update: object, params: object = args) =>
+    checkMedia(
+      params,
+      new Set([...mediaReads, "mcp__episodes__apply"]),
+      async (tool, sent) => {
+        if (tool === "emby_search")
+          return {
+            items: [{ id: "series", title, year: 2018, type: "Series" }],
+          };
+        if (tool === "emby_item") {
+          const listed = [1, 4, 6, 7, 8, 10, 11].map((IndexNumber) => ({
+            IndexNumber,
+            ParentIndexNumber: 1,
+          }));
+          return summarizeSeason(
+            { Items: listed, TotalRecordCount: listed.length },
+            1,
+            2
+          );
+        }
+        if (tool === "mcp__episodes__preview") {
+          if (params === args) expect(sent.numbered).toBe(true);
+          return { ...observed, ...update };
+        }
+        throw Error("Unexpected tool");
+      }
+    );
+  expect(await check({})).toMatchObject({
+    status: "approval_required",
+    results: { repair: { numbered: true, files: observed.files } },
+  });
+  for (const change of [
+    { year: 2019 },
+    { files: ["TYZ.1080P.03.mkv"] },
+    { directory: "汤摇庄的幽奈同学（2018）1-13全集" },
+    { resolvedSeriesId: undefined },
+    { numbered: false },
+  ]) {
+    expect((await check(change)).status).toBe("incomplete");
+  }
+  expect((await check({}, { ...args, numbered: undefined })).status).toBe(
+    "incomplete"
+  );
+  expect((await check({}, { ...args, intent: "alternate" })).status).toBe(
+    "invalid_request"
+  );
+});

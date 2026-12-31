@@ -90,9 +90,21 @@ def account(settings):
     return Quark(cookies[0])
 
 
+def detected_directory(name, series):
+    return re.fullmatch(
+        r"(?:(?:[0-9]{1,5}\.)?[A-Za-z]{1,4}丨)?"
+        + re.escape(series["title"])
+        + f"（{series['year']}）1-{series['count']}全集",
+        name,
+    )
+
+
 def numbered_video(rows, release, number):
     # Reject extras, alternate cuts and credit sequences even in a matching folder.
-    expected = {f"{i:02d}" + release["suffix"] for i in range(1, release["count"] + 1)}
+    def filename(i):
+        return release.get("prefix", "") + f"{i:02d}" + release["suffix"]
+
+    expected = {filename(i) for i in range(1, release["count"] + 1)}
     videos = [
         r
         for r in rows
@@ -107,14 +119,34 @@ def numbered_video(rows, release, number):
         or any(type(v["size"]) is not int or v["size"] <= 4096 for v in videos)
     ):
         return []
-    return [v for v in videos if v["file_name"] == f"{number:02d}" + release["suffix"]]
+    return [v for v in videos if v["file_name"] == filename(number)]
+
+
+def detected_release(series, directory, video, number):
+    match = re.fullmatch(
+        r"([A-Za-z0-9_-]{1,40}\.(?:720|1080|2160)[Pp]\.)"
+        + f"{number:02d}"
+        + r"(\.mkv)",
+        video,
+    )
+    if (
+        match
+        and 1 <= number <= series["count"]
+        and detected_directory(directory, series)
+    ):
+        return {
+            **series,
+            "directory": directory,
+            "prefix": match[1],
+            "suffix": match[2],
+        }
 
 
 class IncompleteShare(Stop):
     """The bounded read did not establish whether this share has the file."""
 
 
-def inspect(q, link, stem, release=None, number=None):
+def inspect(q, link, stem, release=None, number=None, *, series=None):
     pwd, code, root, _ = q.extract_url(link)
     response = q.get_stoken(pwd, code)
     if response.get("code") != 0:
@@ -132,17 +164,33 @@ def inspect(q, link, stem, release=None, number=None):
         rows = result["data"]["list"]
         if result.get("metadata", {}).get("_total") != len(rows):
             raise IncompleteShare("partial_share")
-        if release:
+        if series or release:
             if depth == 0:
                 folders = [
                     r
                     for r in rows
-                    if r["dir"] and r["file_name"] == release["directory"]
+                    if r["dir"]
+                    and (
+                        detected_directory(r["file_name"], series)
+                        if series
+                        else r["file_name"] == release["directory"]
+                    )
                 ]
                 if len(folders) != 1:
                     return
                 queue.append((folders[0]["fid"], 1))
+                directory = folders[0]["file_name"]
                 continue
+            if series:
+                candidates = [
+                    detected_release(series, directory, row["file_name"], number)
+                    for row in rows
+                    if not row["dir"]
+                ]
+                matches = [item for item in candidates if item]
+                if len(matches) != 1 or any(r["dir"] for r in rows):
+                    return
+                release = matches[0]
             pair = numbered_video(rows, release, number)
             if not pair:
                 return
@@ -157,7 +205,7 @@ def inspect(q, link, stem, release=None, number=None):
                     [(r["fid"], r["file_name"], r["size"]) for r in pair]
                 ).encode()
             )
-            return signature, pair, pwd, token
+            return signature, pair, pwd, token, release
         if depth < 4:
             queue.extend((r["fid"], depth + 1) for r in rows if r["dir"])
         elif any(r["dir"] for r in rows):
@@ -170,10 +218,16 @@ def inspect(q, link, stem, release=None, number=None):
 def acquire(settings, plan):
     q = account(settings)
     result = inspect(
-        q, plan["link"], plan["stem"], settings.get("numberedRelease"), plan["episode"]
+        q,
+        plan["link"],
+        plan["stem"],
+        settings.get("numberedRelease"),
+        plan["episode"],
+        series=plan.get("series"),
     )
     require(result and result[0] == plan["signature"], "source_changed")
-    _, pair, pwd, token = result
+    _, pair, pwd, token, release = result
+    require(release == plan.get("release"), "source_changed")
     destination = q.get_fids([settings["quarkFolder"]])
     require(len(destination) == 1, "need_existing_inbox")
     fid = destination[0]["fid"]
@@ -181,6 +235,7 @@ def acquire(settings, plan):
     listing = q.ls_dir(fid)
     require(
         listing.get("code") == 0
+        and listing.get("metadata", {}).get("_total") == len(listing["data"]["list"])
         and not any(r["file_name"] in names for r in listing["data"]["list"]),
         "inbox_changed",
     )

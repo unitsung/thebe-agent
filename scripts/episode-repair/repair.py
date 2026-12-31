@@ -63,29 +63,48 @@ class Repair:
                 "invalid_numbered_release",
             )
 
-    def target(self, number, baseline=None):
+    def target(self, number, baseline=None, edition=None):
         season = self.c["season"]
-        published = f"Thebe.S{season:02d}E{number:02d}" if self.release else None
+        release = edition or self.release
+        published = f"Thebe.S{season:02d}E{number:02d}" if release else None
         if baseline is not None:
             require(self.release and published, "need_numbered_release")
             original = published
         else:
             original = identity(self.library.root, season, number, published)
+        video = (
+            release.get("prefix", "") + f"{number:02d}" + release["suffix"]
+            if release
+            else original + ".mkv"
+        )
+        if edition:
+            require(self.automatic and not baseline and season == 1, "outside_scope")
+            series = {k: edition[k] for k in ("title", "year", "count")}
+            require(
+                series["title"] == self.c["title"]
+                and type(series["year"]) is int
+                and type(series["count"]) is int
+                and 2 <= series["count"] <= 99
+                and quark.detected_release(series, edition["directory"], video, number)
+                == edition,
+                "target_changed",
+            )
         return {
+            "release": release,
             "episode": number,
             "stem": original,
             "baseline": baseline,
             "published": published or original,
-            "video": f"{number:02d}" + self.release["suffix"]
-            if self.release
-            else original + ".mkv",
+            "video": video,
         }
 
     def files(self, plan):
-        return self.library.files(plan["stem"], plan["video"] if self.release else None)
+        return self.library.files(
+            plan["stem"], plan["video"] if plan["release"] else None
+        )
 
     def companion(self, plan):
-        if self.release:
+        if plan["release"]:
             return self.library.root / (plan["published"] + ".nfo")
         suffix = ".zh.srt" if self.c.get("subtitleLanguage") == "zh" else ".srt"
         return self.library.root / (plan["stem"] + suffix)
@@ -118,13 +137,13 @@ class Repair:
         tmp.replace(path)
 
     def verify_source(self, number, receipt):
-        plan = self.target(number, receipt.get("baseline"))
+        plan = self.target(number, receipt.get("baseline"), receipt.get("edition"))
         files = self.files(plan)
         require(files, "missing_source")
         sizes = [f["size"] for f in files]
         plan["sizes"] = sizes
         link, sub, route, cues, signature = self.probe(plan, publish=True)
-        if self.release or "signature" in receipt:
+        if plan["release"] or "signature" in receipt:
             require(
                 sizes == receipt.get("sizes") and signature == receipt.get("signature"),
                 "source_changed",
@@ -135,7 +154,7 @@ class Repair:
             (local / (plan["published"] + ".strm")).read_text().strip() == link
             and (
                 matches_metadata(companion, sub)
-                if self.release
+                if plan["release"]
                 else companion.read_bytes() == sub
             ),
             "publication_changed",
@@ -143,8 +162,8 @@ class Repair:
         return plan, route, cues
 
     def indexed(self, number, receipt):
-        if receipt.get("baseline"):
-            plan = self.target(number, receipt["baseline"])
+        if receipt.get("baseline") or receipt.get("edition"):
+            plan = self.target(number, receipt.get("baseline"), receipt.get("edition"))
             entry = self.library.root / (plan["published"] + ".strm")
             require(entry.is_file() and not entry.is_symlink(), "publication_changed")
             link = entry.read_text().strip()
@@ -153,7 +172,7 @@ class Repair:
                 "publication_changed",
             )
             source = self.library.indexed_source(number, link)
-            if source and source not in receipt["baseline"]["sources"]:
+            if source and source not in receipt.get("baseline", {}).get("sources", []):
                 return {"sourceId": source, "playback": "unverified"}
             return None
         return self.library.episode(number)
@@ -164,7 +183,8 @@ class Repair:
         with self.lock:
             event = self.publishing.get(number)
         if event:
-            event.wait(timeout=6)
+            # Leave time for source verification inside the 15 s MCP deadline.
+            event.wait(timeout=8)
         receipt = self.read_receipt(number)
         receipt.pop("binding", None)
         if receipt.get("status") in ("claimed", "transferring", "publishing"):
@@ -203,7 +223,7 @@ class Repair:
                     [
                         plan["video"],
                         str(sizes[0]),
-                        "0" if self.release else str(sizes[1]),
+                        "0" if plan["release"] else str(sizes[1]),
                         self.c["title"],
                         str(self.c["season"]),
                         str(number),
@@ -214,7 +234,7 @@ class Repair:
                 "status": "source_ready",
                 "route": route,
                 "cues": cues,
-                **({"subtitle": "unverified"} if self.release else {}),
+                **({"subtitle": "unverified"} if plan["release"] else {}),
                 "index": "pending",
                 "playback": "unverified",
                 "libraryCard": {
@@ -231,7 +251,7 @@ class Repair:
         return receipt or {"status": "not_listed"}
 
     def sample(self, plan, offset):
-        number = plan["episode"]
+        number = (plan["episode"], bool(plan.get("series")))
         with self.lock:
             now = time.monotonic()
             self.samples = {k: v for k, v in self.samples.items() if v["expires"] > now}
@@ -253,7 +273,7 @@ class Repair:
             self.samples[number] = sample
             return sample
 
-    def preview(self, number, offset, alternate=False):
+    def preview(self, number, offset, alternate=False, numbered=False):
         if alternate:
             require(number in self.alternates, "outside_scope")
         status = self.status(number)
@@ -267,10 +287,12 @@ class Repair:
         plan = self.target(number, baseline)
         if self.automatic:
             plan["directoryEvidence"] = discovery.check_directory(self.c, number)
+        if numbered:
+            plan["series"] = discovery.first_season(self.library, plan["stem"])
         self.validate_target(plan)
         files = self.files(plan)
         if files:
-            require(not self.release, "unconfirmed_existing_video")
+            require(not self.release and not numbered, "unconfirmed_existing_video")
             plan.update(action="publish", sizes=[f["size"] for f in files])
         else:
             require(
@@ -282,15 +304,26 @@ class Repair:
             incomplete = set()
             for index, link in enumerate(links[offset : offset + 2], offset):
                 try:
-                    match = quark.inspect(q, link, plan["stem"], self.release, number)
+                    match = quark.inspect(
+                        q,
+                        link,
+                        plan["stem"],
+                        self.release,
+                        number,
+                        series=plan.get("series"),
+                    )
                 except quark.IncompleteShare:
                     incomplete.add(index)
                     continue
                 if match:
-                    signature, pair, _, _ = match
+                    signature, pair, _, _, release = match
+                    if numbered:
+                        plan.update(self.target(number, edition=release))
+                        self.validate_target(plan)
+                        require(not self.files(plan), "unconfirmed_existing_video")
                     plan.update(
                         action="save_video_and_publish"
-                        if self.release
+                        if release
                         else "save_pair_and_publish",
                         link=link,
                         signature=signature,
@@ -342,15 +375,20 @@ class Repair:
             "season": self.c["season"],
             "episode": number,
             "files": [plan["video"]]
-            if self.release
+            if plan["release"]
             else [plan["video"], plan["stem"] + ".srt"],
             **(
                 {
-                    "directory": self.release["directory"],
-                    "count": self.release["count"],
+                    "directory": plan["release"]["directory"],
+                    "count": plan["release"]["count"],
+                    **(
+                        {"numbered": True, "year": plan["series"]["year"]}
+                        if numbered
+                        else {}
+                    ),
                     "subtitle": "unverified",
                 }
-                if self.release
+                if plan["release"]
                 else {}
             ),
             "bytes": plan["sizes"],
@@ -361,7 +399,7 @@ class Repair:
         }
 
     def probe(self, plan, publish=False):
-        if self.release:
+        if plan["release"]:
             link, route, header = self.library.stream(plan["video"], plan["sizes"][0])
             metadata = (
                 alternate_metadata(self.c["season"], plan["episode"], plan["baseline"])
@@ -377,13 +415,14 @@ class Repair:
             return link, content, route, cues, fingerprint(header + raw)
         return {"route": route, "cues": cues, "signature": fingerprint(header + raw)}
 
-    def apply(self, number, selection, alternate=False):
+    def apply(self, number, selection, alternate=False, numbered=False):
         with self.lock:
             plan = self.plans.pop(selection, None)
             require(
                 plan
                 and plan["episode"] == number
                 and bool(plan.get("baseline")) == alternate
+                and bool(plan.get("series")) == numbered
                 and plan["expires"] > time.monotonic(),
                 "invalid_or_used_selection",
             )
@@ -428,7 +467,16 @@ class Repair:
                 == plan["directoryEvidence"],
                 "target_changed",
             )
-        target = self.target(plan["episode"], plan.get("baseline"))
+        if plan.get("series"):
+            require(
+                discovery.first_season(self.library, plan["stem"]) == plan["series"],
+                "target_changed",
+            )
+        target = self.target(
+            plan["episode"],
+            plan.get("baseline"),
+            plan["release"] if plan.get("series") else None,
+        )
         require(
             all(plan[key] == value for key, value in target.items()), "target_changed"
         )
@@ -448,13 +496,17 @@ class Repair:
                 phase = "transfer"
                 self.record(n, status="transferring")
                 quark.acquire(self.c, plan)
-                for _ in range(12):
-                    time.sleep(5)
-                    if self.files(plan):
+                # A fast transfer can be ready during the first status call.
+                for delay in (1, 4, *([5] * 11)):
+                    time.sleep(delay)
+                    files = self.files(plan)
+                    if files:
                         break
+            else:
+                files = self.files(plan)
             phase = "probe"
             require(
-                [f["size"] for f in self.files(plan)] == plan["sizes"],
+                [f["size"] for f in files] == plan["sizes"],
                 "size_mismatch",
             )
             link, sub, route, cues, signature = self.probe(plan, publish=True)
@@ -474,6 +526,14 @@ class Repair:
                 "cues": cues,
                 "sizes": plan["sizes"],
                 "signature": signature,
+                **(
+                    {
+                        "edition": plan["release"],
+                        "entryDigest": fingerprint(link.encode()),
+                    }
+                    if plan.get("series")
+                    else {}
+                ),
                 **(
                     {
                         "baseline": plan["baseline"],
@@ -518,8 +578,8 @@ class Repair:
     def call(self, name, args):
         required = {"title", "season", "episode"}
         allowed = {
-            "preview": {"offset", "alternate"},
-            "apply": {"selection", "alternate"},
+            "preview": {"offset", "alternate", "numbered"},
+            "apply": {"selection", "alternate", "numbered"},
             "status": set(),
         }
         require(
@@ -541,13 +601,27 @@ class Repair:
         if name == "status":
             return self.status(n)
         alternate = args.get("alternate", False)
+        numbered = args.get("numbered", False)
+        require(
+            type(numbered) is bool
+            and (
+                not numbered
+                or (
+                    self.automatic
+                    and not alternate
+                    and self.c.get("autoNumbered") is True
+                    and self.c["season"] == 1
+                )
+            ),
+            "outside_scope",
+        )
         require(type(alternate) is bool, "invalid_arguments")
         if name == "apply":
             require(isinstance(args.get("selection"), str), "missing_selection")
-            return self.apply(n, args["selection"], alternate)
+            return self.apply(n, args["selection"], alternate, numbered)
         offset = args.get("offset", 0)
         require(
             type(offset) is int and 0 <= offset <= 18 and offset % 2 == 0,
             "invalid_offset",
         )
-        return self.preview(n, offset, alternate)
+        return self.preview(n, offset, alternate, numbered)

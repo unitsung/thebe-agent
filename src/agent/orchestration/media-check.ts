@@ -33,6 +33,7 @@ const input = z.strictObject({
   tmdbId: positive.optional(),
   season: positive.optional(),
   episode: positive.optional(),
+  numbered: z.literal(true).optional(),
   year: positive.optional(),
   jobId: ref.optional(),
   runId: ref.optional(),
@@ -166,6 +167,8 @@ const repair = z.discriminatedUnion("action", [
   }),
   approval.extend({
     action: z.literal("save_video_and_publish"),
+    numbered: z.literal(true).optional(),
+    year: z.int().min(1900).max(2099).optional(),
     existingVersions: positive.max(9).optional(),
     existingItemId: ref.optional(),
     files: z.tuple([label]),
@@ -197,6 +200,7 @@ export const episodeLookupFailure = z.object({
     "sample_changed",
     "partial_search",
     "search_unavailable",
+    "unconfirmed_existing_video",
   ]),
 });
 
@@ -209,7 +213,8 @@ async function checkPublication(
   available: ReadonlySet<string>,
   call: Read,
   results: Record<string, unknown>,
-  existing?: { id: string; count: number }
+  existing?: { id: string; count: number },
+  numbered?: { year?: number }
 ) {
   if (!available.has(episodeStatus))
     return intent === "library" ? "episode_not_listed" : "repair_unavailable";
@@ -220,7 +225,13 @@ async function checkPublication(
     return "repair_unavailable";
   const response = await call(
     intent === "library" ? episodeStatus : episodePreview,
-    { title, season, episode, ...(existing ? { alternate: true } : {}) }
+    {
+      title,
+      season,
+      episode,
+      ...(existing ? { alternate: true } : {}),
+      ...(numbered ? { numbered: true } : {}),
+    }
   );
   const failure = episodeLookupFailure.safeParse(response);
   if (failure.success) {
@@ -338,10 +349,44 @@ async function checkPublication(
     plan.episode !== episode
   )
     return "incomplete";
+  if (numbered) {
+    if (
+      plan.action !== "save_video_and_publish" ||
+      !plan.numbered ||
+      !plan.year ||
+      (numbered.year && plan.year !== numbered.year) ||
+      !resolved.resolvedSeriesId ||
+      plan.existingItemId ||
+      plan.existingVersions ||
+      season !== 1 ||
+      plan.count < 2 ||
+      episode > plan.count ||
+      plan.bytes[0] <= 4096
+    )
+      return "incomplete";
+    const directory = plan.directory.replace(
+      /^(?:[0-9]{1,5}\.)?[A-Za-z]{1,4}丨/u,
+      ""
+    );
+    const match =
+      /^[A-Za-z0-9_-]{1,40}\.(?:720|1080|2160)[Pp]\.([0-9]{2})\.mkv$/u.exec(
+        plan.files[0]
+      );
+    if (
+      directory !== title + "（" + plan.year + "）1-" + plan.count + "全集" ||
+      !match ||
+      Number(match[1]) !== episode
+    )
+      return "incomplete";
+    results.repair = plan;
+    return "approval_required";
+  }
   if (plan.action === "save_video_and_publish") {
     const release = plan.directory.slice(title.length);
     const [video] = plan.files;
     if (
+      plan.numbered ||
+      plan.year ||
       season !== 1 ||
       episode > plan.count ||
       !plan.directory.startsWith(title) ||
@@ -468,7 +513,9 @@ async function checkEpisode(
       q.episode,
       available,
       call,
-      results
+      results,
+      undefined,
+      q.numbered ? { year: series.year ?? undefined } : undefined
     );
   }
   const first = data.versions[0];
@@ -660,6 +707,8 @@ export async function checkMedia(
   const parsed = input.safeParse(args);
   if (!parsed.success) return { status: "invalid_request" };
   const q = parsed.data;
+  if (q.numbered && (q.intent !== "repair" || q.season !== 1 || !q.episode))
+    return { status: "invalid_request" };
   const checked: string[] = [];
   const results: Record<string, unknown> = {};
   const report = (status: string) => ({ status, checked, results });

@@ -3,8 +3,9 @@
 import os
 import re
 from pathlib import Path
+from xml.etree import ElementTree
 
-from library import Library, fingerprint, identity, require
+from library import Library, episode_metadata, fingerprint, identity, require
 
 
 def directory(value):
@@ -176,3 +177,39 @@ def check_directory(settings, number):
         stat.st_ino,
         fingerprint((root / (stem + ".nfo")).read_bytes()),
     )
+
+
+def first_season(lib, stem):
+    c = lib.c
+    require(c.get("autoNumbered") is True and c["season"] == 1, "outside_scope")
+    series = lib.emby(
+        f"Users/{c['user']}/Items/{c['physicalSeriesId']}", {"Fields": "ProviderIds"}
+    )
+    year = series.get("ProductionYear")
+    require(
+        series.get("Id") == c["physicalSeriesId"]
+        and series.get("Name") == c["title"]
+        and series.get("Type") == "Series"
+        and str(series.get("ProviderIds", {}).get("Tmdb")) == c["tmdbId"]
+        and type(year) is int
+        and 1900 <= year <= 2099,
+        "identity_mismatch",
+    )
+    metadata = ElementTree.fromstring(episode_metadata(lib.root / (stem + ".nfo")))
+    require(
+        metadata.findtext("tvdbid") or metadata.findtext("imdbid"), "identity_mismatch"
+    )
+    numbers = []
+    for path in lib.root.glob("*.nfo"):
+        if re.fullmatch(r"Thebe\.S01E\d{2}\.nfo", path.name):
+            continue
+        match = re.search(r"(?i)(?<![a-z0-9])S01E(\d{2,})(?![a-z0-9])", path.stem)
+        if match:
+            require(not path.is_symlink() and path.is_file(), "unsafe_target")
+            numbers.append(int(match[1]))
+    count = len(numbers)
+    require(
+        2 <= count <= 99 and sorted(numbers) == list(range(1, count + 1)),
+        "partial_season",
+    )
+    return {"title": c["title"], "year": year, "count": count}

@@ -122,6 +122,10 @@ def tools():
         "type": "boolean",
         "description": "True only to add another version to an existing episode. Preserve the preview's value on apply.",
     }
+    numbered = {
+        "type": "boolean",
+        "description": "Only for an explicitly permitted numbered MKV edition to fill one missing episode. Keep true on apply.",
+    }
     for name, description, extra in [
         (
             "preview",
@@ -133,6 +137,7 @@ def tools():
             {
                 "offset": {"type": "integer", "minimum": 0, "maximum": 18},
                 "alternate": alternate,
+                "numbered": numbered,
             },
         ),
         (
@@ -144,6 +149,7 @@ def tools():
             {
                 "selection": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
                 "alternate": alternate,
+                "numbered": numbered,
             },
         ),
         (
