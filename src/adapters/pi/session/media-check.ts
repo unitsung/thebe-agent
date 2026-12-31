@@ -1,4 +1,7 @@
-import type { ExtensionToolContext } from "@earendil-works/pi-coding-agent";
+import type {
+  ExtensionAPI,
+  ExtensionToolContext,
+} from "@earendil-works/pi-coding-agent";
 import { z } from "zod";
 import {
   checkMedia,
@@ -14,9 +17,107 @@ const mcpReply = z.object({
   isError: z.boolean().optional(),
 });
 
-export function mediaCheckExtension(pi: {
-  registerTool(definition: unknown): unknown;
-}) {
+const verifiedMovie = z.object({
+  status: z.literal("movie_found"),
+  results: z.object({
+    movie: z.object({ stream: z.literal("video_header_only") }),
+    libraryCard: z
+      .object({
+        provider: z.literal("emby"),
+        kind: z.literal("movie"),
+        item_id: z.string().regex(/^[\w.:-]{1,256}$/),
+      })
+      .strict(),
+  }),
+});
+
+function requestedMovie(prompt: string) {
+  const title = /^[^《》]*《([^《》]+)》[^《》]*$/u.exec(prompt)?.[1]?.trim();
+  if (
+    !title ||
+    !/(?:发我|给我|发给我|提供|返回|生成)[^。！？\n]{0,64}播放卡片/u.test(
+      prompt
+    ) ||
+    /(?:不要|不用|别|无需|不必|禁止|不想|勿|不发|不需要)[^，。！？\n]*卡片/u.test(
+      prompt
+    )
+  )
+    return;
+  return title;
+}
+
+function preserveMovieCard(pi: Pick<ExtensionAPI, "on">) {
+  // Only a nested tool result can supply the card. Script output and model
+  // prose can contain arbitrary JSON, including a fabricated success.
+  let requested: string | undefined;
+  let verified: { parent: string; card: string } | undefined;
+  pi.on("before_agent_start", (event) => {
+    requested =
+      event.messageType === "user" ? requestedMovie(event.prompt) : undefined;
+    verified = undefined;
+  });
+  pi.on("tool_result", (event) => {
+    if (!requested) return;
+    if (
+      event.toolName === "codemode" &&
+      event.isError &&
+      event.toolCallId === verified?.parent
+    )
+      verified = undefined;
+    if (event.toolName !== "media_check") return;
+    verified = undefined;
+    if (
+      event.isError ||
+      !event.parentToolCallId ||
+      event.input.query !== requested ||
+      event.input.intent !== "library" ||
+      event.input.type !== "movie"
+    )
+      return;
+    const result = verifiedMovie.safeParse(event.structuredContent);
+    if (result.success)
+      verified = {
+        parent: event.parentToolCallId,
+        card: JSON.stringify(result.data.results.libraryCard),
+      };
+  });
+  pi.on("message_end", ({ message }) => {
+    if (
+      !verified ||
+      message.role !== "assistant" ||
+      message.stopReason !== "stop"
+    )
+      return;
+    const { card } = verified;
+    verified = undefined;
+    if (
+      message.content.some(
+        (p) => p.type === "text" && p.text.includes("thebe:library")
+      )
+    )
+      return;
+    return {
+      message: {
+        ...message,
+        content: [
+          ...message.content,
+          { type: "text", text: "\n\n```thebe:library\n" + card + "\n```" },
+        ],
+      },
+    };
+  });
+  pi.on("agent_settled", () => {
+    requested = undefined;
+    verified = undefined;
+  });
+}
+
+export function mediaCheckExtension(
+  pi: Pick<ExtensionAPI, "on"> & {
+    registerTool(definition: unknown): unknown;
+  }
+) {
+  preserveMovieCard(pi);
   pi.registerTool({
     name: "media_check",
     label: "Check media",

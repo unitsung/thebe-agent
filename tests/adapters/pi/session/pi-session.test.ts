@@ -367,6 +367,56 @@ describe("PiCodingAgentRuntime sessions", () => {
     }
   });
 
+  it("preserves a requested verified movie card when the final text omits it", async () => {
+    const { faux, runtime } = await piWithFaux();
+    const movie = { id: "42", type: "Movie", title: "Sample", year: 1902 };
+    const agent = createThebeAgent({
+      runtime,
+      provider: emptyProvider(),
+      emby: {
+        listLibraries: async () => [],
+        listRecent: async () => [],
+        listSessions: async () => [],
+        getItem: async () => movie,
+        searchItems: async () => ({ items: [movie], total: 1 }),
+        inspectMovie: async () => ({ ...movie, stream: "header_verified" }),
+      },
+    });
+    const { thebeSessionId } = await agent.createSession();
+    const request = "打开电影《Sample》，发我播放卡片。";
+    const code =
+      'await tools.media_check({intent:"library",type:"movie",query:"Sample"}); text("ok")';
+    const card =
+      '```thebe:library\n{"provider":"emby","kind":"movie","item_id":"42"}\n```';
+    async function turn(prompt: string, program: string, reply = "done") {
+      faux.setResponses([
+        fauxAssistantMessage([fauxToolCall("codemode", { code: program })]),
+        fauxAssistantMessage(reply),
+      ]);
+      await agent.prompt(prompt, { thebeSessionId });
+      return agent
+        .messages()
+        .filter((m) => m.role === "assistant")
+        .at(-1)?.text;
+    }
+    try {
+      expect(await turn(request, code)).toBe("done\n\n" + card);
+      expect(await turn(request, 'text("movie_found")')).toBe("done");
+      expect(await turn(request, code + ';throw Error("interrupted")')).toBe(
+        "done"
+      );
+      expect(await turn(request, code, card)).toBe(card);
+      expect(await turn("电影《Sample》有吗？不要发我播放卡片。", code)).toBe(
+        "done"
+      );
+      expect(await turn("打开电影《Another》，发我播放卡片。", code)).toBe(
+        "done"
+      );
+    } finally {
+      await agent.deleteSession(thebeSessionId);
+    }
+  });
+
   it("meters Pi runs by model without repeating the previous turn", async () => {
     const { faux, runtime } = await piWithFaux();
     const agent = createThebeAgent({ runtime, provider: emptyProvider() });
