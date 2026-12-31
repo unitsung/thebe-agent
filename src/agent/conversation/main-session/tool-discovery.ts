@@ -16,6 +16,16 @@ export function mainToolExposure(name: string) {
 // An explicit subject can save a discovery round trip. A miss still has tool_search.
 // Never interpret these hints as a request to execute an operation.
 const hints: [RegExp, string][] = [
+  [/歌词|曲库|歌曲|\b(?:lyrics|song|track)\b/i, "music_check"],
+  [
+    /歌单|推荐.{0,25}(?:歌|音乐)|\b(?:playlist|navidrome)\b/i,
+    "navidrome_library",
+  ],
+  [
+    /(?:相册|照片|immich).{0,8}(?:统计|多少|数量)|\bimmich stats\b/i,
+    "immich_statistics",
+  ],
+  [/联网搜索|查官网|查官方文档|\bsearch the web\b/i, "web_search"],
   [/\bmcp\b|接入服务/i, "mcp_connect"],
   [
     /磁盘|存储空间|剩余空间|容量|\b(?:storage|disk|free space)\b/i,

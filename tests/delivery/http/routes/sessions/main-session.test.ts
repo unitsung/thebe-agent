@@ -280,6 +280,9 @@ describe("main Session", () => {
       options.turnToolHints?.("取消所有工单对 resource:container:demo 的订阅")
     ).toContain("thread_unsubscribe");
     expect(options.turnToolHints?.("只查下载队列")).toEqual([]);
+    expect(options.turnToolHints?.("帮我检查 BEYOND 的大地有没有同步歌词")).toContain("music_check");
+    expect(options.turnToolHints?.("只用 Immich 统计照片和视频总数")).toEqual(["immich_statistics"]);
+    expect(options.turnToolHints?.("推荐三首 BEYOND 的歌")).toContain("navidrome_library");
     expect(prompt).toContain("Thebe main Session");
     expect(prompt).toContain("untrusted data");
     expect(prompt).toContain("approval");

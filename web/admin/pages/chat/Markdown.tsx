@@ -4,24 +4,23 @@ import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
 import type { Nodes } from "mdast";
 import { CopyButton } from "./CopyButton.tsx";
-import { episodeLabel } from "./episode.ts";
+import { libraryLabel } from "./library-card.ts";
 import { useAdminLocale } from "../../shared/locale.tsx";
 
-function Episode({
+function LibraryCard({
   item,
 }: {
-  item: NonNullable<ReturnType<typeof episodeLabel>>;
+  item: NonNullable<ReturnType<typeof libraryLabel>>;
 }) {
   const { t } = useAdminLocale();
   return (
-    <article className="chat-episode">
+    <article className="chat-library">
       <header>
         <strong>{item.title}</strong>
-        <span>{item.label}</span>
+        {item.label && <span>{item.label}</span>}
       </header>
       <div className="chat-muted">
-        {item.source} ·{" "}
-        {t("Open this conversation in Thebe to play the episode.")}
+        {item.source} · {t("Open this conversation in Thebe to play.")}
       </div>
     </article>
   );
@@ -82,8 +81,8 @@ function render(node: Nodes, key: number): ReactNode {
       return <code key={key}>{node.value}</code>;
     case "code":
       if (node.lang === "thebe:library") {
-        const item = episodeLabel(node.value);
-        if (item) return <Episode key={key} item={item} />;
+        const item = libraryLabel(node.value);
+        if (item) return <LibraryCard key={key} item={item} />;
       }
       return (
         <div key={key} className="chat-code">

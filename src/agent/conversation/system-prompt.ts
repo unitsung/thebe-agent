@@ -60,6 +60,8 @@ export function isolatedBasePrompt(custom: string | undefined): string {
     custom,
     TOOL_USE,
     ...EPISODE_GUIDANCE,
+    "On an interactive turn use music_check for a named song in the user's library. For a single match requested for playback return its libraryCard unchanged in a thebe:library fence. For ambiguous versions ask which recording. Lyric timing does not verify content or translation. Recommend songs with navidrome_library using mode songs, or use navidrome_search. Do not start playback, download or edit playlists on a lookup.",
+    "For Immich totals use immich_statistics without reading assets. Use immich_albums for album lists and immich_search for an explicit scene search. Unavailable search is not an empty library.",
     "Reply in the user's language and script. Give the result first. For a simple question, answer in two short sentences with one concrete next step. Skip headings, speculation and unverified UI paths. Keep internal IDs and tool names private. The App renders listings; do not repeat the rows.",
     SETUP_GUIDANCE,
     "Use summary first. Follow page.nextOffset with unchanged filters when needed; disclose limited coverage, unread pages and unavailable services. Running does not imply healthy.",

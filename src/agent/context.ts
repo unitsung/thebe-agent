@@ -225,32 +225,14 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
     | ((sessionId: string) => Promise<PlacementContext | undefined>)
     | undefined;
 
-  function baseTools(
-    toolPolicy = policy,
-    toolCallerId = callerId,
-    modelResults = false,
+  function libraryAndResearchTools(
+    toolPolicy: typeof policy,
+    toolCallerId: string,
+    modelResults: boolean,
     scopeId?: string,
-    permissionScopeId = scopeId,
-    controls?: SessionDownloadControls,
-    publishListing?: PublishListing,
-    allowAppControl = true
-  ) {
-    const listing = publishListing
-      ? () => publishListing
-      : scopeId
-        ? listingCards.publisher(scopeId)
-        : undefined;
-    const inspectByDefault = () =>
-      modelResults && !!scopeId && !legacyLists.has(scopeId);
-    const tools = createContainerTools(options.provider, {
-      turn: () => (scopeId ? inspectionTurns.get(scopeId) : undefined),
-      containerBinding: options.containerBinding,
-      inspectByDefault,
-      listing,
-      policy: toolPolicy,
-      callerId: toolCallerId,
-      modelResultLimit: modelResults ? options.modelResultLimit : undefined,
-    });
+    interactive?: () => boolean
+  ): CustomToolDefinition[] {
+    const tools: CustomToolDefinition[] = [];
     if (options.navidrome) {
       tools.push(
         musicCheckTool(options.navidrome, toolPolicy, toolCallerId),
@@ -283,7 +265,7 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
         return tool.execute(...args);
       },
     });
-    if (options.musicResearch)
+    if (options.musicResearch && !interactive)
       tools.push(
         ...createMusicResearchTools(
           options.musicResearch,
@@ -292,7 +274,7 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
           researchBudget
         ).map(unlessWebSearchOff)
       );
-    if (options.musicSources)
+    if (options.musicSources && !interactive)
       tools.push(
         ...createMusicSourcesTools(
           options.musicSources,
@@ -319,6 +301,67 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
     }
     if (options.immich)
       tools.push(...createImmichSearchTools(options.immich, toolOptions));
+    if (!interactive) return tools;
+    // Main can return a reference to the App. Playback queues, raw lyrics
+    // and playlist mutations keep their existing device or worker boundaries.
+    const lookup = new Set([
+      "navidrome_library",
+      "navidrome_search",
+      "navidrome_artist",
+    ]);
+    return tools
+      .filter(
+        (tool) => !tool.name.startsWith("navidrome_") || lookup.has(tool.name)
+      )
+      .map((tool) => ({
+        ...tool,
+        async execute(...args: Parameters<typeof tool.execute>) {
+          if (!interactive())
+            throw new Error("Library lookup requires an interactive turn");
+          return tool.execute(...args);
+        },
+      }));
+  }
+
+  function baseTools(
+    toolPolicy = policy,
+    toolCallerId = callerId,
+    modelResults = false,
+    scopeId?: string,
+    permissionScopeId = scopeId,
+    controls?: SessionDownloadControls,
+    publishListing?: PublishListing,
+    allowAppControl = true
+  ) {
+    const listing = publishListing
+      ? () => publishListing
+      : scopeId
+        ? listingCards.publisher(scopeId)
+        : undefined;
+    const inspectByDefault = () =>
+      modelResults && !!scopeId && !legacyLists.has(scopeId);
+    const tools = createContainerTools(options.provider, {
+      turn: () => (scopeId ? inspectionTurns.get(scopeId) : undefined),
+      containerBinding: options.containerBinding,
+      inspectByDefault,
+      listing,
+      policy: toolPolicy,
+      callerId: toolCallerId,
+      modelResultLimit: modelResults ? options.modelResultLimit : undefined,
+    });
+    tools.push(
+      ...libraryAndResearchTools(
+        toolPolicy,
+        toolCallerId,
+        modelResults,
+        scopeId
+      )
+    );
+    const toolOptions = {
+      policy: toolPolicy,
+      callerId: toolCallerId,
+      modelResults,
+    };
     if (options.serviceAPIProviders?.length)
       tools.push(
         ...createServiceAPITools(options.serviceAPIProviders, toolOptions)
@@ -462,26 +505,16 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
       homeTools.push(
         ...reads.map((tool) => ({ ...tool, exposure: "direct" as const }))
       );
-      for (const service of ["emby", "jellyfin"] as const) {
-        const library = options[service];
-        if (library)
-          homeTools.push(
-            ...createMediaLibraryTools(service, library, {
-              policy: sessionPolicy,
-              callerId: sessionCallerId,
-              modelResults: true,
-            }).map((tool) => ({
-              ...tool,
-              async execute(...args: Parameters<typeof tool.execute>) {
-                if (!decoration.interactiveTurn?.())
-                  throw new Error(
-                    "Library lookup requires an interactive turn"
-                  );
-                return tool.execute(...args);
-              },
-            }))
-          );
-      }
+      if (decoration.interactiveTurn)
+        homeTools.push(
+          ...libraryAndResearchTools(
+            sessionPolicy,
+            sessionCallerId,
+            true,
+            eventSessionId,
+            decoration.interactiveTurn
+          )
+        );
       if (pipelineProviders) {
         const { files, fileProviders, storage } = pipelineProviders;
         homeTools.push(

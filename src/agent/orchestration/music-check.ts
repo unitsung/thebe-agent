@@ -60,7 +60,7 @@ export function musicCheckTool(
     name: "music_check",
     label: "Check music and lyrics",
     description:
-      "Check a song in Navidrome before acquisition or after import. Pass the actual title, with artist and album separately. Returns library versions, tags, artwork presence and lyric timing, never lyric text or URLs. Never downloads.",
+      "Check a song in Navidrome before acquisition or after import. Pass the actual title, with artist and album separately. A unique match supplies libraryCard for Thebe. Returns versions, tags, artwork presence and lyric timing, never lyric text or URLs. Never downloads.",
     parameters: z.toJSONSchema(input, { io: "input" }),
     async execute(_call, params, signal) {
       const q = input.parse(params);
@@ -122,6 +122,18 @@ export function musicCheckTool(
       if (track) {
         permit("navidrome_lyrics");
         result.songId = track.id;
+        if (/^[\w.:-]{1,256}$/.test(track.id)) {
+          result.libraryCard = {
+            provider: "navidrome",
+            kind: "song",
+            item_id: track.id,
+            song: {
+              title: track.title,
+              artist: track.artist,
+              album: track.album,
+            },
+          };
+        }
         try {
           result.lyrics = lyricTiming(
             await provider.getLyrics(track.id),

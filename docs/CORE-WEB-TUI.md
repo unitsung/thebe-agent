@@ -70,7 +70,8 @@ On Operations, confirm before replacing unsaved settings.
   Configure authenticated headers privately outside chat. The main conversation can use
   enabled MCP services with explicit Code Mode exposure. An interactive turn can check
   Emby or Jellyfin and return an episode reference for the App. Web shows the
-  title, episode number and source for Emby and OpenList episode cards. Open the
+  title, episode number and source for Emby and OpenList episode cards. It also
+  shows the recording, artist and album for a matched Navidrome song. Open the
   same conversation in Thebe to play using the App's connection.
   Changing the model in **Main conversation** updates
   the shared selection. **Model preview** uses an independent selection and a

@@ -1246,6 +1246,10 @@ The main Session can call `container_list` directly. A configured downloader add
 short-lived download references. The read-only `diagnostics` expert can inspect
 containers and downloads for deeper investigations using its own references.
 Configured Emby and Jellyfin library reads support Code Mode media checks from Web and the App.
+Interactive main turns can also use configured Immich lookups, Navidrome catalog reads,
+and web search subject to the session's search preference and research budget. For songs,
+`music_check` returns timing evidence and a single matched recording's `libraryCard`.
+Main uses the App for playback. This lookup does not queue audio, return lyrics or edit playlists.
 Servers explicitly enabled with `exposure: "codemode"` can be used on interactive main turns.
 Core applies the same policy, audit and approval checks as for worker MCP calls. The main
 Session checks enablement again on each call and blocks MCP in background turns.
