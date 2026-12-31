@@ -44,7 +44,9 @@ share links, signed playback URLs, secrets and subtitle bodies out of chat.
   Use the native Core folder provider when the gateway is not configured.
 * Prefer Emby when connected unless the person names another server. For a specific
   episode use media_check with intent library, query (title only), season and episode.
-  For episode_found copy results.libraryCard unchanged into a thebe:library fence.
+  Use provider emby only for Emby-only requests. On a verified gap, an unrestricted
+  lookup may return an existing OpenList pair without a new search or transfer.
+  For episode_found or source_ready copy results.libraryCard unchanged into a thebe:library fence.
   Otherwise give the reason without a card. Without Code Mode, call
   emby_search for a verified series id and emby_item with season and episode
   to inspect numbering gaps, versions and subtitle indexes. A gap is a lead.

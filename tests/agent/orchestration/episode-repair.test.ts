@@ -38,17 +38,15 @@ const gap = summarizeSeason(
   7
 );
 const reads = ["emby_search", "emby_item", "mcp__episodes__preview"];
-const available = new Set([
-  ...mediaReads,
-  "mcp__episodes__apply",
-  "mcp__episodes__status",
-]);
+const statusReads = [...reads.slice(0, 2), "mcp__episodes__status"];
+const available = new Set([...mediaReads, "mcp__episodes__apply"]);
 
 async function evaluate(plan: unknown, episode = gap, intent = "repair") {
   return checkMedia({ ...request, intent }, available, async (name) => {
     if (name === reads[0]) return page;
     if (name === reads[1]) return episode;
-    if (name === reads[2]) return plan;
+    if (name === (intent === "library" ? statusReads[2] : reads[2]))
+      return plan;
     throw Error("unexpected tool");
   });
 }
@@ -59,10 +57,17 @@ it("previews the exact missing pair without issuing a write or authorizing a lib
     checked: reads,
     results: { repair: preview },
   });
-  expect(await evaluate(preview, gap, "library")).toMatchObject({
-    status: "episode_not_listed",
-    checked: reads.slice(0, 2),
+  for (const reply of [{ status: "not_listed" }, { error: "outside_scope" }])
+    expect(await evaluate(reply, gap, "library")).toMatchObject({
+      status: "episode_not_listed",
+      checked: statusReads,
+    });
+  const unexpected = await evaluate(preview, gap, "library");
+  expect(unexpected).toMatchObject({
+    status: "incomplete",
+    checked: statusReads,
   });
+  expect(unexpected).not.toHaveProperty("results.repair");
   expect(mediaReads).not.toContain("mcp__episodes__apply");
 });
 
@@ -141,6 +146,11 @@ it("hands off only the published OpenList pair while Emby is indexing", async ()
     ...libraryCard,
     episode: { ...libraryCard.episode, number: 8 },
   };
+  expect(await evaluate(ready, gap, "library")).toMatchObject({
+    status: "source_ready",
+    checked: statusReads,
+    results: { libraryCard },
+  });
   const rejected = await evaluate({ ...ready, libraryCard: different });
   expect(rejected.status).toBe("incomplete");
   expect(rejected).not.toHaveProperty("results.libraryCard");

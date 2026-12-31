@@ -36,6 +36,7 @@ const jellyfinMcp = "mcp__jellyfin__jellyfin_search";
 const strmTasks = "mcp__openstrm__tasks_list";
 const strmSearch = "mcp__openstrm__strm_search";
 const episodePreview = "mcp__episodes__preview";
+const episodeStatus = "mcp__episodes__status";
 const sources = {
   mediary: "mcp__mediary__search",
   cue: "mcp__cue__search",
@@ -51,6 +52,7 @@ export const mediaReads = [
   ...Object.values(libraries),
   "emby_item",
   episodePreview,
+  episodeStatus,
   jellyfinMcp,
   strmTasks,
   strmSearch,
@@ -130,7 +132,8 @@ const repair = z.object({
   crossDriveCopy: z.literal(false),
 });
 
-async function prepareRepair(
+async function checkPublication(
+  intent: "library" | "repair",
   title: string,
   season: number,
   episode: number,
@@ -138,13 +141,17 @@ async function prepareRepair(
   call: Read,
   results: Record<string, unknown>
 ) {
+  if (!available.has(episodeStatus))
+    return intent === "library" ? "episode_not_listed" : "repair_unavailable";
   if (
-    ![episodePreview, "mcp__episodes__apply", "mcp__episodes__status"].every(
-      (t) => available.has(t)
-    )
+    intent === "repair" &&
+    (!available.has(episodePreview) || !available.has("mcp__episodes__apply"))
   )
     return "repair_unavailable";
-  const response = await call(episodePreview, { title, season, episode });
+  const response = await call(
+    intent === "library" ? episodeStatus : episodePreview,
+    { title, season, episode }
+  );
   const ready = z
     .object({
       status: z.literal("source_ready"),
@@ -174,6 +181,16 @@ async function prepareRepair(
     results.libraryCard = libraryCard;
     return "source_ready";
   }
+  if (
+    intent === "library" &&
+    z
+      .union([
+        z.object({ status: z.literal("not_listed") }),
+        z.object({ error: z.literal("outside_scope") }),
+      ])
+      .safeParse(response).success
+  )
+    return "episode_not_listed";
   const pending = z
     .object({
       status: z.enum([
@@ -197,6 +214,8 @@ async function prepareRepair(
     results.repair = pending.data;
     return "review_repair";
   }
+  // A status read cannot authorize or surface a new transfer plan.
+  if (intent === "library") return "incomplete";
   const plan = repair.parse(response);
   const [video, subtitle] = plan.files;
   const tag =
@@ -290,16 +309,17 @@ async function checkEpisode(
     return "partial";
   if (!data.listed) {
     if (data.versionCount) return "incomplete";
-    if (q.intent === "repair")
-      return prepareRepair(
-        series.title,
-        q.season,
-        q.episode,
-        available,
-        call,
-        results
-      );
-    return "episode_not_listed";
+    if (q.intent === "library" && q.provider === "emby")
+      return "episode_not_listed";
+    return checkPublication(
+      q.intent,
+      series.title,
+      q.season,
+      q.episode,
+      available,
+      call,
+      results
+    );
   }
   const first = data.versions[0];
   if (

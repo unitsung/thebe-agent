@@ -58,7 +58,7 @@ it("hands off only the matched episode, without claiming playback", async () => 
 
 it("does not substitute the show, another episode or an acquisition for a gap", async () => {
   const result = await checkMedia(
-    { ...request, episode: 7 },
+    { ...request, episode: 7, provider: "emby" },
     tools,
     async (name) =>
       name === "emby_search" ? catalog : summarizeSeason(season, 1, 7)

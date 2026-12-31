@@ -68,6 +68,10 @@ export function mediaCheckExtension(pi: {
               return JSON.parse(raw.content[0].text);
             }
             if (isError || reply.isError) {
+              if (name === "mcp__episodes__status")
+                return z
+                  .object({ error: z.literal("outside_scope") })
+                  .parse(reply.structuredContent);
               return z
                 .object({
                   error: z.enum([

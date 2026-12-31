@@ -8,7 +8,10 @@ description: Find a movie or series in the Emby or Jellyfin library and read its
 Use Core's library lookup tools.
 
 For a specific Emby episode in Code Mode, call media_check with intent library,
-query (series title only), season and episode. For episode_found copy the whole
+query (series title only), season and episode. Omit provider unless the user
+explicitly limits the lookup to Emby. On a confirmed gap, library may verify
+an existing publication with episodes status. Never preview or submit a repair
+for a lookup. For episode_found or source_ready copy the whole
 results.libraryCard into one thebe:library fence when the user wants to watch.
 Otherwise explain the missing or ambiguous entry without a card. Never substitute
 a series, another episode or a player URL. Catalog evidence cannot prove playback.
