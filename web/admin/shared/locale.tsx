@@ -768,6 +768,11 @@ const chinese: Record<string, string> = {
   "Skill removed": "技能已移除",
   "No skills found.": "没有找到 Skill。",
   "Add MCP server": "添加 MCP 服务",
+  "Connect this MCP service?": "接入这个 MCP 服务？",
+  "Approve connection": "批准接入",
+  Decline: "拒绝",
+  "Core will save this server and check its tools. New Code Mode sessions can use it. This approval does not grant automatic access to its tools.":
+    "Core 将保存服务并检查工具清单，新建的 Code Mode 会话可以使用它。本次只批准接入，调用工具仍按权限设置执行。",
   Server: "服务",
   Connection: "连接状态",
   "Discovered tools": "发现的工具",

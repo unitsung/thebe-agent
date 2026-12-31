@@ -38,6 +38,10 @@ import {
   createMediaLibraryTools,
 } from "./tools/media-library-tools.ts";
 import { createEmptyMcpRegistry } from "./extensions/mcp.ts";
+import {
+  mcpConnectTool,
+  type McpRegistration,
+} from "./extensions/mcp-connect.ts";
 import { createAgentStore } from "./store.ts";
 import { httpError } from "./types.ts";
 import { wrapCustomTools } from "./tools/wrapped-tool.ts";
@@ -104,6 +108,7 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
     : undefined;
   const store = createAgentStore(options.agentStoreDir);
   const mcp = options.mcp ?? createEmptyMcpRegistry();
+  let mcpRegistration: McpRegistration | undefined;
   const enabledResources: EnabledResource[] = [
     ...(options.enabledResources ?? []),
   ];
@@ -479,6 +484,24 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
     );
     const onEvent = (event: NormalizedEvent) =>
       eventLog.appendEvent(eventSessionId, event);
+    if (
+      mcpRegistration &&
+      mcp.addServer &&
+      mcp.checkServer &&
+      !isChatOnly &&
+      (!decoration || decoration.directInspections) &&
+      explicitSessionId === permissionSessionId
+    ) {
+      const connect = mcpConnectTool({
+        registration: mcpRegistration,
+        registry: mcp,
+        permission: handler,
+        emit: onEvent,
+        interactive: () => decoration?.interactiveTurn?.() ?? true,
+      });
+      sessionPolicy.registerTools([connect.name]);
+      homeTools.push(connect);
+    }
     const onStop =
       sessionStop ??
       (() => {
@@ -652,6 +675,9 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
     clientToolBridge,
     resourcesNeedingReload,
     baseTools,
+    setMcpRegistration(registration: McpRegistration) {
+      mcpRegistration = registration;
+    },
     sessionOptions,
     setSessionOptionsDecorator(
       decorator:

@@ -52,7 +52,14 @@ On Operations, confirm before replacing unsaved settings.
   is available. Scroll up to pause automatic scrolling and use the down arrow
   to return to the latest message. Stop interrupts the shared turn. Copy a full
   reply or a single code block using its copy button. **Chat history** searches that conversation
-  and loads earlier messages. Changing the model in **Main conversation** updates
+  and loads earlier messages. To connect a new HTTP MCP service, give the main
+  conversation its name and endpoint ending in `/mcp`. Review the normalized
+  address before approving. The decision applies once. Declining or letting the
+  request expire leaves the service unregistered. Opening Chat again checks
+  for a pending connection. Core checks tool discovery after approval and
+  disables a failed registration. Use a fresh Code Mode session for new tools.
+  Configure authenticated headers privately outside chat.
+  Changing the model in **Main conversation** updates
   the shared selection. **Model preview** uses an independent selection and a
   fresh in-memory session without tools, installed packages or Agent memory.
   Its replies stay out of the shared conversation. Both modes accept one UTF-8

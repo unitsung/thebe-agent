@@ -223,6 +223,7 @@ describe("resident main Session", () => {
 
     const api = createMainSessionApi({
       ctx: {
+        options: { pairedAppTransport: false },
         setSessionOptionsDecorator(decorator: (id: string) => unknown) {
           decorated = decorator("thebe-main") as typeof decorated;
         },

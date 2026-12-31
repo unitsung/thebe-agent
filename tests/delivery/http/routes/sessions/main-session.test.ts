@@ -1143,6 +1143,7 @@ describe("main Session", () => {
       "ticket_control",
       "subagent_ask",
       "container_list",
+      "mcp_connect",
     ]);
     await expect(second.app.agent.loadMessages("thebe-main")).resolves.toEqual(
       expect.arrayContaining([

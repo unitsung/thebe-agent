@@ -85,6 +85,7 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
     onNotice: options.onBackgroundBudgetNotice,
   });
   const extensions = createExtensionApi(ctx, artifactStore);
+  ctx.setMcpRegistration(extensions);
   const reportInbox = createGoalReportInbox(ctx.now);
   const subagents = createSubagentApi(
     ctx,

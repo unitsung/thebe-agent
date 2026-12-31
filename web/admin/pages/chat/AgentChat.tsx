@@ -6,7 +6,14 @@ import {
   useRef,
   useState,
 } from "react";
-import { Banner, Button, Spin, Tag, Typography } from "@douyinfe/semi-ui-19";
+import {
+  Banner,
+  Button,
+  Modal,
+  Spin,
+  Tag,
+  Typography,
+} from "@douyinfe/semi-ui-19";
 import { IconAIStrokedLevel1, IconHistory } from "@douyinfe/semi-icons";
 import { ChatHistory, historyPage, messagesPath } from "./ChatHistory.tsx";
 import type {
@@ -119,6 +126,74 @@ function Conversation({
 }) {
   const input = useRef<HTMLTextAreaElement>(null);
   const [progress, setProgress] = useState<Progress>();
+  const [decision, setDecision] = useState<string>();
+  const [decisionError, setDecisionError] = useState("");
+  const [connection, setConnection] = useState<{
+    id: string;
+    name: string;
+    url: string;
+  }>();
+  const waiting = progress?.waiting;
+  const inFlight = !!progress;
+  useEffect(() => {
+    if (preview || decision) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    async function check() {
+      try {
+        const data = await apiCall("/v1/permissions");
+        if (stopped || !Array.isArray(data.permissions)) return;
+        const p = data.permissions.find(
+          (item) =>
+            item?.toolName === "mcp_connect" && item.sessionId === "thebe-main"
+        );
+        const next =
+          p &&
+          typeof p.id === "string" &&
+          typeof p.input?.name === "string" &&
+          typeof p.input?.url === "string"
+            ? { id: p.id, name: p.input.name, url: p.input.url }
+            : undefined;
+        setConnection(next);
+      } catch {
+        // Keep the last request visible while the server is unreachable.
+      } finally {
+        if (!stopped && (inFlight || connection?.id))
+          timer = setTimeout(check, 3000);
+      }
+    }
+    void check();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [
+    apiCall,
+    preview,
+    decision,
+    waiting,
+    inFlight,
+    connection?.id,
+    updatedAt,
+  ]);
+  async function decide(response: "allow" | "deny") {
+    if (!connection || decision || preview) return;
+    const { id } = connection;
+    setDecision(id);
+    setDecisionError("");
+    try {
+      await apiCall(
+        "/v1/session/thebe-main/permission/" + encodeURIComponent(id),
+        "POST",
+        { response, remember: false, rememberScope: "request" }
+      );
+      setConnection(undefined);
+    } catch (reason) {
+      setDecisionError(errorMessage(reason));
+    } finally {
+      setDecision(undefined);
+    }
+  }
   const [stopped, setStopped] = useState(false);
   const [stopping, setStopping] = useState(false);
 
@@ -261,6 +336,7 @@ function Conversation({
     }
     setError("");
     setLatency(undefined);
+    setDecisionError("");
     setStopped(false);
     const controller = new AbortController();
     const request = { controller, posted: false, stopping: false };
@@ -388,6 +464,39 @@ function Conversation({
         />
       ) : (
         <>
+          {connection && !preview && (
+            <Modal
+              title={t("Connect this MCP service?")}
+              visible
+              maskClosable={false}
+              closable={false}
+              okText={t("Approve connection")}
+              cancelText={t("Decline")}
+              confirmLoading={!!decision}
+              cancelButtonProps={{ disabled: !!decision }}
+              onOk={() => void decide("allow")}
+              onCancel={() => void decide("deny")}
+            >
+              <p>
+                <strong>{connection.name}</strong>
+              </p>
+              <p style={{ overflowWrap: "anywhere" }}>
+                <code>{connection.url}</code>
+              </p>
+              <p>
+                {t(
+                  "Core will save this server and check its tools. New Code Mode sessions can use it. This approval does not grant automatic access to its tools."
+                )}
+              </p>
+              {decisionError && (
+                <Banner
+                  type="danger"
+                  description={decisionError}
+                  closeIcon={null}
+                />
+              )}
+            </Modal>
+          )}
           <Thread
             messages={messages}
             progress={progress}

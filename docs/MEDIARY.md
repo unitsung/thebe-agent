@@ -101,6 +101,14 @@ Thebe iOS 使用已有的 Emby 连接。巡影设置中开启私人影院直连�
 2. 需要独立 STRM 时配置 Web 和管理开关、专用可写目录 `MEDIARY_STRM_ROOT`、OpenList 路径前缀 `MEDIARY_OPENLIST_ROOT`、查询服务根地址 `MEDIARY_OPENLIST_API`、仅允许该范围 fs/get 的 `MEDIARY_OPENLIST_KEY` 以及播放器可达的根地址 `MEDIARY_OPENLIST_PLAYER`。只允许受信任用户读取生成目录，STRM 中含持久签名。
 3. `organize_preview` 核验单个视频、永久签名和 Range 响应，返回源路径、目标和十分钟内有效的一次性选择。核实 TMDB 身份后可附带 NFO，剧集需指定季集。素材省略作品参数。确认后单独调用 `organize_apply`，原样传回 source、target 和 selection。目标目录必须不存在，源文件保留。中断后核对目录，不自动覆盖或重试。独立文件不自动加入巡影视图库。
 
+## OpenList 与 Jellyfin 的 MCP
+
+为各个服务使用独立的 MCP 注册项和 `exposure: "codemode"`。先检查服务实际返回的工具名，再按用途选择。已安装的服务不重复接入，未注册的免密 HTTP 服务可以在主会话通过 `mcp_connect` 请求接入。凭据只在主机私有配置中填写。
+
+- [OpenList 原生 MCP](https://github.com/OpenListTeam/OpenList-Docs/blob/main/pages/guide/advanced/mcp.md) 使用 `/mcp`。将 `scripts/openlist-mcp-gateway.mjs` 作为独立 Node 服务运行，设置 `OPENLIST_ORIGIN` 为 OpenList 根地址。私有只读文件 `/run/openlist-mcp.json` 包含 `token`（上游凭据）和 `key`（独立随机密钥，至少 32 字符）。在内网用 MCP 地址 `http://openlist-mcp:9081/mcp` 和 Bearer 形式的网关密钥。网关转发原生 MCP 的三个文件查询，映射到 `fs_list`、`fs_get`、`fs_link`。每页最多 100 条。返回名称、字节数、目录标志、修改时间或链接可用性，过滤签名、直链和请求头。此配置仍可列出上游凭据能读到的文件名。
+- [Jellyfin 社区 MCP](https://github.com/jaredtrent/jellyfin-mcp) 以独立服务运行。使用专用 API 密钥，明确设置 `JELLYFIN_USER_ID` 和 `HTTP_TOKEN`。在私有 Docker 网络使用 `--http --addr 0.0.0.0:8080 --toolsets find-media --read-only --disable-destructive`，在 Core 配置 `http://jellyfin-mcp:8080/mcp` 及独立 Bearer 密钥。只读限制由桥接执行，Jellyfin 服务端密钥仍应按敏感凭据保管。按片名检索或按媒体类型浏览，不要把网盘文件计数当作影片数。
+- 查询时优先调用目标服务。涉及新片获取用巡影，既有 STRM 任务用 OpenStrm，挂载路径用 OpenList，已入库条目用 Jellyfin。核验时只返回必要摘要。
+
 ## 验证
 
 在受信任的工作区执行 `node /实际路径/verify-mediary.mjs "本地字幕对应的完整片名" "有权查询的媒体关键词"`。使用真实的工作区 MCP 配置，要求已配置字幕和 Web，检查检索、刮削、字幕、影院发现、越界拦截及写操作审批配置。不会提交获取或修改网盘。

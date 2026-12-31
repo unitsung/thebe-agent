@@ -16,6 +16,7 @@ export function mainToolExposure(name: string) {
 // An explicit subject can save a discovery round trip. A miss still has tool_search.
 // Never interpret these hints as a request to execute an operation.
 const hints: [RegExp, string][] = [
+  [/\bmcp\b|接入服务/i, "mcp_connect"],
   [
     /磁盘|存储空间|剩余空间|容量|\b(?:storage|disk|free space)\b/i,
     "storage_space",
