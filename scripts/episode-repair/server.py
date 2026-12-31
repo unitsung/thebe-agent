@@ -6,6 +6,7 @@ import re
 import sys
 import threading
 import time
+import weakref
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -20,6 +21,7 @@ class Targets:
         self.config = config
         self.pending = {}
         self.lock = threading.Lock()
+        self.preview_locks = weakref.WeakValueDictionary()
         self.routes = {}
         self.subtitles = Subtitles()
         targets = config.get("targets", [] if config.get("autoRoots") else [{}])
@@ -83,6 +85,15 @@ class Targets:
         if name in ("subtitle_preview", "subtitle_apply", "subtitle_status"):
             repair = self.routes.get(key) or self.automatic(key)
             return self.subtitles.call(repair, name, args)
+        if name == "preview":
+            # Concurrent first pages must not establish competing samples for one gap.
+            with self.lock:
+                gate = self.preview_locks.setdefault(key, threading.Lock())
+            with gate:
+                return self.episode_call(key, name, args)
+        return self.episode_call(key, name, args)
+
+    def episode_call(self, key, name, args):
         if key in self.routes:
             return self.routes[key].call(name, args)
         require(

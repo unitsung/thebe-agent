@@ -31,9 +31,10 @@ or tokens. For `review_repair` explain failed identity, NFO or mount checks
 from `results.repair` and stop. Prefer verified CDN redirects, then OpenList
 on the original drive. Never order a season or copy to a second drive.
 
-On `more_candidates` call `mcp__episodes__preview` with the returned offset
-and unchanged title, season, episode and edition flag (alternate or numbered,
-if set). A nonzero incomplete count does not prevent reading the next page.
+For `repair` and `alternate` use `scanCandidates:true` in `media_check` to read
+the same sample through the first verified match or last page. If asked to
+check just the first page, omit the flag and stop at `more_candidates`.
+Keep paging inside Core. A nonzero incomplete count does not prevent reading the next page.
 Coverage is cumulative across the same ten-minute sample. Do not add pages
 together. Report attempted, sampleSize and incomplete. When hasMore is false
 there is no next page. Never treat an unread share as a confirmed non-match.

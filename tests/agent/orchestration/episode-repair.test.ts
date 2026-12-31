@@ -270,6 +270,116 @@ it("preserves cumulative share coverage and rejects contradictory continuation e
   }
 });
 
+const firstPage = {
+  resolvedSeriesId: "series",
+  status: "more_candidates",
+  offset: 2,
+  coverage: { sampleSize: 6, attempted: 2, incomplete: 1, hasMore: true },
+};
+const secondPage = {
+  ...firstPage,
+  offset: 4,
+  coverage: { ...firstPage.coverage, attempted: 4, incomplete: 2 },
+};
+
+async function scan(pages: unknown[], controller?: AbortController) {
+  const previews: Record<string, unknown>[] = [];
+  const report = await checkMedia(
+    { ...request, scanCandidates: true },
+    available,
+    async (name, args) => {
+      if (name === reads[0]) return page;
+      if (name === reads[1]) return gap;
+      if (name !== reads[2]) throw Error("unexpected tool");
+      previews.push(args);
+      controller?.abort();
+      const result = pages[previews.length - 1];
+      if (result instanceof Error) throw result;
+      return result;
+    },
+    controller?.signal
+  );
+  return { previews, report };
+}
+
+it("follows the observed three pages once and keeps only the last cumulative coverage", async () => {
+  const last = {
+    status: "no_exact_pair_in_sample",
+    coverage: { sampleSize: 6, attempted: 6, incomplete: 2, hasMore: false },
+  };
+  const { previews, report } = await scan([
+    firstPage,
+    secondPage,
+    { ...last, resolvedSeriesId: "series" },
+  ]);
+  const args = { title: request.query, season: 1, episode: 7 };
+  expect(previews).toEqual([
+    args,
+    { ...args, offset: 2 },
+    { ...args, offset: 4 },
+  ]);
+  expect(report).toMatchObject({
+    status: "review_repair",
+    results: { repair: last },
+  });
+  for (const intent of ["library", "receipt", "subtitles"]) {
+    expect(
+      await checkMedia(
+        { ...request, intent, scanCandidates: true },
+        available,
+        async () => page
+      )
+    ).toEqual({ status: "invalid_request" });
+  }
+});
+
+it("stops at the first validated plan and checks its episode and binding again", async () => {
+  const plan = { ...preview, resolvedSeriesId: "series" };
+  const { previews, report } = await scan([firstPage, plan]);
+  expect(previews).toHaveLength(2);
+  expect(report).toMatchObject({
+    status: "approval_required",
+    results: { repair: preview },
+  });
+  for (const change of [
+    { episode: 8 },
+    { resolvedSeriesId: "other" },
+    { resolvedSeriesId: undefined },
+  ]) {
+    const result = await scan([firstPage, { ...plan, ...change }]);
+    expect(result.report.status).toBe("incomplete");
+    expect(result.report).not.toHaveProperty("results.repair.selection");
+  }
+});
+
+it("stops on stalled offsets, inconsistent coverage, cancellation or a failed read", async () => {
+  for (const next of [
+    firstPage,
+    { ...secondPage, offset: 6 },
+    ...[{ sampleSize: 7 }, { incomplete: 0 }, { incomplete: 4 }].map(
+      (change) => ({
+        ...secondPage,
+        coverage: { ...secondPage.coverage, ...change },
+      })
+    ),
+    new Error("offline"),
+  ]) {
+    const { previews, report } = await scan([firstPage, next, preview]);
+    expect(previews).toHaveLength(2);
+    expect(report.status).toBe("incomplete");
+    expect(report).not.toHaveProperty("results.repair.selection");
+  }
+  expect(
+    (await scan([firstPage, { error: "sample_expired" }])).report
+  ).toMatchObject({
+    status: "review_repair",
+    results: { repair: { reason: "sample_expired" } },
+  });
+  const stopped = await scan([firstPage, preview], new AbortController());
+  expect(stopped.previews).toHaveLength(1);
+  expect(stopped.report.status).toBe("incomplete");
+});
+
 it("binds discovered destinations to the Emby series and never issues a choice on a scope conflict", async () => {
   const matched = await evaluate({
     ...preview,

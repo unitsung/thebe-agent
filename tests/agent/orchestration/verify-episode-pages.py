@@ -4,6 +4,8 @@ import contextlib
 import json
 import os
 import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, "/repair")
 from library import Stop, require
@@ -15,9 +17,26 @@ def verify(output, title, season, episode):
         targets = Targets(json.load(file))
     args = {"title": title, "season": int(season), "episode": int(episode)}
     require(targets.call("status", args)["status"] == "not_listed", "need_gap")
+    barrier = threading.Barrier(2)
+
+    def first_page():
+        barrier.wait(timeout=5)
+        return targets.call("preview", args)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        pending = [pool.submit(first_page) for _ in range(2)]
+        first, other = [future.result() for future in pending]
+    require(
+        first["status"] == other["status"] == "more_candidates"
+        and first.get("resolvedSeriesId") == other.get("resolvedSeriesId")
+        and first["coverage"]["sampleSize"] == other["coverage"]["sampleSize"]
+        and first["offset"] == other["offset"] == 2,
+        "need_consistent_first_pages",
+    )
+    print("concurrent first pages verified", file=output)
     size = None
     for offset in range(0, 20, 2):
-        result = targets.call("preview", {**args, "offset": offset})
+        result = other if not offset else targets.call("preview", {**args, "offset": offset})
         status = result["status"]
         if status == "approval_required":
             require(offset > 0, "need_multiple_pages")

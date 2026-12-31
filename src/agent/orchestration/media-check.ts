@@ -38,6 +38,7 @@ const input = z.strictObject({
   season: positive.optional(),
   episode: positive.optional(),
   numbered: z.literal(true).optional(),
+  scanCandidates: z.literal(true).optional(),
   sourceId: ref.optional(),
   videoWidth: positive.optional(),
   switchFrom: ref.optional(),
@@ -384,6 +385,81 @@ async function readReceipt(
   return "review_repair";
 }
 
+const sharePage = z.object({
+  status: z.enum(["more_candidates", "no_exact_pair_in_sample"]),
+  offset: n.max(18).optional(),
+  coverage: z.object({
+    sampleSize: n.max(20),
+    attempted: n.max(20),
+    incomplete: n.max(20),
+    hasMore: z.boolean(),
+  }),
+});
+
+type PreviewOptions = {
+  existing?: { id: string; count: number };
+  numbered?: { year?: number };
+  scanCandidates?: boolean;
+  signal?: AbortSignal;
+};
+
+async function readPreview(
+  call: Read,
+  target: { title: string; season: number; episode: number; seriesId: string },
+  { existing, numbered, scanCandidates, signal }: PreviewOptions
+) {
+  const { seriesId, ...episode } = target;
+  const args = {
+    ...episode,
+    ...(existing ? { alternate: true } : {}),
+    ...(numbered ? { numbered: true } : {}),
+  };
+  let previous: z.infer<typeof sharePage>["coverage"] | undefined;
+  let automatic = false;
+  for (;;) {
+    signal?.throwIfAborted();
+    const response = await call(
+      episodePreview,
+      previous ? { ...args, offset: previous.attempted } : args
+    );
+    signal?.throwIfAborted();
+    if (episodeLookupFailure.safeParse(response).success) return response;
+    const { resolvedSeriesId, status } = z
+      .object({
+        resolvedSeriesId: ref.optional(),
+        status: z.string(),
+      })
+      .parse(response);
+    if (
+      (resolvedSeriesId !== undefined && resolvedSeriesId !== seriesId) ||
+      (previous && automatic !== (resolvedSeriesId !== undefined))
+    )
+      throw new Error("Episode target changed");
+    if (status !== "more_candidates" && status !== "no_exact_pair_in_sample")
+      return response;
+    const { coverage, offset } = sharePage.parse(response);
+    const { attempted, sampleSize, incomplete, hasMore } = coverage;
+    const cursor = previous?.attempted ?? 0;
+    const unread = incomplete - (previous?.incomplete ?? 0);
+    if (
+      attempted > sampleSize ||
+      hasMore !== attempted < sampleSize ||
+      hasMore !== (status === "more_candidates") ||
+      (hasMore
+        ? !offset || offset % 2 !== 0 || offset !== attempted
+        : offset !== undefined) ||
+      (previous && sampleSize !== previous.sampleSize) ||
+      (scanCandidates && attempted !== Math.min(cursor + 2, sampleSize)) ||
+      unread < 0 ||
+      unread > attempted - cursor
+    )
+      throw new Error("Invalid episode search coverage");
+    if (!scanCandidates || !hasMore) return response;
+    previous = coverage;
+    automatic = resolvedSeriesId !== undefined;
+  }
+}
+
 async function checkPublication(
   intent: "library" | "repair" | "alternate",
   seriesId: string,
@@ -393,8 +469,7 @@ async function checkPublication(
   available: ReadonlySet<string>,
   call: Read,
   results: Record<string, unknown>,
-  existing?: { id: string; count: number },
-  numbered?: { year?: number }
+  options: PreviewOptions = {}
 ) {
   if (!available.has(episodeStatus))
     return intent === "library" ? "episode_not_listed" : "repair_unavailable";
@@ -403,16 +478,11 @@ async function checkPublication(
     (!available.has(episodePreview) || !available.has("mcp__episodes__apply"))
   )
     return "repair_unavailable";
-  const response = await call(
-    intent === "library" ? episodeStatus : episodePreview,
-    {
-      title,
-      season,
-      episode,
-      ...(existing ? { alternate: true } : {}),
-      ...(numbered ? { numbered: true } : {}),
-    }
-  );
+  const { existing, numbered } = options;
+  const response =
+    intent === "library"
+      ? await call(episodeStatus, { title, season, episode })
+      : await readPreview(call, { title, season, episode, seriesId }, options);
   const failure = episodeLookupFailure.safeParse(response);
   if (failure.success) {
     if (failure.data.error === "outside_scope" && intent === "library")
@@ -438,11 +508,15 @@ async function checkPublication(
     z.object({ status: z.literal("not_listed") }).safeParse(response).success
   )
     return "episode_not_listed";
+  const page = sharePage.safeParse(response);
+  if (page.success) {
+    if (intent === "library") return "incomplete";
+    results.repair = page.data;
+    return "review_repair";
+  }
   const pending = z
     .object({
       status: z.enum([
-        "more_candidates",
-        "no_exact_pair_in_sample",
         "existing",
         "claimed",
         "transferring",
@@ -452,35 +526,14 @@ async function checkPublication(
         "reconcile",
         "indexed",
       ]),
-      offset: n.max(18).optional(),
-      coverage: z
-        .object({
-          sampleSize: n.max(20),
-          attempted: n.max(20),
-          incomplete: n.max(20),
-          hasMore: z.boolean(),
-        })
-        .optional(),
+      offset: z.never().optional(),
+      coverage: z.never().optional(),
       phase: ref.optional(),
       reason: ref.optional(),
       sourceId: ref.optional(),
     })
     .safeParse(response);
   if (pending.success) {
-    const { coverage, status, offset } = pending.data;
-    if (
-      coverage &&
-      (coverage.incomplete > coverage.attempted ||
-        coverage.attempted > coverage.sampleSize ||
-        coverage.hasMore !== coverage.attempted < coverage.sampleSize ||
-        (coverage.hasMore
-          ? status !== "more_candidates" ||
-            !offset ||
-            offset % 2 !== 0 ||
-            offset !== coverage.attempted
-          : status !== "no_exact_pair_in_sample" || offset !== undefined))
-    )
-      return "incomplete";
     results.repair = pending.data;
     return "review_repair";
   }
@@ -922,8 +975,11 @@ async function checkEpisode(
       available,
       call,
       results,
-      undefined,
-      q.numbered ? { year: series.year ?? undefined } : undefined
+      {
+        numbered: q.numbered ? { year: series.year ?? undefined } : undefined,
+        scanCandidates: q.scanCandidates,
+        signal,
+      }
     );
   }
   const first = data.versions[0];
@@ -1094,7 +1150,11 @@ async function checkEpisode(
       available,
       call,
       results,
-      { id: first.itemId, count: ids.length }
+      {
+        existing: { id: first.itemId, count: ids.length },
+        scanCandidates: q.scanCandidates,
+        signal,
+      }
     );
     const indexed = z
       .object({ status: z.literal("indexed"), sourceId: ref })
@@ -1426,6 +1486,7 @@ export async function checkMedia(
     (q.intent === "subtitle_receipt" &&
       (!q.sourceId || q.provider || !q.episode)) ||
     (q.searchSubtitles && q.intent !== "subtitles") ||
+    (q.scanCandidates && q.intent !== "repair" && q.intent !== "alternate") ||
     (q.prepareSubtitle &&
       (!(q.intent === "subtitles" || (q.intent === "receipt" && q.episode)) ||
         q.provider ||
