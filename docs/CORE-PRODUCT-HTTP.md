@@ -1248,6 +1248,10 @@ The main Session can call `container_list` directly. A configured downloader add
 short-lived download references. The read-only `diagnostics` expert can inspect
 containers and downloads for deeper investigations using its own references.
 Configured Emby and Jellyfin library reads support Code Mode media checks from Web and the App.
+On an interactive, authorized source lookup, a configured Prowlarr can supply up to six
+movie or series candidates without Mediary. Main returns title, quality, size and seed
+count when available. It omits download and details URLs and cannot start a job through
+this lookup. Background turns cannot invoke the lookup.
 Interactive main turns can also use configured Immich lookups, Navidrome catalog reads,
 and web search subject to the session's search preference and research budget. For songs,
 `music_check` returns timing evidence and a single matched recording's `libraryCard`.

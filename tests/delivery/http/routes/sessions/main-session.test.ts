@@ -15,6 +15,7 @@ import type { AgentMemoryStore } from "../../../../../src/agent/conversation/mem
 import type {
   DownloadProvider,
   FilesProvider,
+  ReleaseSearchProvider,
 } from "../../../../../src/agent/capabilities/pipeline/interface.ts";
 
 const provider: ContainerInfoProvider = {
@@ -37,7 +38,11 @@ function open(
   fake = createFakeRuntime(),
   extra: {
     settingsStore?: ReturnType<typeof createJsonAgentSettingsStore>;
-    pipeline?: { downloads?: DownloadProvider; files?: FilesProvider };
+    pipeline?: {
+      downloads?: DownloadProvider;
+      files?: FilesProvider;
+      search?: ReleaseSearchProvider;
+    };
     memoryStore?: AgentMemoryStore;
     mcp?: McpRegistry;
     enabledResources?: EnabledResource[];
@@ -288,6 +293,37 @@ describe("main Session", () => {
     expect(prompt).toContain("approval");
     expect(prompt).toContain("thebe:suggest");
     expect(prompt).not.toMatch(/THEBE_WORKSPACE_DIR|thebe:gallery|Use bash/);
+  });
+
+  it("exposes bounded indexer summaries without download addresses or job controls", async () => {
+    const fake = createFakeRuntime();
+    const create = vi.spyOn(fake.runtime, "createSession");
+    const search = vi.fn(async ({ query }: { query: string }) => [
+      { title: query, downloadUrl: "magnet:?private", infoUrl: "https://private.invalid" },
+    ]);
+    const { call, app } = open(undefined, fake, {
+      pipeline: { search: { service: "prowlarr", search } },
+    });
+    try {
+      const query = "Big Buck Bunny";
+      fake.queueTurns([
+        { kind: "tools", calls: [{ name: "resource_search", args: { query, type: "movie" } }] },
+        { kind: "text", text: "Checked" },
+      ]);
+      const response = await call("/v1/main-session/messages", {
+        method: "POST",
+        body: JSON.stringify({ text: "Search authorized sources for " + query }),
+      });
+      expect(response.status).toBe(200);
+      expect(search).toHaveBeenCalledExactlyOnceWith({ query, type: "movie", limit: 6 });
+      const result = fake.inboundToolResults().at(-1)?.text;
+      expect(result).toContain(query);
+      expect(result).not.toMatch(/private|downloadUrl|infoUrl/);
+      expect(create.mock.calls[0]![0].customTools.map((t) => t.name))
+        .not.toContainEqual(expect.stringMatching(/^(pipeline_|download_add)/));
+    } finally {
+      await app.agent.quiesce();
+    }
   });
 
   it("adds only deferred storage reads and recalls relevant methods in the main conversation", async () => {
@@ -1259,7 +1295,9 @@ describe("main Session", () => {
         return { triggers: [event], cursor: "offset-1" };
       },
     };
+    const search = vi.fn(async () => []);
     const { app, fake, call } = open(undefined, undefined, {
+      pipeline: { search: { service: "prowlarr", search } },
       sourceAdapters: [source],
       sources: { intervalMs: 15 },
     });
@@ -1283,6 +1321,7 @@ describe("main Session", () => {
         {
           kind: "tools",
           calls: [
+            { name: "resource_search", args: { query: "Big Buck Bunny" } },
             {
               name: "ticket_delegate",
               args: {
@@ -1329,6 +1368,9 @@ describe("main Session", () => {
           (m) => m.role === "tool" && m.toolName === "ticket_delegate"
         );
       expect(residentToolResult?.text).toBe("denied by user");
+      expect(fake.inboundToolResults().find((r) => r.toolName === "resource_search")?.text)
+        .toContain("interactive turn");
+      expect(search).not.toHaveBeenCalled();
       expect(app.agent.pendingPermissionIds()).toEqual([]);
       expect(await app.agent.listTickets()).toEqual([]);
 

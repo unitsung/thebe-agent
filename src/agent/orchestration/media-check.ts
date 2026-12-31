@@ -1,6 +1,13 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 import { embeddedReference } from "../capabilities/media.ts";
+import {
+  RESOURCE_SEARCH_TOOL_NAME,
+  type ReleaseSearchProvider,
+} from "../capabilities/pipeline/interface.ts";
+import type { CustomToolDefinition } from "../runtime/interface.ts";
+import type { createPolicyEngine } from "../security/policy-engine.ts";
+import { textResult } from "../tools/tool-args.ts";
 
 const positive = z.int().positive();
 const ref = z
@@ -9,6 +16,11 @@ const ref = z
   .min(1)
   .max(256)
   .regex(/^[\w.:-]+$/);
+const titleQuery = z
+  .string()
+  .trim()
+  .min(1)
+  .refine((s) => !/(?:\w+:\/\/|magnet:|cookie:|bearer\s|\p{Cc})/iu.test(s));
 const input = z.strictObject({
   intent: z.enum([
     "library",
@@ -21,13 +33,7 @@ const input = z.strictObject({
     "subtitle_receipt",
     "alternate",
   ]),
-  query: z
-    .string()
-    .trim()
-    .min(1)
-    .max(128)
-    .refine((s) => !/(?:\w+:\/\/|magnet:|cookie:|bearer\s|\p{Cc})/iu.test(s))
-    .optional(),
+  query: titleQuery.max(128).optional(),
   provider: z
     .enum(["emby", "jellyfin", "mediary", "cue", "indexer", "pipeline"])
     .optional(),
@@ -70,7 +76,7 @@ const subtitleStatus = "mcp__episodes__subtitle_status";
 const sources = {
   mediary: "mcp__mediary__search",
   cue: "mcp__cue__search",
-  indexer: "resource_search",
+  indexer: RESOURCE_SEARCH_TOOL_NAME,
 } as const;
 const tracked = "mcp__mediary__library";
 const inspectSources = "mcp__mediary__inspect_sources";
@@ -1298,6 +1304,38 @@ const candidates = {
       .max(6),
   }),
 };
+const indexerQuery = z.strictObject({
+  query: titleQuery.max(200),
+  type: z.enum(["movie", "tv", "any"]).default("any"),
+  limit: positive.max(6).default(6),
+});
+
+// Main can discover this tool directly, bypassing media_check's result projection.
+export function indexerLookupTool(
+  provider: ReleaseSearchProvider,
+  policy: ReturnType<typeof createPolicyEngine>,
+  caller: string
+): CustomToolDefinition {
+  return {
+    name: sources.indexer,
+    label: "Search Prowlarr",
+    description:
+      "Read only. Search Prowlarr for movie or series candidates only on explicit request. Prefer media_check with intent sources to check holdings first. Returns summaries without links.",
+    parameters: z.toJSONSchema(indexerQuery, { io: "input" }),
+    async execute(_call, params, signal) {
+      signal?.throwIfAborted();
+      const decision = policy.allow(sources.indexer, caller);
+      if (!decision.ok) throw new Error(decision.reason);
+      const query = indexerQuery.safeParse(params);
+      if (!query.success) throw new Error("Invalid indexer query");
+      const releases = await provider.search(query.data);
+      const summary = candidates.indexer.safeParse({ releases });
+      if (!summary.success) throw new Error("Invalid indexer results");
+      return textResult(summary.data);
+    },
+  };
+}
+
 const receipts = {
   pipeline: z.object({
     jobs: z

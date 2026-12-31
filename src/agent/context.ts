@@ -20,6 +20,7 @@ import {
 } from "./runtime/index.ts";
 import { createContainerTools } from "./tools/container-tools.ts";
 import { createNavidromeTools } from "./tools/navidrome-tools.ts";
+import { indexerLookupTool } from "./orchestration/media-check.ts";
 import { musicCheckTool } from "./orchestration/music-check.ts";
 import {
   createMusicResearchTools,
@@ -302,6 +303,10 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
     if (options.immich)
       tools.push(...createImmichSearchTools(options.immich, toolOptions));
     if (!interactive) return tools;
+    if (pipelineProviders?.search)
+      tools.push(
+        indexerLookupTool(pipelineProviders.search, toolPolicy, toolCallerId)
+      );
     // Main can return a reference to the App. Playback queues, raw lyrics
     // and playlist mutations keep their existing device or worker boundaries.
     const lookup = new Set([
