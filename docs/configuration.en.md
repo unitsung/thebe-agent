@@ -9,6 +9,10 @@ connection first. It can guide connection, diagnosis or installation using
 official instructions, one decision at a time. Keep credentials in private
 configuration. Verify readiness and a real read before resuming the task.
 
+For unfamiliar tasks or version changes the Agent can search official sources
+using available research tools. Keep private details out of searches. An
+authorized Agent can apply confirmed changes or guide setup step by step.
+
 Clients can render a complete `thebe:suggest` JSON block as one to three replies
 of up to 60 characters each. Selecting a reply sends a message. Changes still
 require the usual approvals. The shared Main Session can guide setup while an
