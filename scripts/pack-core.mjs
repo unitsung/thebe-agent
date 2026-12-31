@@ -28,6 +28,7 @@ await create({ file, prefix, gzip: true, portable: true }, [
   "scripts/episode-repair/quark.py",
   "scripts/episode-repair/repair.py",
   "scripts/episode-repair/server.py",
+  "scripts/episode-repair/subtitles.py",
   "docs/EPISODE-REPAIR.md",
   ".thebe/skills/media-acquire/SKILL.md",
   ".thebe/skills/library-lookup/SKILL.md",

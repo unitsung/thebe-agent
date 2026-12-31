@@ -120,7 +120,24 @@ export function MainApproval({
             <p>
               <code>{request.toolName}</code>
             </p>
-            {request.kind === "episode" ? (
+            {request.kind === "subtitle" ? (
+              <>
+                <p>
+                  <strong>
+                    {request.title} · S{request.season}E{request.episode}
+                  </strong>
+                </p>
+                <p>
+                  {request.width} px · {request.cues} {t("subtitle cues")} ·{" "}
+                  {request.sourceId}
+                </p>
+                <p>
+                  {t(
+                    "Add one Chinese-labelled SRT from another version of this episode and refresh this Emby entry. Keep all originals. Timing may differ."
+                  )}
+                </p>
+              </>
+            ) : request.kind === "episode" ? (
               <>
                 <p>
                   <strong>

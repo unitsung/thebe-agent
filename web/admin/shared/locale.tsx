@@ -780,6 +780,9 @@ const chinese: Record<string, string> = {
   "Approve connection": "批准接入",
   "Allow this action once?": "允许执行这次操作吗？",
   "Allow once": "仅允许这一次",
+  "subtitle cues": "条字幕",
+  "Add one Chinese-labelled SRT from another version of this episode and refresh this Emby entry. Keep all originals. Timing may differ.":
+    "从同一集的其他版本新增一份标为中文的 SRT 字幕，仅刷新此 Emby 条目。保留所有原件，字幕可能与对白不同步。",
   "Cannot verify pending approvals. Reconnecting…":
     "暂时无法核对待审批操作，正在重新连接…",
   "Decision unconfirmed. Check the request before retrying.":

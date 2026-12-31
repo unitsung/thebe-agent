@@ -36,6 +36,45 @@ it("keeps approval and denial scoped to a single request", () => {
   }
 });
 
+it("scopes subtitle decisions to the previewed source and cue count", () => {
+  const input = {
+    ...request.input,
+    sourceId: "mediasource_12",
+    width: 1920,
+    cues: 347,
+    selection: crypto.randomUUID(),
+  };
+  const pending = {
+    ...request,
+    toolName: "mcp__episodes__subtitle_apply",
+    input,
+  };
+  const shown = mainApproval(pending)!;
+  expect(shown).toMatchObject({
+    kind: "subtitle",
+    sourceId: input.sourceId,
+    cues: 347,
+    width: 1920,
+  });
+  expect(shown).not.toHaveProperty("selection");
+  expect(decisionFor(shown, pending, "deny").body).toMatchObject({
+    response: "deny",
+    remember: false,
+  });
+  for (const change of [
+    { sourceId: "mediasource_13" },
+    { cues: 348 },
+    { width: 3840 },
+  ])
+    expect(() =>
+      decisionFor(
+        shown,
+        { ...pending, input: { ...input, ...change } },
+        "allow"
+      )
+    ).toThrow();
+});
+
 it("rejects expired, replaced, changed and unrelated approvals before writing", () => {
   const shown = mainApproval(request)!;
   for (const pending of [

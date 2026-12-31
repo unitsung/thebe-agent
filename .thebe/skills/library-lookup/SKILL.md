@@ -47,6 +47,15 @@ unchecked tracks. Han characters do not prove language or translation.
 Duration checks cannot prove sync. Report Mediary candidates separately.
 Do not display subtitle text or change the library.
 
+Only when asked to add Chinese subtitles from the same episode's other versions,
+identify the trackless target with library. Call subtitles with prepareSubtitle:true,
+query, season, episode and sourceId. Omit provider and searchSubtitles. For
+approval_required explain one new SRT, preserving originals and uncertain sync.
+Pass results.subtitleRepair.apply unchanged to mcp__episodes__subtitle_apply
+once through approval. Stop on denial. Check mcp__episodes__subtitle_status
+with title, season, episode and sourceId after a save or uncertain response.
+Only subtitle_indexed confirms the track. Never retry writes or show the selection.
+
 ## Read the record
 
 - Call `emby_item` or `jellyfin_item` with that verified id before describing the overview, genres, or cast.

@@ -30,6 +30,28 @@ export function mainApproval(value: unknown) {
       url: input.url,
     };
   }
+  if (toolName === "mcp__episodes__subtitle_apply") {
+    if (
+      !record(input) ||
+      typeof input.title !== "string" ||
+      typeof input.sourceId !== "string" ||
+      !/^mediasource_[0-9]{1,20}$/.test(input.sourceId) ||
+      ![input.season, input.episode, input.width, input.cues].every(
+        (v) => typeof v === "number" && Number.isSafeInteger(v) && v > 0
+      )
+    )
+      return;
+    return {
+      ...base,
+      kind: "subtitle" as const,
+      title: input.title,
+      sourceId: input.sourceId,
+      season: Number(input.season),
+      episode: Number(input.episode),
+      width: Number(input.width),
+      cues: Number(input.cues),
+    };
+  }
   if (
     toolName === "mcp__episodes__apply" &&
     record(input) &&

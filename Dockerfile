@@ -59,7 +59,7 @@ RUN mkdir -p /data/config /data/agent /data/store /data/outputs /data/home /work
   && chmod 0755 /app/scripts/episode-repair \
   && chown -R node:node /data /workspace
 USER node
-RUN for module in server discovery repair library quark; do \
+RUN for module in server discovery repair library quark subtitles; do \
       test -r "/app/scripts/episode-repair/$module.py" || exit 1; \
     done
 ENV HOME=/data/home \

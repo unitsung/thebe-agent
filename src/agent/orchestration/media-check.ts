@@ -42,6 +42,7 @@ const input = z.strictObject({
   switchFrom: ref.optional(),
   anyVerified: z.literal(true).optional(),
   searchSubtitles: z.literal(true).optional(),
+  prepareSubtitle: z.literal(true).optional(),
   year: positive.optional(),
   jobId: ref.optional(),
   runId: ref.optional(),
@@ -57,6 +58,7 @@ const strmSearch = "mcp__openstrm__strm_search";
 const episodePreview = "mcp__episodes__preview";
 const episodeStatus = "mcp__episodes__status";
 const subtitleSearch = "mcp__mediary__subtitle_search";
+const subtitlePreview = "mcp__episodes__subtitle_preview";
 const sources = {
   mediary: "mcp__mediary__search",
   cue: "mcp__cue__search",
@@ -75,6 +77,7 @@ export const mediaReads = [
   episodePreview,
   episodeStatus,
   subtitleSearch,
+  subtitlePreview,
   jellyfinMcp,
   strmTasks,
   strmSearch,
@@ -211,6 +214,20 @@ export const episodeLookupFailure = z.object({
     "partial_search",
     "search_unavailable",
     "unconfirmed_existing_video",
+    "no_sibling_subtitle",
+    "no_subtitle_receipt",
+    "reconcile_subtitle",
+    "different_exports",
+    "need_duration",
+    "need_video",
+    "need_publication",
+    "not_indexed",
+    "already_subtitled",
+    "incomplete_tracks",
+    "invalid_subtitle",
+    "timing_mismatch",
+    "subtitle_timeout",
+    "subtitle_unavailable",
   ]),
 });
 
@@ -607,6 +624,90 @@ async function findSubtitles(
   };
 }
 
+const subtitlePlan = z.object({
+  status: z.literal("approval_required"),
+  seriesId: ref,
+  sourceId: ref,
+  selection: z.string().regex(/^[a-f0-9]{32}$/),
+  width: positive,
+  exports: positive.max(20),
+  cues: positive.min(20),
+  durationMs: positive,
+  firstMs: n,
+  lastMs: positive,
+});
+
+async function prepareSubtitle(
+  series: { id: string; title: string },
+  episode: z.infer<typeof episodeReport>,
+  selected: z.infer<typeof episodeReport>["versions"][number],
+  available: ReadonlySet<string>,
+  call: Read,
+  results: Record<string, unknown>
+) {
+  if (selected.subtitles.length) return "already_subtitled";
+  if (
+    !available.has(subtitlePreview) ||
+    !available.has("mcp__episodes__subtitle_apply") ||
+    !available.has("mcp__episodes__subtitle_status")
+  )
+    return "repair_unavailable";
+  const target = {
+    title: series.title,
+    season: episode.season,
+    episode: episode.episode,
+    sourceId: selected.sourceId,
+  };
+  const raw = await call(subtitlePreview, target);
+  const failure = episodeLookupFailure.safeParse(raw);
+  if (failure.success) {
+    results.subtitleRepair = failure.data;
+    return "review_repair";
+  }
+  const saved = z
+    .object({
+      sourceId: z.literal(selected.sourceId),
+      status: z.enum(["subtitle_saved", "subtitle_indexed"]),
+      cues: positive,
+      sync: z.literal("unverified"),
+    })
+    .safeParse(raw);
+  if (saved.success) {
+    results.subtitleRepair = saved.data;
+    return saved.data.status;
+  }
+  const plan = subtitlePlan.parse(raw);
+  if (
+    plan.seriesId !== series.id ||
+    plan.sourceId !== selected.sourceId ||
+    plan.width !== selected.width ||
+    plan.firstMs >= plan.lastMs ||
+    plan.lastMs > plan.durationMs ||
+    plan.lastMs < plan.durationMs * 0.9
+  )
+    return "incomplete";
+  results.subtitleRepair = {
+    apply: {
+      ...target,
+      width: plan.width,
+      cues: plan.cues,
+      selection: plan.selection,
+    },
+    exports: plan.exports,
+    distinctSrtExports: 1,
+    source: "same_episode_other_versions",
+    languageLabel: "zh",
+    format: "srt",
+    sync: "unverified",
+    translation: "unverified",
+    firstTime: subtitleTime(plan.firstMs),
+    lastTime: subtitleTime(plan.lastMs),
+    duration: subtitleTime(plan.durationMs),
+    overwrite: false,
+  };
+  return "approval_required";
+}
+
 async function checkEpisode(
   q: Check,
   available: ReadonlySet<string>,
@@ -835,6 +936,8 @@ async function checkEpisode(
         results
       );
     if (selected.stream !== "header_verified") return "stream_unconfirmed";
+    if (q.prepareSubtitle)
+      return prepareSubtitle(series, data, selected, available, call, results);
     results.libraryCard =
       ids.length === 1 ? card : { ...card, source_id: selected.sourceId };
     return "episode_found";
@@ -1033,6 +1136,8 @@ export async function checkMedia(
       q.intent !== "library" &&
       !(q.intent === "subtitles" && q.sourceId)) ||
     (q.searchSubtitles && q.intent !== "subtitles") ||
+    (q.prepareSubtitle &&
+      (q.intent !== "subtitles" || q.provider || q.searchSubtitles)) ||
     (q.intent === "subtitles" &&
       (!q.episode || (q.provider && q.searchSubtitles)))
   )

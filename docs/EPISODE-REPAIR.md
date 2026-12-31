@@ -12,6 +12,17 @@
 4. 只写稳定的 OpenList 签名地址和本次所需的字幕或描述文件，保留原 NFO、封面和网盘文件。需要不会过期的签名和支持 Range 的服务器。STRM 含可播放链接，仅向本地媒体服务授予读取权限。
 5. 配置了 `embyFolder` 时，先匹配该目录中的相邻集，再通知 Emby 新增了一个文件。否则仅刷新指定季。未收到索引证据时保留 `refresh_unconfirmed`，不扩大扫描范围。
 
+## 给已发布的版本补一份外挂字幕
+
+连接器默认关闭此功能。管理员在获准的目标里设置 `allowSiblingSubtitles: true`，并配置 `embyFolder`。对于自动定位目标，顶层开关会影响所有继承该配置的目标。只给已有发布回执、Emby 能确认精确路径和来源的编号版本使用。使用新版连接器时，在原有 `readTools` 里增加 `subtitle_preview` 和 `subtitle_status`。保留 `subtitle_apply` 的写入审批。不要把任何 apply 工具列入只读清单。
+
+1. 用户明确要求从同集其他版本补中文字幕时，以 `library` 确认目标版本。调用 `media_check` 的 `subtitles` 意图，传剧名、季、集、`sourceId` 和 `prepareSubtitle: true`。省略 provider 与 searchSubtitles。这个步骤只读，不提交视频转存。
+2. 连接器核对原盘、STRM、分集编号、Emby 物理来源、TVDB 或 IMDb 标识、片长和现有字幕。只接受没有字幕轨和本地外挂的目标。最多检查其他版本 20 条标为中文的外挂文本轨，每条 SRT 导出上限 4,000,000 字节。在 NAS 内比较统一换行后的导出。只有所有候选一致、时间有序、至少 20 条、末条落在片长的 90% 至 100% 内才可继续。该筛选不能证明对白同步、原始样式、语言、翻译质量或画面内是否有字幕。
+3. 向用户说明仅新增一份 `.zh.srt`，保留原件，可能不同步。仅在 `approval_required` 时把 `results.subtitleRepair.apply` 原样交给 `mcp__episodes__subtitle_apply`。按当前权限模式处理审批。拒绝就停止。选择十分钟有效，重启失效。执行前重新核对候选和目标。写入前独占创建本地回执，不覆盖文件，仅请求刷新选定的 Emby 分集条目。
+4. 写入或响应不确定时，用 `title`、`season`、`episode`、`sourceId` 调用 `mcp__episodes__subtitle_status`。`subtitle_saved` 仅证明本地文件已经保存。`subtitle_indexed` 还要求对应的 Emby 轨道路径和导出内容通过复核。出现 `reconcile_subtitle` 时人工核对回执与文件，不自动重试。要播放时通过 `subtitles` 单独核对该版本并交给 App。
+
+安装后连接器查询该 Emby 实例的 OpenAPI。如果有 MediaInfoKeeper 的 `/MediaInfoKeeper/Items/ScanExternalFiles`，只扫描已核对的物理分集 ID。该插件接口要求管理员授权。没有这个接口时仅请求标准的单条目刷新。扫描失败、跳过或返回不确定时不再发第二个刷新请求。任何刷新结果都以 `subtitle_status` 的回查为准。
+
 ## 查看候选范围
 
 连接器把本次查到的分享列表保留在内存中十分钟。只有 `more_candidates` 可以按返回的 `offset` 继续，沿用原来的剧名、季、集和版本选项。重新读取第一页不会打乱顺序。过期、服务重启或目标变化时停止翻页，重新预览。预览仍会复核实际文件，提交时还要再核对选中的来源。
@@ -117,7 +128,7 @@ Core 包含 `scripts/episode-repair/`，连接器单独运行。基础模式需�
 | `url`、`headers`               | 可选，OpenStrm MCP 地址及只读认证头                                                           |
 | `quarkConfig`、`quarkFolder`   | 可选，只读挂载的单账号 QAS 配置和夸克上已有的目标目录，必须和 OpenList 的 folder 指向同一位置 |
 
-在 Core 工作区的私有 MCP 配置中添加名为 `episodes` 的服务器，地址为 `http://episodes:9082/mcp`，认证头为独立的 Bearer 密钥。将 `exposure` 设为 `codemode`，`readTools` 只列 `preview` 和 `status`。用 `thebe mcp tools` 确认 `apply` 仍标为 `confirm`。
+在 Core 工作区的私有 MCP 配置中添加名为 `episodes` 的服务器，地址为 `http://episodes:9082/mcp`，认证头为独立的 Bearer 密钥。将 `exposure` 设为 `codemode`，基础版的 `readTools` 只列 `preview` 和 `status`。启用补字幕时按上文添加两个只读工具。用 `thebe mcp tools` 确认 `apply` 和 `subtitle_apply` 均标为 `confirm`。
 
 ## 运行和对账
 

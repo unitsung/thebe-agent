@@ -88,6 +88,9 @@ export async function episodeTitleReference(
       } else if (
         args.title === alias &&
         (name === "mcp__episodes__preview" ||
+          name === "mcp__episodes__subtitle_preview" ||
+          name === "mcp__episodes__subtitle_apply" ||
+          name === "mcp__episodes__subtitle_status" ||
           name === "mcp__episodes__apply" ||
           name === "mcp__episodes__status")
       ) {

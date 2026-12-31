@@ -12,6 +12,7 @@ from pathlib import Path
 import discovery
 from library import Stop, require
 from repair import Repair
+from subtitles import Subtitles
 
 
 class Targets:
@@ -20,6 +21,7 @@ class Targets:
         self.pending = {}
         self.lock = threading.Lock()
         self.routes = {}
+        self.subtitles = Subtitles()
         targets = config.get("targets", [] if config.get("autoRoots") else [{}])
         if config.get("autoRoots"):
             require(
@@ -78,6 +80,9 @@ class Targets:
             and number > 0,
             "invalid_arguments",
         )
+        if name in ("subtitle_preview", "subtitle_apply", "subtitle_status"):
+            repair = self.routes.get(key) or self.automatic(key)
+            return self.subtitles.call(repair, name, args)
         if key in self.routes:
             return self.routes[key].call(name, args)
         require(
@@ -126,6 +131,41 @@ def tools():
         "type": "boolean",
         "description": "Only for an explicitly permitted numbered MKV edition to fill one missing episode. Keep true on apply.",
     }
+    target = {
+        **common,
+        "sourceId": {"type": "string", "pattern": "^mediasource_[0-9]{1,20}$"},
+    }
+    for name, description in [
+        (
+            "subtitle_preview",
+            "Preview one Chinese-labelled SRT from other versions of this Emby episode for a published trackless version. Never writes.",
+        ),
+        (
+            "subtitle_apply",
+            "After approval create one new SRT for the exact previewed version, keeping all originals. Copy selection, cues and width from preview. Never retry.",
+        ),
+        (
+            "subtitle_status",
+            "Check an earlier subtitle installation against the file and Emby track. No writes or retries.",
+        ),
+    ]:
+        fields = target.copy()
+        if name == "subtitle_apply":
+            fields.update(
+                selection={"type": "string", "pattern": "^[a-f0-9]{32}$"},
+                width={"type": "integer", "minimum": 1},
+                cues={"type": "integer", "minimum": 1},
+            )
+        yield {
+            "name": name,
+            "description": description,
+            "inputSchema": {
+                "type": "object",
+                "properties": fields,
+                "required": list(fields),
+                "additionalProperties": False,
+            },
+        }
     for name, description, extra in [
         (
             "preview",
@@ -282,6 +322,9 @@ def verify_publications(targets):
             _, route, cues = repair.verify_source(number, receipt)
             result.update(source="verified", route=route, cues=cues)
             result["indexed"] = bool(repair.indexed(number, receipt))
+            subtitle = targets.subtitles.verify(repair, number)
+            if subtitle:
+                result.update(cues=subtitle["cues"], subtitle=subtitle["status"])
         except Exception as error:  # noqa: BLE001 - never log provider errors containing signed URLs
             result["error"] = str(error) if isinstance(error, Stop) else "check_failed"
             failures += 1
