@@ -78,7 +78,7 @@ const TOOL_DEFINITIONS: Array<{
     name: "app_settings_read",
     label: "Read App settings",
     description:
-      "Read the paired Thebe App's current preferences, configured services and service type ids. Use this before changing an App setting or adding a service. It runs on the App, not on this Core host.",
+      "For explicit paired App requests, read the App's preferences, configured services and service type ids. Use before changing an App setting or adding a service. Requires a responding App. It cannot check server installation or live service status.",
     parameters: {
       type: "object",
       properties: {},

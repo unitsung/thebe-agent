@@ -168,7 +168,7 @@ function searchAndLoad(api: ToolsApi, query: string, limit: number) {
 
 const DESCRIPTION = `# Tool discovery
 
-Searches deferred tools and makes the best matches available from your next call. Use short English keywords for what the task needs. A search that finds nothing means no tool fits: answer in words instead of searching again.
+Searches deferred tools and makes the best matches available from your next call. Use short English keywords for what the task needs. A miss covers only deferred tools for that query. Consider active tools, Pi Code Mode, or a different relevant capability. Avoid repeating the same search.
 
 Some tools, such as those of MCP servers, are not provided upfront; use this tool (\`tool_search\`) to find the ones the task needs. Chat, advice, writing, translation and questions you can answer yourself need no tool.`;
 
@@ -256,7 +256,7 @@ export function createRelevantToolSearchExtension(
               type: "text",
               text:
                 loaded.length === 0
-                  ? "No connected tool fits this search. If the user did not ask to act on a connected service, answer without tools."
+                  ? "No additional matching tool. If no authorized route exists, offer to connect the service or guide installation. Use web research for public instructions only, never to infer private status. Paired App settings are for explicit App requests."
                   : `Loaded ${loaded.length} tool${loaded.length === 1 ? "" : "s"}. They are available from your next call:\n${loaded
                       .map(
                         (t) =>
