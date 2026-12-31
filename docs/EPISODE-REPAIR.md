@@ -19,7 +19,13 @@
 1. 用户明确要求从同集其他版本补中文字幕时，以 `library` 确认目标版本。调用 `media_check` 的 `subtitles` 意图，传剧名、季、集、`sourceId` 和 `prepareSubtitle: true`。省略 provider 与 searchSubtitles。这个步骤只读，不提交视频转存。
 2. 连接器核对原盘、STRM、分集编号、Emby 物理来源、TVDB 或 IMDb 标识、片长和现有字幕。只接受没有字幕轨和本地外挂的目标。最多检查其他版本 20 条标为中文的外挂文本轨，每条 SRT 导出上限 4,000,000 字节。在 NAS 内比较统一换行后的导出。只有所有候选一致、时间有序、至少 20 条、末条落在片长的 90% 至 100% 内才可继续。该筛选不能证明对白同步、原始样式、语言、翻译质量或画面内是否有字幕。
 3. 向用户说明仅新增一份 `.zh.srt`，保留原件，可能不同步。仅在 `approval_required` 时把 `results.subtitleRepair.apply` 原样交给 `mcp__episodes__subtitle_apply`。按当前权限模式处理审批。拒绝就停止。选择十分钟有效，重启失效。执行前重新核对候选和目标。写入前独占创建本地回执，不覆盖文件，仅请求刷新选定的 Emby 分集条目。
-4. 写入或响应不确定时，用 `title`、`season`、`episode`、`sourceId` 调用 `mcp__episodes__subtitle_status`。`subtitle_saved` 仅证明本地文件已经保存。`subtitle_indexed` 还要求对应的 Emby 轨道路径和导出内容通过复核。出现 `reconcile_subtitle` 时人工核对回执与文件，不自动重试。要播放时通过 `subtitles` 单独核对该版本并交给 App。
+4. 保存后或写入结果不确定时，用 `media_check` 的 `intent=subtitle_receipt`，只传 `query`、`season`、`episode`、审批时的 `sourceId`。此查询不会重新预览或提交。连接器用 `subtitle_status` 复核本地文件、Emby 轨道路径和导出内容。Core 对照剧集、条目、来源、轨道编号、字幕条数和时长范围，读流通过后才发对应版本的播放卡片。`subtitle_saved` 仅证明本地文件已经保存。出现 `reconcile_subtitle` 或 `review_repair` 时核对回执与文件，不自动重试。
+
+### 新增版本后接着补字幕
+
+用户明确要求两项操作时，先按下文新增版本。视频获批并受理后，用 `intent=receipt`、剧名、季、集和 `prepareSubtitle: true` 核对原回执，不传来源编号。只对回执确认、可读、无字幕轨的新版本预览同集的中文字幕。视频审批不包含写字幕的权限。仅在 `approval_required` 且有 `results.subtitleRepair.apply` 时单独申请增加一份 SRT。拒绝后停止，保留已经转存的视频。
+
+如果只有 OpenList 直连可用，核对会多等一次 Emby 索引。`awaiting_index` 时可以用同样的回执查询继续，不能再次转存。只有用户同时要求新增视频才走此流程，单独补字幕无需下载视频。升级时同步更新连接器 `subtitles.py`，旧版缺少轨道编号等证据，不能确认新卡片。
 
 安装后连接器查询该 Emby 实例的 OpenAPI。如果有 MediaInfoKeeper 的 `/MediaInfoKeeper/Items/ScanExternalFiles`，只扫描已核对的物理分集 ID。该插件接口要求管理员授权。没有这个接口时仅请求标准的单条目刷新。扫描失败、跳过或返回不确定时不再发第二个刷新请求。任何刷新结果都以 `subtitle_status` 的回查为准。
 

@@ -82,6 +82,7 @@ export async function episodeTitleReference(
           args.intent === "repair" ||
           args.intent === "receipt" ||
           args.intent === "subtitles" ||
+          args.intent === "subtitle_receipt" ||
           args.intent === "alternate")
       ) {
         args.query = title;

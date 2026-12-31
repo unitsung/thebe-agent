@@ -17,6 +17,7 @@ const input = z.strictObject({
     "repair",
     "receipt",
     "subtitles",
+    "subtitle_receipt",
     "alternate",
   ]),
   query: z
@@ -62,6 +63,7 @@ const movieIdentify = "mcp__mediary__identify";
 const movieOrder = "mcp__mediary__movie_order";
 const subtitleSearch = "mcp__mediary__subtitle_search";
 const subtitlePreview = "mcp__episodes__subtitle_preview";
+const subtitleStatus = "mcp__episodes__subtitle_status";
 const sources = {
   mediary: "mcp__mediary__search",
   cue: "mcp__cue__search",
@@ -83,6 +85,7 @@ export const mediaReads = [
   movieIdentify,
   subtitleSearch,
   subtitlePreview,
+  subtitleStatus,
   jellyfinMcp,
   strmTasks,
   strmSearch,
@@ -222,6 +225,7 @@ export const episodeLookupFailure = z.object({
     "no_sibling_subtitle",
     "no_subtitle_receipt",
     "reconcile_subtitle",
+    "export_changed",
     "different_exports",
     "need_duration",
     "need_video",
@@ -315,7 +319,8 @@ async function readReceipt(
   seriesId: string,
   args: { title: string; season: number; episode: number },
   results: Record<string, unknown>,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  waitForSubtitleTarget = false
 ) {
   const read = async () => {
     signal?.throwIfAborted();
@@ -328,6 +333,7 @@ async function readReceipt(
       throw new Error("Episode target changed");
     return { raw, state };
   };
+  const indexCheckAt = Date.now() + 18000;
   let response = await read();
   const first = response.state;
   // Only a live writer can request one more read. No preview or new plan on a lost reply.
@@ -339,6 +345,19 @@ async function readReceipt(
     response = await read();
     if (response.state.resolvedSeriesId !== first.resolvedSeriesId)
       return "incomplete";
+  }
+  // A direct OpenList card is playable before Emby has a physical target
+  // for subtitles. Give the requested installation one bounded index wait.
+  if (waitForSubtitleTarget && response.state.status === "source_ready") {
+    if (!publishedCard(response.raw, args.title, args.season, args.episode, {}))
+      return "incomplete";
+    const remaining = indexCheckAt - Date.now();
+    if (remaining > 0) await delay(remaining, undefined, { signal });
+    response = await read();
+    if (response.state.resolvedSeriesId !== first.resolvedSeriesId)
+      return "incomplete";
+    if (response.state.status === "source_ready")
+      results.subtitleRepair = { status: "awaiting_index" };
   }
   const { raw, state } = response;
   if (state.resolvedSeriesId) results.targetResolution = "verified_automatic";
@@ -659,7 +678,7 @@ async function prepareSubtitle(
   if (
     !available.has(subtitlePreview) ||
     !available.has("mcp__episodes__subtitle_apply") ||
-    !available.has("mcp__episodes__subtitle_status")
+    !available.has(subtitleStatus)
   )
     return "repair_unavailable";
   const target = {
@@ -718,6 +737,62 @@ async function prepareSubtitle(
   return "approval_required";
 }
 
+async function verifySubtitleReceipt(
+  q: Check,
+  series: { id: string; title: string },
+  version: z.infer<typeof episodeReport>["versions"][number],
+  sidecars: z.infer<typeof sidecarReport>,
+  call: Read,
+  results: Record<string, unknown>
+) {
+  const raw = await call(subtitleStatus, {
+    title: series.title,
+    season: q.season,
+    episode: q.episode,
+    sourceId: q.sourceId,
+  });
+  const failure = episodeLookupFailure.safeParse(raw);
+  if (failure.success) {
+    results.subtitleRepair = failure.data;
+    return "review_repair";
+  }
+  const proof = z
+    .object({
+      status: z.enum(["subtitle_indexed", "subtitle_saved"]),
+      sourceId: ref,
+      seriesId: ref,
+      itemId: ref,
+      index: n.optional(),
+      cues: positive,
+      sync: z.literal("unverified"),
+    })
+    .parse(raw);
+  if (
+    proof.seriesId !== series.id ||
+    proof.itemId !== version.itemId ||
+    proof.sourceId !== version.sourceId
+  )
+    return "review_repair";
+  if (proof.status === "subtitle_saved") {
+    results.subtitleRepair = proof;
+    return proof.status;
+  }
+  const track = proof.index;
+  if (
+    track === undefined ||
+    !sidecars.groups.some(
+      (g) =>
+        g.indexes.includes(track) &&
+        g.cues === proof.cues &&
+        g.untimedBlocks === 0 &&
+        g.durationCheck === "within"
+    )
+  )
+    return "review_repair";
+  results.subtitleRepair = proof;
+  return "episode_found";
+}
+
 async function checkEpisode(
   q: Check,
   available: ReadonlySet<string>,
@@ -729,6 +804,7 @@ async function checkEpisode(
     (q.intent === "receipt" && q.provider) ||
     (q.intent !== "library" &&
       q.intent !== "subtitles" &&
+      q.intent !== "subtitle_receipt" &&
       q.intent !== "receipt" &&
       q.intent !== "repair" &&
       q.intent !== "alternate") ||
@@ -741,6 +817,8 @@ async function checkEpisode(
   )
     return "invalid_request";
   if (!q.query) return "need_title";
+  if (q.intent === "subtitle_receipt" && !available.has(subtitleStatus))
+    return "repair_unavailable";
   if (
     (q.provider && q.provider !== "emby") ||
     !available.has("emby_search") ||
@@ -787,7 +865,8 @@ async function checkEpisode(
       series.id,
       { title: series.title, season: q.season, episode: q.episode },
       results,
-      signal
+      signal,
+      q.prepareSubtitle
     );
     if (typeof result === "string") return result;
     receipt = result;
@@ -798,7 +877,7 @@ async function checkEpisode(
     season: q.season,
     episode: q.episode,
     verifyStream: true,
-    ...(q.intent === "subtitles"
+    ...(q.intent === "subtitles" || q.intent === "subtitle_receipt"
       ? {
           verifySubtitles: true,
           ...(q.sourceId ? { sourceId: q.sourceId } : {}),
@@ -812,7 +891,12 @@ async function checkEpisode(
   if (data.partial || data.versions.length !== data.versionCount)
     return "partial";
   if (!data.listed) {
-    if (data.versionCount || q.intent === "receipt") return "incomplete";
+    if (
+      data.versionCount ||
+      q.intent === "receipt" ||
+      q.intent === "subtitle_receipt"
+    )
+      return "incomplete";
     if (q.sourceId || q.switchFrom || q.videoWidth) return "review_existing";
     if (q.intent === "subtitles") {
       if (q.searchSubtitles)
@@ -887,7 +971,7 @@ async function checkEpisode(
     results.libraryCard = { ...card, source_id: selected.sourceId };
     return "episode_found";
   }
-  if (q.intent === "subtitles") {
+  if (q.intent === "subtitles" || q.intent === "subtitle_receipt") {
     const selected = q.sourceId
       ? data.versions.find((v) => v.sourceId === q.sourceId)
       : ids.length === 1
@@ -946,10 +1030,23 @@ async function checkEpisode(
         results
       );
     if (selected.stream !== "header_verified") return "stream_unconfirmed";
+    if (q.intent === "subtitle_receipt") {
+      const outcome = await verifySubtitleReceipt(
+        q,
+        series,
+        selected,
+        sidecars,
+        call,
+        results
+      );
+      if (outcome !== "episode_found") return outcome;
+    }
     if (q.prepareSubtitle)
       return prepareSubtitle(series, data, selected, available, call, results);
     results.libraryCard =
-      ids.length === 1 ? card : { ...card, source_id: selected.sourceId };
+      ids.length === 1 && q.intent !== "subtitle_receipt"
+        ? card
+        : { ...card, source_id: selected.sourceId };
     return "episode_found";
   }
   if (receipt) {
@@ -965,6 +1062,14 @@ async function checkEpisode(
     results.repair = { status: "indexed", ...receipt };
     if (!selected) return "review_repair";
     results.selectedSubtitles = subtitleEvidence(selected);
+    if (q.prepareSubtitle && !paired && !selected.subtitles.length) {
+      // Emby can expose the new source before it has probed the video.
+      if (!selected.width) {
+        results.subtitleRepair = { error: "need_video" };
+        return "review_repair";
+      }
+      return prepareSubtitle(series, data, selected, available, call, results);
+    }
     results.libraryCard = { ...card, source_id: receipt.sourceId };
     return "episode_found";
   }
@@ -1314,10 +1419,17 @@ export async function checkMedia(
     (choices.length && !q.episode) ||
     (choices.length &&
       q.intent !== "library" &&
-      !(q.intent === "subtitles" && q.sourceId)) ||
+      !(
+        (q.intent === "subtitles" || q.intent === "subtitle_receipt") &&
+        q.sourceId
+      )) ||
+    (q.intent === "subtitle_receipt" &&
+      (!q.sourceId || q.provider || !q.episode)) ||
     (q.searchSubtitles && q.intent !== "subtitles") ||
     (q.prepareSubtitle &&
-      (q.intent !== "subtitles" || q.provider || q.searchSubtitles)) ||
+      (!(q.intent === "subtitles" || (q.intent === "receipt" && q.episode)) ||
+        q.provider ||
+        q.searchSubtitles)) ||
     (q.intent === "subtitles" &&
       (!q.episode || (q.provider && q.searchSubtitles)))
   )

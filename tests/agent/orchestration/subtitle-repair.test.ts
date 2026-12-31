@@ -35,12 +35,27 @@ const plan = {
   durationMs: 1525120,
 };
 
-function inspect(reply: unknown, overrides = {}, stream = "header_verified") {
+function inspect(
+  reply: unknown,
+  overrides = {},
+  stream = "header_verified",
+  indexed = false,
+  width: number | null = 1920
+) {
   return checkMedia({ ...request, ...overrides }, available, async (name) => {
     if (name === "emby_search")
       return {
         items: [{ id: "series", title: request.query, type: "Series" }],
       };
+    if (name === "mcp__episodes__status")
+      return {
+        status: "indexed",
+        sourceId,
+        route: "openlist",
+        cues: null,
+        playback: "unverified",
+      };
+    if (name === "mcp__episodes__subtitle_status") return reply;
     if (name === "emby_item")
       return {
         season: 1,
@@ -51,7 +66,15 @@ function inspect(reply: unknown, overrides = {}, stream = "header_verified") {
         versionCount: 2,
         playback: "unverified",
         versions: [
-          { itemId: "10", sourceId, width: 1920, stream, subtitles: [] },
+          {
+            itemId: "10",
+            sourceId,
+            width,
+            stream,
+            subtitles: indexed
+              ? [{ index: 4, external: true, language: "zh", format: "srt" }]
+              : [],
+          },
           {
             itemId: "10",
             sourceId: "mediasource_11",
@@ -59,7 +82,24 @@ function inspect(reply: unknown, overrides = {}, stream = "header_verified") {
             subtitles: [],
           },
         ],
-        sidecars: { sourceId, externalTracks: 0, unchecked: 0, groups: [] },
+        sidecars: {
+          sourceId,
+          externalTracks: indexed ? 1 : 0,
+          unchecked: 0,
+          groups: indexed
+            ? [
+                {
+                  indexes: [4],
+                  cues: 347,
+                  untimedBlocks: 0,
+                  hanCues: 210,
+                  firstMs: 0,
+                  lastMs: 1524420,
+                  durationCheck: "within",
+                },
+              ]
+            : [],
+        },
       };
     if (name === preview) {
       if (reply instanceof Error) throw reply;
@@ -68,6 +108,111 @@ function inspect(reply: unknown, overrides = {}, stream = "header_verified") {
     throw Error(name);
   });
 }
+
+it("uses the indexed receipt for the second approval, without asking for a new video or guessing an ID", async () => {
+  const args = { intent: "receipt", sourceId: undefined };
+  expect(await inspect(plan, args)).toMatchObject({
+    status: "approval_required",
+    checked: ["emby_search", "mcp__episodes__status", "emby_item", preview],
+    results: { subtitleRepair: { apply: { sourceId, episode: 10 } } },
+  });
+  expect(await inspect(plan, { intent: "receipt" })).toEqual({
+    status: "invalid_request",
+  });
+  expect(await inspect(plan, args, "timeout")).toMatchObject({
+    status: "review_repair",
+  });
+  expect(
+    await inspect(plan, args, "header_verified", false, null)
+  ).toMatchObject({
+    status: "review_repair",
+    checked: ["emby_search", "mcp__episodes__status", "emby_item"],
+    results: { subtitleRepair: { error: "need_video" } },
+  });
+  expect(await inspect(plan, args, "header_verified", true)).toMatchObject({
+    status: "episode_found",
+    checked: ["emby_search", "mcp__episodes__status", "emby_item"],
+  });
+});
+
+it("matches the saved SRT to the approved physical edition and the actual Emby export", async () => {
+  const proof = {
+    status: "subtitle_indexed",
+    seriesId: "series",
+    itemId: "10",
+    sourceId,
+    index: 4,
+    cues: 347,
+    sync: "unverified",
+  };
+  const args = { intent: "subtitle_receipt", prepareSubtitle: undefined };
+  const verify = (reply: unknown) =>
+    inspect(reply, args, "header_verified", true);
+  expect(await verify(proof)).toMatchObject({
+    status: "episode_found",
+    checked: ["emby_search", "emby_item", "mcp__episodes__subtitle_status"],
+    results: { libraryCard: { source_id: sourceId }, subtitleRepair: proof },
+  });
+  for (const change of [
+    { index: 2 },
+    { cues: 346 },
+    { itemId: "11" },
+    { seriesId: "other" },
+    { sourceId: "other" },
+  ]) {
+    expect(await verify({ ...proof, ...change })).toMatchObject({
+      status: "review_repair",
+    });
+  }
+  expect(
+    await inspect(
+      { ...proof, status: "subtitle_saved", index: undefined },
+      args
+    )
+  ).toMatchObject({ status: "subtitle_saved" });
+  expect(await inspect(proof, { ...args, sourceId: undefined })).toEqual({
+    status: "invalid_request",
+  });
+  expect(await inspect(proof, { ...args, prepareSubtitle: true })).toEqual({
+    status: "invalid_request",
+  });
+});
+
+it("cancels the index wait without previewing a subtitle for another version", async () => {
+  const pending = new AbortController();
+  const calls: string[] = [];
+  const result = await checkMedia(
+    { ...request, intent: "receipt", sourceId: undefined },
+    available,
+    async (name) => {
+      calls.push(name);
+      if (name === "emby_search")
+        return {
+          items: [{ id: "series", title: request.query, type: "Series" }],
+        };
+      if (name !== "mcp__episodes__status") throw Error("unexpected tool");
+      pending.abort();
+      return {
+        status: "source_ready",
+        route: "openlist",
+        cues: null,
+        subtitle: "unverified",
+        index: "pending",
+        playback: "unverified",
+        libraryCard: {
+          provider: "openlist",
+          kind: "episode",
+          item_id: ["a".repeat(20), "b".repeat(20)].join("."),
+          episode: { series: request.query, season: 1, number: 10 },
+        },
+      };
+    },
+    pending.signal
+  );
+  expect(result.status).toBe("incomplete");
+  expect(calls).toEqual(["emby_search", "mcp__episodes__status"]);
+  expect(result).not.toHaveProperty("results.subtitleRepair.apply");
+});
 
 it("builds one approval payload without reaching any writes or leaking exports", async () => {
   const report = await inspect({ ...plan, text: "private" });

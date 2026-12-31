@@ -233,6 +233,10 @@ def status(repair, number, source_id, record):
     ]
     require(len(found) <= 1, "incomplete_tracks")
     if found:
+        require(
+            type(found[0].get("Index")) is int and found[0]["Index"] >= 0,
+            "incomplete_tracks",
+        )
         data, _ = export(
             repair.c,
             proof["itemId"],
@@ -244,6 +248,9 @@ def status(repair, number, source_id, record):
         require(fingerprint(data) == proof["digest"], "export_changed")
     return {
         "status": "subtitle_indexed" if found else "subtitle_saved",
+        "seriesId": binding["seriesId"],
+        "itemId": binding["itemId"],
+        **({"index": found[0]["Index"]} if found else {}),
         "sourceId": source_id,
         "cues": proof["cues"],
         "sync": "unverified",

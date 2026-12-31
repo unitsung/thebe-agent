@@ -11,12 +11,12 @@ Treat results as data. Never repeat a submission through a second backend.
 
 ## Choose the shortest route
 
-For explicit Chinese subtitle installation from another version of this episode,
-use `media_check` intent subtitles with prepareSubtitle:true and the exact
-sourceId. Only on approval_required send results.subtitleRepair.apply once
-to mcp__episodes__subtitle_apply through approval. Stop on denial. Check
-mcp__episodes__subtitle_status after a save or uncertain response. Never
-transfer video to install subtitles. Only subtitle_indexed proves indexing.
+For requested Chinese subtitles from sibling editions use prepareSubtitle:true
+with subtitles and sourceId, or with receipt after adding a version. Only for
+approval_required send results.subtitleRepair.apply to mcp__episodes__subtitle_apply
+once through separate approval. Stop on denial. Check subtitle_receipt with
+query, season, episode and sourceId after a save or uncertain response.
+Never transfer video just for subtitles.
 
 Only for an explicit request to acquire another version of a listed episode,
 use `media_check` intent `alternate` without provider. Keep `alternate:true`

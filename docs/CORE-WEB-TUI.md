@@ -62,6 +62,9 @@ On Operations, confirm before replacing unsaved settings.
   For episode repairs, check the title, season and episode against the preview in chat.
   An additional version has a separate approval label. Check the destination, file and
   size in the preview. Approving adds one version and keeps existing sources and subtitles.
+  When the request also includes Chinese subtitles from another edition, the
+  Agent checks the new source after indexing. Approve the separate SRT request
+  to add one file. Declining it keeps the video and existing subtitles intact.
   Choose **Allow once**, **Decline**, or **Review later**. Deferring leaves the original
   deadline in place. Web checks the pending request again before submitting a decision.
   Check the Agent reply for the execution result. Approval alone cannot establish success.
