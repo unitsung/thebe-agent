@@ -56,8 +56,12 @@ COPY --chmod=0644 scripts/episode-repair/*.py ./scripts/episode-repair/
 COPY --chmod=0644 scripts/openlist-mcp-gateway.mjs ./scripts/
 COPY --chmod=0644 scripts/media-stdio.mjs scripts/cue-mcp.mjs scripts/mediary-mcp.mjs scripts/mediary-operations.mjs scripts/mediary-library.mjs ./scripts/
 RUN mkdir -p /data/config /data/agent /data/store /data/outputs /data/home /workspace \
+  && chmod 0755 /app/scripts/episode-repair \
   && chown -R node:node /data /workspace
 USER node
+RUN for module in server discovery repair library quark; do \
+      test -r "/app/scripts/episode-repair/$module.py" || exit 1; \
+    done
 ENV HOME=/data/home \
     THEBE_HOST=0.0.0.0 \
     THEBE_PORT=8787 \
