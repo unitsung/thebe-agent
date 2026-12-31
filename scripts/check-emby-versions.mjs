@@ -44,6 +44,14 @@ assert.equal(result.playback, "unverified");
 assert.equal(result.versions.length, expected);
 const passed = result.versions.filter((v) => v.stream === "header_verified");
 assert.equal(passed.length, verified);
+if (verified === 1) {
+  assert.deepEqual(report.results.selectedSubtitles, {
+    sourceId: passed[0].sourceId,
+    listedTracks: passed[0].subtitles.length,
+    burnedIn: "unverified",
+    scope: "this_source_only",
+  });
+} else assert.equal(report.results.selectedSubtitles, undefined);
 if (verified < expected) assert.equal(libraryCard, undefined);
 else {
   assert.equal(libraryCard.source_id, undefined);

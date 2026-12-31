@@ -30,6 +30,8 @@ Emby 的分季列表可能省略其他版本。查到单集时，Core 另读该�
 
 该模式会创建独立的 `Thebe.SxxExx.strm` 和同名 NFO。NFO 只取已有描述和标识，排除旧编码的流信息。文件名不能证明字幕存在，需检查实际画面。OpenList 单视频卡片以零作为外挂字幕大小参与摘要计算。旧版客户端只支持配对字幕的 MKV，需升级后再使用 MP4 卡片。
 
+单集只有一个版本通过视频头检查，或新增版已按来源匹配时，`results.selectedSubtitles` 给出该来源的 `sourceId` 和 `listedTracks`。零轨只表示 Emby 未列出可选择的字幕轨。硬字幕需要查看画面，`burnedIn` 保持 `unverified`。其他版本的外挂字幕不会自动适用于当前版本。
+
 ## 为已入库的一集新增版本
 
 仅在用户明确要求新增一版时使用 `media_check` 的 `intent=alternate`。传入剧名、季号和集号，省略 `provider`。普通查库、切换版本和补集都不会触发这条路径。连接超时、未授权、未确认的跳转或缺集时停止。只有每一版的检查结果均为 `header_verified`、`unknown_header` 或 `size_mismatch` 时，Core 才继续预览。

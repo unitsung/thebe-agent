@@ -316,6 +316,17 @@ async function checkPublication(
   return "approval_required";
 }
 
+function subtitleEvidence(
+  version: z.infer<typeof episodeReport>["versions"][number]
+) {
+  return {
+    sourceId: version.sourceId,
+    listedTracks: version.subtitles.length,
+    burnedIn: "unverified",
+    scope: "this_source_only",
+  };
+}
+
 async function checkEpisode(
   q: Check,
   available: ReadonlySet<string>,
@@ -449,17 +460,16 @@ async function checkEpisode(
     const indexed = z
       .object({ status: z.literal("indexed"), sourceId: ref })
       .safeParse(results.repair);
-    if (
-      outcome === "review_repair" &&
-      indexed.success &&
-      readable.some((v) => v.sourceId === indexed.data.sourceId)
-    ) {
-      results.libraryCard = { ...card, source_id: indexed.data.sourceId };
-      return "episode_found";
-    }
-    return outcome;
+    if (outcome !== "review_repair" || !indexed.success) return outcome;
+    const selected = readable.find((v) => v.sourceId === indexed.data.sourceId);
+    if (!selected) return outcome;
+    results.selectedSubtitles = subtitleEvidence(selected);
+    results.libraryCard = { ...card, source_id: selected.sourceId };
+    return "episode_found";
   }
   if (!readable.length) return "stream_unconfirmed";
+  if (readable.length === 1)
+    results.selectedSubtitles = subtitleEvidence(readable[0]!);
   if (ids.length > 1)
     results.versionCards = readable.map(({ sourceId }) => ({
       ...card,
