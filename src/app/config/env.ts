@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 export function loadEnvLocal(
   fromDir = dirname(fileURLToPath(import.meta.url))
 ): void {
+  if (process.env.THEBE_LOAD_ENV_LOCAL === "0") return;
   for (const path of envLocalCandidates(fromDir)) {
     let text: string;
     try {

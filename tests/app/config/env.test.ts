@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   parseDailyBackgroundTokenBudget,
   parseDailyBackgroundTokenBudgetThresholds,
@@ -21,6 +21,13 @@ describe("loadEnvLocal", () => {
     expect(envLocalCandidates(nested)).toContain(join(root, ".env.local"));
     expect(envLocalCandidates(nested)).toContain(join(nested, ".env.local"));
     delete process.env[key];
+    try {
+      vi.stubEnv("THEBE_LOAD_ENV_LOCAL", "0");
+      loadEnvLocal(nested);
+      expect(process.env[key]).toBeUndefined();
+    } finally {
+      vi.unstubAllEnvs();
+    }
     loadEnvLocal(nested);
     expect(process.env[key]).toBe("from-root");
     delete process.env[key];

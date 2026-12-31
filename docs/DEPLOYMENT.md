@@ -232,6 +232,9 @@ entered owner key stays in memory. Sign out on shared devices.
 Secret handling:
 
 - `deploy/.env` and `.env.local` stay out of git; `chmod 600` them.
+- Set `THEBE_LOAD_ENV_LOCAL=0` in the process environment to skip automatic
+  loading of `.env.local`. The release checks use this setting so a developer's
+  service credentials cannot override their isolated receivers.
 - The image never bakes credentials in; pass them as environment variables or a
   mounted env file.
 - Credential PUT/POST routes must never be reachable unauthenticated over

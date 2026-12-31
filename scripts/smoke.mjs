@@ -168,10 +168,11 @@ export function coreEnv({
   port,
   allowedHosts = "127.0.0.1",
   extra = {},
-  baseEnv = process.env,
+  baseEnv = { PATH: process.env.PATH },
 }) {
   return {
     ...baseEnv,
+    THEBE_LOAD_ENV_LOCAL: "0",
     NODE_ENV: "production",
     THEBE_HOST: "127.0.0.1",
     THEBE_PORT: String(port),
