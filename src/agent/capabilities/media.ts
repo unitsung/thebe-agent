@@ -485,6 +485,8 @@ export function summarizeSeason(
             index: numberField(s, "Index"),
             language: stringField(s, "Language"),
             format: stringField(s, "Codec"),
+            external:
+              typeof s.IsExternal === "boolean" ? s.IsExternal : undefined,
           })),
       });
     }

@@ -17,7 +17,14 @@ it("counts double episodes once per number, omits placeholders and keeps stream 
             {
               Id: "source",
               Path: "private",
-              MediaStreams: [{ Type: "Subtitle", Language: "zh", Index: 0 }],
+              MediaStreams: [
+                {
+                  Type: "Subtitle",
+                  Language: "zh",
+                  Index: 0,
+                  IsExternal: true,
+                },
+              ],
             },
           ],
         },
@@ -31,7 +38,12 @@ it("counts double episodes once per number, omits placeholders and keeps stream 
     observed: 3,
     partial: false,
     playback: "unverified",
-    versions: [{ itemId: "c", subtitles: [{ language: "zh", index: 0 }] }],
+    versions: [
+      {
+        itemId: "c",
+        subtitles: [{ language: "zh", index: 0, external: true }],
+      },
+    ],
   });
   expect(JSON.stringify(report)).not.toContain("private");
 });

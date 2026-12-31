@@ -86,6 +86,7 @@ const subtitle = z
     index: n.optional(),
     language: label.optional(),
     format: label.optional(),
+    external: z.boolean().optional(),
   })
   .transform((track) => {
     if (/^(zh|chi|zho)$/i.test(track.language ?? ""))
