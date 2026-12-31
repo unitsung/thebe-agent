@@ -13,6 +13,11 @@ explicitly limits the lookup to Emby. On a confirmed gap, library may verify
 an existing publication with episodes status. Never preview or submit a repair
 for a lookup. For episode_found or source_ready copy the whole
 results.libraryCard into one thebe:library fence when the user wants to watch.
+For a specific version, use the corresponding results.versionCards entry
+unchanged. Match source_id to the requested episode.versions sourceId. If
+versions have reordered, follow the previously chosen ID. If that ID is gone
+or the choice is unclear, ask for a new choice without a card. A different
+subtitle count does not establish quality or the language of the audio.
 Otherwise explain the missing or ambiguous entry without a card. Never substitute
 a series, another episode or a player URL. Catalog evidence cannot prove playback.
 

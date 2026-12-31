@@ -108,6 +108,7 @@ const episodeReport = z.object({
     .array(
       z.object({
         itemId: ref,
+        sourceId: ref.optional().catch(undefined),
         container: label.optional(),
         subtitles: z.array(subtitle),
       })
@@ -365,7 +366,7 @@ async function checkEpisode(
     data.versions.some((v) => v.itemId !== first.itemId)
   )
     return "review_existing";
-  results.libraryCard = {
+  const card = {
     provider: "emby",
     kind: "episode",
     item_id: first.itemId,
@@ -375,6 +376,15 @@ async function checkEpisode(
       number: data.episode,
     },
   };
+  results.libraryCard = card;
+  const ids = data.versions.map((version) => version.sourceId);
+  if (
+    ids.length > 1 &&
+    ids.every(Boolean) &&
+    new Set(ids).size === ids.length
+  ) {
+    results.versionCards = ids.map((source_id) => ({ ...card, source_id }));
+  }
   return "episode_found";
 }
 

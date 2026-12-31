@@ -123,7 +123,43 @@ export class MediaBrowserAdapter implements MediaLibraryProvider {
 
   async inspectSeason(id: string, season: number, episode?: number) {
     const path = `/Shows/${mediaItemPathSegment(id)}/Episodes?UserId=${encodeURIComponent(this.userId)}&Season=${season}&Fields=MediaSources,MediaStreams&Limit=500`;
-    return summarizeSeason(await this.requestJson(path), season, episode);
+    const report = summarizeSeason(
+      await this.requestJson(path),
+      season,
+      episode
+    );
+    if (
+      this.flavorId !== "emby" ||
+      episode === undefined ||
+      report.partial ||
+      !report.listed
+    )
+      return report;
+    if (!report.itemId) return { ...report, partial: true };
+
+    // Emby's season listing can omit alternate sources even with Fields=MediaSources.
+    const detail = await this.requestJson(
+      `/Users/${encodeURIComponent(this.userId)}/Items/${mediaItemPathSegment(report.itemId)}?Fields=MediaSources,MediaStreams`
+    );
+    if (
+      Array.isArray(detail) ||
+      detail.Type !== "Episode" ||
+      detail.SeriesId !== id ||
+      detail.Id !== report.itemId
+    )
+      return { ...report, partial: true };
+    const verified = summarizeSeason(
+      { Items: [detail], TotalRecordCount: 1 },
+      season,
+      episode
+    );
+    if (!verified.listed || verified.partial || !verified.versionCount)
+      return { ...report, partial: true };
+    return {
+      ...report,
+      versions: verified.versions,
+      versionCount: verified.versionCount,
+    };
   }
 
   private async requestJson(path: string): Promise<Json | unknown[]> {

@@ -54,6 +54,7 @@ it("hands off only the matched episode, without claiming playback", async () => 
       episode: { playback: "unverified", numberingGaps: [7] },
     },
   });
+  expect(result).not.toHaveProperty("results.versionCards");
 });
 
 it("does not substitute the show, another episode or an acquisition for a gap", async () => {
@@ -88,6 +89,7 @@ it("withholds cards for ambiguous, truncated, unavailable or inconsistent entrie
       name === "emby_search" ? catalog : data
     );
     expect(result).not.toHaveProperty("results.libraryCard");
+    expect(result).not.toHaveProperty("results.versionCards");
   }
   for (const page of [
     { items: [series, series] },

@@ -441,6 +441,7 @@ export function summarizeSeason(
   const root = asObject(payload);
   if (!Array.isArray(root.Items)) throw new Error("Missing episode list");
   const numbers = new Set<number>();
+  const matchingIds = new Set<string>();
   const versions = [];
   let unknown = 0;
   for (const raw of root.Items) {
@@ -469,16 +470,20 @@ export function summarizeSeason(
       unknown++;
       continue;
     }
-    for (const row of asArray(item.MediaSources)) {
+    matchingIds.add(id);
+    const sources = asArray(item.MediaSources);
+    for (const row of sources) {
       const source = asObject(row);
-      const streams = asArray(source.MediaStreams).length
-        ? asArray(source.MediaStreams)
-        : asArray(item.MediaStreams);
+      const streams = asArray(source.MediaStreams);
+      const tracks =
+        sources.length === 1 && !streams.length
+          ? asArray(item.MediaStreams)
+          : streams;
       versions.push({
         itemId: id,
         sourceId: stringField(source, "Id"),
         container: stringField(source, "Container"),
-        subtitles: streams
+        subtitles: tracks
           .map(asObject)
           .filter((s) => s.Type === "Subtitle")
           .map((s) => ({
@@ -509,6 +514,7 @@ export function summarizeSeason(
       : {
           episode,
           listed: numbers.has(episode),
+          itemId: matchingIds.size === 1 ? [...matchingIds][0] : undefined,
           versions: versions.slice(0, 10),
           versionCount: versions.length,
           playback: "unverified",
