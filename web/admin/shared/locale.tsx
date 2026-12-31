@@ -770,6 +770,20 @@ const chinese: Record<string, string> = {
   "Add MCP server": "添加 MCP 服务",
   "Connect this MCP service?": "接入这个 MCP 服务？",
   "Approve connection": "批准接入",
+  "Allow this action once?": "允许执行这次操作吗？",
+  "Allow once": "仅允许这一次",
+  "High risk": "高风险",
+  "Cannot verify pending approvals. Reconnecting…":
+    "暂时无法核对待审批操作，正在重新连接…",
+  "Decision unconfirmed. Check the request before retrying.":
+    "尚未确认审批结果，请核对当前请求后再试。",
+  "Check the preview in chat. This may save the video and subtitles, create a playback entry and notify Emby.":
+    "请核对对话中的补集预览。执行后可能会保存视频和字幕、创建播放入口并通知 Emby。",
+  "No argument summary available.": "未提供参数摘要。",
+  "Only this request will be allowed. Decline if the details are incomplete or unexpected.":
+    "批准仅对本次请求生效。若信息不全或与预期不符，请拒绝。",
+  "Review request": "查看请求",
+  "Review later": "稍后处理",
   Decline: "拒绝",
   "Core will save this server and check its tools. New Code Mode sessions can use it. This approval does not grant automatic access to its tools.":
     "Core 将保存服务并检查工具清单，新建的 Code Mode 会话可以使用它。本次只批准接入，调用工具仍按权限设置执行。",

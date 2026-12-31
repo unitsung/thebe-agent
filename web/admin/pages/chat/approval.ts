@@ -1,0 +1,83 @@
+import type { AdminApi } from "../../shared/types.ts";
+
+function record(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+export function mainApproval(value: unknown) {
+  if (
+    !record(value) ||
+    value.sessionId !== "thebe-main" ||
+    typeof value.id !== "string" ||
+    !/^[\w-]+$/.test(value.id) ||
+    typeof value.toolName !== "string" ||
+    !value.toolName.trim()
+  )
+    return;
+  const { id, toolName, input } = value;
+  const base = { id, toolName, highRisk: value.risk === "high" };
+  if (toolName === "mcp_connect") {
+    if (
+      !record(input) ||
+      typeof input.name !== "string" ||
+      typeof input.url !== "string"
+    )
+      return;
+    return {
+      ...base,
+      kind: "connect" as const,
+      name: input.name,
+      url: input.url,
+    };
+  }
+  if (
+    toolName === "mcp__episodes__apply" &&
+    record(input) &&
+    typeof input.title === "string" &&
+    typeof input.season === "number" &&
+    typeof input.episode === "number"
+  ) {
+    return {
+      ...base,
+      kind: "episode" as const,
+      title: input.title,
+      season: input.season,
+      episode: input.episode,
+    };
+  }
+  // Only show the server's redacted summary. Never render tool arguments as Markdown.
+  const summary =
+    typeof value.argsSummary === "string" ? value.argsSummary : "";
+  return { ...base, kind: "tool" as const, summary };
+}
+
+export type Approval = NonNullable<ReturnType<typeof mainApproval>>;
+
+export function decisionFor(
+  shown: Approval,
+  pending: unknown,
+  response: "allow" | "deny"
+) {
+  const current = mainApproval(pending);
+  if (!current || JSON.stringify(current) !== JSON.stringify(shown)) {
+    throw new Error(
+      "The request changed or expired. Review the current request."
+    );
+  }
+  return {
+    path: "/v1/session/thebe-main/permission/" + encodeURIComponent(current.id),
+    body: { response, remember: false, rememberScope: "request" },
+  };
+}
+
+export async function decideOnce(
+  api: AdminApi,
+  shown: Approval,
+  response: "allow" | "deny"
+) {
+  const pending = await api("/v1/permissions/" + encodeURIComponent(shown.id));
+  const { path, body } = decisionFor(shown, pending, response);
+  const result = await api(path, "POST", body);
+  if (result.ok !== true)
+    throw new Error("Decision unconfirmed. Check the request before retrying.");
+}

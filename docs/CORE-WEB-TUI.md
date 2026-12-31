@@ -52,7 +52,14 @@ On Operations, confirm before replacing unsaved settings.
   is available. Scroll up to pause automatic scrolling and use the down arrow
   to return to the latest message. Stop interrupts the shared turn. Copy a full
   reply or a single code block using its copy button. **Chat history** searches that conversation
-  and loads earlier messages. To connect a new HTTP MCP service, give the main
+  and loads earlier messages.
+  When Core requests approval, check the tool name and redacted argument summary.
+  For episode repairs, check the title, season and episode against the preview in chat.
+  Choose **Allow once**, **Decline**, or **Review later**. Deferring leaves the original
+  deadline in place. Web checks the pending request again before submitting a decision.
+  Check the Agent reply for the execution result. Approval alone cannot establish success.
+  Model preview and other sessions do not share this dialog.
+  To connect a new HTTP MCP service, give the main
   conversation its name and endpoint ending in `/mcp`. Manual asks for each new connection. Auto reviews the exact endpoint
   with the current model and asks if unsure. Full Access skips the prompt.
   Review the normalized
