@@ -815,6 +815,33 @@ Check that a standalone CLI lookup finishes without waiting for a paired App.
 Only the HTTP server delivers paired App requests. Pi's native tools work
 independently of that transport.
 
+### Local AstrLink Guard
+
+On a Linux Docker host, run `bash scripts/astrlink/build.sh /absolute/new-directory`
+from the repository root. The script builds [Magpie's MIT-licensed Guard package](https://github.com/yetone/magpie/tree/c5d18c5fb4f808b0504abdbfb57c1d018c2d386d/internal/pii/guard)
+with a small stdin adapter, downloads [AstrLink Guard v0.1.3](https://huggingface.co/QuantumNous/astrlink-guard/tree/7216b6a3b897ef903d4b1ba367ae6fb95b0fa5e4/int8)
+(Apache-2.0), checks all three model files and retains both licenses. The
+build needs Git, Docker, curl and sha256sum. The running filter needs no port
+or network service. Keep the directory under administrator control.
+
+Merge these settings into the Core service and recreate the container.
+
+```yaml
+services:
+  thebe-core:
+    environment:
+      THEBE_ASTRLINK_DIR: /opt/astrlink
+      THEBE_ASTRLINK_THRESHOLD: "0.8"
+    volumes:
+      - /absolute/new-directory:/opt/astrlink:ro
+```
+
+Leave the directory unset for rules alone. An enabled filter runs once per
+batch of new text. The session caches only hashes of clean strings. The
+threshold accepts 0.5 through 1. Public URL labels are skipped to preserve
+documentation links. Masking can affect addresses and identifiers in chat,
+so configure services privately and address them by name.
+
 ### Live check for model privacy
 
 In an isolated CLI session on a configured host, use the host's own private

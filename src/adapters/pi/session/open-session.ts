@@ -9,6 +9,7 @@ import { createRelevantToolSearchExtension } from "./tool-search.ts";
 import { mediaCheckExtension } from "./media-check.ts";
 import { mediaReads } from "../../../agent/orchestration/media-check.ts";
 import { maskModelPayload } from "../../../agent/security/model-privacy.ts";
+import { createAstrLinkScan } from "./astrlink.ts";
 import { randomUUID } from "node:crypto";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type {
@@ -569,8 +570,9 @@ export async function openPiSession(
     permissionExtension.push(
       await sdk.loadExtensionFromFactory(
         (pi: ExtensionAPI) => {
+          const scan = createAstrLinkScan();
           pi.on("before_provider_request", ({ payload }) =>
-            maskModelPayload(payload)
+            maskModelPayload(payload, scan)
           );
         },
         create.cwd ?? cwd,

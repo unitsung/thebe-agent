@@ -46,10 +46,16 @@ const textFields = new Set([
   "description",
 ]);
 
-function maskValue(value: unknown, field: string): unknown {
+type TextFilter = (text: string) => string;
+export type PrivateTextScan = (
+  texts: ReadonlySet<string>
+) => Promise<ReadonlyMap<string, string>>;
+
+function maskValue(value: unknown, field: string, filter: TextFilter): unknown {
   if (typeof value === "string")
-    return textFields.has(field) ? maskText(value) : value;
-  if (Array.isArray(value)) return value.map((item) => maskValue(item, field));
+    return textFields.has(field) ? filter(value) : value;
+  if (Array.isArray(value))
+    return value.map((item) => maskValue(item, field, filter));
   if (!value || typeof value !== "object") return value;
   if (
     field === "arguments" ||
@@ -57,7 +63,7 @@ function maskValue(value: unknown, field: string): unknown {
     field === "response" ||
     field === "toolInput"
   ) {
-    return maskArgument(redactStructured(value));
+    return maskArgument(redactStructured(value), filter);
   }
   if (ArrayBuffer.isView(value) || value instanceof ArrayBuffer) return value;
   const toolUse =
@@ -68,27 +74,50 @@ function maskValue(value: unknown, field: string): unknown {
       key,
       key === "parameters" || key === "input_schema" || key === "inputSchema"
         ? item
-        : maskValue(item, toolUse && key === "input" ? "toolInput" : key),
+        : maskValue(
+            item,
+            toolUse && key === "input" ? "toolInput" : key,
+            filter
+          ),
     ])
   );
 }
 
-function maskArgument(value: unknown): unknown {
-  if (typeof value === "string") return maskText(value);
-  if (Array.isArray(value)) return value.map(maskArgument);
+function maskArgument(value: unknown, filter: TextFilter): unknown {
+  if (typeof value === "string") return filter(value);
+  if (Array.isArray(value))
+    return value.map((item) => maskArgument(item, filter));
   if (value && typeof value === "object")
     return Object.fromEntries(
-      Object.entries(value).map(([k, v]) => [k, maskArgument(v)])
+      Object.entries(value).map(([k, v]) => [k, maskArgument(v, filter)])
     );
   return value;
 }
 
-export function maskModelPayload(payload: unknown): unknown {
+export async function maskModelPayload(
+  payload: unknown,
+  scan?: PrivateTextScan
+): Promise<unknown> {
   // Pi continues with the original payload if a hook throws. An invalid request
   // must instead reach the provider without the unfiltered transcript.
   try {
-    return maskValue(payload, "prompt");
+    if (!scan) return maskValue(payload, "prompt", maskText);
+    const texts = new Set<string>();
+    const masked = maskValue(payload, "prompt", (text) => {
+      const safe = maskText(text);
+      texts.add(safe);
+      return safe;
+    });
+    const replacements = await scan(texts);
+    if (!replacements.size) return masked;
+    return maskValue(payload, "prompt", (text) => {
+      const safe = maskText(text);
+      return replacements.get(safe) ?? safe;
+    });
   } catch {
+    console.error(
+      "[thebe] Model privacy filter failed. Withheld request content."
+    );
     return {};
   }
 }

@@ -34,6 +34,10 @@ schemas, calls outside this hook and direct traffic to external services such
 as search are outside its scope. Patterns can miss private data or match
 ordinary text. Keep credentials and personal records out of chat.
 
+Optional [AstrLink Guard](DEPLOYMENT.md#local-astrlink-guard) runs on the host CPU
+after the rules. With the model enabled, a failed scan withholds the request
+content. Long prompts add latency on the first read.
+
 ## Files and directories
 
 User configuration lives in:
