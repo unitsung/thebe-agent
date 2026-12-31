@@ -7,6 +7,21 @@ Thebe 负责调用、审批和回读。与 [Mukicheung/Cue](CUE.md) 可并存。
 接口按[巡影 Agent API](https://github.com/fancydirty/mediary-scout/blob/092c750bdc3fdaa92a451f158864934e5310b12c/docs/agent-api.md)核对。
 使用自有或获授权的内容。来源可能记录查询或按次收费。先在巡影主机配置网盘和来源。
 
+## 没装巡影时能做什么
+
+Thebe Agent 自带只读工具 `media_check`。在启用 Code Mode 且存在相关工具的普通 Agent 会话中，模型选择意图，Agent 按本次会话可调用的工具执行。共享主会话和客户端没有新增入口。
+
+| 意图       | 可用路径                                                                                                                                                   |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `library`  | 按片名查 Emby 和 Jellyfin。可用时也能核对巡影追踪记录。追踪记录不能证明可播放。                                                                            |
+| `missing`  | 读取巡影的已播缺集。没有追踪接口时会明确报告不可用。                                                                                                       |
+| `sources`  | 仅用于明确要求的授权查源。自动模式先查已接片库。片名优先 Prowlarr，其次 Cue、巡影。有 TMDB ID 和类型时优先巡影，其次 Prowlarr、Cue。每次只选一个来源后端。 |
+| `progress` | 用原始 `jobId` 查 Core、`ref` 查 Cue 或 `runId` 查巡影，三者只传一个。                                                                                     |
+
+指定 `provider` 时只查指定服务。工具未配置、查询失败、结果不完整和未找到匹配分别处理。遇到已有记录、拒绝、超时或部分结果就停下核对。查源摘要不含下载地址，写入仍需单独选择与审批。已有授权链接可直接走已配置的 OpenList 转存流程。
+
+仅使用巡影专属功能时需要可访问的巡影实例。已有实例可复用。桥接脚本只调用 API，不会安装或启动巡影，也不会把用户的查询发到公共巡影服务。没有连接任何服务时，Agent 无法凭空提供片库或来源。
+
 ## 只读接入
 
 本仓库构建的 Agent 镜像包含 `/app/scripts/mediary-mcp.mjs` 与同目录的
@@ -67,7 +82,7 @@ Agent 私有 MCP 配置的 `MEDIARY_DISCOVERY_TOKEN`。两端变量名不同。
 ## 验证
 
 ```sh
-npx vitest run tests/adapters/pi/session/pi-session.test.ts -t 'Mediary|runs Cue'
+npx vitest run tests/agent/orchestration/media-check.test.ts tests/adapters/pi/session/pi-session.test.ts -t 'media checks|Core holdings|Mediary|runs Cue'
 ```
 
 测试直接执行 Skill 内的查源、提交和断线核对三段 Code Mode 程序，使用模拟模型、真实 stdio 子进程和回环 HTTP 服务。

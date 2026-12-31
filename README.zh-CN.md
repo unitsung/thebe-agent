@@ -6,7 +6,7 @@
 
 可以试着问「哪些容器和下载任务需要处理？把没查到的来源也列出来。」Pi 可以通过[程序化工具调用（PTC）](docs/ORCHESTRATION-BENCHMARK.md)在 Code Mode 中逐页读取，只把异常和检查范围交给模型。实际是否选用 `codemode`，请查看会话中的工具调用记录。
 
-可选接入[巡影 Mediary Scout](docs/MEDIARY.md) 和 [Cue](docs/CUE.md)。例如询问「巡影里这部剧还有哪些已播集没收齐？」。只查询时不提交任务，确认授权转存后再回读文件留存证据。
+在 Agent 的 Code Mode 中问「片库里有这部电影吗？」时，`media_check` 可用已连接的 Emby 或 Jellyfin 查库。明确要求查授权来源时还可使用 Prowlarr。以上都无需部署巡影。[巡影 Mediary Scout](docs/MEDIARY.md) 和 [Cue](docs/CUE.md) 是可选扩展。查询不会提交任务，转存需另行审批。
 
 可以跑在 NAS、迷你主机、树莓派或云服务器上。有五种用法：
 

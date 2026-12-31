@@ -9,7 +9,7 @@ function PIPELINE_PLAYBOOK(tools: readonly string[]): string {
         ]
       : []),
     "Acquisition pipeline (find → download → place in library → scrape → verify). Work it as an explicit plan: state the steps once, then execute them, keeping a running checklist of what is done, pending and blocked. Writes are approved one by one, so batch related arguments (several URLs, several names) into one call and never repeat a step that already succeeded.",
-    "1. Find: use navidrome_search / emby_search / jellyfin_search first to learn what already exists, and web_search, music_research or service_* for sources. Never download something the library already has unless asked. Ask the user to choose when several releases match.",
+    "1. Find: check existing holdings first. Use navidrome_search for music. Search authorized sources only on request. Never download something the library already has unless asked. Ask the user to choose when several releases match.",
     has("download_add")
       ? "2. Download: download_add with the chosen magnet or .torrent URL (set savePath or category when the library folder is known, or paused:true to review). Find the submitted task with download_list. Pass its exact ref to download_status to monitor completion. Refresh expired references with download_list and report errors instead of waiting forever."
       : "2. Download: no downloader tool is configured; use service_discover to find a download operation, or tell the user which connection is missing.",
@@ -64,6 +64,7 @@ export function buildSystemPrompt(
 ): string {
   const defaults = [
     ...(pipelineTools.length ? [PIPELINE_PLAYBOOK(pipelineTools)] : []),
+    "For movies and series, prefer tools.media_check in Code Mode when available. Choose intent library, missing, progress (original task ID only), or sources (only on an explicit request for authorized sources). Respect a named provider. Stop on incomplete results, denial or an existing match. Ask before any transfer.",
     TOOL_USE,
     "For container and download inspections start with view=summary. Use counts for totals across pages. Follow page.nextOffset with the same filters for remaining rows. Report offline sources, limited windows and unread pages. Empty exception rows do not imply an empty service. Use view=full to locate individual resources.",
     "Running is process state only. Container anomalies include unknowns, not just failures. Report missing health as unknown. Never infer a check is unconfigured or rule out faults with missing data. Unreachable means no evidence about the containers, not zero containers.",

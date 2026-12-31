@@ -1,0 +1,137 @@
+import { randomUUID } from "node:crypto";
+import { describe, expect, it, vi } from "vitest";
+import {
+  checkMedia,
+  mediaReads,
+} from "../../../src/agent/orchestration/media-check.ts";
+
+describe("media checks", () => {
+  it("does not turn a library question or a missing integration into discovery", async () => {
+    const tools = new Set([
+      "emby_search",
+      "resource_search",
+      "mcp__cue__search",
+    ]);
+    const read = vi.fn(async () => ({ items: [], total: 0 }));
+    expect(
+      await checkMedia({ intent: "library", query: "Sample" }, tools, read)
+    ).toMatchObject({ status: "empty" });
+    for (const request of [
+      { intent: "missing" },
+      { intent: "sources", query: "Sample", provider: "mediary" },
+    ])
+      expect(await checkMedia(request, tools, read)).toMatchObject({
+        status: "unavailable",
+      });
+    expect(
+      await checkMedia(
+        { intent: "sources", query: "https://private.test/share" },
+        tools,
+        read
+      )
+    ).toMatchObject({ status: "invalid_request" });
+    expect(read.mock.calls).toEqual([
+      ["emby_search", { query: "Sample", limit: 5 }],
+    ]);
+  });
+
+  it("stops discovery on existing holdings, unread pages, a denial or a timeout", async () => {
+    const tools = new Set([
+      "emby_search",
+      "resource_search",
+      "mcp__cue__search",
+    ]);
+    for (const [outcome, status] of [
+      [{ items: [{ title: "Sample" }] }, "review_existing"],
+      [{ items: [], total: 3 }, "partial"],
+      [new Error("denied"), "incomplete"],
+      [new Error("timeout"), "incomplete"],
+    ] as const) {
+      const read = vi.fn(async () => {
+        if (outcome instanceof Error) throw outcome;
+        return outcome;
+      });
+      expect(
+        await checkMedia({ intent: "sources", query: "Sample" }, tools, read)
+      ).toMatchObject({ status, checked: ["emby_search"] });
+      expect(read).toHaveBeenCalledOnce();
+    }
+  });
+
+  it("keeps the explicit provider and withholds choices for partial or read-only Cue", async () => {
+    for (const [omitted, writable] of [
+      [1, true],
+      [0, false],
+    ] as const) {
+      const tools = new Set([
+        ...mediaReads,
+        ...(writable ? ["mcp__cue__enqueue"] : []),
+      ]);
+      const read = vi.fn(async () => ({
+        items: [{ title: "Sample", choice: randomUUID() }],
+        omitted,
+        failedSources: 0,
+      }));
+      const report = await checkMedia(
+        { intent: "sources", provider: "cue", query: "Sample" },
+        tools,
+        read
+      );
+      expect(report).toEqual({
+        status: omitted ? "partial" : "found",
+        checked: ["mcp__cue__search"],
+        results: {
+          cue: { items: [{ title: "Sample" }], omitted, failedSources: 0 },
+        },
+      });
+    }
+  });
+
+  it("requires one original reference and rejects unrelated job receipts", async () => {
+    const tools = new Set(mediaReads);
+    const read = vi.fn(async () => ({
+      jobs: [
+        { jobId: "other", kind: "download", stage: "done", title: "Secret" },
+      ],
+    }));
+    expect(
+      await checkMedia(
+        { intent: "progress", jobId: "a", ref: "b" },
+        tools,
+        read
+      )
+    ).toMatchObject({ status: "need_one_matching_reference" });
+    expect(
+      await checkMedia({ intent: "progress", jobId: "a" }, tools, read)
+    ).toEqual({
+      status: "unknown_task",
+      checked: ["pipeline_status"],
+      results: {},
+    });
+    expect(read.mock.calls).toEqual([["pipeline_status", { jobId: "a" }]]);
+  });
+
+  it("does not count unknown aired gaps as zero", async () => {
+    const read = vi.fn(async () => ({
+      items: [
+        {
+          title: "Sample",
+          tmdbId: 42,
+          type: "tv",
+          season: 1,
+          obtained: 3,
+          missingAired: null,
+          missingCount: null,
+        },
+      ],
+      omitted: 0,
+    }));
+    expect(
+      await checkMedia(
+        { intent: "missing", tmdbId: 42, season: 1 },
+        new Set(mediaReads),
+        read
+      )
+    ).toMatchObject({ status: "partial", checked: ["mcp__mediary__library"] });
+  });
+});

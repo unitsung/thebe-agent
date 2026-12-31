@@ -6,7 +6,7 @@
 
 For a multi-page inspection, Pi can use [programmatic tool calling (PTC)](docs/ORCHESTRATION-BENCHMARK.md) to collect results in Code Mode and give the model a short list of anomalies and unchecked sources. Try asking “Which containers or downloads need attention? Include any sources you could not check.” The model chooses the tools, so check the session trace to see which path it used.
 
-For authorized media, [Mediary Scout](docs/MEDIARY.md) and [Cue](docs/CUE.md) can run as optional MCP connections. The media acquisition skill checks coverage before prompting for a transfer and reads back evidence after submission.
+In Agent Code Mode, `media_check` can check Emby or Jellyfin holdings and use Prowlarr for explicit searches of authorized sources. These checks work without Mediary. [Mediary Scout](docs/MEDIARY.md) and [Cue](docs/CUE.md) are optional MCP connections. Transfers require separate approval.
 
 Run it on a NAS, a mini PC, a Raspberry Pi, or a cloud server. Use it five ways:
 

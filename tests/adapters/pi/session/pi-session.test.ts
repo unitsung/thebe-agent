@@ -315,6 +315,58 @@ describe("PiCodingAgentRuntime sessions", () => {
     }
   });
 
+  it("checks Core holdings then the configured indexer without any MCP server", async () => {
+    const { faux, runtime } = await piWithFaux();
+    const searchItems = vi.fn(async () => ({ items: [], total: 0 }));
+    const search = vi.fn(async () => [
+      { title: "Sample 1080p", downloadUrl: "https://private.test/download" },
+    ]);
+    const agent = createThebeAgent({
+      runtime,
+      provider: emptyProvider(),
+      jellyfin: {
+        listLibraries: async () => [],
+        listRecent: async () => [],
+        listSessions: async () => [],
+        getItem: async () => undefined,
+        searchItems,
+      },
+      pipeline: { search: { service: "prowlarr", search } },
+    });
+    const { thebeSessionId } = await agent.createSession();
+    try {
+      faux.setResponses([
+        fauxAssistantMessage([
+          fauxToolCall("codemode", {
+            code: 'text(JSON.stringify(await tools.media_check({intent:"sources",query:"Sample",type:"movie"})))',
+          }),
+        ]),
+        fauxAssistantMessage("done"),
+      ]);
+      await agent.prompt("find authorized sources for Sample", {
+        thebeSessionId,
+      });
+      const report = agent
+        .messages()
+        .filter((m) => m.role === "tool")
+        .map((m) => m.text)
+        .join("");
+      expect(report).toContain("Sample 1080p");
+      expect(report).not.toContain("private.test");
+      expect(searchItems).toHaveBeenCalledWith(
+        expect.objectContaining({ query: "Sample", itemTypes: ["Movie"] })
+      );
+      expect(searchItems).toHaveBeenCalledBefore(search);
+      expect(search).toHaveBeenCalledWith({
+        query: "Sample",
+        type: "movie",
+        limit: 6,
+      });
+    } finally {
+      await agent.deleteSession(thebeSessionId);
+    }
+  });
+
   it("meters Pi runs by model without repeating the previous turn", async () => {
     const { faux, runtime } = await piWithFaux();
     const agent = createThebeAgent({ runtime, provider: emptyProvider() });
@@ -1007,11 +1059,7 @@ describe("PiCodingAgentRuntime sessions", () => {
             .join("\n");
         };
         try {
-          const first = await turn(
-            scenario === "readonly"
-              ? 'text(JSON.stringify((await tools.mcp__mediary__search({query:"Sample",type:"tv",tmdbId:42,season:1})).structuredContent));'
-              : inspect!
-          );
+          const first = await turn(inspect!);
           expect(writes).toEqual([]);
           expect(request).not.toHaveBeenCalled();
           const selection = first.match(/"selection":"([a-f0-9-]{36})"/)?.[1];
@@ -1144,8 +1192,8 @@ describe("PiCodingAgentRuntime sessions", () => {
         faux.setResponses([
           fauxAssistantMessage([
             fauxToolCall("codemode", {
-              code: `const r=await tools.mcp__cue__search({query:"Sample"});
-          text("selection="+r.structuredContent.items[0].choice);`,
+              code: `const r=await tools.media_check({intent:"sources", query:"Sample"});
+          text("selection="+r.results.cue.items[0].choice);`,
             }),
           ]),
           fauxAssistantMessage("choose a version"),
@@ -1169,8 +1217,8 @@ describe("PiCodingAgentRuntime sessions", () => {
                 code: `const choice=${JSON.stringify(choice)};
           const queued=await tools.mcp__cue__enqueue({choice});
           if(queued.structuredContent?.ref){
-            const checked=await tools.mcp__cue__status({ref:queued.structuredContent.ref});
-            text(checked.structuredContent.verified ? "confirmed-"+"file" : "unverified");
+            const checked=await tools.media_check({intent:"progress",ref:queued.structuredContent.ref});
+            text(checked.results.cue.verified ? "confirmed-"+"file" : "unverified");
           } else { text(JSON.stringify(queued)); }
           await tools.mcp__cue__enqueue({choice});`,
               }),

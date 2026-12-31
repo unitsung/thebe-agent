@@ -27,11 +27,12 @@
 
 ## First priority: programmatic tool calling (PTC)
 
-The first workflow is an authorized transfer through [Mediary](docs/MEDIARY.md)
-or [Cue](docs/CUE.md). Use Code Mode to check tracked seasons and missing
-episodes, compare coverage, then pause for selection and approval. Submit
-to one backend and read back its evidence. Verify remote files separately
-from media library visibility. Keep this workflow independent of the client OS.
+Start with the Agent's read-only `media_check` in Code Mode. Verify library
+lookups, authorized indexer searches and Core job receipts without extra MCP
+servers. [Mediary](docs/MEDIARY.md) adds tracking and aired gaps. [Cue](docs/CUE.md)
+adds version selection and transfer receipts. Verify selection, approval and
+submission to one backend. Check remote files separately from library visibility.
+Keep the workflow independent of client releases and the shared Main Session.
 The read-only inspection benchmark below is a control for orchestration cost.
 
 - [x] SDK 加载器删除两个无调用的绑定，其余 17 项中 14 项改用公开接口，包管理也使用公开入口。Node.js 24.24.0 和 26.15.1 均用构建产物完成模拟对话和分支回读。[最终退出](tests/adapters/pi/lifecycle.test.ts)释放自建模型运行时，暂停期间保留。

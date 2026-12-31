@@ -6,6 +6,8 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import { createStaleToolResultExtension } from "./stale-tool-results.ts";
 import { createRelevantToolSearchExtension } from "./tool-search.ts";
+import { mediaCheckExtension } from "./media-check.ts";
+import { mediaReads } from "../../../agent/orchestration/media-check.ts";
 import { randomUUID } from "node:crypto";
 import type {
   CreateRuntimeSessionOptions,
@@ -495,6 +497,27 @@ export async function openPiSession(
       );
     }
     if (nasCodemodeEnabled) {
+      const hasMedia =
+        mediaReads.some((name) => tools.includes(name)) ||
+        create.mcp
+          ?.servers()
+          .some(
+            (s) =>
+              s.enabled &&
+              s.exposure !== "hidden" &&
+              ["cue", "mediary"].includes(s.name)
+          );
+      if (hasMedia && !tools.includes("media_check")) {
+        permissionExtension.push(
+          await sdk.loadExtensionFromFactory(
+            mediaCheckExtension as never,
+            create.cwd ?? cwd,
+            sdk.createEventBus(),
+            extensionRuntime,
+            "thebe://media-check"
+          )
+        );
+      }
       // Scripts run in Pi's QuickJS sandbox and reach both NAS custom tools and MCP tools through the guarded pipeline.
       permissionExtension.push(
         await sdk.loadExtensionFromFactory(
