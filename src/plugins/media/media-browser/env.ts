@@ -11,7 +11,19 @@ export function createMediaBrowserProviderFromEnv(
   env: Record<string, string | undefined> = process.env
 ): MediaLibraryProvider | undefined {
   const options = mediaBrowserOptionsFromEnv(flavor, env);
-  return options ? new MediaBrowserAdapter(flavor, options) : undefined;
+  if (!options) return;
+  if (flavor === "emby") {
+    const port = env.THEBE_EMBY_STREAM_PORT?.trim();
+    if (port) {
+      if (!/^\d{1,5}$/.test(port) || Number(port) < 1 || Number(port) > 65535)
+        throw new Error("THEBE_EMBY_STREAM_PORT must be a TCP port");
+      options.streamPort = Number(port);
+    }
+    options.streamHosts = env.THEBE_EMBY_STREAM_HOSTS?.split(",")
+      .map((name) => name.trim())
+      .filter(Boolean);
+  }
+  return new MediaBrowserAdapter(flavor, options);
 }
 
 export function mediaBrowserOptionsFromEnv(

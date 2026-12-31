@@ -109,6 +109,20 @@ const episodeReport = z.object({
       z.object({
         itemId: ref,
         sourceId: ref.optional().catch(undefined),
+        stream: z
+          .enum([
+            "header_verified",
+            "timeout",
+            "not_found",
+            "unauthorized",
+            "redirect",
+            "no_range",
+            "unavailable",
+            "invalid_range",
+            "size_mismatch",
+            "unknown_header",
+          ])
+          .optional(),
         width: positive.optional().catch(undefined),
         height: positive.optional().catch(undefined),
         container: label.optional(),
@@ -340,6 +354,7 @@ async function checkEpisode(
       id: series.id,
       season: q.season,
       episode: q.episode,
+      verifyStream: true,
     })
   );
   if (data.season !== q.season || data.episode !== q.episode)
@@ -378,15 +393,20 @@ async function checkEpisode(
       number: data.episode,
     },
   };
-  results.libraryCard = card;
   const ids = data.versions.map((version) => version.sourceId);
-  if (
-    ids.length > 1 &&
-    ids.every(Boolean) &&
-    new Set(ids).size === ids.length
-  ) {
-    results.versionCards = ids.map((source_id) => ({ ...card, source_id }));
-  }
+  if (!ids.every(Boolean) || new Set(ids).size !== ids.length)
+    return "review_existing";
+  const readable = data.versions.filter(
+    (version) => version.stream === "header_verified"
+  );
+  if (!readable.length) return "stream_unconfirmed";
+  if (ids.length > 1)
+    results.versionCards = readable.map(({ sourceId }) => ({
+      ...card,
+      source_id: sourceId,
+    }));
+  if (readable.length !== ids.length) return "alternate_versions";
+  results.libraryCard = card;
   return "episode_found";
 }
 

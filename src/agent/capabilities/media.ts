@@ -75,7 +75,8 @@ export interface MediaLibraryProvider {
   inspectSeason?(
     id: string,
     season: number,
-    episode?: number
+    episode?: number,
+    verifyStream?: boolean
   ): Promise<ReturnType<typeof summarizeSeason>>;
 }
 
@@ -188,6 +189,11 @@ export const MEDIA_LOOKUP_SCHEMAS: Record<
         minimum: 1,
         description:
           "Optional episode number within this season for versions and subtitle tracks.",
+      },
+      verifyStream: {
+        type: "boolean",
+        description:
+          "For one episode only, check the first 4096 bytes of each static stream. Does not start playback.",
       },
     },
   },

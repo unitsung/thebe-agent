@@ -35,25 +35,25 @@ it("does not assume all Chinese subtitles share a script", async () => {
   ]);
 });
 
-it("hands off only the matched episode, without claiming playback", async () => {
+it("keeps catalog evidence but withholds playback when the adapter cannot verify a source", async () => {
   const result = await checkMedia(request, tools, async (name, args) => {
     if (name === "emby_search") return catalog;
-    expect(args).toEqual({ id: series.id, season: 1, episode: 1 });
+    expect(args).toEqual({
+      id: series.id,
+      season: 1,
+      episode: 1,
+      verifyStream: true,
+    });
     return first;
   });
   expect(result).toMatchObject({
-    status: "episode_found",
+    status: "review_existing",
     checked: ["emby_search", "emby_item"],
     results: {
-      libraryCard: {
-        provider: "emby",
-        kind: "episode",
-        item_id: "1",
-        episode: { series: series.title, season: 1, number: 1 },
-      },
       episode: { playback: "unverified", numberingGaps: [7] },
     },
   });
+  expect(result).not.toHaveProperty("results.libraryCard");
   expect(result).not.toHaveProperty("results.versionCards");
 });
 

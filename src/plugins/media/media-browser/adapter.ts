@@ -16,6 +16,7 @@ import {
   type MediaSearchQuery,
   type MediaSession,
 } from "../../../agent/capabilities/media.ts";
+import { probeVideo } from "./stream-probe.ts";
 
 /**
  * Emby and Jellyfin speak the same MediaBrowser REST API: the same Views, Items/Latest, Sessions and Items
@@ -45,6 +46,8 @@ export type MediaBrowserAdapterOptions = {
   baseUrl: string;
   apiKey: string;
   userId: string;
+  streamPort?: number;
+  streamHosts?: readonly string[];
   fetch?: typeof fetch;
 };
 
@@ -67,6 +70,8 @@ export class MediaBrowserAdapter implements MediaLibraryProvider {
   private readonly baseUrl: string;
   private readonly apiKey: string;
   private readonly userId: string;
+  private readonly streamBase: string;
+  private readonly streamHosts: ReadonlySet<string>;
   private readonly fetchImpl: typeof fetch;
 
   constructor(
@@ -77,6 +82,13 @@ export class MediaBrowserAdapter implements MediaLibraryProvider {
     this.baseUrl = cleanBaseUrl(options.baseUrl);
     this.apiKey = options.apiKey;
     this.userId = options.userId;
+    const stream = new URL(this.baseUrl);
+    if (options.streamPort !== undefined)
+      stream.port = String(options.streamPort);
+    this.streamBase = stream.toString().replace(/\/+$/, "");
+    this.streamHosts = new Set(
+      options.streamHosts?.map((host) => host.toLowerCase())
+    );
     this.fetchImpl = options.fetch ?? fetch;
   }
 
@@ -121,7 +133,12 @@ export class MediaBrowserAdapter implements MediaLibraryProvider {
     }
   }
 
-  async inspectSeason(id: string, season: number, episode?: number) {
+  async inspectSeason(
+    id: string,
+    season: number,
+    episode?: number,
+    verifyStream = false
+  ) {
     const path = `/Shows/${mediaItemPathSegment(id)}/Episodes?UserId=${encodeURIComponent(this.userId)}&Season=${season}&Fields=MediaSources,MediaStreams&Limit=500`;
     const report = summarizeSeason(
       await this.requestJson(path),
@@ -156,11 +173,34 @@ export class MediaBrowserAdapter implements MediaLibraryProvider {
     );
     if (!verified.listed || verified.partial || !verified.versionCount)
       return { ...report, partial: true };
-    return {
+    const versions = verified.versions ?? [];
+    const result = {
       ...report,
-      versions: verified.versions,
+      versions,
       versionCount: verified.versionCount,
     };
+    if (!verifyStream || versions.length !== verified.versionCount)
+      return result;
+    const sources = detail.MediaSources;
+    const ids = new Set(versions.map((v) => v.sourceId));
+    if (!Array.isArray(sources) || ids.size !== versions.length || ids.has(""))
+      return { ...result, partial: true };
+    const signal = AbortSignal.timeout(12_000);
+    const url = `${this.streamBase}${this.flavor.pathPrefix}/Videos/${mediaItemPathSegment(report.itemId)}/stream`;
+    const checked = [];
+    for (const [index, version] of versions.entries()) {
+      const stream = await probeVideo({
+        fetchImpl: this.fetchImpl,
+        url,
+        sourceId: version.sourceId,
+        size: sources[index]?.Size,
+        streamHosts: this.streamHosts,
+        headers: this.flavor.authHeaders(this.apiKey),
+        signal,
+      });
+      checked.push({ ...version, stream });
+    }
+    return { ...result, versions: checked };
   }
 
   private async sameSeries(

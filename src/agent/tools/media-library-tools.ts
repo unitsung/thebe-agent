@@ -108,6 +108,7 @@ export function createMediaLibraryTools(
         const episode = integerOptional(args.episode);
         if (
           !provider.inspectSeason ||
+          (args.verifyStream === true && episode === undefined) ||
           season === undefined ||
           season < 0 ||
           (args.episode !== undefined && (episode === undefined || episode < 1))
@@ -118,7 +119,8 @@ export function createMediaLibraryTools(
         result = await provider.inspectSeason(
           requiredString(args.id, "id"),
           season,
-          episode
+          episode,
+          args.verifyStream === true
         );
       } else {
         result = await provider.getItem(requiredString(args.id, "id"));

@@ -14,6 +14,12 @@
 
 ## 多个目标与编号版本
 
+查询具体某集时，`media_check` 通过 `emby_item` 的 `verifyStream=true` 检查 Emby 静态流。普通片名搜索和整季缺集统计不会读视频。每版只请求前 4 KiB，共用 12 秒预算。核对 206、字节范围、已知文件大小与容器头，默认不跟随跳转，不上报播放进度。视频头通过也不能证明 App 已解码。超时、无权限、重定向、格式不明或不支持 Range 时只说明当前路线未通过。
+
+如果 App 通过同一台主机上的 OpenStrm 反向代理播放，可为 Core 设置 `THEBE_EMBY_STREAM_PORT`。只填写已确认代理同一个 Emby 库的受信端口。查库仍用原端口，只有静态流请求会把 Emby 认证头发给代理。代理跳到网盘时，在 `THEBE_EMBY_STREAM_HOSTS` 中填写经核对的完整 CDN 主机名，用逗号分隔，不支持通配符。只跟随一次使用默认端口的 HTTPS 跳转，不转发认证头或 Cookie。未配置或域名变更时返回 `redirect`，不能据此推断网盘原件失效。
+
+全部来源未通过时返回 `stream_unconfirmed`，保留库内信息但不给卡片。部分通过时返回 `alternate_versions`，只给检查通过的 `versionCards`，按来源 ID 对应，不能按数组下标选。不要把读取失败当作缺集，不自动转存或覆盖已有版本。
+
 Emby 的分季列表可能省略其他版本。查到单集时，Core 另读该集详情，分别列出每版的视频尺寸和字幕轨，缺少视频尺寸时不从文件名推断。遇到合并媒体库导致的剧集 ID 差异时，还需核对两边剧名、已知年份和至少一个相同的 TMDB、TVDB 或 IMDb 标识。标识冲突时停止选版。
 
 用户想切换已入库的版本时，只查库。若同一集在 Emby 有多份来源，且每份都有唯一的来源 ID，`episode_found` 还会按 `results.episode.versions` 的顺序返回 `results.versionCards`。明确选定后按原来的来源 ID 匹配，只发对应的一张卡片。旧版 App 可能忽略 `source_id`，需要升级客户端才能指定版本。来源已失效或无法区分版本时请用户重新选择，不发默认卡片，不重新转存。
@@ -53,7 +59,7 @@ Core 包含 `scripts/episode-repair/`，连接器单独运行。基础模式需�
 
 ## 运行和对账
 
-在装好依赖的源码目录，用 Node 24 和已有的 `THEBE_EMBY_BASE_URL`、`THEBE_EMBY_USER_ID`、`THEBE_EMBY_API_KEY` 运行 `node --experimental-transform-types scripts/check-emby-versions.mjs "$title" "$season" "$episode" "$count"`。最后一个参数是从 Emby 单集详情独立确认的版本数。此命令只读核对选版卡片、尺寸和字幕轨数量，不转存或播放。
+在装好依赖的源码目录，用 Node 24 和已有的 `THEBE_EMBY_BASE_URL`、`THEBE_EMBY_USER_ID`、`THEBE_EMBY_API_KEY` 运行 `node --experimental-transform-types scripts/check-emby-versions.mjs "$title" "$season" "$episode" "$count"`。第四个参数是从 Emby 单集详情独立确认的版本数。可追加第五个参数表示预期通过视频头检查的版本数，默认全部通过。此命令只读核对选版卡片、视频头、尺寸和字幕轨数量，不转存或播放。
 
 用 `python -B /repair/server.py --verify-published` 在同一连接器容器内只读检查有回执的目标。检查会独立核对原盘视频、本地 STRM、配套字幕或描述信息，再查 Emby 索引。Emby 改写 NFO 时，季集和至少一个已有 TVDB 或 IMDb 标识必须匹配，不能有冲突。无回执可查或文件核对失败时命令返回非零。索引延迟单独报告为 `indexed=false`。命令不转存、不写文件、不刷新媒体库。
 

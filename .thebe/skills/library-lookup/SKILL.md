@@ -18,6 +18,11 @@ unchanged. Match source_id to the requested episode.versions sourceId. If
 versions have reordered, follow the previously chosen ID. If that ID is gone
 or the choice is unclear, ask for a new choice without a card. A different
 subtitle count does not establish quality or the language of the audio.
+For stream_unconfirmed the catalog still lists the episode. Explain what
+failed and offer to check its path. Do not send a playback card, repeat a
+transfer, or conclude that the cloud original is gone. For alternate_versions
+only entries in versionCards passed the stream check. Match by ID even if the
+first version failed. Ask before choosing a different version.
 Otherwise explain the missing or ambiguous entry without a card. Never substitute
 a series, another episode or a player URL. Catalog evidence cannot prove playback.
 

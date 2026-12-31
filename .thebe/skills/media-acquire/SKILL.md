@@ -52,8 +52,12 @@ share links, signed playback URLs, secrets and subtitle bodies out of chat.
   Use provider emby only for Emby-only requests. On a verified gap, an unrestricted
   lookup may return an existing OpenList pair without a new search or transfer.
   For episode_found or source_ready copy results.libraryCard unchanged into a thebe:library fence.
+  For alternate_versions match the requested source by ID in results.versionCards.
+  If absent, offer the verified alternative without silently switching.
+  For stream_unconfirmed report the listed episode and the failed stream check.
+  Never treat a failed or redirected read as a gap or start another acquisition.
   Otherwise give the reason without a card. Without Code Mode, call
-  emby_search for a verified series id and emby_item with season and episode
+  emby_search for a verified series id and emby_item with season, episode and verifyStream=true
   to inspect numbering gaps, versions and subtitle indexes. A gap is a lead.
   Check for combined episodes and alternate numbering before acquisition.
   Report bare zh, chi or zho as Chinese with unspecified script. Never infer
