@@ -4,6 +4,28 @@ import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
 import type { Nodes } from "mdast";
 import { CopyButton } from "./CopyButton.tsx";
+import { episodeLabel } from "./episode.ts";
+import { useAdminLocale } from "../../shared/locale.tsx";
+
+function Episode({
+  item,
+}: {
+  item: NonNullable<ReturnType<typeof episodeLabel>>;
+}) {
+  const { t } = useAdminLocale();
+  return (
+    <article className="chat-episode">
+      <header>
+        <strong>{item.title}</strong>
+        <span>{item.label}</span>
+      </header>
+      <div className="chat-muted">
+        {item.source} ·{" "}
+        {t("Open this conversation in Thebe to play the episode.")}
+      </div>
+    </article>
+  );
+}
 
 // Adapted from ThebeWeb Next's Markdown renderer. Treat HTML as text and
 // never fetch images or other external resources from a model response.
@@ -59,6 +81,10 @@ function render(node: Nodes, key: number): ReactNode {
     case "inlineCode":
       return <code key={key}>{node.value}</code>;
     case "code":
+      if (node.lang === "thebe:library") {
+        const item = episodeLabel(node.value);
+        if (item) return <Episode key={key} item={item} />;
+      }
       return (
         <div key={key} className="chat-code">
           <header>

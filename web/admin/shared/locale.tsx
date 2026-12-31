@@ -784,6 +784,8 @@ const chinese: Record<string, string> = {
     "批准仅对本次请求生效。若信息不全或与预期不符，请拒绝。",
   "Review request": "查看请求",
   "Review later": "稍后处理",
+  "Open this conversation in Thebe to play the episode.":
+    "在 Thebe App 打开这条对话，点按卡片播放。",
   Decline: "拒绝",
   "Core will save this server and check its tools. New Code Mode sessions can use it. This approval does not grant automatic access to its tools.":
     "Core 将保存服务并检查工具清单，新建的 Code Mode 会话可以使用它。本次只批准接入，调用工具仍按权限设置执行。",

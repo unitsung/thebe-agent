@@ -69,7 +69,9 @@ On Operations, confirm before replacing unsaved settings.
   disables a failed registration. Use a fresh Code Mode session for new tools.
   Configure authenticated headers privately outside chat. The main conversation can use
   enabled MCP services with explicit Code Mode exposure. An interactive turn can check
-  Emby or Jellyfin and return a verified episode reference for the App.
+  Emby or Jellyfin and return an episode reference for the App. Web shows the
+  title, episode number and source for Emby and OpenList episode cards. Open the
+  same conversation in Thebe to play using the App's connection.
   Changing the model in **Main conversation** updates
   the shared selection. **Model preview** uses an independent selection and a
   fresh in-memory session without tools, installed packages or Agent memory.

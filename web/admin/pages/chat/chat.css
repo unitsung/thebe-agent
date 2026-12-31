@@ -234,6 +234,24 @@
   background: var(--semi-color-fill-0);
   padding: 0.15em 0.35em;
 }
+.chat-episode {
+  padding: 14px 16px;
+  margin: 12px 0;
+  background: var(--semi-color-fill-0);
+  overflow-wrap: anywhere;
+}
+.chat-episode header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  margin-bottom: 4px;
+}
+.chat-episode header span {
+  font-variant-numeric: tabular-nums;
+  color: var(--semi-color-primary);
+}
+.chat-episode,
 .chat-code,
 .chat-table {
   border: 1px solid var(--chat-border);
