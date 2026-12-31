@@ -235,15 +235,22 @@ export async function checkMedia(
           (!q.type || item.type === q.type) &&
           (!q.season || item.season === q.season)
       );
-      incomplete ||=
-        page.omitted > 0 ||
-        rows.length > 5 ||
-        (q.intent === "missing" &&
-          rows.some(
+      const omitted = page.omitted + Math.max(0, rows.length - 5);
+      const complete =
+        omitted === 0 &&
+        (q.intent !== "missing" ||
+          rows.every(
             (item) =>
-              item.missingCount === null ||
-              item.missingCount !== item.missingAired?.length
+              item.missingCount !== null &&
+              item.missingCount === item.missingAired?.length
           ));
+      results.trackingCoverage = {
+        inspected: page.items.length,
+        matched: rows.length,
+        omitted,
+        complete,
+      };
+      incomplete ||= !complete;
       matches += rows.length;
       results.tracked = rows.slice(0, 5);
     }

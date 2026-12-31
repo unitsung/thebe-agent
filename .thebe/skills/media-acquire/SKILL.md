@@ -22,8 +22,11 @@ If a library returns a possible match, review it before continuing.
 
 ## Mediary (巡影) with Code Mode
 
-Discover the available tools first. For missing episodes, query only
-`mcp__mediary__library`. For progress, use `activity` or the known run's
+For missing episodes use `media_check` once with intent `missing`. Report
+`results.trackingCoverage` and `results.tracked`. A complete empty result means
+no matching tracked works. Do not repeat this check or inspect activity.
+Without Code Mode use only `mcp__mediary__library` for gaps.
+For progress, use `activity` or the known run's
 `evidence`. Never submit a new order to answer a question about status.
 
 For a source request substitute the verified work identity as JSON data.

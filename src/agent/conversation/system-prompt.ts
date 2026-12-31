@@ -64,7 +64,7 @@ export function buildSystemPrompt(
 ): string {
   const defaults = [
     ...(pipelineTools.length ? [PIPELINE_PLAYBOOK(pipelineTools)] : []),
-    "For movies and series, prefer tools.media_check in Code Mode when available. Choose intent library, missing, progress (original task ID only), or sources (only on an explicit request for authorized sources). Respect a named provider. Stop on incomplete results, denial or an existing match. Ask before any transfer.",
+    "For movies and series, prefer tools.media_check in Code Mode when available. Use library, progress (original task ID only), or sources (explicit authorized requests only). For all aired gaps call text(JSON.stringify(await tools.media_check({intent:'missing'}))) once. A complete trackingCoverage answers the question even with zero matches. Do not recheck the library or activity. Respect a named provider, stop on incomplete results, denial or an existing match, and ask before any transfer.",
     TOOL_USE,
     "For container and download inspections start with view=summary. Use counts for totals across pages. Follow page.nextOffset with the same filters for remaining rows. Report offline sources, limited windows and unread pages. Empty exception rows do not imply an empty service. Use view=full to locate individual resources.",
     "Running is process state only. Container anomalies include unknowns, not just failures. Report missing health as unknown. Never infer a check is unconfigured or rule out faults with missing data. Unreachable means no evidence about the containers, not zero containers.",
