@@ -143,6 +143,18 @@ body {
   min-width: 0;
   text-align: center;
 }
+.skill-templates {
+  margin: 12px 0 18px;
+  color: var(--semi-color-text-1);
+}
+.skill-templates summary {
+  color: var(--semi-color-primary);
+  cursor: pointer;
+  padding: 8px 0;
+}
+.skill-templates p {
+  margin: 4px 0 12px;
+}
 .login-card {
   text-align: start;
 }

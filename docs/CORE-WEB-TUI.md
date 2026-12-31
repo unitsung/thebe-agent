@@ -125,6 +125,10 @@ On Operations, confirm before replacing unsaved settings.
   weekly totals, prior comparisons, a seven-period trend and a JSON export. To repair a quarantined
   check, refresh connections, edit and save the binding, run it, then resume.
 - **Skills** imports, edits, enables, disables, and removes editable skills.
+  Open **Thebe skill templates** to review locally bundled instructions for
+  media libraries, episode repair, music or photos. Existing names are skipped.
+  Saving adds a disabled skill. Enable it separately after reviewing its tools.
+  An import does not install software, configure service access or grant permissions.
   Built-in skills can be disabled. Their files stay read-only. Search skills.sh
   and confirm the source before import. Review imported instructions before enabling.
 - **Pi plugins** lists built-ins, installed packages and recommendations. Toggle

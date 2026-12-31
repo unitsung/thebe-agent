@@ -755,6 +755,13 @@ const chinese: Record<string, string> = {
   "Built in skills are read only. Only editable skills can be changed or removed.":
     "内置技能为只读。仅可修改或删除可编辑技能。",
   "Import skill": "导入技能",
+  "Thebe skill templates": "Thebe 技能模板",
+  "Review and save a template, then enable the skill. Services and permissions are configured separately.":
+    "检查模板内容，保存后再启用技能。关联服务和权限需单独配置。",
+  "Check a media library": "查找影视",
+  "Find and organize episodes": "补集与整理",
+  "Recommend music": "音乐推荐",
+  "Find photos": "查找照片",
   "Import SKILL.md": "导入 SKILL.md",
   "Skill imported": "技能已导入",
   "Skill saved": "技能已保存",

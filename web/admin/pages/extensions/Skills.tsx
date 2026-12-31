@@ -1,5 +1,6 @@
 import { errorMessage } from "../../shared/api.ts";
 import { ExtensionDirectory } from "./ExtensionDirectory.tsx";
+import { availableTemplates } from "./skill-templates.ts";
 import { useMemo, useRef, useState } from "react";
 import {
   Banner,
@@ -49,6 +50,16 @@ export function Skills({
         skill.description.toLocaleLowerCase().includes(normalized)
     );
   }, [search, skills]);
+
+  const templates = availableTemplates(skills);
+  function startImport(source: string) {
+    sequence.current++;
+    setOpening("");
+    setFormError("");
+    setLoadError("");
+    setEditing({ mode: "import" });
+    setContent(source);
+  }
 
   async function open(skill: Skill) {
     if (busy) return;
@@ -210,22 +221,38 @@ export function Skills({
             disabled={busy}
             type="primary"
             theme="solid"
-            onClick={() => {
-              sequence.current++;
-              setOpening("");
-              setFormError("");
-              setLoadError("");
-              setEditing({ mode: "import" });
-              setContent(
+            onClick={() =>
+              startImport(
                 "---\nname: new-skill\ndescription: Describe this skill\n---\n\nInstructions go here.\n"
-              );
-            }}
+              )
+            }
             icon={<IconPlus />}
           >
             {t("Import skill")}
           </Button>
         </div>
       </div>
+      {templates.length > 0 && (
+        <details className="skill-templates">
+          <summary>{t("Thebe skill templates")}</summary>
+          <p>
+            {t(
+              "Review and save a template, then enable the skill. Services and permissions are configured separately."
+            )}
+          </p>
+          <div className="row-actions">
+            {templates.map((template) => (
+              <Button
+                key={template.name}
+                disabled={busy}
+                onClick={() => startImport(template.content)}
+              >
+                {t(template.label)}
+              </Button>
+            ))}
+          </div>
+        </details>
+      )}
       {directory && (
         <SideSheet
           title="skills.sh"

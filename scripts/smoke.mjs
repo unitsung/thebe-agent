@@ -433,7 +433,18 @@ export async function main(argv = process.argv.slice(2)) {
           asset.headers["content-type"]?.includes("javascript"),
           "bundle content type is not JavaScript"
         );
-        return "shell + bundle";
+        for (const name of [
+          "media-acquire",
+          "library-lookup",
+          "navidrome-recommend",
+          "photo-find",
+        ]) {
+          assert(
+            asset.text.includes("name: " + name),
+            "missing Web skill template: " + name
+          );
+        }
+        return "shell + bundle + 4 skill templates";
       });
       await writeChecks(run, { baseUrl: first.baseUrl, token });
       await run("SIGTERM drains and exits 0", async () => {

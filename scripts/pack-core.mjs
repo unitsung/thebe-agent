@@ -18,6 +18,7 @@ await mkdir("build", { recursive: true });
 await create({ file, prefix, gzip: true, portable: true }, [
   "dist",
   "scripts/media-stdio.mjs",
+  "scripts/openlist-mcp-gateway.mjs",
   "scripts/cue-mcp.mjs",
   "scripts/mediary-mcp.mjs",
   "scripts/mediary-operations.mjs",
@@ -28,6 +29,9 @@ await create({ file, prefix, gzip: true, portable: true }, [
   "scripts/episode-repair/server.py",
   "docs/EPISODE-REPAIR.md",
   ".thebe/skills/media-acquire/SKILL.md",
+  ".thebe/skills/library-lookup/SKILL.md",
+  ".thebe/skills/navidrome-recommend/SKILL.md",
+  ".thebe/skills/photo-find/SKILL.md",
   "docs/CUE.md",
   "docs/MEDIARY.md",
   "LICENSE",
@@ -51,6 +55,7 @@ if (process.argv.includes("--check")) {
     await extract({ file, cwd: root });
     const { mode } = await stat(join(cwd, "package.json"));
     if (!(mode & 0o400)) throw new Error("Archived package.json is unreadable");
+    run("--check", "scripts/openlist-mcp-gateway.mjs");
     run(process.env.npm_execpath, "ci", "--omit=dev", "--no-fund");
     run(join(import.meta.dirname, "smoke.mjs"), "--dist", join(cwd, "dist"));
     run(

@@ -26,8 +26,9 @@ Thebe Agent 自带只读工具 `media_check`。在启用 Code Mode 且存在相�
 
 本仓库构建的 Agent 镜像包含 `/app/scripts/mediary-mcp.mjs` 与同目录的
 `media-stdio.mjs`、`mediary-operations.mjs` 和 `mediary-library.mjs`。本地运行请用 Node.js 24 和实际绝对路径。旧镜像需将
-四个脚本一起只读挂载。将 [media-acquire](../.thebe/skills/media-acquire/SKILL.md)
-放到工作区的 `.thebe/skills/media-acquire/SKILL.md`。不要覆盖已定制的版本。
+四个脚本一起只读挂载。在 Thebe Web 的「技能 → Thebe 技能模板 → 补集与整理」
+检查并保存 [media-acquire](../.thebe/skills/media-acquire/SKILL.md)，然后启用。
+也可手动放到工作区的 `.thebe/skills/media-acquire/SKILL.md`。保留已定制的版本。
 Ticket 如锁定了旧 Skill 摘要，按新版本重新审核。
 
 在巡影 Docker 主机上配置 `MEDIA_TRACK_DISCOVERY_TOKEN`，将对应值放到

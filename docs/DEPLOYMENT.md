@@ -25,8 +25,10 @@ Run it on a private network with only the selected season mounted.
 
 Optional [Mediary](MEDIARY.md) and [Cue](CUE.md) bridges run as stdio
 processes under Node. The image includes the scripts under `/app/scripts`.
-Install the media-acquire skill in the mounted workspace and configure
-the desired MCP servers separately. Keep provider tokens out of the image.
+In Thebe Web open **Skills → Thebe skill templates → Find and organize episodes**.
+Review and save `media-acquire`, then enable it. Configure the desired MCP
+servers separately. Keep provider tokens out of the image. The [OpenList read
+gateway](MEDIARY.md) is included at `/app/scripts/openlist-mcp-gateway.mjs`.
 
 ```bash
 cd deploy
@@ -73,9 +75,11 @@ branch with `docker compose up -d --build`. Leave `THEBE_IMAGE` unset in
   access to the data directory and never mount the Docker socket.
 - **Exposure.** Publish the port on loopback only; reach Core over Tailscale or a
   reverse proxy (§4), never directly over the LAN or internet.
-- **Skills.** The image intentionally ships no built-in skills. Put them in the
-  mounted workspace (`/workspace/.thebe/skills`) or a persistent `HOME`
-  (`/data/home`); see the configuration guide's Skills section.
+- **Skills.** Web offers templates for library lookup, episode acquisition,
+  Navidrome and Immich. Importing writes a disabled copy under
+  `/workspace/.thebe/skills`. The workspace must be writable. An upgrade
+  preserves the installed copy. You can also install skills under a persistent
+  `HOME` (`/data/home`). See the configuration guide's Skills section.
 
 ## 2. Reproducible install, build, and start
 
