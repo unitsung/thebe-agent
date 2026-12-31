@@ -1,0 +1,55 @@
+import assert from "node:assert/strict";
+import { checkMedia } from "../src/agent/orchestration/media-check.ts";
+import { createMediaBrowserProviderFromEnv } from "../src/plugins/media/media-browser/env.ts";
+
+const [query, season, episode, count] = process.argv.slice(2);
+const expected = Number(count);
+assert(
+  query && Number.isInteger(expected) && expected >= 1 && expected <= 10,
+  "Pass a series title, season, episode and known version count (1–10)"
+);
+const emby = createMediaBrowserProviderFromEnv("emby");
+assert(
+  emby,
+  "Configure THEBE_EMBY_BASE_URL, THEBE_EMBY_USER_ID and THEBE_EMBY_API_KEY"
+);
+const reads = {
+  emby_search: (args) => emby.searchItems(args),
+  emby_item: ({ id, season, episode }) =>
+    emby.inspectSeason(id, season, episode),
+};
+const report = await checkMedia(
+  {
+    intent: "library",
+    provider: "emby",
+    query,
+    season: Number(season),
+    episode: Number(episode),
+  },
+  new Set(Object.keys(reads)),
+  (name, args) => reads[name](args)
+);
+assert.equal(report.status, "episode_found");
+const { libraryCard, versionCards, episode: result } = report.results;
+assert.equal(result.playback, "unverified");
+assert.equal(result.versions.length, expected);
+assert.equal(libraryCard.source_id, undefined);
+if (expected === 1) {
+  assert.equal(versionCards, undefined);
+} else {
+  assert.equal(versionCards?.length, expected);
+  assert.equal(new Set(versionCards.map((c) => c.source_id)).size, expected);
+  for (const [index, card] of versionCards.entries()) {
+    const { source_id, ...episodeCard } = card;
+    assert(source_id && source_id === result.versions[index].sourceId);
+    assert.deepEqual(episodeCard, libraryCard);
+  }
+}
+console.log(
+  "Emby episode verified",
+  result.versions.map((v) => ({
+    width: v.width,
+    height: v.height,
+    subtitleTracks: v.subtitles.length,
+  }))
+);

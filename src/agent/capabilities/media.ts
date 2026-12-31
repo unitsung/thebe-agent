@@ -479,10 +479,13 @@ export function summarizeSeason(
         sources.length === 1 && !streams.length
           ? asArray(item.MediaStreams)
           : streams;
+      const video = tracks.map(asObject).find((s) => s.Type === "Video");
       versions.push({
         itemId: id,
         sourceId: stringField(source, "Id"),
         container: stringField(source, "Container"),
+        width: video && numberField(video, "Width"),
+        height: video && numberField(video, "Height"),
         subtitles: tracks
           .map(asObject)
           .filter((s) => s.Type === "Subtitle")

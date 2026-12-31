@@ -109,6 +109,8 @@ const episodeReport = z.object({
       z.object({
         itemId: ref,
         sourceId: ref.optional().catch(undefined),
+        width: positive.optional().catch(undefined),
+        height: positive.optional().catch(undefined),
         container: label.optional(),
         subtitles: z.array(subtitle),
       })

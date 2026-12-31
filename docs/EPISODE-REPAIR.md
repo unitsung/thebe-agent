@@ -14,6 +14,8 @@
 
 ## 多个目标与编号版本
 
+Emby 的分季列表可能省略其他版本。查到单集时，Core 另读该集详情，分别列出每版的视频尺寸和字幕轨，缺少视频尺寸时不从文件名推断。遇到合并媒体库导致的剧集 ID 差异时，还需核对两边剧名、已知年份和至少一个相同的 TMDB、TVDB 或 IMDb 标识。标识冲突时停止选版。
+
 用户想切换已入库的版本时，只查库。若同一集在 Emby 有多份来源，且每份都有唯一的来源 ID，`episode_found` 还会按 `results.episode.versions` 的顺序返回 `results.versionCards`。明确选定后按原来的来源 ID 匹配，只发对应的一张卡片。旧版 App 可能忽略 `source_id`，需要升级客户端才能指定版本。来源已失效或无法区分版本时请用户重新选择，不发默认卡片，不重新转存。
 
 单目标的已有配置可继续使用。多目标时将公共服务地址、授权、工作目录和转存目录留在顶层，将每个目标的 `title`、`tmdbId`、`seriesId`、`seasonId`、`season`、`episodes`、`local` 移入 `targets` 数组中的独立对象。每个对象按需设置 `embyFolder`。逐个挂载对应季目录。相同剧名、季、集不能分给两个目标。未获授权的集号返回 `outside_scope`。
@@ -50,6 +52,8 @@ Core 包含 `scripts/episode-repair/`，连接器单独运行。基础模式需�
 在 Core 工作区的私有 MCP 配置中添加名为 `episodes` 的服务器，地址为 `http://episodes:9082/mcp`，认证头为独立的 Bearer 密钥。将 `exposure` 设为 `codemode`，`readTools` 只列 `preview` 和 `status`。用 `thebe mcp tools` 确认 `apply` 仍标为 `confirm`。
 
 ## 运行和对账
+
+在装好依赖的源码目录，用 Node 24 和已有的 `THEBE_EMBY_BASE_URL`、`THEBE_EMBY_USER_ID`、`THEBE_EMBY_API_KEY` 运行 `node --experimental-transform-types scripts/check-emby-versions.mjs "$title" "$season" "$episode" "$count"`。最后一个参数是从 Emby 单集详情独立确认的版本数。此命令只读核对选版卡片、尺寸和字幕轨数量，不转存或播放。
 
 用 `python -B /repair/server.py --verify-published` 在同一连接器容器内只读检查有回执的目标。检查会独立核对原盘视频、本地 STRM、配套字幕或描述信息，再查 Emby 索引。Emby 改写 NFO 时，季集和至少一个已有 TVDB 或 IMDb 标识必须匹配，不能有冲突。无回执可查或文件核对失败时命令返回非零。索引延迟单独报告为 `indexed=false`。命令不转存、不写文件、不刷新媒体库。
 

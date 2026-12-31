@@ -144,8 +144,9 @@ export class MediaBrowserAdapter implements MediaLibraryProvider {
     if (
       Array.isArray(detail) ||
       detail.Type !== "Episode" ||
-      detail.SeriesId !== id ||
-      detail.Id !== report.itemId
+      detail.Id !== report.itemId ||
+      typeof detail.SeriesId !== "string" ||
+      !(await this.sameSeries(id, detail.SeriesId))
     )
       return { ...report, partial: true };
     const verified = summarizeSeason(
@@ -160,6 +161,41 @@ export class MediaBrowserAdapter implements MediaLibraryProvider {
       versions: verified.versions,
       versionCount: verified.versionCount,
     };
+  }
+
+  private async sameSeries(
+    requested: string,
+    actual: string
+  ): Promise<boolean> {
+    if (requested === actual) return true;
+    if (!/^\d+$/.test(actual)) return false;
+    // A merged Emby season can reference episodes from a second library.
+    const read = async (id: string) =>
+      mapMediaItemDetail(
+        await this.requestJson(
+          `/Users/${encodeURIComponent(this.userId)}/Items/${mediaItemPathSegment(id)}?Fields=ProviderIds`
+        )
+      );
+    const [a, b] = await Promise.all([read(requested), read(actual)]);
+    if (
+      a?.id !== requested ||
+      b?.id !== actual ||
+      a.type !== "Series" ||
+      b.type !== "Series" ||
+      a.title !== b.title ||
+      (a.year && b.year && a.year !== b.year)
+    )
+      return false;
+    let matched = false;
+    for (const key of ["Tmdb", "Tvdb", "Imdb"]) {
+      const left = a.providerIds?.[key];
+      const right = b.providerIds?.[key];
+      if (!left || !right) continue;
+      if (left !== right) return false;
+      if (key === "Imdb" ? /^tt\d+$/.test(left) : /^[1-9]\d*$/.test(left))
+        matched = true;
+    }
+    return matched;
   }
 
   private async requestJson(path: string): Promise<Json | unknown[]> {
