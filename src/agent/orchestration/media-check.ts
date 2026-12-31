@@ -530,6 +530,18 @@ function subtitleEvidence(
   };
 }
 
+function subtitleTime(ms: number) {
+  const seconds = Math.floor(ms / 1000);
+  const clock = [
+    Math.floor(seconds / 3600),
+    Math.floor(seconds / 60) % 60,
+    seconds % 60,
+  ]
+    .map((part) => String(part).padStart(2, "0"))
+    .join(":");
+  return clock + "." + String(ms % 1000).padStart(3, "0");
+}
+
 const sidecarReport = z.object({
   sourceId: ref,
   externalTracks: n,
@@ -769,6 +781,18 @@ async function checkEpisode(
     results.selectedSubtitles = {
       ...subtitleEvidence(selected),
       ...sidecars,
+      groups: sidecars.groups.map(({ firstMs, lastMs, ...group }) => ({
+        ...group,
+        ...(group.durationCheck === "unknown"
+          ? {
+              durationUnavailable: true,
+              comparison:
+                "No media duration. Cannot determine whether cues exceed the video.",
+            }
+          : {}),
+        firstTime: subtitleTime(firstMs),
+        lastTime: subtitleTime(lastMs),
+      })),
       sourceId: ids.length === 1 ? undefined : selected.sourceId,
       distinctSrtExports: sidecars.groups.length,
       textLanguage: "unverified",

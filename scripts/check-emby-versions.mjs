@@ -88,6 +88,12 @@ if (expected === 1 || !verified) {
   }
 }
 if (process.env.THEBE_CHECK_SUBTITLES === "1") {
+  function parseClock(clock) {
+    assert.match(clock, /^\d{2}:[0-5]\d:[0-5]\d\.\d{3}$/);
+    const [hours, minutes, seconds, millis] = clock.split(/[:.]/).map(Number);
+    return hours * 3600000 + minutes * 60000 + seconds * 1000 + millis;
+  }
+  let observed;
   const inspect = (sourceId) =>
     checkMedia(
       {
@@ -99,7 +105,11 @@ if (process.env.THEBE_CHECK_SUBTITLES === "1") {
         sourceId,
       },
       new Set(Object.keys(reads)),
-      (name, args) => reads[name](args)
+      async (name, args) => {
+        const answer = await reads[name](args);
+        if (name === "emby_item") observed = answer.sidecars;
+        return answer;
+      }
     );
   if (expected > 1) {
     const ambiguous = await inspect();
@@ -131,13 +141,21 @@ if (process.env.THEBE_CHECK_SUBTITLES === "1") {
       indexes.sort()
     );
     assert.equal(summary.distinctSrtExports, summary.groups.length);
+    assert.equal(observed.sourceId, version.sourceId);
+    assert.deepEqual(
+      summary.groups.map((g) => [
+        parseClock(g.firstTime),
+        parseClock(g.lastTime),
+      ]),
+      observed.groups.map((g) => [g.firstMs, g.lastMs])
+    );
     console.log(
       "Inspected external tracks",
       indexes.length,
       "distinct exports",
       summary.groups.length,
       "cues",
-      summary.groups.map((g) => g.cues)
+      summary.groups.map((g) => [g.cues, g.firstTime, g.lastTime])
     );
   }
 }
