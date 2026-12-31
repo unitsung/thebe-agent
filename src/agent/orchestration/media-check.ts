@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 
 const positive = z.int().positive();
@@ -14,6 +15,7 @@ const input = z.strictObject({
     "sources",
     "progress",
     "repair",
+    "receipt",
     "alternate",
   ]),
   query: z
@@ -204,6 +206,130 @@ export const episodeLookupFailure = z.object({
   ]),
 });
 
+function publishedCard(
+  response: unknown,
+  title: string,
+  season: number,
+  episode: number,
+  results: Record<string, unknown>
+) {
+  const ready = z
+    .object({
+      status: z.literal("source_ready"),
+      route: z.enum(["cdn", "openlist"]),
+      cues: positive.nullable(),
+      subtitle: z.literal("unverified").optional(),
+      index: z.literal("pending"),
+      playback: z.literal("unverified"),
+      libraryCard: z.object({
+        provider: z.literal("openlist"),
+        kind: z.literal("episode"),
+        item_id: z.string().regex(/^[a-f0-9]{20}(?:\.[a-f0-9]{20}){1,5}$/),
+        episode: z.object({
+          series: z.literal(title),
+          season: z.literal(season),
+          number: z.literal(episode),
+        }),
+      }),
+    })
+    .refine(
+      (value) => (value.cues === null) === (value.subtitle === "unverified")
+    )
+    .safeParse(response);
+  if (ready.success) {
+    const { libraryCard, ...evidence } = ready.data;
+    results.repair = {
+      ...evidence,
+      canOpenWith: "thebe_openlist",
+      requiresEmbyIndex: false,
+    };
+    results.libraryCard = libraryCard;
+    return "source_ready";
+  }
+}
+
+const receiptState = z.object({
+  resolvedSeriesId: ref.optional(),
+  selection: z.never().optional(),
+  action: z.never().optional(),
+  status: z.enum([
+    "not_listed",
+    "existing",
+    "claimed",
+    "transferring",
+    "publishing",
+    "reconcile",
+    "indexed",
+    "source_ready",
+  ]),
+  checkAfterSeconds: positive.max(6).optional(),
+});
+const indexedReceipt = z
+  .object({
+    route: z.enum(["cdn", "openlist"]),
+    cues: positive.nullable(),
+    playback: z.literal("unverified"),
+    sourceId: ref.optional(),
+    versions: positive.optional(),
+  })
+  .refine((v) => (v.sourceId ? v.versions === undefined : v.versions === 1));
+
+async function readReceipt(
+  call: Read,
+  seriesId: string,
+  args: { title: string; season: number; episode: number },
+  results: Record<string, unknown>,
+  signal?: AbortSignal
+) {
+  const read = async () => {
+    signal?.throwIfAborted();
+    const raw = await call(episodeStatus, args);
+    const state = receiptState.parse(raw);
+    if (
+      state.resolvedSeriesId !== undefined &&
+      state.resolvedSeriesId !== seriesId
+    )
+      throw new Error("Episode target changed");
+    return { raw, state };
+  };
+  let response = await read();
+  const first = response.state;
+  // Only a live writer can request one more read. No preview or new plan on a lost reply.
+  if (
+    first.checkAfterSeconds &&
+    ["claimed", "transferring", "publishing"].includes(first.status)
+  ) {
+    await delay(first.checkAfterSeconds * 1000, undefined, { signal });
+    response = await read();
+    if (response.state.resolvedSeriesId !== first.resolvedSeriesId)
+      return "incomplete";
+  }
+  const { raw, state } = response;
+  if (state.resolvedSeriesId) results.targetResolution = "verified_automatic";
+  if (state.status === "source_ready")
+    return (
+      publishedCard(raw, args.title, args.season, args.episode, results) ??
+      "incomplete"
+    );
+  if (state.status === "not_listed" || state.status === "existing") {
+    results.repair = { status: "no_receipt", submission: "unconfirmed" };
+    results.episode = {
+      season: args.season,
+      episode: args.episode,
+      listed: state.status === "existing",
+      playback: "unverified",
+    };
+    return "no_receipt";
+  }
+  if (state.status === "indexed") {
+    const receipt = indexedReceipt.parse(raw);
+    results.repair = { status: state.status, ...receipt };
+    return receipt;
+  }
+  results.repair = { status: state.status };
+  return "review_repair";
+}
+
 async function checkPublication(
   intent: "library" | "repair" | "alternate",
   seriesId: string,
@@ -251,39 +377,8 @@ async function checkPublication(
     if (resolved.resolvedSeriesId !== seriesId) return "incomplete";
     results.targetResolution = "verified_automatic";
   }
-  const ready = z
-    .object({
-      status: z.literal("source_ready"),
-      route: z.enum(["cdn", "openlist"]),
-      cues: positive.nullable(),
-      subtitle: z.literal("unverified").optional(),
-      index: z.literal("pending"),
-      playback: z.literal("unverified"),
-      libraryCard: z.object({
-        provider: z.literal("openlist"),
-        kind: z.literal("episode"),
-        item_id: z.string().regex(/^[a-f0-9]{20}(?:\.[a-f0-9]{20}){1,5}$/),
-        episode: z.object({
-          series: z.literal(title),
-          season: z.literal(season),
-          number: z.literal(episode),
-        }),
-      }),
-    })
-    .refine(
-      (value) => (value.cues === null) === (value.subtitle === "unverified")
-    )
-    .safeParse(response);
-  if (ready.success) {
-    const { libraryCard, ...evidence } = ready.data;
-    results.repair = {
-      ...evidence,
-      canOpenWith: "thebe_openlist",
-      requiresEmbyIndex: false,
-    };
-    results.libraryCard = libraryCard;
-    return "source_ready";
-  }
+  const card = publishedCard(response, title, season, episode, results);
+  if (card) return card;
   if (
     intent === "library" &&
     z.object({ status: z.literal("not_listed") }).safeParse(response).success
@@ -434,10 +529,13 @@ async function checkEpisode(
   q: Check,
   available: ReadonlySet<string>,
   call: Read,
-  results: Record<string, unknown>
+  results: Record<string, unknown>,
+  signal?: AbortSignal
 ) {
   if (
+    (q.intent === "receipt" && q.provider) ||
     (q.intent !== "library" &&
+      q.intent !== "receipt" &&
       q.intent !== "repair" &&
       q.intent !== "alternate") ||
     !q.season ||
@@ -487,6 +585,20 @@ async function checkEpisode(
   )
     return "review_existing";
 
+  let receipt: z.infer<typeof indexedReceipt> | undefined;
+  if (q.intent === "receipt") {
+    if (!available.has(episodeStatus)) return "repair_unavailable";
+    const result = await readReceipt(
+      call,
+      series.id,
+      { title: series.title, season: q.season, episode: q.episode },
+      results,
+      signal
+    );
+    if (typeof result === "string") return result;
+    receipt = result;
+  }
+
   const data = episodeReport.parse(
     await call("emby_item", {
       id: series.id,
@@ -501,7 +613,7 @@ async function checkEpisode(
   if (data.partial || data.versions.length !== data.versionCount)
     return "partial";
   if (!data.listed) {
-    if (data.versionCount) return "incomplete";
+    if (data.versionCount || q.intent === "receipt") return "incomplete";
     if (q.intent === "alternate") return "need_existing_episode";
     if (q.intent === "library" && q.provider === "emby")
       return "episode_not_listed";
@@ -541,6 +653,19 @@ async function checkEpisode(
   const readable = data.versions.filter(
     (version) => version.stream === "header_verified"
   );
+  if (receipt) {
+    const selected = receipt.sourceId
+      ? readable.find((v) => v.sourceId === receipt.sourceId)
+      : ids.length === 1
+        ? readable[0]
+        : undefined;
+    if (!selected) return "review_repair";
+    results.selectedSubtitles = subtitleEvidence(selected);
+    results.libraryCard = receipt.sourceId
+      ? { ...card, source_id: receipt.sourceId }
+      : card;
+    return "episode_found";
+  }
   if (q.intent === "alternate") {
     if (q.provider) return "alternate_unavailable";
     if (
@@ -702,7 +827,8 @@ function progressRead(q: Check) {
 export async function checkMedia(
   args: unknown,
   available: ReadonlySet<string>,
-  read: Read
+  read: Read,
+  signal?: AbortSignal
 ) {
   const parsed = input.safeParse(args);
   if (!parsed.success) return { status: "invalid_request" };
@@ -723,8 +849,12 @@ export async function checkMedia(
     )
       return report("invalid_request");
     if (q.episode)
-      return report(await checkEpisode(q, available, call, results));
-    if (q.intent === "repair" || q.intent === "alternate")
+      return report(await checkEpisode(q, available, call, results, signal));
+    if (
+      q.intent === "repair" ||
+      q.intent === "alternate" ||
+      q.intent === "receipt"
+    )
       return report("invalid_request");
     if (q.intent === "progress") {
       const route = progressRead(q);

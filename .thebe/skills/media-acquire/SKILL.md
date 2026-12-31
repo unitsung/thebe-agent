@@ -20,7 +20,7 @@ For a repeat request use the same alternate check. It reconciles the Emby
 sources with the publication record. On episode_found return its libraryCard
 and finish. On source_ready return its OpenList card and finish. Neither
 requires a history search, ticket lookup or another approval. If the connector
-reports indexed after submission, repeat only the read-only alternate check.
+has accepted a submission, check its receipt as below.
 For alternate_unavailable offer to set up the matching target.
 
 For an explicit request to fill one gap, use `media_check` with intent
@@ -51,15 +51,17 @@ only the one listed MP4 or MKV will be saved. This is a different edition. The n
 playback entry gets descriptive metadata, no external SRT. A label in the
 filename is not evidence that captions work. Respect any required edition.
 Submit the approved selection once to `mcp__episodes__apply` with title,
-season and episode. Keep the runtime permission check. On timeout or restart,
-use `mcp__episodes__status` for this identity. After accepted check status once,
-let that read wait briefly and report pending if still running. Never poll in a loop. Never retry a write.
+season and episode. Keep the runtime permission check. After acceptance, timeout
+or restart, and for questions about prior submissions, call `media_check` with
+intent `receipt`, query, season and episode once. Omit provider, numbered,
+selection and alternate. It waits briefly and checks the existing operation.
+On no_receipt report no confirmed submission. If results.episode.listed is true, the episode already exists in Emby. Never infer a gap from missing receipts or from the series search. Never preview again to check
+progress, poll in a loop or retry a write.
 If source_ready, return the OpenList libraryCard unchanged in a thebe:library
 fence. Invite the user to tap it in Thebe using their matching OpenList connection.
 Emby indexing is pending but optional for this card. Do not retry or infer
 that playback failed or succeeded before the client has tried it.
-After indexing a missing episode, use `media_check` intent `library` for that episode.
-Only return its verified episode card. Confirm playback in the client separately.
+On episode_found return the verified episode card from the receipt. Confirm playback in the client separately.
 
 For a new work prefer the connected Mediary cinema. For existing STRM tasks
 use OpenStrm directly. Do not resubmit a transfer to the other service.

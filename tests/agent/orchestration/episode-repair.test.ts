@@ -71,6 +71,129 @@ it("previews the exact missing pair without issuing a write or authorizing a lib
   expect(mediaReads).not.toContain("mcp__episodes__apply");
 });
 
+const receiptRequest = { ...request, intent: "receipt" };
+const receiptReads = [reads[0], statusReads[2]];
+
+it("checks a prior submission without looking for new shares, even after refusal or a lost reply", async () => {
+  for (const state of [
+    { status: "existing" },
+    { status: "not_listed" },
+    preview,
+    { status: "reconcile" },
+    null,
+  ]) {
+    const result = await checkMedia(
+      receiptRequest,
+      new Set(mediaReads),
+      async (tool, args) => {
+        if (tool === "emby_search") return page;
+        expect(args).toEqual({ title: request.query, season: 1, episode: 7 });
+        if (!state) throw Error("timeout");
+        return state;
+      }
+    );
+    expect(result).toMatchObject({
+      status:
+        state === preview || !state
+          ? "incomplete"
+          : state.status === "reconcile"
+            ? "review_repair"
+            : "no_receipt",
+      checked: receiptReads,
+    });
+    if (state?.status === "existing" || state?.status === "not_listed") {
+      expect(result).toMatchObject({
+        results: {
+          episode: {
+            listed: state.status === "existing",
+            playback: "unverified",
+          },
+          repair: { submission: "unconfirmed" },
+        },
+      });
+    }
+    expect(result).not.toHaveProperty("results.repair.selection");
+    expect(result).not.toHaveProperty("results.libraryCard");
+  }
+});
+
+it("waits at most once for a live writer and never accepts a different series", async () => {
+  const pending = {
+    status: "transferring",
+    checkAfterSeconds: 1,
+    resolvedSeriesId: "series",
+  };
+  const status = "mcp__episodes__status";
+  const check = async (last: object) => {
+    let count = 0;
+    return checkMedia(receiptRequest, available, async (name) => {
+      if (name === "emby_search") return page;
+      return count++ === 0 ? pending : last;
+    });
+  };
+  expect(await check(pending)).toMatchObject({
+    status: "review_repair",
+    checked: [...receiptReads, status],
+    results: { repair: { status: "transferring" } },
+  });
+  expect(
+    await check({ ...pending, resolvedSeriesId: "changed" })
+  ).toMatchObject({ status: "incomplete", checked: [...receiptReads, status] });
+});
+
+it("does not poll after cancellation or fall back to an older source when the approved version is unreadable", async () => {
+  const cancel = new AbortController();
+  const stopped = await checkMedia(
+    receiptRequest,
+    available,
+    async (name) => {
+      if (name === "emby_search") return page;
+      cancel.abort();
+      return { status: "transferring", checkAfterSeconds: 6 };
+    },
+    cancel.signal
+  );
+  expect(stopped).toMatchObject({
+    status: "incomplete",
+    checked: receiptReads,
+  });
+  const indexed = {
+    status: "indexed",
+    sourceId: "selected",
+    route: "openlist",
+    cues: null,
+    playback: "unverified",
+  };
+  for (const stream of ["header_verified", "unknown_header"]) {
+    const result = await checkMedia(receiptRequest, available, async (name) => {
+      if (name === "emby_search") return page;
+      if (name === "mcp__episodes__status") return indexed;
+      return {
+        ...gap,
+        listed: true,
+        numberingGaps: [],
+        versionCount: 2,
+        versions: [
+          {
+            itemId: "7",
+            sourceId: "older",
+            stream: "header_verified",
+            subtitles: [],
+          },
+          { itemId: "7", sourceId: "selected", stream, subtitles: [] },
+        ],
+      };
+    });
+    expect(result).toMatchObject({ checked: [...receiptReads, "emby_item"] });
+    if (stream === "header_verified")
+      expect(result).toMatchObject({
+        status: "episode_found",
+        results: { libraryCard: { item_id: "7", source_id: "selected" } },
+      });
+    else expect(result).not.toHaveProperty("results.libraryCard");
+  }
+});
+
 it("preserves cumulative share coverage and rejects contradictory continuation evidence", async () => {
   const first = {
     status: "more_candidates",
@@ -186,6 +309,16 @@ it("hands off only the published OpenList pair while Emby is indexing", async ()
     playback: "unverified",
     libraryCard,
   };
+  const receipt = await checkMedia(
+    receiptRequest,
+    new Set(["emby_search", "emby_item", "mcp__episodes__status"]),
+    async (tool) => (tool === "emby_search" ? page : ready)
+  );
+  expect(receipt).toMatchObject({
+    status: "source_ready",
+    checked: receiptReads,
+    results: { libraryCard },
+  });
   expect(await evaluate(ready)).toMatchObject({
     status: "source_ready",
     checked: reads,

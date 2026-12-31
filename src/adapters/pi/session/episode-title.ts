@@ -80,6 +80,7 @@ export async function episodeTitleReference(
         args.query === alias &&
         (args.intent === "library" ||
           args.intent === "repair" ||
+          args.intent === "receipt" ||
           args.intent === "alternate")
       ) {
         args.query = title;
