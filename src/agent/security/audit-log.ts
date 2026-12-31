@@ -162,6 +162,29 @@ export function createAuditLog(
       }
       return undefined;
     },
+    async scanRetained(visit: (record: AuditRecord) => void) {
+      await appendChain;
+      let skipped = 0;
+      for (let index = maxBackups; index >= 0; index--) {
+        const input = createReadStream(index ? path + "." + index : path, {
+          encoding: "utf8",
+        });
+        const lines = createInterface({ input, crlfDelay: Infinity });
+        try {
+          for await (const line of lines) {
+            const record = parseAuditRecord(line);
+            if (record) visit(record);
+            else if (line.trim()) skipped++;
+          }
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+        } finally {
+          lines.close();
+          input.destroy();
+        }
+      }
+      return skipped;
+    },
     async list(query: AuditQuery = {}): Promise<AuditPage> {
       const input = createReadStream(path, { encoding: "utf8" });
       const lines = createInterface({ input, crlfDelay: Infinity });

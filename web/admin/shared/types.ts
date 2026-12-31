@@ -16,7 +16,7 @@ export type Skill = {
 export type Schedule = GoalSchedule;
 export type McpTool = Pick<
   HomelabCapability,
-  "id" | "name" | "description" | "serverName" | "permission"
+  "id" | "name" | "description" | "serverName" | "permission" | "originalName"
 >;
 export type McpServer = McpServerInfo;
 export type MachineService = {

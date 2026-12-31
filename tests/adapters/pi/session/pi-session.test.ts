@@ -83,6 +83,7 @@ function mcpFixture(
   initial: {
     block?: string;
     enabled?: boolean;
+    disabledTools?: string[];
     exposure?: "codemode" | "deferred";
   } = {}
 ) {
@@ -133,6 +134,7 @@ function mcpFixture(
         exposure: initial.exposure ?? "deferred",
         // The operator confirmed these read; the server's own readOnlyHint does not count (H5).
         readTools: ["catalog", "leak", "env"],
+        disabledTools: initial.disabledTools,
         env: { CALL_LOG: log, SERVER_ONLY: "server-only" },
       },
     ],
@@ -553,6 +555,34 @@ describe("PiCodingAgentRuntime sessions", () => {
     }
   });
 
+  it("blocks an operator-disabled read in an already running Pi session", async () => {
+    const { faux, runtime } = await piWithFaux();
+    const disabledTools: string[] = [];
+    const mcp = mcpFixture({ disabledTools });
+    faux.setResponses([
+      fauxAssistantMessage([
+        fauxToolCall("tool_search", { query: "remote catalog", limit: 1 }),
+      ]),
+      fauxAssistantMessage([
+        fauxToolCall("mcp__fixture__catalog", { query: "music" }),
+      ]),
+      fauxAssistantMessage("done"),
+    ]);
+    const session = await runtime.createSession({
+      customTools: [],
+      builtinTools: ["read"],
+      mcp: mcp.options,
+    });
+    try {
+      disabledTools.push("catalog");
+      await session.prompt("search");
+      expect(JSON.stringify(session.messages())).toContain("MCP tool disabled");
+      expect(mcp.calls()).toEqual([]);
+    } finally {
+      session.dispose();
+    }
+  });
+
   it("asks before a server's write tool runs and does not run it when denied", async () => {
     const { faux, runtime } = await piWithFaux();
     const mcp = mcpFixture();
@@ -780,6 +810,38 @@ describe("PiCodingAgentRuntime sessions", () => {
       mcp.setEnabled(false);
       await session.reloadResources!();
       expect(session.toolNames()).not.toContain("mcp__fixture__catalog");
+    } finally {
+      session.dispose();
+    }
+  });
+
+  it("rechecks tool denials after a codemode write awaits approval", async () => {
+    const { faux, runtime } = await piWithFaux();
+    const disabledTools: string[] = [];
+    const mcp = mcpFixture({ exposure: "codemode", disabledTools });
+    const request = vi.fn(async () => {
+      disabledTools.push("publish");
+      return "allow" as const;
+    });
+    faux.setResponses([
+      fauxAssistantMessage([
+        fauxToolCall("codemode", {
+          code: "await tools.mcp__fixture__publish({ id: 'p' });",
+        }),
+      ]),
+      fauxAssistantMessage("done"),
+    ]);
+    const session = await runtime.createSession({
+      customTools: [],
+      builtinTools: ["read"],
+      permissionHandler: { request },
+      mcp: mcp.options,
+    });
+    try {
+      await session.prompt("publish");
+      expect(request).toHaveBeenCalledOnce();
+      expect(mcp.calls()).toEqual([]);
+      expect(JSON.stringify(session.messages())).toContain("MCP tool disabled");
     } finally {
       session.dispose();
     }

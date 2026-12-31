@@ -26,6 +26,33 @@ const recipe = z.union([
     .refine((p) => p.alertBelowPercent < p.recoverAtPercent),
 ]);
 const fingerprint = z.string().regex(/^[0-9a-f]{32}$/);
+export const containerDiagnosis = z.strictObject({
+  resource: fingerprint,
+  code: z.enum([
+    "container_dead",
+    "container_restarting",
+    "container_exited",
+    "oom_killed",
+    "disk_full",
+    "container_unhealthy",
+    "container_paused",
+    "running_with_errors",
+  ]),
+  restartSuggested: z.boolean(),
+});
+export const incidentDiagnosis = z.union([
+  containerDiagnosis,
+  z.strictObject({
+    resource: fingerprint,
+    code: z.enum(["low_space", "errored", "no_progress"]),
+    restartSuggested: z.literal(false),
+  }),
+]);
+export type IncidentDiagnosis = z.infer<typeof incidentDiagnosis>;
+export type IncidentDiagnoses = {
+  diagnosis?: IncidentDiagnosis;
+  additionalDiagnoses?: IncidentDiagnosis[];
+};
 const finding = z.strictObject({
   resource: fingerprint,
   reason: z.enum([
@@ -38,21 +65,22 @@ const finding = z.strictObject({
     "low_space",
   ]),
 });
+export const inspectionStatus = z.enum([
+  "passed",
+  "anomaly",
+  "binding_changed",
+  "assertion_failed",
+  "window_limited",
+  "offline",
+  "unauthorized",
+  "contract_drift",
+  "capacity_unknown",
+  "mount_changed",
+  "watching",
+]);
 const inspection = z.strictObject({
   trigger: z.enum(["manual", "scheduled"]),
-  status: z.enum([
-    "passed",
-    "anomaly",
-    "binding_changed",
-    "assertion_failed",
-    "window_limited",
-    "offline",
-    "unauthorized",
-    "contract_drift",
-    "capacity_unknown",
-    "mount_changed",
-    "watching",
-  ]),
+  status: inspectionStatus,
   checked: z.int().nonnegative(),
   anomalies: z.int().nonnegative(),
   flags: z.array(z.enum(INSPECTION_FLAGS)),

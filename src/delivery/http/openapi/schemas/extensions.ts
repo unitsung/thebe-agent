@@ -63,6 +63,11 @@ export function extensionsSchemas() {
           additionalProperties: { type: "string" },
         },
         description: { type: "string", maxLength: 300 },
+        readTools: {
+          type: "array",
+          items: { type: "string" },
+          description: "Tools the operator has verified to be read-only.",
+        },
         exposure: {
           type: "string",
           enum: ["codemode", "deferred", "direct", "hidden"],
@@ -95,12 +100,41 @@ export function extensionsSchemas() {
             "Configured state only. Connections belong to the runtime's session.",
         },
         disabled: { type: "boolean" },
+        disabledTools: {
+          type: "array",
+          items: { type: "string" },
+          description: "Original tool names denied by the operator.",
+        },
       },
     },
     McpServerPatch: {
       type: "object",
-      required: ["enabled"],
-      properties: { enabled: { type: "boolean" } },
+      oneOf: [
+        {
+          type: "object",
+          required: ["enabled"],
+          properties: { enabled: { type: "boolean" } },
+          additionalProperties: false,
+        },
+        {
+          type: "object",
+          required: ["tool", "toolEnabled"],
+          properties: {
+            tool: {
+              type: "string",
+              minLength: 1,
+              maxLength: 256,
+              description: "Original MCP tool name.",
+            },
+            toolEnabled: {
+              type: "boolean",
+              description:
+                "Restore or deny this tool without changing its approval policy.",
+            },
+          },
+          additionalProperties: false,
+        },
+      ],
     },
     McpTool: {
       type: "object",
@@ -112,6 +146,7 @@ export function extensionsSchemas() {
         name: { type: "string" },
         description: { type: "string" },
         source: { type: "string", enum: ["external"] },
+        originalName: { type: "string" },
         serverName: { type: "string" },
         category: { type: "string" },
         permission: { type: "string" },

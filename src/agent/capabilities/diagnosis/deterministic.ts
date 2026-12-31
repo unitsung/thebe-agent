@@ -46,31 +46,11 @@ export function deterministicDiagnosis(input: {
   const name = input.resource.name ?? input.resource.id;
   const mediaHint = isMediaServerName(name);
 
-  if (/\bdead\b/.test(stateText)) {
-    return finish(
-      "container_dead",
-      "Container is dead",
-      `Observed state for ${name} is dead.`,
-      "high",
-      observations,
-      mediaHint
-    );
-  }
   if (/\brestarting\b/.test(stateText)) {
     return finish(
       "container_restarting",
       "Container is restarting",
       `Observed state for ${name} is restarting.`,
-      "high",
-      observations,
-      mediaHint
-    );
-  }
-  if (/\bexited\b/.test(stateText)) {
-    return finish(
-      "container_exited",
-      "Container is not running",
-      `Observed state for ${name} is exited.`,
       "high",
       observations,
       mediaHint
@@ -91,6 +71,26 @@ export function deterministicDiagnosis(input: {
       "disk_full",
       "Disk space error in logs",
       `Logs for ${name} mention disk space exhaustion.`,
+      "high",
+      observations,
+      mediaHint
+    );
+  }
+  if (/\bdead\b/.test(stateText)) {
+    return finish(
+      "container_dead",
+      "Container is dead",
+      `Observed state for ${name} is dead.`,
+      "high",
+      observations,
+      mediaHint
+    );
+  }
+  if (/\bexited\b/.test(stateText)) {
+    return finish(
+      "container_exited",
+      "Container is not running",
+      `Observed state for ${name} is exited.`,
       "high",
       observations,
       mediaHint

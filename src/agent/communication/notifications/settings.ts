@@ -1,3 +1,4 @@
+import { reportPeriod } from "../../observability/report-schema.ts";
 import { mkdir, readFile } from "node:fs/promises";
 import { isSecretAddressField } from "./channels.ts";
 import { join } from "node:path";
@@ -273,6 +274,22 @@ function parseTarget(value: unknown): NotificationTarget {
     "target.quietHours"
   );
   const digest = parseDigest(row.digest);
+  const reports = reportPeriod
+    .array()
+    .max(2)
+    .safeParse(row.reports === undefined ? [] : row.reports);
+  if (!reports.success || new Set(reports.data).size !== reports.data.length)
+    throw new NotificationInputError(
+      "target.reports must contain unique daily or weekly periods"
+    );
+  if (
+    reports.data.length &&
+    (minPriority === "critical" ||
+      (categories !== "all" && !categories.includes("completed")))
+  )
+    throw new NotificationInputError(
+      "Reports require normal completed notices"
+    );
   const enabled =
     row.enabled === undefined
       ? true
@@ -285,6 +302,7 @@ function parseTarget(value: unknown): NotificationTarget {
     ...(minPriority ? { minPriority } : {}),
     ...(quietHours ? { quietHours } : {}),
     ...(digest ? { digest } : {}),
+    ...(reports.data.length ? { reports: reports.data } : {}),
     enabled,
   };
 }

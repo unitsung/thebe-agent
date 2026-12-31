@@ -3,6 +3,7 @@ import { Button, Card, Tag, Modal } from "@douyinfe/semi-ui-19";
 import type { RecipeSchedule } from "../../../../src/agent/orchestration/schedules/recipe-schema.ts";
 import { useAdminLocale } from "../../shared/locale.tsx";
 import { AdminApiError } from "../../shared/api.ts";
+import { IncidentHistory } from "./IncidentHistory.tsx";
 import {
   pathName,
   when,
@@ -429,6 +430,9 @@ export function Inspections({ apiCall, action, busy, updated }: Props) {
             status === "contract_drift" ||
             status === "binding_changed");
         const blocked = busy || !!row.dispatching;
+        const runBlocked = blocked || !!row.quarantined || !!changed;
+        const run = () =>
+          mutate(base + "/run", "POST", {}, "Inspection completed");
         return (
           <article key={row.id} className="inspection-item">
             <div className="toolbar">
@@ -469,6 +473,13 @@ export function Inspections({ apiCall, action, busy, updated }: Props) {
               </p>
             )}
             <Evidence key={row.updatedAt} row={row} apiCall={apiCall} />
+            <IncidentHistory
+              row={row}
+              apiCall={apiCall}
+              action={action}
+              blocked={runBlocked}
+              run={run}
+            />
             {recheck && (
               <p>{t("Run once to verify this inspection before resuming.")}</p>
             )}
@@ -476,12 +487,7 @@ export function Inspections({ apiCall, action, busy, updated }: Props) {
               <Button disabled={blocked} onClick={() => edit(row)}>
                 {t("Edit")}
               </Button>
-              <Button
-                disabled={blocked || !!row.quarantined || !!changed}
-                onClick={() =>
-                  void mutate(base + "/run", "POST", {}, "Inspection completed")
-                }
-              >
+              <Button disabled={runBlocked} onClick={() => void run()}>
                 {t("Run now")}
               </Button>
               <Button

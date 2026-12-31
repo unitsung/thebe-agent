@@ -31,6 +31,7 @@ import type {
 } from "../../shared/types.ts";
 import { expiryDelay, pathName, when } from "../../shared/types.ts";
 import { useAdminLocale } from "../../shared/locale.tsx";
+import { downloadHistory } from "./notification-history.ts";
 
 export function Push({
   refresh,
@@ -521,6 +522,24 @@ function DeviceHistory({
   const [next, setNext] = useState<number>();
   const [unavailable, setUnavailable] = useState(false);
   const [open, setOpen] = useState(false);
+  const [exportState, setExportState] = useState<"idle" | "pending" | "failed">(
+    "idle"
+  );
+
+  async function exportHistory() {
+    if (exportState === "pending") return;
+    setExportState("pending");
+    try {
+      const report = await apiCall(
+        `/v1/push/devices/${pathName(device.registrationId)}/history-export`
+      );
+      downloadHistory(report, "push");
+      setExportState("idle");
+    } catch {
+      setExportState("failed");
+    }
+  }
+
   useEffect(() => {
     if (!open) return;
     let active = true;
@@ -617,7 +636,25 @@ function DeviceHistory({
           <Button size="small" onClick={() => void refresh()}>
             {t("Refresh data")}
           </Button>
+          <Button
+            size="small"
+            loading={exportState === "pending"}
+            disabled={exportState === "pending"}
+            onClick={() => void exportHistory()}
+          >
+            {t("Export JSON")}
+          </Button>
         </div>
+        <Typography.Text type="tertiary">
+          {t(
+            "The export includes all retained deliveries for this device. It omits IDs, tokens and message content."
+          )}
+        </Typography.Text>
+        {exportState === "failed" && (
+          <p role="alert">
+            {t("Could not export delivery history. Try again.")}
+          </p>
+        )}
       </details>
       {([latestTest, latestAlert].some(
         (row) => row?.status === "accepted" || row?.status === "unknown"

@@ -7,6 +7,7 @@ import {
 import { QuietHoursError } from "../../../../agent/communication/notifications/quiet-hours.ts";
 import { decodeSegment } from "../../protocol/parsing.ts";
 import { handleCompatibility } from "./compat.ts";
+import { exportPushHistory } from "./push-history-export.ts";
 import type { NotificationDeliveryRecord } from "../../../../agent/communication/notifications/types.ts";
 
 type DeviceDelivery = {
@@ -207,6 +208,15 @@ export async function handleHealthEventsCompatibility(
       405
     );
   }
+  if (
+    request.method === "GET" &&
+    parts.length === 5 &&
+    parts[0] === "v1" &&
+    parts[1] === "push" &&
+    parts[2] === "devices" &&
+    parts[4] === "history-export"
+  )
+    return exportPushHistory(context);
   if (
     request.method === "POST" &&
     parts.length === 5 &&

@@ -60,8 +60,10 @@ import { Overview } from "./pages/Overview.tsx";
 import { Usage } from "./pages/usage/Usage.tsx";
 import { Push } from "./pages/access/Push.tsx";
 import { Notifications } from "./pages/access/Notifications.tsx";
+import { useTestLink } from "./pages/access/test-link.ts";
 import { Schedules } from "./pages/operations/Schedules.tsx";
 import { Inspections } from "./pages/operations/Inspections.tsx";
+import { Reports } from "./pages/operations/Reports.tsx";
 import { PendingWork } from "./pages/operations/Pending.tsx";
 import { Skills } from "./pages/extensions/Skills.tsx";
 import { AdminLocaleProvider, useAdminLocale } from "./shared/locale.tsx";
@@ -219,6 +221,24 @@ function App() {
     },
     [token, session, resetSession, maintenance, expired]
   );
+
+  const reportTestLink = useCallback(
+    (success: boolean) => {
+      if (session !== generation.current) return;
+      setSection("Notifications");
+      setLastUpdated(new Date());
+      if (success)
+        setNotice(
+          t("Test link opened. Manual receipt confirmation is separate.")
+        );
+      else
+        setError(
+          t("Could not record the link open. The test may have expired.")
+        );
+    },
+    [session, t]
+  );
+  const pendingTestLink = useTestLink(connected, apiCall, reportTestLink);
 
   function clearMessages() {
     setError("");
@@ -413,6 +433,15 @@ function App() {
             )}
           </Typography.Title>
           <Card className="login-card">
+            {pendingTestLink && (
+              <Banner
+                type="info"
+                description={t(
+                  "Signing in will record this test link as opened."
+                )}
+                closeIcon={null}
+              />
+            )}
             {!changingPassword && (
               <RadioGroup
                 type="button"
@@ -794,6 +823,7 @@ function App() {
           {section === "Needs attention" && status && (
             <PendingWork apiCall={apiCall} updated={lastUpdated ?? undefined} />
           )}
+          {section === "Schedules" && status && <Reports apiCall={apiCall} />}
           {section === "Schedules" && status && (
             <Inspections
               apiCall={apiCall}
@@ -839,6 +869,7 @@ function App() {
           )}
           {section === "MCP" && status?.servers && (
             <Mcp
+              refresh={refresh}
               servers={status.servers}
               machineServices={status.machineServices}
               apiCall={apiCall}

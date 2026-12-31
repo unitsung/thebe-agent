@@ -162,11 +162,14 @@ export type McpServerInfo = {
   permission?: HomelabCapabilityPermission;
   status?: string;
   disabled?: boolean;
+  /** Deny overrides use the server's original names, before Pi qualification. */
+  disabledTools?: string[];
 };
 
 export type McpServerState = {
   name: string;
-  enabled: boolean;
+  enabled?: boolean;
+  disabledTools?: string[];
 };
 
 /** Agent-facing MCP capability port. Implementations belong to integrations. */
@@ -192,6 +195,11 @@ export type McpRegistry = {
   checkServer?(name: string): Promise<McpToolInfo[] | undefined>;
   setServerEnabled(
     name: string,
+    enabled: boolean
+  ): Promise<McpServerInfo | undefined>;
+  setToolEnabled?(
+    name: string,
+    tool: string,
     enabled: boolean
   ): Promise<McpServerInfo | undefined>;
   /** Deletes a server Thebe registered. Resolves false when no such server exists. */

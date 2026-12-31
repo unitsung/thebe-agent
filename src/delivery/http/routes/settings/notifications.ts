@@ -1,3 +1,8 @@
+import { z } from "zod";
+import {
+  testLinkOrigin,
+  testProofPattern,
+} from "../../../../agent/communication/notifications/test-link.ts";
 import { quiescedWrite, type ThebeHttpContext } from "../../context.ts";
 import { json, readJson } from "../../http-helpers.ts";
 import {
@@ -10,7 +15,12 @@ import {
   redactNotificationChannelConfig,
   restoreNotificationChannelConfigSecrets,
 } from "../../../../agent/communication/notifications/channel-config.ts";
-import { redactToolOutput } from "../../../../agent/security/redaction.ts";
+import { exportNotificationHistory } from "./notification-history-export.ts";
+
+export const notificationTestReceipt = z.strictObject({
+  proof: z.string().regex(testProofPattern),
+  kind: z.enum(["received", "clicked"]),
+});
 
 /** Settings, test sends, status, and the external `send` entry point for devloop and other hosts. */
 export async function handleNotificationRoutes(
@@ -172,6 +182,9 @@ export async function handleNotificationRoutes(
   if (path === "/v1/notifications/status" && request.method === "GET") {
     return json(await notifications.status());
   }
+  if (path === "/v1/notifications/history-export" && request.method === "GET") {
+    return exportNotificationHistory(notifications, context.url.searchParams);
+  }
   if (path === "/v1/notifications/history" && request.method === "GET") {
     const limit = Number(context.url.searchParams.get("limit") ?? 100);
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
@@ -227,6 +240,95 @@ export async function handleNotificationRoutes(
       ...(items.length > offset + limit ? { nextOffset: offset + limit } : {}),
     });
   }
+  if (path === "/v1/notifications/retry" && request.method === "POST") {
+    const blocked = quiescedWrite(context);
+    if (blocked) return blocked;
+    const { retryId } = await readJson(request);
+    if (typeof retryId !== "string" || !retryId.trim())
+      return json(
+        { ok: false, error: "retryId is required", code: "invalid_body" },
+        400
+      );
+    try {
+      return (await notifications.retry(retryId))
+        ? json({ queued: true }, 202)
+        : json(
+            {
+              ok: false,
+              error: "Retry no longer available",
+              code: "retry_unavailable",
+            },
+            409
+          );
+    } catch {
+      return json({ ok: false, error: "Could not schedule retry" }, 503);
+    }
+  }
+  if (path === "/v1/notifications/test/receipt" && request.method === "POST") {
+    const blocked = quiescedWrite(context);
+    if (blocked) return blocked;
+    if (!context.caller)
+      return json({ ok: false, error: "Authentication required" }, 403);
+    const body = notificationTestReceipt.safeParse(await readJson(request));
+    if (!body.success)
+      return json(
+        { ok: false, error: "Invalid test receipt", code: "invalid_body" },
+        400
+      );
+    try {
+      const receipt = await notifications.recordReceipt(
+        body.data.proof,
+        body.data.kind
+      );
+      return receipt
+        ? json(receipt)
+        : json(
+            {
+              ok: false,
+              error: "Test link unavailable or expired",
+              code: "notification_receipt_unavailable",
+            },
+            409
+          );
+    } catch {
+      return json({ ok: false, error: "Could not save test receipt" }, 503);
+    }
+  }
+  if (path === "/v1/notifications/test/confirm" && request.method === "POST") {
+    const blocked = quiescedWrite(context);
+    if (blocked) return blocked;
+    const body = await readJson(request);
+    const targetId =
+      typeof body.targetId === "string" ? body.targetId.trim() : "";
+    const eventId = typeof body.eventId === "string" ? body.eventId.trim() : "";
+    if (!targetId || !eventId)
+      return json(
+        {
+          ok: false,
+          error: "targetId and eventId are required",
+          code: "invalid_body",
+        },
+        400
+      );
+    try {
+      const result = await notifications.confirmTest(targetId, eventId);
+      return result
+        ? json(result)
+        : json(
+            {
+              ok: false,
+              error: "This test cannot be confirmed for the current target",
+              code: "notification_test_not_confirmable",
+            },
+            409
+          );
+    } catch {
+      return json(
+        { ok: false, error: "Could not save receipt confirmation" },
+        503
+      );
+    }
+  }
   if (path === "/v1/notifications/test" && request.method === "POST") {
     const blocked = quiescedWrite(context);
     if (blocked) return blocked;
@@ -239,16 +341,45 @@ export async function handleNotificationRoutes(
         400
       );
     }
-    const result = await notifications.test(targetId);
+    if (
+      body.trackReceipt !== undefined &&
+      typeof body.trackReceipt !== "boolean"
+    )
+      return json(
+        {
+          ok: false,
+          error: "Expected a boolean trackReceipt",
+          code: "invalid_body",
+        },
+        400
+      );
+    let origin: string | undefined;
+    if (body.trackReceipt) {
+      if (!context.caller)
+        return json({ ok: false, error: "Authentication required" }, 403);
+      origin = testLinkOrigin(request.headers.get("origin"), context.url.host);
+      if (!origin)
+        return json(
+          {
+            ok: false,
+            error: "Tracking requires a matching HTTPS or loopback Origin",
+            code: "invalid_origin",
+          },
+          400
+        );
+    }
+    const result = await notifications.test(targetId, origin);
     if (!result.found) {
       return json({ ok: false, error: "unknown notification target" }, 404);
     }
     return json({
       ok: result.attempt.status === "sent",
       targetId: result.targetId,
+      eventId: result.eventId,
+      recorded: result.recorded,
       status: result.attempt.status,
       ...(result.attempt.status !== "sent"
-        ? { reason: redactToolOutput(result.attempt.reason) }
+        ? { reason: result.attempt.reason }
         : {}),
     });
   }

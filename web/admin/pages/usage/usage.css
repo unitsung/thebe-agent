@@ -1,3 +1,54 @@
+.usage-cost-status,
+.usage-provider,
+.usage-comparison {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+  overflow-wrap: anywhere;
+}
+.usage-provider + .usage-provider {
+  border-top: 1px solid var(--semi-color-border);
+  margin-top: 12px;
+  padding-top: 12px;
+}
+.usage-cost-status progress {
+  flex: 1 1 140px;
+  max-width: 320px;
+  accent-color: var(--semi-color-primary);
+}
+.usage-cost-status[data-status="warning"] progress {
+  accent-color: var(--semi-color-warning);
+}
+.usage-cost-status[data-status="exceeded"] progress {
+  accent-color: var(--semi-color-danger);
+}
+.usage-cost-settings summary {
+  cursor: pointer;
+  color: var(--semi-color-primary);
+  margin-top: 12px;
+}
+.usage-cost-settings form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
+  align-items: end;
+  gap: 12px;
+  margin-top: 12px;
+}
+.usage-cost-settings label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+.usage-cost-settings input,
+.usage-cost-settings select {
+  min-width: 0;
+  padding: 6px 10px;
+  border-radius: 4px;
+  background: var(--semi-color-fill-0);
+  color: var(--semi-color-text-0);
+  border: 1px solid var(--semi-color-border);
+}
 .usage-chart {
   display: flex;
   margin: 20px 0 15px;

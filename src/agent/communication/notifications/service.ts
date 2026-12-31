@@ -150,13 +150,15 @@ export function createNotificationService(options: {
     return { notification, ...result };
   }
 
-  async function test(targetId: string) {
-    const result = await router.test(targetId);
+  async function test(targetId: string, receiptOrigin?: string) {
+    const result = await router.test(targetId, receiptOrigin);
     if (!result.found) return result;
     return {
       found: true as const,
       targetId: result.target.id,
       attempt: result.attempt,
+      eventId: result.eventId,
+      recorded: result.recorded,
     };
   }
 
@@ -165,8 +167,31 @@ export function createNotificationService(options: {
   }
 
   let writes = Promise.resolve();
+  function withSettingsWrite<T>(action: () => Promise<T>): Promise<T> {
+    const result = writes.then(action);
+    writes = result.then(
+      () => undefined,
+      () => undefined
+    );
+    return result;
+  }
+
+  function confirmTest(targetId: string, eventId: string) {
+    return withSettingsWrite(async () => {
+      const current = await settings.get();
+      const target = current.targets.find((target) => target.id === targetId);
+      return target ? outbox.confirmTest(target, eventId) : null;
+    });
+  }
+
+  function recordReceipt(proof: string, kind: "received" | "clicked") {
+    return withSettingsWrite(async () =>
+      outbox.recordReceipt((await settings.get()).targets, proof, kind)
+    );
+  }
+
   function updateSettings(value: unknown): Promise<NotificationSettings> {
-    const result = writes.then(async () => {
+    return withSettingsWrite(async () => {
       const current = await settings.get();
       if (
         value &&
@@ -181,11 +206,6 @@ export function createNotificationService(options: {
       const restored = restoreRedactedSecrets(value, current);
       return redactNotificationSettings(await settings.set(restored));
     });
-    writes = result.then(
-      () => undefined,
-      () => undefined
-    );
-    return result;
   }
 
   async function status(): Promise<NotificationStatus> {
@@ -215,8 +235,11 @@ export function createNotificationService(options: {
   return {
     notify,
     history: outbox.history,
+    retry: outbox.retry,
     notifyInput,
     test,
+    confirmTest,
+    recordReceipt,
     status,
     setAdapters,
     channels: () => notificationChannels(adapters),

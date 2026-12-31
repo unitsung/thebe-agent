@@ -51,6 +51,8 @@ if [ "$with_smoke" = "1" ]; then
   node scripts/smoke.mjs
   echo "== notification smoke: node scripts/smoke-notifications.mjs"
   node scripts/smoke-notifications.mjs
+  echo "== inspection approval smoke: node scripts/smoke-inspection-incidents.mjs"
+  node scripts/smoke-inspection-incidents.mjs
 fi
 
 echo "== release check OK"

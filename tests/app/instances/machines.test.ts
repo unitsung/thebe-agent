@@ -186,6 +186,8 @@ describe("Machine services HTTP", () => {
 
   it("checks MCP connectivity by listing capabilities without invoking tools", async () => {
     let available = true;
+    let disabled = false;
+    let count = 1;
     let checkCalls = 0;
     let invoked = false;
     const tool: McpToolInfo = {
@@ -207,6 +209,7 @@ describe("Machine services HTTP", () => {
           {
             name: "notes",
             url: "https://mcp.example/mcp",
+            disabled,
             configSource: "config",
             status: "configured",
           },
@@ -214,7 +217,9 @@ describe("Machine services HTTP", () => {
       },
       async checkServer() {
         checkCalls += 1;
-        return available ? [tool] : undefined;
+        return available
+          ? Array.from({ length: count }, () => tool)
+          : undefined;
       },
       async setServerEnabled() {
         return undefined;
@@ -254,15 +259,32 @@ describe("Machine services HTTP", () => {
         check: {
           status: "online",
           capabilities: ["mcp:notes/list"],
+          capabilityCount: 1,
+          durationMs: expect.any(Number),
           checkedAt: expect.any(String),
         },
       },
     });
     available = false;
     expect(await (await check()).json()).toMatchObject({
-      service: { check: { status: "error" } },
+      service: { check: { status: "error", durationMs: expect.any(Number) } },
     });
-    expect(checkCalls).toBe(2);
+    available = true;
+    count = 50;
+    expect(await (await check()).json()).toMatchObject({
+      service: {
+        check: {
+          status: "online",
+          capabilityCount: 50,
+          capabilities: Array(40).fill("mcp:notes/list"),
+        },
+      },
+    });
+    disabled = true;
+    expect(await (await check()).json()).toMatchObject({
+      service: { check: null, canCheck: false },
+    });
+    expect(checkCalls).toBe(3);
     expect(invoked).toBe(false);
   });
 });

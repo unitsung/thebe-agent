@@ -3,6 +3,7 @@ import {
   Banner,
   Button,
   Card,
+  Checkbox,
   Empty,
   Input,
   Modal,
@@ -18,8 +19,10 @@ import type {
 } from "../../../../src/agent/communication/notifications/types.ts";
 import type { AdminApi, AdminAction, Json } from "../../shared/types.ts";
 import { when } from "../../shared/types.ts";
-import { AdminApiError } from "../../shared/api.ts";
+import { AdminApiError, apiOrigin } from "../../shared/api.ts";
+import { testLinkOrigin } from "../../../../src/agent/communication/notifications/test-link.ts";
 import { useAdminLocale } from "../../shared/locale.tsx";
+import { ChannelHistory, DeliveryResult } from "./ChannelHistory.tsx";
 
 const path = "/v1/notifications/";
 type Snapshot = {
@@ -65,6 +68,10 @@ export function Notifications({
     revision: string;
   }>();
   const [result, setResult] = useState<{ id: string; data: Json }>();
+  const [trackReceipt, setTrackReceipt] = useState(false);
+  const canTrack =
+    apiOrigin() === location.origin &&
+    !!testLinkOrigin(location.origin, location.host);
   useEffect(() => {
     let current = true;
     void loadTargets(apiCall)
@@ -94,6 +101,7 @@ export function Notifications({
     );
   if (!snapshot) return <p>{t("Loading")}</p>;
   const { settings, channels, status } = snapshot;
+  const controls = { apiCall, action, busy: busy || !!editing, reload };
   async function save(targets: NotificationTarget[]) {
     return action(
       async () => {
@@ -157,11 +165,32 @@ export function Notifications({
             "Tests send one message immediately, even when a target is disabled or quiet hours are active."
           )}
         </p>
+        {settings.targets.length > 0 && (
+          <p>
+            <Checkbox
+              disabled={busy || !!editing || !canTrack}
+              checked={trackReceipt}
+              onChange={(event) => setTrackReceipt(!!event.target.checked)}
+            >
+              {t("Track the next test")}
+            </Checkbox>{" "}
+            <Typography.Text type="tertiary">
+              {canTrack
+                ? t(
+                    "Shares this Core address with the recipient for a 15-minute test link. Automatic receipts require a connected receiver."
+                  )
+                : t(
+                    "Tracking requires the admin page and Core on the same HTTPS or loopback origin."
+                  )}
+            </Typography.Text>
+          </p>
+        )}
         {settings.targets.length === 0 && (
           <Empty description={t("No notification targets yet.")} />
         )}
         {settings.targets.map((row) => {
           const stats = status.find((s) => s.targetId === row.id);
+          const latest = stats?.latestTest;
           const info = channels.find((c) => c.id === row.channel.source);
           const replace = (target: NotificationTarget) =>
             settings.targets.map((item) =>
@@ -178,6 +207,11 @@ export function Notifications({
                   <Tag color={row.enabled ? "green" : "grey"}>
                     {t(row.enabled ? "Enabled" : "Disabled")}
                   </Tag>
+                  {row.reports?.map((period) => (
+                    <Tag key={period}>
+                      {t(period === "daily" ? "Daily report" : "Weekly report")}
+                    </Tag>
+                  ))}
                 </div>
                 <div className="row-actions">
                   <Button
@@ -186,8 +220,12 @@ export function Notifications({
                       void action(
                         async () => {
                           setResult(undefined);
+                          setTrackReceipt(false);
                           const data = await apiCall(path + "test", "POST", {
                             targetId: row.id,
+                            ...(canTrack && trackReceipt
+                              ? { trackReceipt: true }
+                              : {}),
                           });
                           setResult({ id: row.id, data });
                           reload();
@@ -197,7 +235,9 @@ export function Notifications({
                       )
                     }
                   >
-                    {t("Send test")}
+                    {t(
+                      latest?.status === "failed" ? "Retry test" : "Send test"
+                    )}
                   </Button>
                   <Button
                     disabled={busy || !!editing}
@@ -251,9 +291,22 @@ export function Notifications({
                   {when(stats.lastSentAt, language)}
                 </p>
               )}
-              {result?.id === row.id && (
-                <p role="status">{outcome(result.data)}</p>
+              {latest?.transport === "channel" && (
+                <>
+                  <Typography.Text strong>{t("Latest test")}</Typography.Text>
+                  <DeliveryResult row={latest} controls={controls} />
+                </>
               )}
+              {result?.id === row.id &&
+                (!latest || result.data.eventId !== latest.eventId) && (
+                  <p role="status">
+                    {outcome(result.data)}{" "}
+                    {result.data.recorded === false &&
+                      t(
+                        "Core could not save this test. Check the destination before retrying."
+                      )}
+                  </p>
+                )}
             </div>
           );
         })}
@@ -279,6 +332,7 @@ export function Notifications({
           }
         />
       )}
+      <ChannelHistory targets={settings.targets} controls={controls} />
     </>
   );
 }
@@ -307,6 +361,12 @@ function TargetForm({
     target?.channel.source ?? (language === "zh-CN" ? "wecom" : "slack")
   );
   const [label, setLabel] = useState(target?.label ?? "");
+  const [reports, setReports] = useState(target?.reports ?? []);
+  const reportsAllowed =
+    target?.minPriority !== "critical" &&
+    (!target ||
+      target.categories === "all" ||
+      target.categories.includes("completed"));
   const [fields, setFields] = useState<Record<string, string>>(
     target?.channel.address ?? {}
   );
@@ -348,6 +408,7 @@ function TargetForm({
               address,
             },
             categories: target?.categories ?? "all",
+            reports,
             enabled: target?.enabled ?? false,
           });
         }}
@@ -404,6 +465,33 @@ function TargetForm({
             />
           </label>
         ))}
+        <div className="field-wide">
+          <div className="row-actions">
+            {(["daily", "weekly"] as const).map((period) => (
+              <Checkbox
+                key={period}
+                disabled={busy || !reportsAllowed}
+                checked={reports.includes(period)}
+                onChange={(event) =>
+                  setReports(
+                    event.target.checked
+                      ? [...reports, period]
+                      : reports.filter((p) => p !== period)
+                  )
+                }
+              >
+                {t(period === "daily" ? "Daily report" : "Weekly report")}
+              </Checkbox>
+            ))}
+          </div>
+          <Typography.Text type="tertiary">
+            {t(
+              reportsAllowed
+                ? "Send operation totals at 00:00 UTC daily or on Mondays. Quiet hours apply."
+                : "Reports require normal priority and the completed category."
+            )}
+          </Typography.Text>
+        </div>
         {!target && (
           <p className="field-wide">
             {t(

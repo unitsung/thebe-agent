@@ -49,6 +49,42 @@ async function setup(
 }
 
 describe("quiet hours notifier", () => {
+  it("keeps a device named quiet separate from unassigned broadcasts after overflow and restart", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "quiet-device-"));
+    const clock = { now: new Date("2026-11-06T23:30:00Z") };
+    const registry = createDeviceRegistry();
+    const device = await registry.register({
+      relayDeviceId: "quiet",
+      platform: "ios",
+      token: "private",
+      categories: [],
+    });
+    const open = () => setup(clock, { dir, maxHeld: 1 });
+    const { notifier } = await open();
+    await notifier.notify(notice("broadcast"));
+    expect(notifier.history(10, [device])).toEqual([]);
+    await notifier.notify({
+      ...notice("test"),
+      category: "thebe.push_test",
+      relayDeviceId: "quiet",
+    });
+    expect(notifier.history(10, [device])).toMatchObject([
+      { eventId: "test", status: "queued" },
+    ]);
+    await notifier.notify(notice("another"));
+    notifier.close();
+
+    const { notifier: restored } = await open();
+    await restored.resume();
+    expect(restored.history(10)).toHaveLength(3);
+    const rows = restored.history(10, [device]);
+    expect(rows).toMatchObject([
+      { eventId: "test", status: "skipped", reason: "quiet_overflow" },
+    ]);
+    expect(rows[0]).not.toHaveProperty("targeted");
+    restored.close();
+  });
+
   it("projects held alerts only for currently subscribed devices before fan-out", async () => {
     const { notifier } = await setup({ now: new Date("2026-11-06T23:30:00Z") });
     const registry = createDeviceRegistry();

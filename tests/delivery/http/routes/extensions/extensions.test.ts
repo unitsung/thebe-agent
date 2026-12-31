@@ -550,6 +550,78 @@ describe("skills / MCP / resources / permission-mode product HTTP", () => {
     expect(listed.some((item) => item.id === "container_list")).toBe(false);
   });
 
+  it("persists tool denials independently of server toggles without connecting or returning secrets", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thebe-mcp-policy-"));
+    await writeFile(
+      join(dir, ".mcp.json"),
+      JSON.stringify({
+        mcpServers: {
+          notes: {
+            url: "http://user:private-value@127.0.0.1:1/mcp?key=private-value#private-value",
+            headers: { Authorization: "private-value" },
+            disabled: true,
+          },
+        },
+      })
+    );
+    const settingsStore = createJsonAgentSettingsStore(
+      join(dir, "config.json")
+    );
+    const start = () =>
+      createThebeApp({
+        runtime: createFakeRuntime().runtime,
+        provider: provider(),
+        workspacePath: dir,
+        settingsStore,
+      });
+    let app = start();
+    const patch = (body: unknown) =>
+      app.handler.handle(
+        new Request("http://127.0.0.1:8787/v1/extensions/mcp/servers/notes", {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        })
+      );
+    try {
+      for (const invalid of [
+        { tool: "" },
+        { tool: "echo", toolEnabled: 1 },
+        { tool: "echo", toolEnabled: true, readTools: ["echo"] },
+        { enabled: true, tool: "echo", toolEnabled: true },
+      ])
+        expect((await patch(invalid)).status).toBe(400);
+      const blocked = await json(
+        await patch({ tool: "notes.echo", toolEnabled: false })
+      );
+      expect(blocked).toMatchObject({
+        disabled: true,
+        url: "http://127.0.0.1:1/mcp",
+        disabledTools: ["notes.echo"],
+      });
+      expect(JSON.stringify(blocked)).not.toContain("private-value");
+      expect(settingsStore.load().mcpServerStates).toEqual([
+        { name: "notes", disabledTools: ["notes.echo"] },
+      ]);
+      await patch({ enabled: true });
+      app.agent.closeMcp();
+      app = start();
+      expect(await app.agent.listMcpServers()).toContainEqual(
+        expect.objectContaining({
+          name: "notes",
+          disabled: false,
+          disabledTools: ["notes.echo"],
+        })
+      );
+      await patch({ tool: "notes.echo", toolEnabled: true });
+      expect(settingsStore.load().mcpServerStates).toEqual([
+        { name: "notes", enabled: true },
+      ]);
+    } finally {
+      app.agent.closeMcp();
+    }
+  });
+
   it("PATCHes an MCP server enabled state and persists the product setting", async () => {
     const dir = await mkdtemp(join(tmpdir(), "thebe-mcp-toggle-http-"));
     const settingsStore = createJsonAgentSettingsStore(
@@ -891,9 +963,9 @@ describe("skills / MCP / resources / permission-mode product HTTP", () => {
     expect(
       body.paths["/v1/extensions/mcp/servers/{name}"]?.delete
     ).toBeDefined();
-    expect(schemas.McpServerPatch).toEqual(
-      expect.objectContaining({ required: ["enabled"] })
-    );
+    expect(schemas.McpServerPatch).toMatchObject({
+      oneOf: [{ required: ["enabled"] }, { required: ["tool", "toolEnabled"] }],
+    });
   });
 
   it("advertises product capability categories for infrastructure and photos", async () => {

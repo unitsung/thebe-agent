@@ -56,7 +56,11 @@ let core;
 async function request(path, method = "GET", body) {
   const response = await fetch(core.baseUrl + "/v1/notifications/" + path, {
     method,
-    headers: { "x-thebe-token": token, "content-type": "application/json" },
+    headers: {
+      "x-thebe-token": token,
+      "content-type": "application/json",
+      origin: core.baseUrl,
+    },
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: AbortSignal.timeout(15000),
   });
@@ -98,11 +102,36 @@ try {
     /private-credential|local-secret|fixture-key/
   );
   await request("settings", "PUT", saved);
+  const tests = new Map();
+  const receipts = new Map();
   for (const { id } of targets) {
-    const result = await request("test", "POST", { targetId: id });
+    const result = await request("test", "POST", {
+      targetId: id,
+      trackReceipt: true,
+    });
     assert.equal(result.status, "sent", id + " " + result.status);
+    assert.equal(result.recorded, true);
+    const payload = calls.at(-1).body;
+    assert(payload.includes(result.eventId.slice(-8)), id);
+    const proof = /#notification-test=([a-f0-9]{64})/.exec(payload)?.[1];
+    assert(
+      proof &&
+        payload.includes(core.baseUrl + "/web/#notification-test=" + proof),
+      id
+    );
+    assert(!payload.includes(token), id);
+    const { at } = await request("test/receipt", "POST", {
+      kind: "received",
+      proof,
+    });
+    assert.ok(Date.parse(at), id);
+    receipts.set(id, at);
+    tests.set(id, result.eventId);
   }
   assert.equal(calls.length, targets.length);
+  const receipt = { targetId: "slack", eventId: tests.get("slack") };
+  const confirmed = await request("test/confirm", "POST", receipt);
+  assert.ok(Date.parse(confirmed.confirmedAt));
   replies.wecom = { errcode: 40013, errmsg: "private-credential" };
   const refused = await request("test", "POST", { targetId: "wecom" });
   assert.equal(refused.status, "discard");
@@ -147,6 +176,25 @@ try {
   await stopCore(core);
   core = undefined;
   core = await start();
+  assert.deepEqual(await request("test/confirm", "POST", receipt), confirmed);
+  const slack = (await request("status")).targets.find(
+    (target) => target.targetId === "slack"
+  );
+  assert.equal(slack.latestTest.eventId, receipt.eventId);
+  assert.equal(slack.latestTest.confirmedAt, confirmed.confirmedAt);
+  assert.equal(slack.latestTest.receivedAt, receipts.get("slack"));
+  assert.equal(slack.latestTest.clickedAt, undefined);
+  assert.equal(slack.latestTest.status, "accepted");
+  const report = await request("history-export?targetId=slack");
+  assert.equal(report.items.length, 2);
+  assert.equal(
+    report.items.find((row) => row.kind === "test").confirmedAt,
+    confirmed.confirmedAt
+  );
+  assert.doesNotMatch(
+    JSON.stringify(report),
+    /private-credential|notification-test-|release-check|Service unavailable/
+  );
   await request("send", "POST", notice);
   assert.equal(
     (await history()).filter((row) => row.status === "accepted").length,
@@ -159,7 +207,7 @@ try {
     Object.keys(addresses).join(", ")
   );
   console.log(
-    "Verified masked settings, direct tests, business rejection, bilingual alerts and deduplication after restart."
+    "Verified test links, receiver reports, manual receipts, redacted export, provider rejection, bilingual alerts and deduplication after restart."
   );
 } finally {
   if (core) await stopCore(core);

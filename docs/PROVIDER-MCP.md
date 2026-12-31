@@ -62,9 +62,9 @@ weak signal only: most community servers are not listed.
 
 ### Read the Sonarr queue through MCP
 
-This opt-in pilot answers "What is still in Sonarr's download queue?" The
-[roadmap](../ROADMAP.md#later) names Sonarr, and the community provider already
-supports a queue read. We have no request counts to rank services by demand.
+The [opt-in Sonarr pilot](../ROADMAP.md#a13) uses the community provider to
+answer "What is still in Sonarr's download queue?" We have no request counts
+to rank services by demand.
 The queue gives a snapshot without a stable event identity. A missing item
 does not prove import success. The pilot creates no Activity events or tickets.
 

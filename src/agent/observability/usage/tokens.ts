@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type {
@@ -9,6 +9,16 @@ import type {
   ThebeSessionStats,
 } from "../../runtime/interface.ts";
 import { httpError } from "../../types.ts";
+import type { Notification } from "../../communication/notifications/types.ts";
+import {
+  claimAlert,
+  estimateCost,
+  initCosts,
+  listPrices,
+  readBudget,
+  saveBudget,
+  setPrice,
+} from "./costs.ts";
 import type { TokenTotals, TokenUsageReport } from "./types.ts";
 
 const empty = (): TokenTotals => ({
@@ -28,6 +38,8 @@ function add(target: TokenTotals, row: TokenTotals) {
   target.cost += row.cost;
   if (row.unpricedRuns)
     target.unpricedRuns = (target.unpricedRuns ?? 0) + row.unpricedRuns;
+  if (row.fallbackRuns)
+    target.fallbackRuns = (target.fallbackRuns ?? 0) + row.fallbackRuns;
 }
 
 function delta(value: number, before = 0) {
@@ -106,7 +118,8 @@ function groupUsage(
 // The server, terminal and short-lived ACP processes can write to the same store.
 export function createTokenUsage(
   storeDir: string | undefined,
-  now: () => Date
+  now: () => Date,
+  onCostAlert?: (notice: Notification) => void | Promise<void>
 ) {
   const dir = storeDir && join(storeDir, "usage");
   let memory: DatabaseSync | undefined;
@@ -125,10 +138,7 @@ export function createTokenUsage(
         digest BLOB PRIMARY KEY, day TEXT NOT NULL
       ) STRICT;
       CREATE INDEX IF NOT EXISTS metered_day ON metered_entries(day)`);
-      db.exec(`CREATE TABLE IF NOT EXISTS usage_coverage (
-      day TEXT, providerId TEXT, modelId TEXT, pricedRuns INTEGER, fallbackRuns INTEGER,
-      PRIMARY KEY(day, providerId, modelId)
-      ) STRICT`);
+      initCosts(db);
       db.exec(write ? "BEGIN IMMEDIATE" : "BEGIN");
       try {
         const result = fn(db);
@@ -141,6 +151,63 @@ export function createTokenUsage(
     } finally {
       if (dir) db.close();
     }
+  }
+
+  let active = false;
+  let recoveryTimer: ReturnType<typeof setTimeout> | undefined;
+  let recovering: Promise<void> | undefined;
+  function scheduleRecovery(delay = 60_000) {
+    if (!active || !onCostAlert || recoveryTimer) return;
+    recoveryTimer = setTimeout(() => {
+      recoveryTimer = undefined;
+      recovering = recover().catch(() => scheduleRecovery());
+    }, delay);
+    recoveryTimer.unref();
+  }
+  async function dispatch(alert: NonNullable<ReturnType<typeof claimAlert>>) {
+    try {
+      await onCostAlert?.(alert.notice);
+      withDatabase(
+        (db) =>
+          db
+            .prepare("DELETE FROM cost_delivery WHERE lease=?")
+            .run(alert.lease),
+        true
+      );
+    } catch {
+      scheduleRecovery();
+    }
+  }
+  async function recover() {
+    const at = now();
+    const pending = withDatabase((db) =>
+      db
+        .prepare("SELECT retryAt FROM cost_delivery ORDER BY retryAt LIMIT 1")
+        .get()
+    );
+    if (!pending) return;
+    const wait = Number(pending.retryAt) - at.getTime();
+    if (wait > 0) {
+      scheduleRecovery(Math.min(wait, 60_000));
+      return;
+    }
+    const alert = withDatabase(
+      (db) => claimAlert(db, at.toISOString(), true),
+      true
+    );
+    if (alert) await dispatch(alert);
+  }
+  function start() {
+    if (active || !onCostAlert) return;
+    active = true;
+    if ((dir && existsSync(join(dir, "tokens.sqlite"))) || memory)
+      scheduleRecovery(0);
+  }
+  async function stop() {
+    active = false;
+    clearTimeout(recoveryTimer);
+    recoveryTimer = undefined;
+    await recovering;
   }
 
   async function baseline(
@@ -176,7 +243,7 @@ export function createTokenUsage(
       if (!entries.length) return;
       const at = now().toISOString();
       const day = at.slice(0, 10);
-      withDatabase((db) => {
+      const alert = withDatabase((db) => {
         const groups = groupUsage(db, day, scope, entries);
         if (!groups.size) return;
         const save =
@@ -187,14 +254,9 @@ export function createTokenUsage(
           cost=cost+excluded.cost`);
         for (const group of groups.values()) {
           const { providerId, modelId, tokens, cost, unpriced } = group;
-          if (!unpriced) {
-            db.prepare(`INSERT INTO usage_coverage VALUES (?, ?, ?, 1, 0)
-            ON CONFLICT(day,providerId,modelId) DO UPDATE SET pricedRuns=pricedRuns+1`).run(
-              day,
-              providerId,
-              modelId
-            );
-          }
+          const estimate = unpriced
+            ? cost + estimateCost(db, day, providerId, modelId, unpriced, 0)
+            : estimateCost(db, day, providerId, modelId, tokens, cost);
           save.run(
             day,
             providerId,
@@ -203,7 +265,7 @@ export function createTokenUsage(
             tokens.output,
             tokens.cacheRead,
             tokens.cacheWrite,
-            cost
+            estimate
           );
         }
         db.prepare(
@@ -215,7 +277,9 @@ export function createTokenUsage(
         db.prepare(
           "DELETE FROM usage_coverage WHERE day < date(?, '-364 days')"
         ).run(day);
+        return onCostAlert ? claimAlert(db, at) : undefined;
       }, true);
+      if (alert) await dispatch(alert);
     } catch {
       // Usage failures must not replace the result of a completed or interrupted turn.
     }
@@ -237,25 +301,28 @@ export function createTokenUsage(
     }));
     const byDay = new Map(history.map((row) => [row.day, row]));
     const models = new Map<string, RuntimeModelRef & TokenTotals>();
+    const providers = new Map<string, TokenTotals & { providerId: string }>();
     const totals = empty();
-    const rows = withDatabase((db) =>
-      db
+    const ago = (n: number) =>
+      new Date(date.getTime() - n * 86400000).toISOString().slice(0, 10);
+    const previous =
+      2 * days <= 365
+        ? { from: ago(2 * days - 1), to: ago(days), totals: empty() }
+        : undefined;
+    const { rows, costBudget, modelPrices } = withDatabase((db) => ({
+      rows: db
         .prepare(
           "SELECT * FROM usage LEFT JOIN usage_coverage USING(day,providerId,modelId) WHERE day BETWEEN ? AND ? ORDER BY day,providerId,modelId"
         )
-        .all(history[0]!.day, history[days - 1]!.day)
-    );
+        .all(previous?.from ?? history[0]!.day, ago(0)),
+      costBudget: readBudget(db, ago(0)),
+      modelPrices: listPrices(db),
+    }));
     for (const row of rows) {
-      const day = byDay.get(String(row.day));
-      if (!day) continue;
-      const providerId = String(row.providerId),
-        modelId = String(row.modelId);
-      const key = JSON.stringify([providerId, modelId]);
-      const model = models.get(key) ?? { providerId, modelId, ...empty() };
-      models.set(key, model);
       const usage = {
         runs: Number(row.runs),
         unpricedRuns: Number(row.runs) - Number(row.pricedRuns ?? 0),
+        fallbackRuns: Number(row.fallbackRuns ?? 0),
         input: Number(row.input),
         output: Number(row.output),
         cacheRead: Number(row.cacheRead),
@@ -263,6 +330,19 @@ export function createTokenUsage(
         cost: Number(row.cost),
         total: 0,
       };
+      const day = byDay.get(String(row.day));
+      if (!day) {
+        if (previous) add(previous.totals, usage);
+        continue;
+      }
+      const providerId = String(row.providerId),
+        modelId = String(row.modelId);
+      const key = JSON.stringify([providerId, modelId]);
+      const model = models.get(key) ?? { providerId, modelId, ...empty() };
+      models.set(key, model);
+      const provider = providers.get(providerId) ?? { providerId, ...empty() };
+      providers.set(providerId, provider);
+      add(provider, usage);
       add(day, usage);
       add(model, usage);
       add(totals, usage);
@@ -272,7 +352,29 @@ export function createTokenUsage(
       totals,
       history,
       models: [...models.values()].sort((a, b) => b.total - a.total),
+      providers: [...providers.values()].sort((a, b) => b.total - a.total),
+      costBudget,
+      modelPrices,
+      previous,
     };
   }
-  return { baseline, record, recordEntries, report };
+  function setCostBudget(input: unknown) {
+    return withDatabase((db) => {
+      saveBudget(db, input);
+      return readBudget(db, now().toISOString().slice(0, 10));
+    }, true);
+  }
+  function setModelPrice(input: unknown) {
+    return withDatabase((db) => setPrice(db, input), true);
+  }
+  return {
+    baseline,
+    record,
+    recordEntries,
+    report,
+    setCostBudget,
+    setModelPrice,
+    start,
+    stop,
+  };
 }

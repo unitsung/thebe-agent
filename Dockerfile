@@ -50,7 +50,7 @@ WORKDIR /app
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY --chmod=0644 package.json ./
-COPY --chmod=0755 scripts/smoke.mjs scripts/smoke-notifications.mjs scripts/check-pi-resolution.mjs ./scripts/
+COPY --chmod=0755 scripts/smoke.mjs scripts/smoke-notifications.mjs scripts/smoke-inspection-incidents.mjs scripts/check-pi-resolution.mjs ./scripts/
 RUN mkdir -p /data/config /data/agent /data/store /data/outputs /data/home /workspace \
   && chown -R node:node /data /workspace
 USER node

@@ -164,7 +164,7 @@ You are responsible for what you ask Thebe Agent to do with them: make sure you 
 | HTTP routes                               | [Thebe Agent HTTP API](docs/CORE-PRODUCT-HTTP.md)              |
 | Using a service's own MCP server          | [Provider MCP](docs/PROVIDER-MCP.md)                           |
 | Changes                                   | [CHANGELOG.md](CHANGELOG.md)                                   |
-| Roadmap                                   | [ROADMAP.md](ROADMAP.md)                                       |
+| Roadmap                                   | [Agent and Relay checklist (中文)](ROADMAP.md)                 |
 | Vocabulary and architecture               | [CONTEXT.md](CONTEXT.md)                                       |
 | Contributing and security                 | [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) |
 

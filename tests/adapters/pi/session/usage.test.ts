@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai";
 import { AgentSession, SessionManager } from "@earendil-works/pi-coding-agent";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { createTokenUsage } from "../../../../src/agent/observability/usage/tokens.ts";
 import type { PiSession } from "../../../../src/adapters/pi/session/pi-tools.ts";
 import { wrapSession } from "../../../../src/adapters/pi/session/wrap-session.ts";
@@ -39,7 +39,9 @@ function wrap(manager: SessionManager) {
 it("charges only new usage to its originating model once across writers and forks", async () => {
   const dir = mkdtempSync(join(tmpdir(), "thebe-pi-usage-"));
   try {
-    const meter = createTokenUsage(dir, now);
+    const alert = vi.fn();
+    const meter = createTokenUsage(dir, now, alert);
+    meter.setCostBudget({ monthlyUsd: 0.2, warningPercent: 50 });
     const manager = SessionManager.inMemory();
     const session = wrap(manager);
     manager.appendUsage("past", "A", "first", usage(100, 1));
@@ -51,9 +53,12 @@ it("charges only new usage to its originating model once across writers and fork
       { providerId: "A", modelId: "first", input: 10, cost: 0.1 },
       { providerId: "B", modelId: "second", input: 10, cost: 0.1 },
     ]);
-    const restarted = createTokenUsage(dir, now);
+    const restarted = createTokenUsage(dir, now, alert);
     await restarted.record(session, before);
     expect(restarted.report(1).totals).toMatchObject({ input: 20, cost: 0.2 });
+    expect(alert).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ priority: "critical" })
+    );
     const childManager = SessionManager.inMemory(
       process.cwd(),
       undefined,
@@ -74,8 +79,13 @@ it("charges only new usage to its originating model once across writers and fork
   }
 });
 
-it("records missing prices and keeps untagged usage separate", async () => {
+it("applies fallback prices only to missing amounts and keeps untagged usage separate", async () => {
   const meter = createTokenUsage(undefined, now);
+  meter.setModelPrice({
+    providerId: "A",
+    modelId: "first",
+    rates: { input: 10000, output: 0, cacheRead: 0, cacheWrite: 0 },
+  });
   const manager = SessionManager.inMemory();
   const session = wrap(manager);
   const first = manager.appendMessage({
@@ -110,8 +120,8 @@ it("records missing prices and keeps untagged usage separate", async () => {
       modelId: "first",
       runs: 1,
       input: 40,
-      cost: 0.15,
-      unpricedRuns: 1,
+      cost: 0.25,
+      fallbackRuns: 1,
     },
     {
       providerId: "unknown",

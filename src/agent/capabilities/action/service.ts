@@ -40,7 +40,9 @@ export function createActionApi(options: {
   probe?: ProbeHealth;
   explainVerification?: (facts: string) => Promise<string | undefined>;
   activityStore?: ActivityStore;
+  validateInspectionRestart?: (record: ActivityRecord) => Promise<boolean>;
   artifactStore?: ArtifactStore;
+  recheckInspection?: (ticketId: string) => Promise<void>;
 }): ActionApi {
   const receipts = new Map<string, ActionReceipt>();
   const byIdempotency = new Map<string, string>();
@@ -59,13 +61,13 @@ export function createActionApi(options: {
       });
       stored = { ...receipt, artifactId: artifact.artifactId };
     }
+    await options.activityStore?.upsertFromReceipt(stored);
     receipts.set(stored.receiptId, stored);
     byIdempotency.set(idempotencyIndexKey(stored), stored.receiptId);
     if (receipts.size > MAX_RECEIPTS) {
       const oldest = receipts.keys().next().value;
       if (oldest) receipts.delete(oldest);
     }
-    await options.activityStore?.upsertFromReceipt(stored);
     return stored;
   }
 
@@ -74,7 +76,7 @@ export function createActionApi(options: {
       const live = receipts.get(receiptId);
       if (live) return live;
       const persisted = await options.activityStore?.get(receiptId);
-      return persisted ? receiptFromActivity(persisted) : undefined;
+      return persisted?.action ? receiptFromActivity(persisted) : undefined;
     },
     async listActivity(group?: ActivityGroup) {
       return options.activityStore?.list(group) ?? [];
@@ -83,7 +85,17 @@ export function createActionApi(options: {
       return options.activityStore?.get(id);
     },
     async denyActivity(id: string) {
-      if (!(await options.activityStore?.removePending(id))) return false;
+      const pending = await options.activityStore?.findPendingForDiagnosis(id);
+      if (pending?.inspectionTicketId) {
+        const denied = await executeApprovedAction({
+          actionId: pending.actionId,
+          resource: pending.resource,
+          diagnosisRunId: pending.diagnosisRunId,
+          approval: { approved: false },
+        });
+        if (denied.action.status !== "rejected") return false;
+      } else if (!(await options.activityStore?.removePending(id)))
+        return false;
       await options.audit
         ?.append({
           method: "activity.approval_denied",
@@ -103,12 +115,24 @@ export function createActionApi(options: {
   async function executeApprovedAction(
     request: ActionRequest
   ): Promise<ActionReceipt> {
+    if (
+      request.diagnosisRunId &&
+      !request.diagnosisRunId.startsWith("inspection-")
+    ) {
+      const record = await options.activityStore?.get(request.diagnosisRunId);
+      if (record?.inspectionTicketId)
+        request = { ...request, diagnosisRunId: record.diagnosisRunId };
+    }
+    const inspection = request.diagnosisRunId?.startsWith("inspection-");
     const resource = request.resource;
-    const idempotency =
-      request.idempotencyKey?.trim() ||
-      `auto:${resource.id}:${CONTAINER_RESTART_ACTION_ID}`;
+    const start = inspection && request.actionId === "container_start";
+    const operation = start ? "container_start" : CONTAINER_RESTART_ACTION_ID;
+    const idempotency = inspection
+      ? request.diagnosisRunId!
+      : request.idempotencyKey?.trim() ||
+        `auto:${resource.id}:${CONTAINER_RESTART_ACTION_ID}`;
     const key = idempotencyIndexKey({
-      actionId: CONTAINER_RESTART_ACTION_ID,
+      actionId: operation,
       resource,
       idempotencyKey: idempotency,
     });
@@ -132,7 +156,7 @@ export function createActionApi(options: {
     async function executeOnce(): Promise<ActionReceipt> {
       const finishedAt = options.now().toISOString();
       const persisted = await options.activityStore?.getByIdempotency(key);
-      if (persisted) {
+      if (persisted?.action) {
         const existing = receiptFromActivity(persisted);
         receipts.set(existing.receiptId, existing);
         byIdempotency.set(key, existing.receiptId);
@@ -140,7 +164,7 @@ export function createActionApi(options: {
       }
 
       const capability = {
-        id: CONTAINER_RESTART_ACTION_ID,
+        id: operation,
         ...CONTAINER_RESTART_METADATA,
       } as const;
       const approval: ApprovalRecord = {
@@ -156,19 +180,41 @@ export function createActionApi(options: {
         capability,
       };
 
-      const receiptId =
-        (request.diagnosisRunId
-          ? (
-              await options.activityStore?.findPendingForDiagnosis(
-                request.diagnosisRunId
-              )
-            )?.id
-          : undefined) ?? randomUUID();
-
+      const waiting = request.diagnosisRunId
+        ? await options.activityStore?.findPendingForDiagnosis(
+            request.diagnosisRunId
+          )
+        : undefined;
       if (
-        request.actionId &&
-        request.actionId !== CONTAINER_RESTART_ACTION_ID
+        (request.diagnosisRunId &&
+          (!waiting || waiting.resource.id !== resource.id)) ||
+        (inspection &&
+          (!waiting?.inspectionTicketId ||
+            waiting.actionId !== operation ||
+            request.actionId !== operation ||
+            (resource.instanceId &&
+              waiting.resource.instanceId !== resource.instanceId) ||
+            (approval.approved &&
+              !(await options
+                .validateInspectionRestart?.(waiting)
+                .catch(() => false)))))
       ) {
+        return receipt({
+          resource,
+          diagnosisRunId: request.diagnosisRunId,
+          approval,
+          idempotencyKey: idempotency,
+          action: {
+            status: "rejected",
+            finishedAt,
+            summary: "Check the current diagnosis before requesting a repair.",
+          },
+          error: inspection ? "inspection_changed" : "diagnosis_changed",
+        });
+      }
+      const receiptId = waiting?.id ?? randomUUID();
+
+      if (request.actionId && request.actionId !== operation) {
         return await remember(
           receipt({
             receiptId,
@@ -197,14 +243,17 @@ export function createActionApi(options: {
             action: {
               status: "rejected",
               finishedAt,
-              summary: "container_restart was not approved on device.",
+              summary: operation + " was not approved on device.",
             },
             error: "approval_required",
           })
         );
       }
 
-      if (typeof options.provider.restartContainer !== "function") {
+      const perform = start
+        ? options.provider.startContainer
+        : options.provider.restartContainer;
+      if (!perform) {
         return await remember(
           receipt({
             receiptId,
@@ -223,14 +272,42 @@ export function createActionApi(options: {
       }
 
       const startedAt = options.now().toISOString();
+      const reservation = receipt({
+        receiptId,
+        resource,
+        diagnosisRunId: request.diagnosisRunId,
+        approval,
+        idempotencyKey: idempotency,
+        action: {
+          status: "failed",
+          startedAt,
+          finishedAt: startedAt,
+          outcomeUncertain: true,
+          summary:
+            "Operation outcome unknown. Check the container before taking further action.",
+        },
+      });
+      try {
+        await options.activityStore?.upsertFromReceipt(reservation);
+      } catch {
+        return {
+          ...reservation,
+          action: {
+            status: "failed",
+            finishedAt: startedAt,
+            summary: "Could not save the operation. No write was attempted.",
+          },
+          error: "reservation_failed",
+        };
+      }
       let action: ActionResult;
       try {
-        await options.provider.restartContainer(resource.id);
+        await perform.call(options.provider, resource.id);
         action = {
           status: "succeeded",
           startedAt,
           finishedAt: options.now().toISOString(),
-          summary: `Restarted ${resource.name ?? resource.id}.`,
+          summary: `${start ? "Started" : "Restarted"} ${resource.name ?? resource.id}.`,
         };
       } catch (error) {
         const unavailable =
@@ -291,7 +368,12 @@ export function createActionApi(options: {
         tokenUsed,
       });
       await auditWrite(options.audit, done);
-      return await remember(done);
+      const stored = await remember(done);
+      if (waiting?.inspectionTicketId)
+        await options
+          .recheckInspection?.(waiting.inspectionTicketId)
+          .catch(() => {});
+      return stored;
     }
   }
 }
@@ -309,7 +391,7 @@ function receipt(input: {
 }): ActionReceipt {
   return {
     receiptId: input.receiptId ?? randomUUID(),
-    actionId: CONTAINER_RESTART_ACTION_ID,
+    actionId: input.approval.capability.id,
     resource: input.resource,
     diagnosisRunId: input.diagnosisRunId,
     approval: input.approval,
@@ -335,7 +417,7 @@ function receiptFromActivity(activity: ActivityRecord): ActionReceipt {
   }
   return {
     receiptId: activity.receiptId,
-    actionId: CONTAINER_RESTART_ACTION_ID,
+    actionId: activity.approval.capability.id,
     resource: activity.resource,
     diagnosisRunId: activity.diagnosisRunId,
     artifactId: activity.artifactId,
@@ -355,7 +437,7 @@ async function auditWrite(
 ): Promise<void> {
   await audit
     ?.append({
-      method: CONTAINER_RESTART_ACTION_ID,
+      method: receipt.actionId,
       parameterHash: hashParameters({
         id: receipt.resource.id,
         approved: receipt.approval.approved,

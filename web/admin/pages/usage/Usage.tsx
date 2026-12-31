@@ -15,6 +15,8 @@ import type {
 } from "../../../../src/agent/observability/usage/types.ts";
 import type { AdminApi } from "../../shared/types.ts";
 import { useAdminLocale } from "../../shared/locale.tsx";
+import { CostSettings } from "./CostSettings.tsx";
+import { categories, estimated, validReport } from "./costs.ts";
 import "./usage.css";
 
 const ranges = [
@@ -22,46 +24,6 @@ const ranges = [
   [7, "Last 7 days"],
   [30, "Last 30 days"],
 ] as const;
-const categories = [
-  ["input", "Uncached input"],
-  ["output", "Output"],
-  ["cacheRead", "Cache read"],
-  ["cacheWrite", "Cache write"],
-] as const;
-
-function validTotals(row: TokenTotals) {
-  return (
-    row &&
-    [
-      row.runs,
-      row.input,
-      row.output,
-      row.cacheRead,
-      row.cacheWrite,
-      row.total,
-      row.cost,
-    ].every((n) => Number.isFinite(n) && n >= 0)
-  );
-}
-
-function validReport(value: unknown, days: number): value is TokenUsageReport {
-  const data = value as TokenUsageReport;
-  return (
-    validTotals(data.totals) &&
-    Array.isArray(data.history) &&
-    data.history.length === days &&
-    data.history.every(
-      (row) => validTotals(row) && typeof row.day === "string"
-    ) &&
-    Array.isArray(data.models) &&
-    data.models.every(
-      (row) =>
-        validTotals(row) &&
-        typeof row.providerId === "string" &&
-        typeof row.modelId === "string"
-    )
-  );
-}
 
 export function Usage({
   apiCall,
@@ -78,7 +40,6 @@ export function Usage({
   useEffect(() => {
     let active = true;
     setFailed(false);
-    setReport(undefined);
     void apiCall(`/v1/usage/tokens?days=${days}`)
       .then((data) => {
         if (!active) return;
@@ -99,7 +60,11 @@ export function Usage({
         name="usage-range"
         aria-label={t("Date range")}
         value={days}
-        onChange={({ target }) => setDays(Number(target.value))}
+        onChange={({ target }) => {
+          if (Number(target.value) === days) return;
+          setReport(undefined);
+          setDays(Number(target.value));
+        }}
       >
         {ranges.map(([value, label]) => (
           <Radio key={value} value={value}>
@@ -122,7 +87,14 @@ export function Usage({
           }
         />
       ) : report ? (
-        <Report report={report} />
+        <>
+          <CostSettings
+            report={report}
+            apiCall={apiCall}
+            reload={() => setAttempt((v) => v + 1)}
+          />
+          <Report report={report} />
+        </>
       ) : (
         <p role="status">{t("Loading…")}</p>
       )}
@@ -132,20 +104,11 @@ export function Usage({
 
 function Report({ report }: { report: TokenUsageReport }) {
   const { language, t } = useAdminLocale();
-  const { totals, history, models } = report;
+  const { totals, history, models, providers, previous } = report;
   const [selected, setSelected] = useState(history.length - 1);
   const day = history[selected]!;
   const number = (n: number) => n.toLocaleString(language);
-  const money = (n: number) =>
-    n > 0
-      ? n < 0.0001
-        ? "<$0.0001"
-        : "$" +
-          n.toLocaleString(language, {
-            maximumFractionDigits: 4,
-            minimumFractionDigits: 2,
-          })
-      : "—";
+  const money = (row: TokenTotals) => estimated(row, language, t);
   const prompt = totals.input + totals.cacheRead + totals.cacheWrite;
   const peak = Math.max(...history.map((row) => row.total), 1);
   const metrics = [
@@ -160,7 +123,7 @@ function Report({ report }: { report: TokenUsageReport }) {
           })
         : "—",
     ],
-    ["Estimated cost", money(totals.cost)],
+    ["Estimated cost", money(totals)],
   ] as const;
   return (
     <>
@@ -172,6 +135,33 @@ function Report({ report }: { report: TokenUsageReport }) {
           </Card>
         ))}
       </div>
+      {previous && (
+        <div className="usage-comparison">
+          <strong>
+            {t("Previous period")} · {previous.from} – {previous.to} UTC
+          </strong>
+          <span>
+            {t("Total tokens")} · {number(previous.totals.total)} (
+            {(totals.total - previous.totals.total).toLocaleString(language, {
+              signDisplay: "exceptZero",
+            })}
+            )
+          </span>
+          <span>
+            {t("Metered runs")} · {number(previous.totals.runs)}
+          </span>
+          <span>
+            {t("Estimated cost")} · {money(previous.totals)}
+          </span>
+        </div>
+      )}
+      {!!(totals.unpricedRuns || totals.fallbackRuns) && (
+        <Typography.Text type="secondary">
+          {t("Runs without verified prices")} ·{" "}
+          {number(totals.unpricedRuns ?? 0)} · {t("Runs using fallback prices")}{" "}
+          · {number(totals.fallbackRuns ?? 0)}
+        </Typography.Text>
+      )}
       {!totals.runs ? (
         <Card>
           <Empty description={t("No usage recorded in this period.")} />
@@ -181,7 +171,7 @@ function Report({ report }: { report: TokenUsageReport }) {
           <Card title={t("Daily usage")}>
             <div>
               <strong>{day.day}</strong> · {number(day.total)} tokens ·{" "}
-              {money(day.cost)}
+              {money(day)}
             </div>
             {history.length > 1 && (
               <div
@@ -230,6 +220,22 @@ function Report({ report }: { report: TokenUsageReport }) {
               ))}
             </div>
           </Card>
+          <Card title={t("Usage by provider")}>
+            {providers.map((row) => (
+              <div className="usage-provider" key={row.providerId}>
+                <strong>{row.providerId}</strong>
+                <span>
+                  {t("Total tokens")} · {number(row.total)}
+                </span>
+                <span>
+                  {t("Metered runs")} · {number(row.runs)}
+                </span>
+                <span>
+                  {t("Estimated cost")} · {money(row)}
+                </span>
+              </div>
+            ))}
+          </Card>
           <Card title={t("Usage by model")}>
             <div className="table-wrap">
               <Table
@@ -268,7 +274,8 @@ function Report({ report }: { report: TokenUsageReport }) {
                   {
                     title: t("Estimated cost"),
                     dataIndex: "cost",
-                    render: money,
+                    render: (_: number, row: (typeof models)[number]) =>
+                      money(row),
                     align: "right",
                   },
                 ]}
@@ -279,7 +286,7 @@ function Report({ report }: { report: TokenUsageReport }) {
       )}
       <Typography.Paragraph type="secondary">
         {t(
-          "Only runs that report tokens are counted. Cost estimates exclude unpriced usage."
+          "Only runs reporting tokens are counted. Estimates exclude unpriced usage and may differ from provider invoices."
         )}
       </Typography.Paragraph>
     </>

@@ -768,7 +768,8 @@ docker compose run --rm thebe-core node scripts/smoke.mjs # inside the image
 
 The local check prints `SMOKE OK (9 checks)`.
 
-Release check:
+The release check also exercises local notification receivers and a
+simulated Docker incident with device approval and a recovery check.
 
 ```bash
 bash scripts/check-release.sh     # typecheck, lint, Core and Lite Admin build, tests, smoke

@@ -123,7 +123,14 @@ export async function handleUsageCommand(
 
   const sessionFile = ctxStats?.sessionFile ?? "In-memory";
   const costAmount = ctxStats?.cost ?? estimatedCost?.amount ?? 0;
+  const currency = ctxStats ? "USD" : (estimatedCost?.currency ?? "USD");
   const report = await agent.getTokenUsage(30).catch(() => undefined);
+  const budget = report?.costBudget;
+  const estimated = (usd: number, missing: number) => {
+    if (!usd && missing) return "price unknown";
+    const amount = usd && usd < 0.0001 ? "<$0.0001" : "~$" + usd.toFixed(4);
+    return missing ? amount + " (partial)" : amount;
+  };
   const aggregate = report
     ? ([
         ["Today", report.history.slice(-1)],
@@ -140,8 +147,15 @@ export async function handleUsageCommand(
     ...(aggregate?.map(([label, rows]) => {
       const count = rows.reduce((sum, row) => sum + row.total, 0);
       const cost = rows.reduce((sum, row) => sum + row.cost, 0);
-      return `  ${label.padEnd(8)} ${count.toLocaleString()} tokens${cost > 0 ? ` · ~$${cost.toFixed(4)}` : ""}`;
+      const missing = rows.reduce(
+        (sum, row) => sum + (row.unpricedRuns ?? 0),
+        0
+      );
+      return `  ${label.padEnd(8)} ${count.toLocaleString()} tokens · ${estimated(cost, missing)}`;
     }) ?? ["  Usage history unavailable"]),
+    budget?.monthlyUsd
+      ? `  Monthly budget (${budget.month} UTC) · ${estimated(budget.estimatedUsd, budget.unpricedRuns)} / $${budget.monthlyUsd} · ${budget.status} (alerts only)`
+      : undefined,
     "",
     chalk.bold("Session Info:"),
     sessionName ? `  Name:            ${sessionName}` : undefined,
@@ -196,7 +210,7 @@ export async function handleUsageCommand(
     `  Usage:           ${formatTokens(u.usedTokens)} / ${formatTokens(u.maxTokens)} tokens (${u.usedTokens.toLocaleString()} / ${u.maxTokens.toLocaleString()})`,
     "",
     chalk.bold("Cost & Compaction:"),
-    `  Total Cost:      $${costAmount.toFixed(3)}${estimatedCost && !ctxStats ? ` ${estimatedCost.currency}` : ""}`,
+    `  Runtime estimate: ${costAmount <= 0 ? "price unknown" : currency === "USD" ? estimated(costAmount, 0) : costAmount + " " + currency}`,
     `  Auto-Compaction: ${compaction.enabled === false ? chalk.yellow("Off") : chalk.green("On")} · Near Threshold: ${compaction.nearThreshold ? chalk.yellow("YES (approaching limit)") : chalk.green("No")}${compaction.lastCompactedAt ? ` · Last: ${compaction.lastCompactedAt.slice(0, 19).replace("T", " ")}` : ""}`,
     chalk.cyan(
       "────────────────────────────────────────────────────────────────"

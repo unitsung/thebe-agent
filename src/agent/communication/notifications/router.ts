@@ -1,4 +1,5 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
+import { testLink } from "./test-link.ts";
 import { isQuiet, msUntilQuietEnds } from "./quiet-hours.ts";
 import { channelIdentity, deliverToAdapters } from "./delivery.ts";
 import type { NotificationDigest } from "./digest.ts";
@@ -102,7 +103,11 @@ export function createNotificationRouter(options: {
         accepted.push(target);
         continue;
       }
-      if (!digest && options.digest?.canDigest(target, notification)) {
+      if (
+        !notification.reportPeriod &&
+        !digest &&
+        options.digest?.canDigest(target, notification)
+      ) {
         await options.digest.add(target, notification, origin(target));
         accepted.push(target);
         continue;
@@ -142,35 +147,49 @@ export function createNotificationRouter(options: {
   }
 
   /** Sends a test notice immediately, outside the queue, so the settings page gets a real answer. */
-  async function test(targetId: string): Promise<
+  async function test(
+    targetId: string,
+    receiptOrigin?: string
+  ): Promise<
     | {
         found: true;
         target: NotificationTarget;
         attempt: NotificationDeliveryAttempt;
+        eventId: string;
+        recorded: boolean;
       }
     | { found: false }
   > {
     const settings = await options.settings.get();
     const target = settings.targets.find((row) => row.id === targetId);
     if (!target) return { found: false };
+    const eventId = `notification-test-${randomUUID()}`;
+    const proof = receiptOrigin ? randomBytes(32).toString("hex") : undefined;
     const notification: Notification = {
-      id: `notification-test-${randomUUID()}`,
+      id: eventId,
       category: "pipeline",
       priority: "normal",
       title: "Thebe notification test",
-      body: "If you can read this, this notification target works.",
-      deepLink: "thebe://core",
+      body: `Test reference ${eventId.slice(-8)}. Confirm receipt in Thebe.`,
+      deepLink:
+        receiptOrigin && proof
+          ? testLink(receiptOrigin, proof)
+          : "thebe://core",
       createdAt: now().toISOString(),
     };
-    const attempt = await deliverToAdapters(adapters, {
+    const result = await deliverToAdapters(adapters, {
       target,
       notification,
       idempotencyKey: notification.id,
     });
-    await options.outbox
-      .recordTest(target, notification.id, attempt)
-      .catch((error) => options.onError?.(error));
-    return { found: true, target, attempt };
+    const attempt = testOutcome(result);
+    try {
+      await options.outbox.recordTest(target, eventId, attempt, proof);
+    } catch (error) {
+      options.onError?.(error);
+      return { found: true, target, attempt, eventId, recorded: false };
+    }
+    return { found: true, target, attempt, eventId, recorded: true };
   }
 
   async function status(): Promise<NotificationStatus> {
@@ -182,7 +201,7 @@ export function createNotificationRouter(options: {
         targetId: target.id,
         ...(target.label ? { label: target.label } : {}),
         enabled: target.enabled,
-        ...options.outbox.status(target.id),
+        ...options.outbox.status(target.id, target.channel),
       })
     );
     const total = options.outbox.status();
@@ -262,11 +281,39 @@ export function createNotificationRouter(options: {
   };
 }
 
+function testOutcome(
+  attempt: NotificationDeliveryAttempt
+): NotificationDeliveryAttempt {
+  switch (attempt.status) {
+    case "sent":
+      return { status: "sent" };
+    case "unknown":
+      return { status: "unknown", reason: "provider_result_unknown" };
+    case "retry":
+      return { status: "retry", reason: "temporarily_unavailable" };
+    case "discard":
+      return {
+        status: "discard",
+        reason:
+          attempt.reason === "address_rejected"
+            ? "address_rejected"
+            : attempt.reason.startsWith("adapter_missing:")
+              ? "adapter_missing"
+              : "provider_rejected",
+      };
+  }
+}
+
 export function isEnabledTarget(
   target: NotificationTarget,
   notification: Notification
 ): boolean {
   if (!target.enabled) return false;
+  if (
+    notification.reportPeriod &&
+    !target.reports?.includes(notification.reportPeriod)
+  )
+    return false;
   if (
     target.categories !== "all" &&
     !target.categories.includes(notification.category)

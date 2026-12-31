@@ -164,7 +164,7 @@ Thebe Agent 操作的是你自己运行的服务和你自己的账号，它不�
 | HTTP 路由                  | [Thebe Agent HTTP API](docs/CORE-PRODUCT-HTTP.md)              |
 | 使用服务自带的 MCP 服务器  | [Provider MCP](docs/PROVIDER-MCP.md)                           |
 | 变更记录                   | [CHANGELOG.md](CHANGELOG.md)                                   |
-| 路线图                     | [ROADMAP.md](ROADMAP.md)                                       |
+| 路线图                     | [Agent 与 Relay 联动验收清单](ROADMAP.md)                      |
 | 术语与架构                 | [CONTEXT.md](CONTEXT.md)                                       |
 | 参与贡献与安全             | [CONTRIBUTING.md](CONTRIBUTING.md)、[SECURITY.md](SECURITY.md) |
 

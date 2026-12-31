@@ -1,3 +1,4 @@
+import { buildOperationsReport } from "./observability/reports.ts";
 import { createControlApi } from "./control/service.ts";
 import { createPromptApi } from "./conversation/prompt.ts";
 import { join } from "node:path";
@@ -52,6 +53,7 @@ import { createGoalReportInbox } from "./orchestration/executors/report.ts";
 import { createArtifactStore } from "./activity/artifacts/store.ts";
 import { createScheduleApi } from "./orchestration/schedules/service.ts";
 import { createRecipeRunner } from "./orchestration/schedules/recipes.ts";
+import { createIncidentRestarts } from "./orchestration/schedules/incident-restart.ts";
 import { canRunPipelineJobs } from "./capabilities/pipeline/providers.ts";
 import { createMainSessionApi } from "./conversation/main-session/service.ts";
 import {
@@ -253,12 +255,27 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
   };
   const sessions = createSessionApi(ctx, restoreSessionState);
   const prompts = createPromptApi(ctx);
+  const activityStore = createActivityStore({
+    dir: options.agentStoreDir
+      ? join(options.agentStoreDir, "activity")
+      : undefined,
+    now: ctx.now,
+    onPendingApproval: options.onPendingApproval,
+  });
   const schedules = createScheduleApi({
     dir: options.agentStoreDir
       ? join(options.agentStoreDir, "schedules")
       : undefined,
     now: ctx.now,
     goals: { ...sessions, ...goals },
+    restarts: createIncidentRestarts({
+      provider: options.provider,
+      containerBinding: options.containerBinding,
+      tickets: ticketStore,
+      activity: activityStore,
+      preview: (request, options) => diagnosis.preview(request, options),
+      checkWritable: ctx.checkNotQuiesced,
+    }),
     recipes: createRecipeRunner({
       provider: options.provider,
       containerBinding: options.containerBinding,
@@ -267,6 +284,7 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
       audit: ctx.audit,
       tickets: ticketStore,
       now: ctx.now,
+      preview: (request, options) => diagnosis.preview(request, options),
       onRecipeIncident: options.onRecipeIncident,
     }),
     onGoalStarted: (run) => recordScheduledGoal?.(run),
@@ -275,15 +293,9 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
     backgroundBudget,
   });
   schedules.start();
+  ctx.tokenUsage.start();
   goalWatchdog.start();
   ctx.pipelineAdvancer?.start();
-  const activityStore = createActivityStore({
-    dir: options.agentStoreDir
-      ? join(options.agentStoreDir, "activity")
-      : undefined,
-    now: ctx.now,
-    onPendingApproval: options.onPendingApproval,
-  });
   const triggerStore = createTriggerStore({
     dir: options.agentStoreDir
       ? join(options.agentStoreDir, "triggers")
@@ -319,6 +331,8 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
     provider: options.provider,
     audit: ctx.audit,
     getDiagnosis: diagnosis.getDiagnosis,
+    validateInspectionRestart: schedules.validateInspectionRestart,
+    recheckInspection: schedules.recheckInspection,
     activityStore,
     artifactStore,
   });
@@ -604,6 +618,14 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
       return withModes(policy);
     },
     getTokenUsage: async (days) => ctx.tokenUsage.report(days),
+    async setCostBudget(input) {
+      ctx.checkNotQuiesced();
+      return ctx.tokenUsage.setCostBudget(input);
+    },
+    async setModelPrice(input) {
+      ctx.checkNotQuiesced();
+      return ctx.tokenUsage.setModelPrice(input);
+    },
     getBackgroundBudgetSummary: () => backgroundBudget.summary(),
     recordBackgroundUsage: (input) => backgroundBudget.record(input),
     setDailyBackgroundTokenBudget: (dailyTokens, thresholds) => {
@@ -786,6 +808,8 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
       });
     },
     attachTrigger,
+    operationsReport: (period, offset) =>
+      buildOperationsReport(ctx.audit, ctx.now(), period, offset),
     listSchedules: schedules.listSchedules,
     getSchedule: schedules.getSchedule,
     createSchedule: schedules.createSchedule,
@@ -793,6 +817,7 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
     setScheduleEnabled: schedules.setScheduleEnabled,
     deleteSchedule: schedules.deleteSchedule,
     runSchedule: schedules.runSchedule,
+    requestInspectionRestart: schedules.requestInspectionRestart,
     async quiesce() {
       ctx.stopReaper();
       goalWatchdog.stop();
@@ -806,6 +831,7 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
       await channelNotifier.stop();
       ctx.pipelineAdvancer?.stop();
       await schedules.stop();
+      await ctx.tokenUsage.stop();
       // A Goal snapshot queued just before the restart must reach disk, or recovery resumes
       // from a stale cursor and re-delivers Ticket inputs the worker already consumed.
       await flushGoalPersistence();
@@ -816,6 +842,7 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
       ctx.startReaper();
       goalWatchdog.start();
       schedules.start();
+      ctx.tokenUsage.start();
       evalService.start();
       residentMainSession.start();
       channelNotifier.start();

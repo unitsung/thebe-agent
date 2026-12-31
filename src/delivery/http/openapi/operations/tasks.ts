@@ -29,7 +29,7 @@ export const tasksOperations: Operation[] = [
   {
     method: "post",
     path: "/v1/action",
-    summary: "Execute an approved container_restart",
+    summary: "Execute an approved restart or inspection-bound container start",
     tag: "action",
     requestBody: { required: true },
     requestSchema: "ActionRequest",

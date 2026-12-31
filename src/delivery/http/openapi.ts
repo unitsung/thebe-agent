@@ -194,7 +194,7 @@ export function createOpenApiDocument(version: string): OpenApiDocument {
       {
         name: "action",
         description:
-          "Approved write actions (container_restart) with deterministic verification receipts",
+          "Approved write actions (container_restart, container_start) with deterministic verification receipts",
       },
       {
         name: "activity",

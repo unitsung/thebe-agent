@@ -20,6 +20,10 @@ Always use Context7 when library/API documentation, code generation, setup, or c
 4. Run the narrowest meaningful verification first, then `npm run typecheck` and `npm run build` for source-layout or runtime changes.
 5. Report the changed behavior, verification, and any remaining limitation.
 
+## Joint roadmap
+
+Use [ROADMAP.md](ROADMAP.md) for Agent and Relay progress. Update the existing task ID with the result, test environment and remaining checks. Keep partial checks open and distinguish simulated delivery from confirmed receipt. Keep private operations and raw reports out of this public repository.
+
 ## Source layout
 
 - `src/agent/` is the core Module: conversation, orchestration, events, communication, capabilities, runtime, security, and tools. See [the module map](CONTRIBUTING.md#finding-the-right-module).

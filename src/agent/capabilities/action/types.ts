@@ -21,8 +21,11 @@ export type ActionRequest = {
   approval?: ActionApprovalInput;
 };
 
+export type ContainerOperation =
+  | typeof CONTAINER_RESTART_ACTION_ID
+  | "container_start";
 export type CapabilityPolicy = ContainerCapabilityMetadata & {
-  id: typeof CONTAINER_RESTART_ACTION_ID;
+  id: ContainerOperation;
 };
 
 export type ApprovalRecord = {
@@ -40,6 +43,7 @@ export type ActionStatus =
   | "provider_unavailable";
 
 export type ActionResult = {
+  outcomeUncertain?: true;
   status: ActionStatus;
   startedAt?: string;
   finishedAt: string;
@@ -71,7 +75,7 @@ export type VerificationResult = {
 export type ActionReceipt = {
   receiptId: string;
   artifactId?: string;
-  actionId: typeof CONTAINER_RESTART_ACTION_ID;
+  actionId: ContainerOperation;
   resource: ResourceRef;
   diagnosisRunId?: string;
   approval: ApprovalRecord;

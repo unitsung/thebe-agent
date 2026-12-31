@@ -1,3 +1,6 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createActivityStore } from "../../../../src/agent/activity/store.ts";
 import {
@@ -309,4 +312,63 @@ describe("agent invokeTool cannot bypass approval", () => {
       agent.invokeTool("container_restart", { id: "ctr-emby" })
     ).rejects.toThrow(/approval/);
   });
+});
+
+it("persists a replay fence before touching the provider, then replaces it with the final receipt", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "thebe-action-"));
+  let signal!: () => void, release!: () => void;
+  const entered = new Promise<void>((resolve) => {
+    signal = resolve;
+  });
+  const blocked = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const box = provider({
+    state: "running",
+    restart: () => {
+      signal();
+      return blocked;
+    },
+  });
+  const now = () => new Date();
+  const boot = () =>
+    createActionApi({
+      now,
+      provider: box,
+      activityStore: createActivityStore({ dir, now }),
+    });
+  const request = {
+    resource,
+    actionId: "container_restart",
+    approval: { approved: true },
+    idempotencyKey: "same",
+  };
+  try {
+    const original = boot().executeApprovedAction(request);
+    await entered;
+    const replay = await boot().executeApprovedAction(request);
+    expect(replay.action.outcomeUncertain).toBe(true);
+    release();
+    const final = await original;
+    expect(final.action.status).toBe("succeeded");
+    expect(final.receiptId).toBe(replay.receiptId);
+    expect((await boot().executeApprovedAction(request)).action).toEqual(
+      final.action
+    );
+    expect(box.restarts).toBe(1);
+    const invalid = join(dir, "file");
+    await writeFile(invalid, "x");
+    const api = createActionApi({
+      now,
+      provider: box,
+      activityStore: createActivityStore({ dir: invalid, now }),
+    });
+    expect((await api.executeApprovedAction(request)).error).toBe(
+      "reservation_failed"
+    );
+    expect(box.restarts).toBe(1);
+  } finally {
+    release();
+    await rm(dir, { recursive: true, force: true });
+  }
 });

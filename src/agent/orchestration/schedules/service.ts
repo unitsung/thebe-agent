@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { httpError } from "../../types.ts";
 import { redactToolOutput } from "../../security/redaction.ts";
 import type { ThebeAgent } from "../../interface.ts";
+import type { ActivityRecord } from "../../activity/types.ts";
+import type { createIncidentRestarts } from "./incident-restart.ts";
 import type { GoalRun } from "../../types.ts";
 import type { GoalSchedule, Schedule, ScheduleInput } from "./types.ts";
 import { recipeInput, recipeSchedule } from "./recipe-schema.ts";
@@ -23,6 +25,7 @@ export function createScheduleApi(options: {
   now: () => Date;
   goals: GoalPort;
   recipes?: RecipeRunner;
+  restarts?: ReturnType<typeof createIncidentRestarts>;
   onGoalStarted?: (
     run: GoalRun,
     schedule: GoalSchedule
@@ -57,7 +60,21 @@ export function createScheduleApi(options: {
         );
       }
     }
+    const prior =
+      changed?.kind === "recipe"
+        ? rows.find((item) => item.id === changed.id)
+        : undefined;
     rows = next;
+    if (
+      prior?.kind === "recipe" &&
+      prior.incident?.ticketId &&
+      !next.some(
+        (item) =>
+          item.kind === "recipe" &&
+          item.incident?.ticketId === prior.incident?.ticketId
+      )
+    )
+      await options.restarts?.withdraw(prior.incident.ticketId);
   }
 
   async function load() {
@@ -165,14 +182,14 @@ export function createScheduleApi(options: {
         lastInspection: undefined,
       };
       await save(reserved);
-      const completed = await recipes().run(
+      const { completed, diagnoses } = await recipes().run(
         { ...reserved, lastInspection: row.lastInspection },
         manual
       );
       // Persist the trigger before entering the Ticket and notification stores.
       await save(completed);
       if (pendingIncidentUpdate(completed))
-        await save(await recipes().syncIncident(completed));
+        await save(await recipes().syncIncident(completed, diagnoses));
       return;
     }
     if (!manual && (await options.backgroundBudget?.exhausted())) {
@@ -334,6 +351,44 @@ export function createScheduleApi(options: {
   return {
     listSchedules: () => serial(async () => rows.map(copy)),
     getSchedule: (id: string) => serial(async () => copy(find(id))),
+    requestInspectionRestart: (
+      id: string,
+      ticketId: string,
+      resource?: string,
+      start = false
+    ) =>
+      serial(async () => {
+        options.checkWritable();
+        const row = find(id);
+        if (row.kind !== "recipe")
+          throw httpError(404, "Inspection schedule not found");
+        if (!options.restarts)
+          throw httpError(503, "Restart approvals unavailable");
+        return options.restarts.request(row, ticketId, resource, start);
+      }),
+    recheckInspection: (ticketId: string) =>
+      serial(async () => {
+        const row = rows.find(
+          (item) =>
+            item.kind === "recipe" && item.incident?.ticketId === ticketId
+        );
+        if (
+          row?.kind === "recipe" &&
+          !row.quarantined &&
+          !pendingIncidentUpdate(row)
+        )
+          await dispatch(row, true);
+      }),
+    validateInspectionRestart: (record: ActivityRecord) =>
+      serial(async () => {
+        const row = rows.find(
+          (item) =>
+            item.kind === "recipe" &&
+            item.incident?.ticketId === record.inspectionTicketId
+        );
+        if (row?.kind !== "recipe" || !options.restarts) return false;
+        return options.restarts.validate(row, record);
+      }),
     createSchedule: (input: ScheduleInput) =>
       serial(async () => {
         options.checkWritable();

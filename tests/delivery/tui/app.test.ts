@@ -243,7 +243,7 @@ describe("Thebe TUI (@earendil-works/pi-tui chat-simple)", () => {
       expect(agent.getSubagent(child.runId)?.status).toBe("running");
     });
 
-    const tui: TUI = new TuiMainScreen(new MemoryTerminal());
+    const tui = new TuiMainScreen(new MemoryTerminal());
     const { editor, dispose } = attachThebeChat(tui, {
       agent,
       sessionId: parent.thebeSessionId,
@@ -258,8 +258,11 @@ describe("Thebe TUI (@earendil-works/pi-tui chat-simple)", () => {
     ]);
     editor.onSubmit?.("run the command");
     await vi.waitFor(() => {
-      expect(agent.pendingPermissionIds()).not.toHaveLength(0);
+      expect(tui.getFocusedComponent()?.render(80).join("\n")).toContain(
+        "Allow bash once"
+      );
     });
+    expect(agent.pendingPermissionIds()).not.toHaveLength(0);
     expect(tui.hasOverlay()).toBe(true);
 
     (
@@ -1050,6 +1053,7 @@ describe("Thebe TUI agent slash commands", () => {
         lastFirstTextMs: 85,
       },
     });
+    await agent.setCostBudget({ monthlyUsd: 10, warningPercent: 80 });
     const tui: TUI = new TuiMainScreen(new MemoryTerminal());
     const { handleSlash } = attachThebeChat(tui, {
       agent,
@@ -1065,6 +1069,8 @@ describe("Thebe TUI agent slash commands", () => {
     expect(allText).toContain("Token & Usage Details");
     expect(allText).toContain("All sessions (UTC");
     expect(allText).toContain("30 days");
+    expect(allText).toContain("Monthly budget");
+    expect(allText).toContain("alerts only");
     expect(allText).toContain(meta.thebeSessionId);
     expect(allText).toContain("Context Bar:");
     expect(allText).toContain("Total Turns:");

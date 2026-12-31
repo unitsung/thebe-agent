@@ -74,13 +74,7 @@ Use the provider ID from Core and the full model ID from the provider. The model
 may contain slashes.
 
 ```json
-{
-  "classifier": {
-    "mode": "chat",
-    "providerId": "gateway",
-    "modelId": "team/chat-model"
-  }
-}
+{ "classifier": { "mode": "chat", "providerId": "gateway", "modelId": "team/chat-model" } }
 ```
 
 Chat mode asks every rule in a single tool-free request, with a 1,200 output
@@ -455,11 +449,62 @@ The last failure excludes scheduled retries. Pending revocations can include
 `revocationCheck.lastAt` and `revocationCheck.nextAt`. Core checks pending
 revocations again at startup.
 
+`GET /v1/push/devices/{registrationId}/history-export` downloads a
+single-device snapshot as `push-history.json` with `Cache-Control: no-store`.
+Use the full `registrationId` returned by `GET /v1/push/devices`. The JSON
+object contains `version` (1), `exportedAt` (UTC) and `items` (newest first).
+Each item has `kind` (`test` or `alert`), `at`, `status` and optional `reason`,
+`nextAttemptAt` and `attempts`. Attempts use the same time, status and
+reason fields, oldest first. Core includes only known reason codes and
+omits identifiers, tokens, message bodies and provider error text.
+
+The export covers the full retained history in one read. A paired device
+with no records returns an empty `items` array. A missing or unpaired
+registration returns `404`. Unavailable history or unreadable storage
+returns `503`. Older skipped broadcasts with the placeholder target
+`quiet` cannot be attributed to a device with that Relay ID. Core leaves
+those ambiguous records in the unfiltered history only.
+
 When updating `/v1/notifications/settings`, clients may send
 `settings.expectedUpdatedAt` equal to the last `settings.updatedAt`.
 A stale write returns `409 notification_settings_changed`. Reload before
 editing again. A change of endpoint requires fresh or cleared credentials.
 `POST /v1/notifications/test` sends immediately, even to disabled targets.
+The result includes `eventId` and `recorded`. If recording fails, check
+the destination before trying again. The message contains the final eight
+characters of the event ID. `GET /v1/notifications/status` includes
+`targets[].latestTest` for the current destination when available.
+
+In notification settings, each target accepts an optional `reports` array
+with distinct values `daily` and `weekly`. Only enabled subscribers allowing
+normal-priority completion notices receive the previous period's aggregate
+at 00:00 UTC daily or on Mondays. Use an empty array to unsubscribe.
+Quiet hours and rate limits apply. See [report delivery](adr/0010-operations-reports.md).
+
+To opt in to receipt tracking, set `trackReceipt: true` on the test and
+send the same-origin HTTPS or loopback Origin. Authorized receivers post
+`{kind, proof}` to `POST /v1/notifications/test/receipt` within 15 minutes.
+Kinds `received` and `clicked` record separate timestamps, independent of
+manual confirmation. See [receiver setup](adr/0012-notification-receipts.md).
+
+After matching the reference, send `targetId` and `eventId` to
+`POST /v1/notifications/test/confirm`. Only retained tests with an
+`accepted` or `unknown` outcome for that destination qualify. Repeated
+confirmation returns the original `confirmedAt` without resending or
+changing the provider outcome. An ineligible test returns 409. A storage
+failure returns 503. Core retains up to 1,000 finished channel records
+for up to 30 days.
+
+For queued channel deliveries in local backoff, send the row's `retryId`
+to `POST /v1/notifications/retry`. A 202 response means the entry is due
+in its usual queue. A stale ID returns 409. Entries waiting for a provider
+delay or quiet hours have no manual retry ID.
+
+`GET /v1/notifications/history-export` downloads `notification-history.json`.
+Pass one optional `targetId` to filter the full retained snapshot. The
+response includes `version` (1), `exportedAt` and `items`. Each item has
+`kind`, `at`, `status` and optional `channel`, `reason`, `nextAttemptAt`
+and `confirmedAt`. Core omits IDs, addresses, messages and raw errors.
 
 Inspect `push.storage` in `GET /v1/health` for `state`, `unsavedChanges`
 and any storage failure reason. Pending writes retry with backoff. Quiet
@@ -526,6 +571,30 @@ These are **not** deferred accidentally. They are out of this slice:
 - Workers HTTP uses plural `/v1/subagents` (plan examples also allowed `/v1/subagent`).
 - Session-scoped background-task HTTP is unchanged and is not a Worker product.
 - Client-side Media/Emby/Immich connections. Core already has media read capabilities and adapters.
+
+## Operations reports and model spend
+
+`GET /v1/reports/operations?period=daily&offset=0` returns current and prior
+totals, seven trend points and audit coverage. Choose `daily` or `weekly`
+(Monday start, UTC), and offset 0 through 52 periods back. The prior comparison
+uses matching elapsed time. Counts include repeated observations. See
+[ADR 0010](adr/0010-operations-reports.md).
+
+`GET /v1/usage/tokens?days=7` includes provider totals, previous period,
+model prices and monthly USD budget status. `PUT /v1/usage/cost-budget`
+takes `monthlyUsd` (null disables alerts) and integer `warningPercent` from
+1 through 99. `PUT /v1/usage/model-price` takes `providerId`, `modelId` and
+`rates` with input, output, cacheRead and cacheWrite USD per million tokens.
+Use null rates to remove an override. New estimates apply prospectively.
+Missing prices remain visible. See [ADR 0011](adr/0011-usage-costs.md).
+
+## Configured MCP tools
+
+Read `GET /v1/extensions/mcp/tools` for original names. The machine check
+returns elapsed milliseconds and available capability count. Use
+`PATCH /v1/extensions/mcp/servers/{name}` with
+`{"tool":"original.name","toolEnabled":false}` to disable one tool or
+true to restore its original access rules. See [ADR 0009](adr/0009-mcp-health.md).
 
 ## MCP write approvals
 
@@ -940,6 +1009,42 @@ sending another alert. If saving the evidence fails, Core retries after a
 minute. A later failure after recovery opens a new incident.
 No worker starts automatically. While escalation is pending, Core retries the
 same trigger after a minute without repeating the inspection.
+
+For a new incident, Core waits up to three seconds total for read-only
+diagnoses of up to three unhealthy or non-running containers. The optional
+`diagnosis` describes the first finding with a resource fingerprint, a
+code and `restartSuggested`. Up to two `additionalDiagnoses` can follow.
+Previewing never creates an approval or restarts the container. A timeout
+still allows the alert to proceed. Storage and download incidents use
+`low_space`, `errored` or `no_progress` and never recommend a restart.
+
+`GET /v1/schedules/{id}/incidents` returns up to 20 matching Ticket
+summaries in `items`, newest first. Each includes `ticketId`, `openedAt`,
+`kind`, `checked`, `anomalies`, `state` and any initial `diagnosis`.
+An `active` incident remains open until a complete pass. A `recovered`
+incident has a matching recovery input and `recoveredAt`. An older record
+without matching evidence is `unverified`. Ordinary jobs return 404.
+
+To request device approval, use
+`POST /v1/schedules/{id}/incidents/{ticketId}/request-restart` or
+`POST /v1/schedules/{id}/incidents/{ticketId}/request-start`. Send an empty
+body for the primary diagnosis or `{"resource":"<32 hex digits>"}` for an
+opening fingerprint. No other fields are accepted. Starts require an exited
+container. Each qualifying resource gets one independent decision. Core
+rechecks the binding, state and diagnosis before requesting and executing.
+A stale incident or conflicting request returns 409. Unavailable checks
+return 503. Repeats return the retained decision.
+
+History exposes the primary decision as `restart`, other decisions as
+`additionalRepairs[]` with a resource fingerprint. Starts include
+`operation: "start"`. Optional `hypothesis` gives a possible cause, number of
+supporting resources and, when applicable, a nearby low-space ticket ID.
+Use the Activity record's action ID (`container_start` or `container_restart`),
+resource and diagnosis run ID on the existing device action route.
+An interrupted write may return `action.outcomeUncertain` with a failed
+receipt. History shows `unknown`. Verify actual state before further action.
+Successful writes trigger one inspection. Only a full pass confirms recovery
+and withdraws pending requests. See [ADR 0013](adr/0013-inspection-repair-scope.md).
 
 Two consecutive contract failures quarantine the recipe, clear the next run
 and open a maintenance Ticket. Transport failures and denied reads reset the

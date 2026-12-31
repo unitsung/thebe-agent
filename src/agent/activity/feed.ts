@@ -10,7 +10,6 @@ import {
 } from "../orchestration/background-tasks/product.ts";
 import {
   ACTIVITY_KIND_DIAGNOSE,
-  ACTIVITY_KIND_RESTART,
   assignActivityGroups,
   isPendingApproval,
   type ActivityGroup,
@@ -131,7 +130,7 @@ export function recordToFeedItem(
       diagnosis: grouped,
     };
   }
-  if (grouped.kind === ACTIVITY_KIND_RESTART && grouped.action) {
+  if (grouped.action) {
     return {
       type: "receipt",
       id: grouped.id,

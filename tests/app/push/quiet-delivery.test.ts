@@ -44,12 +44,11 @@ it("reports a held device test over HTTP and releases only eligible events when 
     return response.json();
   };
   try {
-    const testDevice = async (id: number) => {
-      const relayDeviceId = Buffer.alloc(32, id).toString("base64url");
+    const testDevice = async (relayDeviceId: string) => {
       const { registrationId } = z.object({ registrationId: z.string() }).parse(
         await call("devices", "POST", {
           platform: "ios",
-          token: "token-" + id,
+          token: "token-" + relayDeviceId,
           relayDeviceId,
         })
       );
@@ -60,8 +59,8 @@ it("reports a held device test over HTTP and releases only eligible events when 
           .parse(await call(path + "/test", "POST", {})).id;
       return { relayDeviceId, path, test };
     };
-    const a = await testDevice(1);
-    const b = await testDevice(2);
+    const a = await testDevice("quiet");
+    const b = await testDevice("other");
     await call("push/quiet-hours", "PUT", {
       quietHours: { start: "23:00", end: "07:00", timeZone: "UTC" },
     });
@@ -91,6 +90,12 @@ it("reports a held device test over HTTP and releases only eligible events when 
     now = new Date("2026-12-29T06:50:00Z");
     const revoked = await b.test();
     const live = await a.test();
+    expect(await call(a.path + "/history-export")).toMatchObject({
+      items: [
+        { kind: "test", status: "queued", reason: "quiet_hours" },
+        { kind: "test", status: "queued", reason: "quiet_expiring" },
+      ],
+    });
     expect(await call("health")).toMatchObject({
       push: { pending: 0, quiet: { held: 3, expiresBeforeRelease: 1 } },
     });

@@ -1,5 +1,13 @@
+import { z } from "zod";
+import { pushHistoryExport } from "../../routes/system/push-history-export.ts";
+import { notificationHistoryExport } from "../../routes/settings/notification-history-export.ts";
+import { notificationTestReceipt } from "../../routes/settings/notifications.ts";
+
 export function notificationsSchemas() {
   return {
+    PushHistoryExport: z.toJSONSchema(pushHistoryExport, {
+      target: "openapi-3.0",
+    }),
     PushIdentity: {
       type: "object",
       required: ["ok", "available", "publicKey", "relayUrl"],
@@ -152,6 +160,12 @@ export function notificationsSchemas() {
             timeZone: { type: "string" },
           },
         },
+        reports: {
+          type: "array",
+          items: { type: "string", enum: ["daily", "weekly"] },
+          maxItems: 2,
+          uniqueItems: true,
+        },
         digest: {
           type: "object",
           required: ["windowMinutes", "categories"],
@@ -267,6 +281,62 @@ export function notificationsSchemas() {
       },
       additionalProperties: true,
     },
+    NotificationHistoryExport: z.toJSONSchema(notificationHistoryExport, {
+      target: "openapi-3.0",
+    }),
+    NotificationDeliveryRecord: {
+      type: "object",
+      required: ["id", "targetId", "eventId", "at", "transport", "status"],
+      properties: {
+        id: { type: "string" },
+        targetId: { type: "string" },
+        eventId: { type: "string" },
+        at: { type: "string", format: "date-time" },
+        transport: { type: "string", enum: ["channel", "app"] },
+        channel: { type: "string" },
+        status: {
+          type: "string",
+          enum: ["queued", "accepted", "failed", "unknown", "skipped"],
+        },
+        reason: { type: "string" },
+        nextAttemptAt: { type: "string", format: "date-time" },
+        attempts: { type: "array", items: { type: "object" } },
+        test: { type: "boolean", description: "Core recorded a channel test" },
+        retryId: {
+          type: "string",
+          format: "uuid",
+          description: "Available during local retry backoff only",
+        },
+        confirmedAt: {
+          type: "string",
+          format: "date-time",
+          description:
+            "Manual receipt confirmation, independent of provider status",
+        },
+        receiptExpiresAt: { type: "string", format: "date-time" },
+        receivedAt: {
+          type: "string",
+          format: "date-time",
+          description: "First authorized receiver report",
+        },
+        clickedAt: {
+          type: "string",
+          format: "date-time",
+          description: "First authenticated link open",
+        },
+      },
+    },
+    NotificationHistory: {
+      type: "object",
+      required: ["items"],
+      properties: {
+        items: {
+          type: "array",
+          items: { $ref: "#/components/schemas/NotificationDeliveryRecord" },
+        },
+        nextOffset: { type: "integer", minimum: 0 },
+      },
+    },
     NotificationStatus: {
       type: "object",
       required: ["pending", "dropped", "unknown", "targets"],
@@ -280,28 +350,73 @@ export function notificationsSchemas() {
           type: "array",
           items: {
             type: "object",
+            properties: {
+              targetId: { type: "string" },
+              latestTest: {
+                $ref: "#/components/schemas/NotificationDeliveryRecord",
+              },
+            },
             additionalProperties: true,
           },
         },
       },
     },
+    NotificationRetryRequest: {
+      type: "object",
+      required: ["retryId"],
+      properties: { retryId: { type: "string", format: "uuid" } },
+    },
     NotificationTestRequest: {
       type: "object",
       required: ["targetId"],
-      properties: { targetId: { type: "string" } },
+      properties: {
+        targetId: { type: "string" },
+        trackReceipt: {
+          type: "boolean",
+          default: false,
+          description:
+            "Include a 15-minute test link. Requires authentication and an HTTPS or loopback Origin matching the Core host and port.",
+        },
+      },
+    },
+    NotificationTestReceiptRequest: z.toJSONSchema(notificationTestReceipt, {
+      target: "openapi-3.0",
+    }),
+    NotificationTestReceipt: {
+      type: "object",
+      required: ["at"],
+      properties: { at: { type: "string", format: "date-time" } },
     },
     NotificationTestResult: {
       type: "object",
-      required: ["ok", "targetId", "status"],
+      required: ["ok", "targetId", "status", "eventId", "recorded"],
       properties: {
         ok: { type: "boolean" },
         targetId: { type: "string" },
+        eventId: { type: "string" },
+        recorded: {
+          type: "boolean",
+          description: "Core retained the test outcome",
+        },
         status: {
           type: "string",
           enum: ["sent", "retry", "discard", "unknown"],
         },
         reason: { type: "string" },
       },
+    },
+    NotificationTestConfirmationRequest: {
+      type: "object",
+      required: ["targetId", "eventId"],
+      properties: {
+        targetId: { type: "string" },
+        eventId: { type: "string" },
+      },
+    },
+    NotificationTestConfirmation: {
+      type: "object",
+      required: ["confirmedAt"],
+      properties: { confirmedAt: { type: "string", format: "date-time" } },
     },
     NotificationSendRequest: {
       type: "object",

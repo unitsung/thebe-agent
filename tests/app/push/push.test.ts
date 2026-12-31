@@ -483,19 +483,45 @@ describe("push notifier", () => {
         version: "test",
         deviceRegistry: createDeviceRegistry({ dir, now }),
         pushOutbox: restored,
-        notifications: createNotificationService({ adapters: [] }),
+        notifications: {
+          ...createNotificationService({ adapters: [] }),
+          history: async (limit) =>
+            Array.from({ length: Math.min(limit, 100) }, (_, i) => ({
+              id: "channel-" + i,
+              eventId: "event-" + i,
+              targetId: "ops",
+              transport: "channel" as const,
+              status: "accepted" as const,
+              at: new Date(time + i + 1).toISOString(),
+            })),
+        },
       });
       const read = async (path: string) => {
         const result = await handler.handle(
           new Request("http://localhost/v1/" + path)
         );
         expect(result.status).toBe(200);
-        const json = await result.json();
-        expect(JSON.stringify(json)).not.toMatch(/private-|tokenDigest/);
-        return json;
+        const body = await result.text();
+        expect(body).not.toMatch(/private-|tokenDigest|"token"/);
+        return JSON.parse(body);
       };
       expect(await read("health")).toMatchObject({
         push: { consecutiveFailures: 0 },
+      });
+      expect(await read("devices")).toMatchObject({
+        devices: expect.arrayContaining([
+          expect.objectContaining({ relayDeviceId: "a" }),
+          expect.objectContaining({ relayDeviceId: "b" }),
+        ]),
+      });
+      expect(await read("notifications/history")).toMatchObject({
+        nextOffset: 100,
+      });
+      expect(await read("notifications/history?offset=100")).toMatchObject({
+        items: expect.arrayContaining([
+          expect.objectContaining({ targetId: "a", status: "accepted" }),
+          expect.objectContaining({ targetId: "b", status: "failed" }),
+        ]),
       });
       expect(await read("push/devices")).toMatchObject({
         devices: [
@@ -982,6 +1008,144 @@ describe("push identity route", () => {
 });
 
 describe("push app composition", () => {
+  it("rechecks six approval deliveries after a minute of Relay maintenance", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-01T11:31:00Z"));
+    const containers = switchableContainers([]);
+    const attempts: { id: string; relayDeviceId: string }[] = [];
+    let paused = true;
+    const app = createThebeApp({
+      runtime: createFakeRuntime().runtime,
+      provider: {
+        ...containers.provider,
+        restartContainer: async (id) => containers.set(id.slice(3), "running"),
+      },
+      token: "owner",
+      pushRelayUrl: "https://relay.example",
+      pushPairingRequired: true,
+      pushFetch: async (url, init) => {
+        const path = new URL(String(url)).pathname;
+        if (path === "/v1/capabilities") return extendedRelay();
+        if (path === "/v1/registrations/revoke-by-core")
+          return new Response(null, { status: 204 });
+        attempts.push(JSON.parse(String(init?.body)));
+        return paused
+          ? Response.json({ code: "delivery_paused" }, { status: 503 })
+          : Response.json({ ok: true });
+      },
+    });
+    apps.push(app);
+    const call = async (
+      path: string,
+      method = "GET",
+      body?: object,
+      status?: number
+    ) => {
+      const response = await app.handler.handle(
+        new Request(`http://127.0.0.1/v1/${path}`, {
+          method,
+          headers: { "x-thebe-token": "owner" },
+          body: JSON.stringify(body),
+        })
+      );
+      if (status) expect(response.status).toBe(status);
+      else expect(response.ok).toBe(true);
+      return response.status === 204 ? undefined : response.json();
+    };
+    const register = async (
+      relayDeviceId: string,
+      categories = ["thebe.permission"]
+    ) =>
+      (await call("devices", "POST", {
+        token: "token-" + relayDeviceId,
+        platform: "ios",
+        relayDeviceId,
+        categories,
+      })) as { registrationId: string };
+    const diagnose = async (name: string) => {
+      containers.set(name, "exited");
+      const resource = { id: "id-" + name, name, provider: "docker" };
+      const { approvalId, runId } = (await call("diagnosis", "POST", {
+        resource,
+      })) as {
+        approvalId: string;
+        runId: string;
+      };
+      expect(approvalId).toBeTruthy();
+      return {
+        eventId: "approval-" + approvalId,
+        diagnosisRunId: runId,
+        resource,
+      };
+    };
+
+    const { registrationId } = await register("first");
+    await call("push/quiet-hours", "PUT", {
+      quietHours: { start: "11:00", end: "12:00", timeZone: "UTC" },
+    });
+    const expired = await diagnose("expired");
+    await vi.advanceTimersByTimeAsync(29 * 60_000);
+    const approved = await diagnose("approved");
+    const denied = await diagnose("denied");
+    await register("second");
+    await register("third");
+    const pending = await diagnose("pending");
+    const history = () => call("notifications/history");
+    expect(await history()).toMatchObject({
+      items: Array.from({ length: 6 }, () => ({
+        status: "queued",
+        reason: "delivery_paused",
+        nextAttemptAt: "2026-12-01T12:01:00.000Z",
+      })),
+    });
+
+    for (const [record, allow] of [
+      [approved, true],
+      [denied, false],
+    ] as const) {
+      await call(
+        "action",
+        "POST",
+        {
+          resource: record.resource,
+          diagnosisRunId: record.diagnosisRunId,
+          approval: { approved: allow, client: "ios" },
+          idempotencyKey: record.eventId,
+        },
+        allow ? 200 : 403
+      );
+    }
+    await call("push/devices/" + registrationId, "DELETE");
+    await register("second", ["thebe.activity"]);
+    await vi.advanceTimersByTimeAsync(59_999);
+    expect(attempts).toHaveLength(6);
+    paused = false;
+    await vi.advanceTimersByTimeAsync(1);
+    const accepted = { id: pending.eventId, relayDeviceId: "third" };
+    expect(attempts.slice(6)).toMatchObject([accepted]);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(attempts.slice(6)).toMatchObject([accepted]);
+    const skipped = (eventId: string, targetId: string, reason: string) =>
+      expect.objectContaining({ eventId, targetId, status: "skipped", reason });
+    expect(await history()).toMatchObject({
+      items: expect.arrayContaining([
+        skipped(approved.eventId, "first", "approval_resolved"),
+        skipped(denied.eventId, "first", "approval_resolved"),
+        skipped(expired.eventId, "first", "notice_expired"),
+        skipped(pending.eventId, "first", "device_revoked"),
+        skipped(pending.eventId, "second", "device_unsubscribed"),
+        expect.objectContaining({
+          eventId: pending.eventId,
+          targetId: "third",
+          status: "accepted",
+        }),
+      ]),
+    });
+    expect(await call("health")).toMatchObject({
+      push: { pending: 0, dropped: 5 },
+    });
+  });
+
   it("keeps an approval pending when the relay drops its push at the daily quota", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-12-01T23:59:00Z"));

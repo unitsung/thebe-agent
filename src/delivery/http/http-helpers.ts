@@ -81,6 +81,8 @@ export const PRODUCT_HTTP_PATH = {
   audit: "/v1/audit",
   metricsSummary: "/v1/metrics/summary",
   tokenUsage: "/v1/usage/tokens",
+  costBudget: "/v1/usage/cost-budget",
+  modelPrice: "/v1/usage/model-price",
   usageSummary: "/v1/usage/summary",
   backgroundBudget: "/v1/usage/budget",
   backgroundBudgetSuggestion: "/v1/usage/budget/suggestion",

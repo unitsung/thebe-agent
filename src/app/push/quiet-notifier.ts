@@ -43,6 +43,7 @@ const summary = z.object({
     z.object({
       eventId: z.string(),
       targetId: z.string(),
+      targeted: z.boolean().optional(),
       at: z.iso.datetime(),
       reason: z.enum([
         "quiet_overflow",
@@ -117,6 +118,7 @@ export function createQuietHoursNotifier(options: {
     log.skipped.push({
       eventId: notice.id,
       targetId: notice.relayDeviceId ?? "quiet",
+      targeted: Boolean(notice.relayDeviceId),
       at: now().toISOString(),
       reason,
     });
@@ -263,8 +265,8 @@ export function createQuietHoursNotifier(options: {
               device.categories.includes(row.category)
                 ? [device.relayDeviceId]
                 : []
-            ) ?? []);
-        for (const targetId of targets.length ? targets : ["quiet"])
+            ) ?? ["quiet"]);
+        for (const targetId of targets)
           rows.push({
             id:
               row.relayDeviceId || targetId === "quiet"
@@ -286,13 +288,15 @@ export function createQuietHoursNotifier(options: {
               : {}),
           });
       }
-      for (const row of log.skipped)
+      for (const { targeted, ...row } of log.skipped) {
+        if (devices && row.targetId === "quiet" && !targeted) continue;
         rows.push({
           ...row,
           id: `quiet:${row.eventId}`,
           transport: "app",
           status: "skipped",
         });
+      }
       return rows
         .sort((a, b) => b.at.localeCompare(a.at) || a.id.localeCompare(b.id))
         .slice(0, limit);

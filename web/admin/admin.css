@@ -73,6 +73,35 @@ body {
 .admin-body,
 .page-content,
 .mcp-form > *,
+.operations-report summary {
+  cursor: pointer;
+  font-weight: 600;
+  margin-block: 4px 12px;
+}
+.operations-report table {
+  border-collapse: collapse;
+  width: 100%;
+  max-width: 42rem;
+  table-layout: fixed;
+}
+.operations-report th,
+.operations-report td {
+  text-align: start;
+  padding: 6px 4px;
+  border-bottom: 1px solid var(--semi-color-border);
+  overflow-wrap: anywhere;
+}
+.report-point {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  max-width: 42rem;
+  font-variant-numeric: tabular-nums;
+}
+.report-point meter {
+  width: 100%;
+}
 .operations-grid > * {
   min-width: 0;
 }

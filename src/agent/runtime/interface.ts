@@ -357,6 +357,8 @@ export type RuntimeMcpServer = {
   permission?: "read" | "confirm" | "admin";
   /** The tools (by the server's own name) the operator confirmed as read. */
   readTools?: string[];
+  /** Disabled by the operator, including for sessions already in progress. */
+  disabledTools?: string[];
 };
 
 export type RuntimeMcpCall = {

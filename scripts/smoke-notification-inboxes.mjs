@@ -38,12 +38,36 @@ async function launch(name, args, health) {
 async function request(path, method = "GET", body) {
   const res = await fetch(core.baseUrl + "/v1/notifications/" + path, {
     method,
-    headers: { "x-thebe-token": token, "content-type": "application/json" },
+    headers: {
+      "x-thebe-token": token,
+      "content-type": "application/json",
+      origin: core.baseUrl,
+    },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(15000),
   });
   assert(res.ok, path + " HTTP " + res.status);
   return res.json();
+}
+
+async function verifyReceipt(link, eventId) {
+  assert(link, "missing tracked test link");
+  const result = execFileSync(
+    process.execPath,
+    [join(import.meta.dirname, "record-notification-receipt.mjs")],
+    {
+      env: { ...env, THEBE_CORE_URL: core.baseUrl, THEBE_TOKEN: token },
+      input: link,
+      encoding: "utf8",
+    }
+  );
+  assert.equal(result.trim(), "Test delivery recorded");
+  const {
+    items: [record],
+  } = await request("history?eventId=" + eventId);
+  assert.ok(Date.parse(record.receivedAt));
+  assert.equal(record.clickedAt, undefined);
+  assert.equal(record.confirmedAt, undefined);
 }
 
 const address = async () => "127.0.0.1:" + (await findFreePort());
@@ -170,6 +194,31 @@ try {
       await fetch(inbox + "/message/" + messages[0].ID)
     ).json();
     assert(mail.Text.includes(body) && mail.Text.includes(deepLink));
+    const smtpTest = await request("test", "POST", {
+      targetId: "smtp",
+      trackReceipt: true,
+    });
+    assert.equal(smtpTest.recorded, true);
+    const afterTest = await (await fetch(inbox + "/messages")).json();
+    assert.equal(afterTest.messages.length, 2);
+    const testMail = afterTest.messages.find(
+      (item) => item.ID !== messages[0].ID
+    );
+    const received = await (
+      await fetch(inbox + "/message/" + testMail.ID)
+    ).json();
+    assert(received.Text.includes(smtpTest.eventId.slice(-8)));
+    await verifyReceipt(
+      received.Text.split(/\s+/).find((word) =>
+        word.includes("#notification-test=")
+      ),
+      smtpTest.eventId
+    );
+    const confirmation = await request("test/confirm", "POST", {
+      targetId: "smtp",
+      eventId: smtpTest.eventId,
+    });
+    assert.ok(Date.parse(confirmation.confirmedAt));
     const records = (
       await (await fetch(url + "/" + topic + "/json?poll=1")).text()
     )
@@ -189,11 +238,31 @@ try {
     console.log(
       "Inbox checks passed",
       secure ? "SMTP implicit TLS" : "SMTP STARTTLS",
-      "and ntfy",
+      "with an automatic receipt, confirmed reference and ntfy",
       Buffer.byteLength(notice.message),
       "bytes"
     );
   }
+  const ntfyTest = await request("test", "POST", {
+    targetId: "ntfy",
+    trackReceipt: true,
+  });
+  assert.equal(ntfyTest.recorded, true);
+  const feed = await (await fetch(url + "/" + topic + "/json?poll=1")).text();
+  const message = feed
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line))
+    .find((record) => record.message.includes(ntfyTest.eventId.slice(-8)));
+  await verifyReceipt(message?.click, ntfyTest.eventId);
+  const confirmation = await request("test/confirm", "POST", {
+    targetId: "ntfy",
+    eventId: ntfyTest.eventId,
+  });
+  assert.ok(Date.parse(confirmation.confirmedAt));
+  console.log(
+    "Recorded the ntfy receiver report and confirmed the test reference on loopback"
+  );
 } finally {
   if (core) await stopCore(core);
   for (const child of children) {

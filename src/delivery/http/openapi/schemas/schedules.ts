@@ -1,8 +1,14 @@
+import { operationsReport } from "../../../../agent/observability/report-schema.ts";
 import { z } from "zod";
 import {
   classifierModel,
   classifierComparison,
 } from "../../../../agent/events/eval/classifier-schema.ts";
+import {
+  inspectionIncidentHistory,
+  incidentRestart,
+  repairTarget,
+} from "../../../../agent/orchestration/schedules/incident-schema.ts";
 import {
   recipeInput,
   recipeSchedule,
@@ -10,6 +16,9 @@ import {
 
 export function schedulesSchemas() {
   return {
+    OperationsReport: z.toJSONSchema(operationsReport, {
+      target: "openapi-3.0",
+    }),
     ProductGoalRun: {
       type: "object",
       required: [
@@ -37,6 +46,13 @@ export function schedulesSchemas() {
       io: "input",
     }),
     RecipeSchedule: z.toJSONSchema(recipeSchedule, {
+      target: "openapi-3.0",
+    }),
+    InspectionIncidentHistory: z.toJSONSchema(inspectionIncidentHistory, {
+      target: "openapi-3.0",
+    }),
+    InspectionTarget: z.toJSONSchema(repairTarget, { target: "openapi-3.0" }),
+    InspectionRestart: z.toJSONSchema(incidentRestart, {
       target: "openapi-3.0",
     }),
     ScheduleInput: {

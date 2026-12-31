@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -43,6 +43,169 @@ describe("notification service", () => {
     });
   const original = slack("https://example.test/old");
   const replacement = slack("https://example.test/new");
+
+  it.each(["sent", "unknown"] as const)(
+    "keeps the provider's %s result separate from manual receipt across restarts",
+    async (outcome) => {
+      const dir = await mkdtemp(join(tmpdir(), "thebe-receipt-"));
+      let now = new Date("2026-12-30T10:00:00.000Z");
+      const sent: Notification[] = [];
+      const open = () =>
+        createNotificationService({
+          dir,
+          now: () => now,
+          adapters: [
+            {
+              id: "slack",
+              accepts: () => true,
+              send: async ({ notification }) => {
+                sent.push(notification);
+                return outcome === "sent"
+                  ? { status: "sent" }
+                  : { status: "unknown", reason: "private-body" };
+              },
+            },
+          ],
+        });
+      let service = open();
+      try {
+        await service.updateSettings({
+          targets: [{ ...original, enabled: false }],
+        });
+        const result = await service.test("ops");
+        if (!result.found) throw new Error("Expected a configured target");
+        const { eventId } = result;
+        expect(result.recorded).toBe(true);
+        expect(JSON.stringify(result)).not.toContain("private-body");
+        expect(sent[0]?.body).toContain(eventId.slice(-8));
+        await service.stop();
+        service = open();
+        const status = outcome === "sent" ? "accepted" : "unknown";
+        expect((await service.status()).targets[0]?.latestTest).toMatchObject({
+          eventId,
+          test: true,
+          status,
+        });
+        expect(await service.confirmTest("other", eventId)).toBeNull();
+        await service.updateSettings({ targets: [replacement] });
+        expect((await service.status()).targets[0]?.latestTest).toBeUndefined();
+        expect(await service.confirmTest("ops", eventId)).toBeNull();
+        await service.updateSettings({
+          targets: [{ ...original, label: "New name" }],
+        });
+        now = new Date("2026-12-30T10:01:00.000Z");
+        const receipt = { confirmedAt: now.toISOString() };
+        expect(
+          await Promise.all([
+            service.confirmTest("ops", eventId),
+            service.confirmTest("ops", eventId),
+          ])
+        ).toEqual([receipt, receipt]);
+        await service.stop();
+        service = open();
+        now = new Date("2026-12-31T10:00:00.000Z");
+        expect(await service.confirmTest("ops", eventId)).toEqual(receipt);
+        const history = await service.history(10);
+        expect(history).toMatchObject([
+          { eventId, test: true, status, ...receipt },
+        ]);
+        const summary = await service.status();
+        expect(summary.targets[0]?.latestTest).toEqual(history[0]);
+        expect(JSON.stringify(summary)).not.toMatch(
+          /private-body|example\.test|endpoint/
+        );
+        now = new Date("2027-02-01T10:00:00.000Z");
+        expect((await service.status()).targets[0]?.latestTest).toBeUndefined();
+        expect(await service.confirmTest("ops", eventId)).toBeNull();
+        expect(sent).toHaveLength(1);
+      } finally {
+        await service.stop();
+        await rm(dir, { recursive: true, force: true });
+      }
+    }
+  );
+
+  it("never confirms failed tests or ordinary deliveries with a test-like ID", async () => {
+    const service = createNotificationService({
+      adapters: [
+        {
+          id: "slack",
+          accepts: () => true,
+          send: async ({ notification }) =>
+            notification.id === "notification-test-forged"
+              ? { status: "sent" }
+              : { status: "retry", reason: "private-error" },
+        },
+      ],
+    });
+    await service.updateSettings({ targets: [original] });
+    const result = await service.test("ops");
+    if (!result.found) throw new Error("Expected a configured target");
+    expect(result.attempt).toEqual({
+      status: "retry",
+      reason: "temporarily_unavailable",
+    });
+    expect(await service.confirmTest("ops", result.eventId)).toBeNull();
+    await service.notify(notice({ id: "notification-test-forged" }));
+    await service.flush();
+    expect(
+      await service.confirmTest("ops", "notification-test-forged")
+    ).toBeNull();
+    expect((await service.status()).targets[0]?.latestTest).toMatchObject({
+      eventId: result.eventId,
+      status: "failed",
+      reason: "temporarily_unavailable",
+    });
+    await service.stop();
+  });
+
+  it("does not resend a test or claim a receipt when storage fails", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thebe-receipt-"));
+    const file = join(dir, "outbox.json");
+    let sends = 0;
+    const service = createNotificationService({
+      dir,
+      adapters: [
+        {
+          id: "slack",
+          accepts: () => true,
+          send: async () => {
+            sends++;
+            return { status: "sent" };
+          },
+        },
+      ],
+    });
+    try {
+      await service.updateSettings({ targets: [original] });
+      const first = await service.test("ops");
+      if (!first.found) throw new Error("Expected a configured target");
+      await rm(file);
+      await mkdir(file);
+      await expect(service.confirmTest("ops", first.eventId)).rejects.toThrow();
+      expect(await service.test("ops")).toMatchObject({
+        recorded: false,
+        attempt: { status: "sent" },
+      });
+      const history = await service.history(10);
+      expect(history).toMatchObject([{ eventId: first.eventId }]);
+      expect(history[0]?.confirmedAt).toBeUndefined();
+      const reader = createNotificationService({ dir });
+      await expect(reader.history(10)).rejects.toThrow();
+      await rm(file, { recursive: true });
+      const receipt = await service.confirmTest("ops", first.eventId);
+      expect(receipt).toBeTruthy();
+      expect(await reader.history(10)).toMatchObject([
+        { eventId: first.eventId, ...receipt },
+      ]);
+      await reader.stop();
+      await service.flush();
+      expect(sends).toBe(2);
+    } finally {
+      await service.stop();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
 
   it.each([
     { edit: "disable", targets: [{ ...original, enabled: false }] },

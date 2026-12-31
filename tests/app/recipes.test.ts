@@ -29,6 +29,7 @@ beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "thebe-recipes-"));
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 });
+
 afterEach(async () => {
   vi.useRealTimers();
   await app.agent.quiesce();
@@ -345,6 +346,359 @@ async function startWithSubscribedDevice() {
   ).toBe(200);
   return { first, options, notify, channelIds, pushIds };
 }
+
+it("previews failing containers once per incident without publishing their identities or creating approvals", async () => {
+  const bad = {
+    ...healthy,
+    id: "private-id",
+    name: "private-name",
+    health: "unhealthy" as const,
+  };
+  const provider = {
+    listContainers: vi.fn(async () => [
+      healthy,
+      bad,
+      { ...healthy, state: "exited" as const, id: "other" },
+    ]),
+    inspectContainer: vi.fn(async () => ({ ...bad, config: {} })),
+    getContainerLogs: vi.fn(async () => "private-log: out of memory"),
+    getStatusSummary: vi.fn(),
+    restartContainer: vi.fn(),
+  };
+  const { agent, create } = start({ provider });
+  const { id } = (await (
+    await request("schedules", "POST", await input())
+  ).json()) as { id: string };
+  provider.listContainers.mockClear();
+  const row = await agent.runSchedule(id);
+  if (row.kind !== "recipe") throw new Error("Expected an inspection");
+  expect(row.lastInspection).not.toHaveProperty("diagnosis");
+  const diagnosis = {
+    resource: row.lastInspection!.findings[0]!.resource,
+    code: "oom_killed",
+    restartSuggested: false,
+  };
+  const ticketId = row.incident!.ticketId!;
+  const ticket = await (await request("tickets/" + ticketId)).json();
+  expect(ticket).toMatchObject({ inputs: [{ payload: { diagnosis } }] });
+  const incidents = async () =>
+    (await request("schedules/" + id + "/incidents")).json();
+  expect(await incidents()).toMatchObject({
+    items: [{ ticketId, state: "active", diagnosis }],
+  });
+  expect(provider.listContainers).toHaveBeenCalledTimes(1);
+  expect(provider.getStatusSummary).not.toHaveBeenCalled();
+  expect(provider.inspectContainer).toHaveBeenCalledWith(bad.id);
+  expect(await agent.listActivity("needs_approval")).toEqual([]);
+  expect(create).not.toHaveBeenCalled();
+  expect(
+    JSON.stringify([ticket, row, await agent.listAudit({})])
+  ).not.toContain("private-");
+  await agent.quiesce();
+  const second = start({ provider });
+  await second.agent.runSchedule(id);
+  expect(await (await request("tickets/" + ticketId)).json()).toEqual(ticket);
+  provider.listContainers.mockResolvedValueOnce([healthy]);
+  await second.agent.runSchedule(id);
+  expect(await incidents()).toMatchObject({
+    items: [{ ticketId, state: "recovered", diagnosis }],
+  });
+  expect(provider.inspectContainer).toHaveBeenCalledTimes(2);
+  expect(provider.getContainerLogs).toHaveBeenCalledTimes(2);
+  provider.getContainerLogs.mockResolvedValueOnce("");
+  await second.agent.runSchedule(id);
+  expect(await incidents()).toMatchObject({
+    items: expect.arrayContaining([
+      expect.objectContaining({
+        state: "active",
+        diagnosis: {
+          resource: diagnosis.resource,
+          code: "container_unhealthy",
+          restartSuggested: true,
+        },
+      }),
+    ]),
+  });
+  expect(await second.agent.listActivity("needs_approval")).toEqual([]);
+  expect(provider.restartContainer).not.toHaveBeenCalled();
+  expect(second.create).not.toHaveBeenCalled();
+});
+
+async function restartFixture() {
+  const stopped = { ...healthy, state: "exited" as const, health: undefined };
+  let current: ContainerSummary = stopped;
+  const provider = {
+    listContainers: vi.fn(async () => [current]),
+    inspectContainer: vi.fn(async () => ({ ...current, config: {} })),
+    getContainerLogs: vi.fn(async () => ""),
+    getStatusSummary: vi.fn(),
+    restartContainer: vi.fn(async () => {
+      current = healthy;
+    }),
+  };
+  const { agent, create } = start({ provider });
+  const { id } = (await (
+    await request("schedules", "POST", await input())
+  ).json()) as { id: string };
+  const row = await agent.runSchedule(id);
+  if (row.kind !== "recipe" || !row.incident?.ticketId)
+    throw new Error("Missing incident");
+  const ticketId = row.incident.ticketId;
+  const base = "schedules/" + id + "/incidents";
+  const ask = (body: object = {}, ticket = ticketId) =>
+    request(base + "/" + ticket + "/request-restart", "POST", body);
+  const approve = (diagnosisRunId: string, resourceId = healthy.id) =>
+    request("action", "POST", {
+      diagnosisRunId,
+      resource: { id: resourceId },
+      approval: { approved: true, client: "ios" },
+    });
+  return {
+    agent,
+    create,
+    id,
+    provider,
+    ask,
+    approve,
+    base,
+    set: (value: ContainerSummary) => {
+      current = value;
+    },
+    stopped,
+  };
+}
+
+it("refuses stale incidents, changed containers, unsafe diagnoses and caller-selected actions", async () => {
+  const { agent, create, provider, ask, set, stopped } = await restartFixture();
+  expect((await ask({ approved: true })).status).toBe(400);
+  expect((await ask({}, "0".repeat(32))).status).toBe(409);
+  set({ ...stopped, id: "replacement" });
+  expect((await ask()).status).toBe(409);
+  set(healthy);
+  expect((await ask()).status).toBe(409);
+  set(stopped);
+  provider.getContainerLogs.mockResolvedValueOnce("out of memory");
+  expect((await ask()).status).toBe(409);
+  provider.inspectContainer.mockResolvedValueOnce({
+    ...stopped,
+    id: "other",
+    config: {},
+  });
+  expect((await ask()).status).toBe(503);
+  provider.listContainers.mockRejectedValueOnce(new Error("private failure"));
+  const response = await ask();
+  expect(response.status).toBe(503);
+  expect(await response.text()).not.toContain("private");
+  expect(await agent.listActivity()).toEqual([]);
+  expect(provider.restartContainer).not.toHaveBeenCalled();
+  expect(create).not.toHaveBeenCalled();
+});
+
+it("does not replace a pending device request for the same container", async () => {
+  const { agent, provider, ask } = await restartFixture();
+  const existing = await agent.diagnose({
+    resource: { kind: "container", id: healthy.id, provider: "unknown" },
+  });
+  expect(existing.approvalId).toBeTruthy();
+  expect((await ask()).status).toBe(409);
+  expect(
+    (await agent.listActivity("needs_approval")).map((row) => row.id)
+  ).toEqual([existing.approvalId]);
+  expect(provider.restartContainer).not.toHaveBeenCalled();
+});
+
+it("keeps device denial final for the incident and refuses a different action target", async () => {
+  const { agent, provider, ask, approve, base } = await restartFixture();
+  expect((await ask()).status).toBe(200);
+  const [pending] = await agent.listActivity("needs_approval");
+  const runId = pending!.diagnosisRunId!;
+  expect((await approve(runId, "other")).status).toBe(403);
+  expect(
+    (await request("activity/" + pending!.id + "/deny", "POST", {})).status
+  ).toBe(200);
+  const rejected = { approvalId: pending!.id, status: "rejected" };
+  expect(await (await ask()).json()).toEqual(rejected);
+  expect(await (await request(base)).json()).toMatchObject({
+    items: [{ restart: rejected, state: "active" }],
+  });
+  expect((await approve(runId)).status).toBe(403);
+  expect(await agent.listActivity("needs_approval")).toEqual([]);
+  expect(provider.restartContainer).not.toHaveBeenCalled();
+});
+
+it("keeps the inspection decision across new diagnoses and activity rotation", async () => {
+  const { agent, ask, set, provider } = await restartFixture();
+  const pending = (await (await ask()).json()) as { approvalId: string };
+  const resource = {
+    kind: "container",
+    id: healthy.id,
+    provider: "unknown",
+  } as const;
+  expect((await agent.diagnose({ resource })).approvalId).toBeUndefined();
+  set(healthy);
+  await agent.diagnose({ resource });
+  expect((await agent.listActivity("needs_approval")).map((r) => r.id)).toEqual(
+    [pending.approvalId]
+  );
+  expect(
+    (await request("activity/" + pending.approvalId + "/deny", "POST", {}))
+      .status
+  ).toBe(200);
+  for (let i = 0; i < 55; i++) {
+    const id = "different-" + i;
+    set({ ...healthy, id });
+    await agent.diagnose({ resource: { ...resource, id } });
+  }
+  expect(await (await ask()).json()).toEqual({
+    ...pending,
+    status: "rejected",
+  });
+  expect(await agent.listActivity("needs_approval")).toEqual([]);
+  expect(provider.restartContainer).not.toHaveBeenCalled();
+});
+
+it("identifies simultaneous exits, binds independent repairs, and confirms recovery only after both writes", async () => {
+  const targets = ["one", "two"];
+  const fixed = new Set<string>();
+  const row = (id: string): ContainerSummary => ({
+    ...healthy,
+    id,
+    ...(fixed.has(id) ? {} : { state: "exited", health: undefined }),
+  });
+  const restartContainer = vi.fn(async (id: string) => {
+    fixed.add(id);
+  });
+  const startContainer = vi.fn(async (id: string) => {
+    fixed.add(id);
+  });
+  const { agent, create } = start({
+    provider: {
+      listContainers: async () => targets.map(row),
+      inspectContainer: async (id) => ({ ...row(id), config: {} }),
+      getContainerLogs: async () => "",
+      getStatusSummary: vi.fn(),
+      restartContainer,
+      startContainer,
+    },
+  });
+  const { id } = (await (
+    await request("schedules", "POST", await input())
+  ).json()) as { id: string };
+  await agent.runSchedule(id);
+  const path = "schedules/" + id + "/incidents";
+  const read = async () =>
+    (
+      (await (await request(path)).json()) as {
+        items: import("../../src/agent/orchestration/schedules/incident-schema.ts").InspectionIncident[];
+      }
+    ).items[0]!;
+  const incident = await read();
+  expect(incident.hypothesis).toEqual({
+    resources: 2,
+    cause: "simultaneous_exits",
+  });
+  const base = path + "/" + incident.ticketId + "/request-";
+  const resource = incident.additionalDiagnoses![0]!.resource;
+  expect(
+    (await request(base + "start", "POST", { resource: "private" })).status
+  ).toBe(400);
+  expect(
+    (await request(base + "start", "POST", { resource: "f".repeat(32) })).status
+  ).toBe(409);
+  expect((await request(base + "start", "POST", { resource })).status).toBe(
+    200
+  );
+  expect((await request(base + "restart", "POST", { resource })).status).toBe(
+    409
+  );
+  expect((await request(base + "restart", "POST", {})).status).toBe(200);
+  const waiting = await agent.listActivity("needs_approval");
+  expect(waiting).toHaveLength(2);
+  expect((await read()).additionalRepairs).toMatchObject([
+    { resource, status: "pending", operation: "start" },
+  ]);
+  const execute = (actionId: string, override?: string) => {
+    const action = waiting.find((r) => r.actionId === actionId)!;
+    return request("action", "POST", {
+      actionId: override ?? actionId,
+      resource: action.resource,
+      diagnosisRunId: action.diagnosisRunId,
+      approval: { approved: true, client: "ios" },
+    });
+  };
+  expect((await execute("container_start", "container_restart")).status).toBe(
+    403
+  );
+  expect(restartContainer).not.toHaveBeenCalled();
+  expect((await execute("container_start")).status).toBe(200);
+  expect(await read()).toMatchObject({
+    state: "active",
+    additionalRepairs: [{ operation: "start", status: "succeeded" }],
+    restart: { status: "pending" },
+  });
+  expect((await execute("container_restart")).status).toBe(200);
+  expect(await read()).toMatchObject({
+    state: "recovered",
+    restart: { status: "succeeded" },
+  });
+  await execute("container_start");
+  expect(startContainer).toHaveBeenCalledTimes(1);
+  expect(restartContainer).toHaveBeenCalledTimes(1);
+  expect(fixed.size).toBe(2);
+  expect(create).not.toHaveBeenCalled();
+});
+
+it("withdraws pending approval on recovery and prevents a delayed restart", async () => {
+  const { agent, id, provider, ask, set, approve } = await restartFixture();
+  expect((await ask()).status).toBe(200);
+  const [pending] = await agent.listActivity("needs_approval");
+  const runId = pending!.diagnosisRunId!;
+  set(healthy);
+  expect((await approve(runId)).status).toBe(403);
+  await agent.runSchedule(id);
+  expect(await agent.listActivity("needs_approval")).toEqual([]);
+  expect((await approve(pending!.id)).status).toBe(403);
+  expect((await ask()).status).toBe(409);
+  expect((await approve(runId)).status).toBe(403);
+  expect(provider.restartContainer).not.toHaveBeenCalled();
+});
+
+it("still opens the incident when a preview times out and never reads logs after the deadline", async () => {
+  const bad = { ...healthy, state: "exited" as const, config: {} };
+  let started!: () => void;
+  const inspecting = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  let finish!: (row: typeof bad) => void;
+  const late = new Promise<typeof bad>((resolve) => {
+    finish = resolve;
+  });
+  const getContainerLogs = vi.fn();
+  const { agent } = start({
+    provider: {
+      listContainers: async () => [bad],
+      inspectContainer: () => {
+        started();
+        return late;
+      },
+      getContainerLogs,
+      getStatusSummary: vi.fn(),
+    },
+  });
+  const { id } = (await (
+    await request("schedules", "POST", await input())
+  ).json()) as { id: string };
+  const run = agent.runSchedule(id);
+  await inspecting;
+  await vi.advanceTimersByTimeAsync(3_000);
+  expect(await run).toMatchObject({ lastInspection: { status: "anomaly" } });
+  finish(bad);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(getContainerLogs).not.toHaveBeenCalled();
+  const tickets = await agent.listTickets();
+  expect(tickets).toHaveLength(1);
+  expect(tickets[0]!.inputs[0]!.payload).not.toHaveProperty("diagnosis");
+});
 
 it("opens one evidence-backed Ticket and owner notice per incident, including across restart", async () => {
   const { first, options, notify, channelIds, pushIds } =

@@ -1,5 +1,11 @@
 import { randomUUID } from "node:crypto";
-import type { RecipeSchedule, RecipeInput, Evidence } from "./recipe-schema.ts";
+import type {
+  RecipeSchedule,
+  RecipeInput,
+  Evidence,
+  IncidentDiagnoses,
+} from "./recipe-schema.ts";
+import type { DiagnosisApi } from "../../capabilities/diagnosis/service.ts";
 import type { CreateThebeAgentOptions } from "../../interface.ts";
 import {
   bindInspection,
@@ -82,6 +88,7 @@ export function createRecipeRunner(
   options: InspectionProviders &
     Pick<CreateThebeAgentOptions, "onRecipeIncident"> & {
       audit?: ReturnType<typeof createAuditLog>;
+      preview: DiagnosisApi["preview"];
       tickets: Pick<TicketStore, "recordDirect" | "attachToTicket">;
       now: () => Date;
     }
@@ -95,8 +102,13 @@ export function createRecipeRunner(
           "recipe_binding_changed"
         );
     },
-    async run(row: RecipeSchedule, manual: boolean): Promise<RecipeSchedule> {
-      const result = await checkInspection(options, row.recipe, manual);
+    async run(row: RecipeSchedule, manual: boolean) {
+      const { diagnoses, ...result } = await checkInspection(
+        options,
+        row.recipe,
+        manual,
+        row.incident ? undefined : options.preview
+      );
       const capacity = evaluateCapacity(row, result);
       const consecutiveDrift =
         result.status === "contract_drift"
@@ -143,13 +155,32 @@ export function createRecipeRunner(
         .catch(() => {
           completed.lastError = "Could not append inspection audit.";
         });
-      return completed;
+      return { completed, diagnoses };
     },
-    async syncIncident(row: RecipeSchedule): Promise<RecipeSchedule> {
+    async syncIncident(
+      row: RecipeSchedule,
+      diagnoses?: IncidentDiagnoses
+    ): Promise<RecipeSchedule> {
       const { lastInspection, lastRunAt } = row;
       const incident = pendingIncidentUpdate(row);
       if (!incident || !lastInspection || !lastRunAt) return row;
       const recovering = lastInspection.status === "passed";
+      const first = lastInspection.findings[0];
+      const reason = first?.reason;
+      if (
+        first &&
+        (reason === "low_space" ||
+          reason === "errored" ||
+          reason === "no_progress")
+      ) {
+        diagnoses = {
+          diagnosis: {
+            resource: first.resource,
+            code: reason,
+            restartSuggested: false,
+          },
+        };
+      }
       let ticketId = incident.ticketId;
       const thread = "schedule:" + row.id;
       const trigger: Trigger = {
@@ -166,6 +197,7 @@ export function createRecipeRunner(
           recipe: row.recipe,
           ...(recovering ? { recoveredTriggerId: incident.triggerId } : {}),
           ...lastInspection,
+          ...diagnoses,
           consecutiveDrift: row.consecutiveDrift,
         },
       };

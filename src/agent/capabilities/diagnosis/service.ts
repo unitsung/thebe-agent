@@ -33,10 +33,14 @@ const REASONING_TIMEOUT_MS = 20_000;
 
 type Policy = ReturnType<typeof createPolicyEngine>;
 type Audit = ReturnType<typeof createAuditLog>;
+type PreviewOptions = { includeHost?: boolean; signal?: AbortSignal };
 
 export type DiagnosisApi = {
   diagnose(request: DiagnosisRequest): Promise<DiagnosisResult>;
-  preview(request: DiagnosisRequest): Promise<DiagnosisPreview>;
+  preview(
+    request: DiagnosisRequest,
+    options?: PreviewOptions
+  ): Promise<DiagnosisPreview>;
   getDiagnosis(runId: string): Promise<DiagnosisResult | undefined>;
   explainDiagnosis(runId: string, question?: string): Promise<DiagnosisResult>;
 };
@@ -102,13 +106,20 @@ export function createDiagnosisApi(options: {
       if (oldest) runs.delete(oldest);
     }
     const persisted = await options.activityStore?.upsertFromDiagnosis(stored);
-    if (persisted?.kind === ACTIVITY_KIND_RESTART) {
+    if (
+      persisted?.kind === ACTIVITY_KIND_RESTART &&
+      persisted.diagnosisRunId === stored.runId
+    ) {
       return { ...stored, approvalId: persisted.id };
     }
     return stored;
   }
 
-  async function collect(resource: ResourceRef, observedAt: string) {
+  async function collect(
+    resource: ResourceRef,
+    observedAt: string,
+    preview?: PreviewOptions
+  ) {
     options.policy.beginRun();
     const tools = wrapCustomTools(options.baseTools(), {
       policy: options.policy,
@@ -117,11 +128,16 @@ export function createDiagnosisApi(options: {
     const inspect = await invokeNamed(tools, "container_inspect", {
       id: resource.id,
     });
+    preview?.signal?.throwIfAborted();
     const logs = await invokeNamed(tools, "container_logs", {
       id: resource.id,
       tail: DIAGNOSIS_LOG_TAIL,
     });
-    const summary = await invokeNamed(tools, "container_status_summary", {});
+    preview?.signal?.throwIfAborted();
+    const summary =
+      preview?.includeHost === false
+        ? undefined
+        : await invokeNamed(tools, "container_status_summary", {});
     const unreachable =
       !inspect.ok &&
       !logs.ok &&
@@ -133,15 +149,18 @@ export function createDiagnosisApi(options: {
         inspect.error || logs.error || "provider unreachable"
       );
     }
+    const detail = inspect.ok ? asContainerDetail(inspect.value) : undefined;
+    if (preview && detail && detail.id !== resource.id)
+      throw new ProviderError("CONTRACT_DRIFT", "Container identity changed");
     return extractObservations({
       resource,
       observedAt,
-      inspect: inspect.ok ? asContainerDetail(inspect.value) : undefined,
+      inspect: detail,
       logs: logs.ok ? asLogText(logs.value) : undefined,
-      summary: summary.ok ? asHostSummary(summary.value) : undefined,
+      summary: summary?.ok ? asHostSummary(summary.value) : undefined,
       inspectError: inspect.ok ? undefined : inspect.error,
       logsError: logs.ok ? undefined : logs.error,
-      summaryError: summary.ok ? undefined : summary.error,
+      summaryError: summary && !summary.ok ? summary.error : undefined,
     });
   }
 
@@ -241,13 +260,13 @@ export function createDiagnosisApi(options: {
 
   return {
     diagnose,
-    async preview(request: DiagnosisRequest) {
+    async preview(request: DiagnosisRequest, previewOptions) {
       const resource = normalizeResource(request.resource);
       if (!resource.id) {
         throw httpError(400, "resource.id is required", "invalid_body");
       }
       const observedAt = options.now().toISOString();
-      const collected = await collect(resource, observedAt);
+      const collected = await collect(resource, observedAt, previewOptions);
       const baseline = deterministicDiagnosis({
         resource,
         observations: collected.observations,

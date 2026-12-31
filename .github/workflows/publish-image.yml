@@ -55,6 +55,9 @@ jobs:
       - name: Verify notification delivery with isolated receivers
         run: docker run --rm --network none --entrypoint node thebe-core:release-smoke scripts/smoke-notifications.mjs
 
+      - name: Verify inspection approvals against a local Docker fixture
+        run: docker run --rm --network none --entrypoint node thebe-core:release-smoke scripts/smoke-inspection-incidents.mjs
+
       - name: Check pi-ai resolves in the pruned production install
         run: docker run --rm --entrypoint node thebe-core:release-smoke scripts/check-pi-resolution.mjs
 

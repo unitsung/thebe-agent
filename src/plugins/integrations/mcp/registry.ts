@@ -35,7 +35,10 @@ function registerExitCleanup(cleanup: () => void): () => void {
 /** A server's configured state. Whether it is reachable is the runtime's connection, not this record. */
 export type McpServerStatus = "disabled" | "configured";
 
-export type McpServerView = McpServerConfig & { status: McpServerStatus };
+export type McpServerView = McpServerConfig & {
+  status: McpServerStatus;
+  disabledTools?: string[];
+};
 
 type ServerState = {
   config: McpServerConfig;
@@ -122,9 +125,18 @@ export function createMcpClientRegistry(
 ) {
   const states = new Map<string, ServerState>();
   let registrationQueue: Promise<void> = Promise.resolve();
-  const serverOverrides = new Map(
-    (options.serverStates ?? []).map((state) => [state.name, state.enabled])
-  );
+  const serverOverrides = new Map<string, boolean>();
+  const disabledTools = new Map<string, Set<string>>();
+  for (const state of options.serverStates ?? []) {
+    if (state.enabled !== undefined)
+      serverOverrides.set(state.name, state.enabled);
+    if (state.disabledTools?.length)
+      disabledTools.set(state.name, new Set(state.disabledTools));
+  }
+  function toolPolicy(name: string) {
+    const tools = disabledTools.get(name);
+    return tools?.size ? { disabledTools: [...tools] } : {};
+  }
   const createConnection = (config: McpServerConfig): McpConnection =>
     new McpConnection(
       config,
@@ -165,6 +177,7 @@ export function createMcpClientRegistry(
   };
   const serverView = (state: ServerState): McpServerView => ({
     ...state.config,
+    ...toolPolicy(state.config.name),
     disabled: serverDisabled(state.config, serverOverrides),
     status: serverDisabled(state.config, serverOverrides)
       ? "disabled"
@@ -178,7 +191,11 @@ export function createMcpClientRegistry(
     const connection = state.connection;
     const raw = await connection.listTools();
     // A reconfiguration swaps the connection while this list is in flight.
-    if (state.connection !== connection) return [];
+    if (
+      state.connection !== connection ||
+      states.get(state.config.name) !== state
+    )
+      return [];
     state.tools = raw.map((tool) => {
       const name = qualifiedName(state.config.name, tool.name);
       const description =
@@ -207,7 +224,10 @@ export function createMcpClientRegistry(
         }),
       };
     });
-    return state.tools;
+    const disabled = disabledTools.get(state.config.name);
+    return state.tools.filter(
+      (tool) => !disabled?.has(tool.originalName ?? "")
+    );
   }
 
   const registry = {
@@ -232,6 +252,7 @@ export function createMcpClientRegistry(
       const operation = registrationQueue.then(async () => {
         const removed = await removeConfiguredMcpServer(name, options);
         serverOverrides.delete(name);
+        disabledTools.delete(name);
         sync();
         return removed;
       });
@@ -255,6 +276,7 @@ export function createMcpClientRegistry(
         exposure: config.exposure,
         permission: config.permission,
         readTools: config.readTools,
+        ...toolPolicy(config.name),
       }));
     },
     async listTools(): Promise<McpToolInfo[]> {
@@ -275,7 +297,10 @@ export function createMcpClientRegistry(
         return undefined;
       const connection = state.connection;
       try {
-        return await loadTools(state);
+        const tools = await loadTools(state);
+        return state.connection === connection && states.get(name) === state
+          ? tools
+          : undefined;
       } catch (error) {
         if (state.connection === connection) {
           connection.close();
@@ -298,6 +323,21 @@ export function createMcpClientRegistry(
       state.tools = [];
       return serverView(state);
     },
+    async setToolEnabled(
+      name: string,
+      tool: string,
+      enabled: boolean
+    ): Promise<McpServerInfo | undefined> {
+      sync();
+      const state = states.get(name);
+      if (!state) return undefined;
+      const blocked = disabledTools.get(name) ?? new Set<string>();
+      if (enabled) blocked.delete(tool);
+      else blocked.add(tool);
+      if (blocked.size) disabledTools.set(name, blocked);
+      else disabledTools.delete(name);
+      return serverView(state);
+    },
     async invokeToolResult(
       name: string,
       args: unknown,
@@ -315,8 +355,12 @@ export function createMcpClientRegistry(
       if (!state) throw httpError(404, `unknown MCP server: ${serverName}`);
       if (serverDisabled(state.config, serverOverrides))
         throw new Error(`MCP server disabled: ${serverName}`);
+      if (disabledTools.get(serverName)?.has(originalName))
+        throw httpError(403, "MCP tool disabled");
       if (!state.tools.some((tool) => tool.originalName === originalName))
         await loadTools(state);
+      if (disabledTools.get(serverName)?.has(originalName))
+        throw httpError(403, "MCP tool disabled");
       if (!state.tools.some((tool) => tool.originalName === originalName))
         throw httpError(404, `unknown MCP tool: ${name}`);
       return (await state.connection.callToolResult(

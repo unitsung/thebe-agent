@@ -11,6 +11,7 @@ import {
   summarizeArgs,
 } from "../../../agent/security/redaction.ts";
 import {
+  createMcpToolName,
   STATELESS_PROTOCOL_VERSION,
   StdioTransport,
 } from "@earendil-works/pi-mcp";
@@ -50,6 +51,14 @@ export function toPiMcpConfig(servers: readonly RuntimeMcpServer[]) {
               headers: server.headers,
             }),
         enabled: server.enabled,
+        ...(server.disabledTools?.length && {
+          // Pi treats '*' as a pattern. Keep literal wildcard names in the call guard only.
+          toolExposure: Object.fromEntries(
+            server.disabledTools
+              .filter((tool) => !tool.includes("*"))
+              .map((tool) => [tool, "hidden" as const])
+          ),
+        }),
         ...(server.description ? { description: server.description } : {}),
         ...(server.exposure ? { exposure: server.exposure } : {}),
         ...((server.protocol === STATELESS_PROTOCOL_VERSION ||
@@ -85,12 +94,19 @@ export function createToolGuardExtension(
   permission?: PermissionPort
 ) {
   const started = new Map<string, number>();
-  const serverFor = (toolName: string): RuntimeMcpServer | undefined =>
-    mcp
-      ?.servers()
-      .find((server) =>
-        toolName.startsWith(`${sdk.mcpNamespace(server.name)}__`)
-      );
+  // Pi sanitizes names and may append a hash for collisions or long names.
+  // Match both aliases so neither a trusted read nor a codemode call can bypass a deny.
+  const disabled = (servers: RuntimeMcpServer[], toolName: string) =>
+    servers.some(
+      (server) =>
+        (!server.enabled &&
+          toolName.startsWith(`${sdk.mcpNamespace(server.name)}__`)) ||
+        server.disabledTools?.some(
+          (tool) =>
+            createMcpToolName(server.name, tool) === toolName ||
+            createMcpToolName(server.name, tool, () => true) === toolName
+        )
+    );
 
   return (pi: GuardPi): void => {
     if (mcp) {
@@ -118,9 +134,13 @@ export function createToolGuardExtension(
         const blocked = await mcp.beforeCall(call);
         if (blocked)
           return { block: true, reason: redactToolOutput(blocked.block) };
+        const servers = mcp.servers();
+        const denied = { block: true, reason: "MCP tool disabled" };
+        if (disabled(servers, event.toolName)) return denied;
         started.set(toolCallId, Date.now());
-
-        const server = serverFor(event.toolName);
+        const server = servers.find((entry) =>
+          event.toolName.startsWith(`${sdk.mcpNamespace(entry.name)}__`)
+        );
         if (!server) return undefined; // MCP resource tools only read.
         // A provider's own read-only claim is not the operator's confirmation: only a tool the
         // operator named read (or a server configured read) runs without asking.
@@ -144,12 +164,14 @@ export function createToolGuardExtension(
           risk: "high",
         };
         const preflight = await permission.preflight(request);
-        if (preflight === "allow") return undefined;
         if (preflight === "deny")
           return { block: true, reason: "denied by policy" };
-        return (await permission.request(request)) === "allow"
-          ? undefined
-          : { block: true, reason: "denied by user" };
+        if (
+          preflight === "ask" &&
+          (await permission.request(request)) !== "allow"
+        )
+          return { block: true, reason: "denied by user" };
+        return disabled(mcp.servers(), event.toolName) ? denied : undefined;
       }
     );
 

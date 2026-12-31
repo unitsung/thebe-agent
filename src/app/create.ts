@@ -1,3 +1,4 @@
+import { createReportDelivery } from "../agent/observability/report-delivery.ts";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { ContainerInfoProvider } from "../agent/capabilities/containers.ts";
@@ -436,6 +437,18 @@ export function createThebeApp(options: {
         createdAt: clock().toISOString(),
       });
     },
+    onCostAlert: async (notice) => {
+      await Promise.all([
+        notifications.notify(notice),
+        notifyPush({
+          category: "thebe.activity",
+          title: notice.title,
+          body: notice.body,
+          deepLink: "thebe://usage",
+          id: notice.id,
+        }),
+      ]);
+    },
     onBackgroundBudgetPaused: async (notice) => {
       await notifyPush({
         category: "thebe.activity",
@@ -664,6 +677,12 @@ export function createThebeApp(options: {
   // Start delivery only after every adapter, including the IM transport, is registered. A queued
   // notice must not be dropped as adapter_missing during startup.
   notifications.start();
+  const reports = createReportDelivery({
+    notifications,
+    now: clock,
+    read: agent.operationsReport,
+  });
+  reports.start();
   const prompt: ThebeAppPrompt = async (text) => {
     const result = await agent.prompt(text);
     return { text: result.text, tools: result.tools };
@@ -674,6 +693,7 @@ export function createThebeApp(options: {
   const unquiesce = agent.unquiesce.bind(agent);
   agent.quiesce = async () => {
     // Let an in-flight notice finish while its IM transport is still running, then stop the channel.
+    await reports.stop();
     await notifications.stop();
     await pushRevocations?.stop();
     await im?.stop();
@@ -688,6 +708,7 @@ export function createThebeApp(options: {
     await notifier?.resume();
     await im?.start();
     notifications.start();
+    reports.start();
   };
   const handler = createThebeHttpHandler({
     version: options.version ?? "0.1.0",
