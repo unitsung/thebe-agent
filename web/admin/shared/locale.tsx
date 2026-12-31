@@ -780,7 +780,6 @@ const chinese: Record<string, string> = {
   "Approve connection": "批准接入",
   "Allow this action once?": "允许执行这次操作吗？",
   "Allow once": "仅允许这一次",
-  "High risk": "高风险",
   "Cannot verify pending approvals. Reconnecting…":
     "暂时无法核对待审批操作，正在重新连接…",
   "Decision unconfirmed. Check the request before retrying.":

@@ -11,7 +11,6 @@ import { mediaReads } from "../../../agent/orchestration/media-check.ts";
 import { maskModelPayload } from "../../../agent/security/model-privacy.ts";
 import { createAstrLinkScan } from "./astrlink.ts";
 import { randomUUID } from "node:crypto";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type {
   CreateRuntimeSessionOptions,
   NormalizedEvent,
