@@ -4,7 +4,7 @@ Accepted 2026-12-30.
 
 ## Decision
 
-An operator can request a restart from an active incident in Lite Admin.
+An operator can request a restart from an active incident in Thebe Web.
 The request identifies the schedule and Ticket. Core derives the container
 from the opening diagnosis and a fresh inventory of the bound instance.
 The caller cannot supply a raw container ID or grant approval. For per-resource

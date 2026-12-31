@@ -49,7 +49,7 @@ budget and alert level before retrying. A higher level supersedes a pending
 warning. Disabling the budget cancels pending handoffs. A successful
 handoff deletes only the current lease. Retries use a stable notice ID.
 Provider delivery remains best effort. The current status remains visible
-in Lite Admin and the terminal's `/usage`.
+in Thebe Web and the terminal's `/usage`.
 
 ## Verification
 
@@ -59,7 +59,7 @@ free and unknown rates, and validation. Ledger tests cover mixed writers,
 provider isolation, fractional amounts and failed delivery. The web tests
 cover presentation and malformed reports.
 
-Lite Admin compares tokens, runs and estimated cost with the preceding
+Thebe Web compares tokens, runs and estimated cost with the preceding
 equal UTC period and groups totals by provider and model. The API returns
 a comparison only when both periods fit the 365-day retention window.
 The current day may be incomplete. Missing days contain zero recorded

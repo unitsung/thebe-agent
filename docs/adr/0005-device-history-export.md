@@ -6,7 +6,7 @@ Status: Accepted, 2026-12-30.
 
 An administrator investigating [A05](../../ROADMAP.md#a05) needs to share
 retry history without sharing a device registration or the contents of an
-alert. Lite Admin requests a JSON snapshot for the selected registration.
+alert. Thebe Web requests a JSON snapshot for the selected registration.
 Core resolves its Relay device, reads retained history once and includes
 only App push records addressed to that device.
 
@@ -49,6 +49,6 @@ Run the HTTP and quiet-hours regressions with the following command.
 npm test -- tests/delivery/http/routes/system/push-history-export.test.ts tests/app/push/quiet-delivery.test.ts tests/app/push/quiet-notifier.test.ts
 ```
 
-For the [Lite Admin check](../CORE-WEB-TUI.md), open the second page of
+For the [Thebe Web check](../CORE-WEB-TUI.md), open the second page of
 delivery history before exporting. Compare the number of items in the
 download with the full retained count for the selected device.

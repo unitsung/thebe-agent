@@ -4,7 +4,7 @@ Accepted 2026-12-30.
 
 ## Discovery and health
 
-Lite Admin refreshes the existing MCP server and tool inventories. Core
+Thebe Web refreshes the existing MCP server and tool inventories. Core
 reads configured files and opted-in presets. It never searches the network.
 Opening a connection can start a configured stdio process. New registrations
 remain disabled until an operator enables them.

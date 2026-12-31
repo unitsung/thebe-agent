@@ -1,6 +1,6 @@
 # Thebe Agent 与 Relay 路线图
 
-**当前开发版本 `0.2.0`** · 2026-12-30 更新 · [已发布版本](CHANGELOG.md) · [版本规则](agent.md)
+**当前开发基线 `0.2.1`** · 2026-12-31 更新 · [已发布版本](CHANGELOG.md) · [版本规则](agent.md)
 
 **Phase 2 功能开发 · DONE（6/6）**。A15–A20 均已实现并通过本地功能验收。真实环境验证[单独跟踪](#phase2-field)。
 
@@ -25,16 +25,6 @@
 - [x] [压缩状态](tests/adapters/pi/session/compaction.test.ts)按当前分支恢复时间并读取模型设置。冷恢复、切换分支、旧时间戳和关闭压缩均已复验。
 - [x] [A18](#a18) 检索与首轮提示复用 Pi 的参数声明检查。[模拟模型请求](tests/adapters/pi/session/pi-session.test.ts)与[检索测试](tests/adapters/pi/session/tool-search.test.ts)验证了过滤、权限和相关性。
 
-## First priority: programmatic tool calling (PTC)
-
-Start with the Agent's read-only `media_check` in Code Mode. Verify library
-lookups, authorized indexer searches and Core job receipts without extra MCP
-servers. [Mediary](docs/MEDIARY.md) adds tracking and aired gaps. [Cue](docs/CUE.md)
-adds version selection and transfer receipts. Verify selection, approval and
-submission to one backend. Check remote files separately from library visibility.
-Keep the workflow independent of client releases and the shared Main Session.
-The read-only inspection benchmark below is a control for orchestration cost.
-
 - [x] SDK 加载器删除两个无调用的绑定，其余 17 项中 14 项改用公开接口，包管理也使用公开入口。Node.js 24.24.0 和 26.15.1 均用构建产物完成模拟对话和分支回读。[最终退出](tests/adapters/pi/lifecycle.test.ts)释放自建模型运行时，暂停期间保留。
 
 - [x] [Goal 和 Ticket 评审](src/agent/orchestration/executors/runner.ts)在声称通过却缺少证据时最多补答一次。已验证补答禁用工具，预算不足不补答，证据仍为空不通过。
@@ -44,6 +34,14 @@ The read-only inspection benchmark below is a control for orchestration cost.
 - [ ] 使用经授权的脱敏样本和真实决策模型，人工复核逐规则漏报、误报，测量耗时与费用。当前没有启用自动初筛。
 
 **隔离实验已完成。** Durable 测过强杀和重复信号。第二个写入进程仍能打开同一个库，暂缓接入。Roam 只验证了待办投影。两者均未接管产品流程。
+
+## 当前重点 · 主会话与 Code Mode 编排
+
+- [x] Web 主会话支持审批、拒绝和可编辑的下一步建议。缺少服务时可选择接入现有实例或分步安装。点击建议只填入草稿。
+- [x] 主会话能查 Emby、Navidrome 和 Immich。通过曲库 ID 核对歌曲，按时间轴检查歌词。翻译准确性需要单独验收。
+- [x] [单集补齐](docs/EPISODE-REPAIR.md)优先查库。已有源可由 OpenList 直连，索引延迟时仍可在 App 打开。已验证同一集的实际视频解码和字幕叠加。
+- [ ] 在新的授权缺集上，从一次主会话请求开始，核对查源、选版、审批、单次提交、断点回查、入库与 App 播放。已分步执行的转存不能作为完整自动流程的证据。
+- [ ] 分别验证 [巡影](docs/MEDIARY.md) 和 [Cue](docs/CUE.md) 的任务回执、盘内文件与媒体库条目。每次只向一个后端提交。
 
 ## 本地回归已通过
 

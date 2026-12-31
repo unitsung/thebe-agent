@@ -4,7 +4,7 @@ Accepted 2026-12-30. Extends [ADR 0006](0006-channel-test-receipts.md).
 
 ## Decision
 
-In Lite Admin, select **Notifications → Track the next test** before
+In Thebe Web, select **Notifications → Track the next test** before
 sending one test. Tracking resets after that send. It shares the admin
 origin with the recipient, so use a trusted destination and check that
 the recipient can reach this address. A loopback address works only on
@@ -52,7 +52,7 @@ The latest test, channel history and filtered export show separate times.
 
 - `receivedAt` records the first authorized receiver report. A worker
   must be connected for automatic receipts.
-- `clickedAt` records the first authenticated link open. Lite Admin clears
+- `clickedAt` records the first authenticated link open. Thebe Web clears
   the fragment from browser history and reports `kind: "clicked"` after
   sign-in. A GET preview has no effect. An authenticated automated browser
   could also open the link. This timestamp cannot establish human intent.
