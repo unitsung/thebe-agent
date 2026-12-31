@@ -67,7 +67,9 @@ On Operations, confirm before replacing unsaved settings.
   request expire leaves the service unregistered. Opening Chat again checks
   for a pending connection. Core checks tool discovery after approval and
   disables a failed registration. Use a fresh Code Mode session for new tools.
-  Configure authenticated headers privately outside chat.
+  Configure authenticated headers privately outside chat. The main conversation can use
+  enabled MCP services with explicit Code Mode exposure. An interactive turn can check
+  Emby or Jellyfin and return a verified episode reference for the App.
   Changing the model in **Main conversation** updates
   the shared selection. **Model preview** uses an independent selection and a
   fresh in-memory session without tools, installed packages or Agent memory.

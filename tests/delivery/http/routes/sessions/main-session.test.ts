@@ -700,6 +700,31 @@ describe("main Session", () => {
       expect(exposed).not.toContain(secret);
   });
 
+  it("binds only explicit Code Mode servers and rechecks enablement for each call", async () => {
+    let enabled = true;
+    const mcp: McpRegistry = {
+      listTools: async () => [],
+      listServers: async () => [],
+      setServerEnabled: async () => undefined,
+      runtimeServers: () => [
+        { name: "openlist", enabled, exposure: "codemode", url: "http://openlist-mcp:9081/mcp" },
+        { name: "episodes", enabled: true, exposure: "hidden", url: "http://episodes:9082/mcp" },
+      ],
+      invokeTool: async () => undefined,
+      close() {},
+    };
+    const {fake, call} = open(undefined, undefined, {mcp});
+    fake.queueTurns([{ kind:"text",text:"Hello" }]);
+    await call("/v1/main-session/messages", { method:"POST",body: JSON.stringify({text:"Hello"})});
+    const info=await call("/v1/main-session");
+    const runtime=fake.snapshot(info.body.session.runtimeSessionId).mcp!;
+    expect(runtime.servers().map(s => s.name)).toEqual(["openlist"]);
+    const invocation = {toolName:"mcp__openlist__fs_list",toolCallId:crypto.randomUUID(),input:{path:"/"}};
+    expect(await runtime.beforeCall(invocation)).toBeUndefined();
+    enabled=false;
+    expect(await runtime.beforeCall(invocation)).toHaveProperty("block");
+  });
+
   it("starts lazily with bounded main tools and no unconfigured download reads", async () => {
     const mcp: McpRegistry = {
       listTools: async () => [],

@@ -432,7 +432,7 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
             session?.acpWorkspaceId === undefined
         ));
     if (decoration?.directInspections && !isChatOnly) {
-      // Build from the native providers only. Never expose extensions or download controls here.
+      // Inventory and library reads use the native providers. Download controls stay separate.
       const readOptions = {
         turn: () => inspectionTurns.get(eventSessionId),
         containerBinding: options.containerBinding,
@@ -462,6 +462,26 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
       homeTools.push(
         ...reads.map((tool) => ({ ...tool, exposure: "direct" as const }))
       );
+      for (const service of ["emby", "jellyfin"] as const) {
+        const library = options[service];
+        if (library)
+          homeTools.push(
+            ...createMediaLibraryTools(service, library, {
+              policy: sessionPolicy,
+              callerId: sessionCallerId,
+              modelResults: true,
+            }).map((tool) => ({
+              ...tool,
+              async execute(...args: Parameters<typeof tool.execute>) {
+                if (!decoration.interactiveTurn?.())
+                  throw new Error(
+                    "Library lookup requires an interactive turn"
+                  );
+                return tool.execute(...args);
+              },
+            }))
+          );
+      }
       if (pipelineProviders) {
         const { files, fileProviders, storage } = pipelineProviders;
         homeTools.push(
@@ -514,9 +534,12 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
       });
     return {
       model: sessionModel ?? options.model,
-      ...(!isChatOnly && !usesIsolatedTools
+      ...(!isChatOnly &&
+      (!usesIsolatedTools ||
+        (decoration.directInspections && decoration.interactiveTurn))
         ? (() => {
             const runtimeMcp = createRuntimeMcpOptions(mcp, {
+              mainTurn: decoration?.interactiveTurn,
               policy: sessionPolicy,
               audit,
               sessionId,

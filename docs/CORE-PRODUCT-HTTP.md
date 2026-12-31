@@ -1245,7 +1245,11 @@ The main Session can call `container_list` directly. A configured downloader add
 `download_list` and `download_status`. These tools share the main Session's
 short-lived download references. The read-only `diagnostics` expert can inspect
 containers and downloads for deeper investigations using its own references.
-The main Session has no shell, file, or edit tools and does not run a Goal
+Configured Emby and Jellyfin library reads support Code Mode media checks from Web and the App.
+Servers explicitly enabled with `exposure: "codemode"` can be used on interactive main turns.
+Core applies the same policy, audit and approval checks as for worker MCP calls. The main
+Session checks enablement again on each call and blocks MCP in background turns.
+The main Session has no local shell or editor and does not run a Goal
 directly. Its read-only `session_search` tool browses earlier person-facing Core
 Sessions, finds messages by exact keywords, and reads a bounded message window
 without making the inspected Session active. Hidden Sessions and every Session

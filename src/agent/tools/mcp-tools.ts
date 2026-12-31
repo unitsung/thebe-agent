@@ -26,10 +26,15 @@ export function createRuntimeMcpOptions(
     sessionId?: () => string | undefined;
     onEvent?: (event: NormalizedEvent) => void;
     onStop?: () => void | Promise<void>;
+    mainTurn?: () => boolean;
   }
 ): RuntimeMcpOptions | undefined {
   if (!registry.runtimeServers) return undefined;
-  const runtimeServers = registry.runtimeServers.bind(registry);
+  const configured = registry.runtimeServers.bind(registry);
+  const runtimeServers = options.mainTurn
+    ? () => configured().filter((s) => s.enabled && s.exposure === "codemode")
+    : configured;
+  if (options.mainTurn && !runtimeServers().length) return undefined;
   const owns = (toolName: string) =>
     runtimeServers().some((server) =>
       toolName.startsWith(serverPrefix(server.name))
@@ -52,6 +57,17 @@ export function createRuntimeMcpOptions(
   return {
     servers: runtimeServers,
     async beforeCall(call) {
+      // A resident session is reused by background turns. Discovery at session
+      // creation cannot grant a later unattended turn access to a person's MCPs.
+      if (options.mainTurn && (!options.mainTurn() || !owns(call.toolName))) {
+        await record(call.toolName, call.input, {
+          responseBytes: 0,
+          redactionFired: false,
+          result: "denied",
+          durationMs: 0,
+        });
+        return { block: "MCP call outside the active main conversation" };
+      }
       // Resource tools (list/read) are not a server's own tools and only read.
       if (!owns(call.toolName)) return undefined;
       options.policy.registerTools([call.toolName]);
