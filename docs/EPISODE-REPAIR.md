@@ -131,6 +131,7 @@ Core 包含 `scripts/episode-repair/`，连接器单独运行。基础模式需�
 
 - 将整个 `scripts/episode-repair/` 只读挂载为 `/repair`，以 `python -B /repair/server.py` 启动。只连接 Core 的私有网络，服务别名为 `episodes`，不要发布主机端口。
 - 仅挂载授权的季目录，单目标可用 `/season`，另挂独立的持久目录到 `/state`。两者都需要写权限和硬链接支持。不要让自动清理任务管理这个目录，否则下次同步可能删除新入口。
+- 发布前核对两个容器内的实际用户和组。连接器创建文件时请求 `0640`，最终权限还受 umask 和 NAS ACL 影响。可以让新文件继承季目录的媒体组，给 Emby 该组的目录遍历和文件读取权限。配置和回执继续仅限连接器。不要公开 STRM 或给整个库递归改权限。
 - 将独立配置只读挂载为 `/run/episodes.json`，仅服务账号可读。配置不要进仓库、镜像、提示词或日志。
 - 默认不启用转存。只在连接器获准查找和保存资源时提供下面的可选字段。没有配置时缺文件返回 `need_source`。
 
@@ -157,6 +158,16 @@ Core 包含 `scripts/episode-repair/`，连接器单独运行。基础模式需�
 在装好依赖的源码目录，用 Node 24 和已有的 `THEBE_EMBY_BASE_URL`、`THEBE_EMBY_USER_ID`、`THEBE_EMBY_API_KEY` 运行 `node --experimental-transform-types scripts/check-emby-versions.mjs "$title" "$season" "$episode" "$count"`。第四个参数是从 Emby 单集详情独立确认的版本数。可追加第五个参数表示预期通过视频头检查的版本数，默认全部通过。此命令只读核对选版卡片、视频头、尺寸和字幕轨数量，不转存或播放。
 
 用 `python -B /repair/server.py --verify-published` 在同一连接器容器内只读检查有回执的目标。检查会独立核对原盘视频、本地 STRM、配套字幕或描述信息，再查 Emby 索引。Emby 改写 NFO 时，季集和至少一个已有 TVDB 或 IMDb 标识必须匹配，不能有冲突。无回执可查或文件核对失败时命令返回非零。索引延迟单独报告为 `indexed=false`。命令不转存、不写文件、不刷新媒体库。
+
+自动定位并发布同名 MKV 和 SRT 后，从仓库根目录对单集做只读验收。检查要求自动定位的回执、原盘文件、本地入口、唯一匹配的 Emby 来源、外挂字幕路径与导出内容、再次查询的状态全部一致。逐集预配置、仍在等待索引或字幕未确认时返回非零。
+
+这项验收还要求 Emby 已读出视频宽度和原文件大小，静态流直接返回 HTTP 206，前 4096 字节与原盘相同。不会跟随 Emby 重定向。若返回 `video_probe_pending`，待媒体分析完成后重新检查。刚入库时的字幕轨序号可能变化。
+
+```sh
+docker exec -i "$connector" python -B - "$title" "$season" "$episode" < tests/agent/orchestration/verify-episode-pair.py
+```
+
+若 Emby 已列出该集却只返回本地 STRM 路径，检查日志中的 `FetchShortcutPath` 和 `Permission denied`。以 Emby 服务账号核对这两个新文件的读取权限。修正后回查原回执，必要时仅刷新该集，避免重复提交。
 
 - 普通查库用 `media_check` 的 `library` 意图。明确要求补集时用 `repair`，传纯剧名 `query`、`season` 和 `episode`。只在完整查库确认缺集后调用预览。预览不写媒体文件。
 - 核对文件名、大小、盘、季和集号。获得批准后将原样的 `selection` 与 `title`、`season`、`episode` 交给 `mcp__episodes__apply`。预览十分钟有效，重启即失效。服务端先独占创建操作记录，再执行写入。
