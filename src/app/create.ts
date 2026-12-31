@@ -85,6 +85,7 @@ export type ThebeAppPrompt = (
 export type ThebeAppSend = ThebeAppPrompt;
 
 export function createThebeApp(options: {
+  pairedAppTransport?: boolean;
   runtime: AgentRuntime;
   provider: ContainerInfoProvider;
   runtimeSettings?: import("./runtime/runtime-settings.ts").RuntimeSettings;
@@ -327,6 +328,7 @@ export function createThebeApp(options: {
       enabled: true,
     }));
   const agent = createThebeAgent({
+    pairedAppTransport: options.pairedAppTransport,
     onRecipeIncident: async (notice) => {
       await notifications.notify(notice);
       await notifyTicketPush(notice);

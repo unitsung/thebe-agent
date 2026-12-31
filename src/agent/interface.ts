@@ -145,6 +145,8 @@ export type PermissionResolution = {
 
 /** Configuration accepted by the agent composition root. */
 export type CreateThebeAgentOptions = {
+  /** Only a host serving client-tool requests can deliver them to a paired App. */
+  pairedAppTransport?: boolean;
   runtime: AgentRuntime;
   provider: ContainerInfoProvider;
   /** Identity of the container provider advertised in the configured instance directory. */

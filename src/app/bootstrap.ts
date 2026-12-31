@@ -101,6 +101,7 @@ export type ThebeBootstrap = {
 
 export type BootstrapOptions = {
   fromDir?: string;
+  pairedAppTransport?: boolean;
   requireArcane?: boolean;
   model?: { providerId: string; modelId: string };
   allowedHosts?: string[];
@@ -288,6 +289,7 @@ export async function bootstrapThebe(
   const releaseSearch = createProwlarrSearchProviderFromEnv(integrationEnv);
   const { sources, evalMaxPerHour } = loadSourcesConfig(configDir, process.env);
   const app = createThebeApp({
+    pairedAppTransport: options?.pairedAppTransport ?? false,
     runtime: piRuntime,
     provider,
     runtimeSettings: settings,

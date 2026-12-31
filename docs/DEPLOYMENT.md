@@ -811,6 +811,9 @@ guide and stop before making changes. Check that the response honors confirmed
 details, requests no credentials and does not claim success. A connected
 service should return its actual data, including an empty result, without
 prompting for installation. Compare the result with the service directly.
+Check that a standalone CLI lookup finishes without waiting for a paired App.
+Only the HTTP server delivers paired App requests. Pi's native tools work
+independently of that transport.
 
 ## 11. Troubleshooting
 

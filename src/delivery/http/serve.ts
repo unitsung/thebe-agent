@@ -49,6 +49,7 @@ const {
   oauth,
 } = await bootstrapThebe({
   fromDir: here,
+  pairedAppTransport: true,
   allowedHosts: listen.allowedHosts,
   webOrigin: listen.webOrigin,
   restartMode,

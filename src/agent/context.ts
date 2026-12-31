@@ -418,8 +418,8 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
           permissionSessionId,
           controls,
           publishListing,
-          // The stdio ACP host has no paired App to answer client tool requests.
-          session?.acpWorkspaceId === undefined
+          options.pairedAppTransport !== false &&
+            session?.acpWorkspaceId === undefined
         ));
     if (decoration?.directInspections && !isChatOnly) {
       // Build from the native providers only. Never expose extensions or download controls here.
