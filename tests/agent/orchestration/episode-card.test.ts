@@ -21,6 +21,13 @@ const first = summarizeSeason(season, 1, 1);
 it("keeps subtitle searches episode-specific and respects Emby-only requests", async () => {
   for (const args of [
     { ...request, searchSubtitles: true },
+    { ...request, compareTiming: true },
+    {
+      ...request,
+      intent: "subtitles",
+      prepareSubtitle: true,
+      compareTiming: true,
+    },
     { ...request, intent: "subtitles", episode: undefined },
     {
       ...request,
@@ -53,6 +60,79 @@ it("does not switch to a subtitle provider when the library lookup is denied", a
     checked: ["emby_search"],
   });
   expect(result).not.toHaveProperty("results.libraryCard");
+});
+
+it("accepts timing evidence only from the requested video and its unique embedded reference", async () => {
+  const timing = {
+    index: 2,
+    comparedCues: 711,
+    maxStartDeltaMs: 9,
+    maxEndDeltaMs: 9,
+  };
+  const inspect = (change: object) =>
+    checkMedia(
+      { ...request, episode: 7, intent: "subtitles", compareTiming: true },
+      tools,
+      async (name, args) => {
+        if (name === "emby_search") return catalog;
+        expect(args).toMatchObject({
+          verifySubtitles: true,
+          compareTiming: true,
+          episode: 7,
+        });
+        return {
+          ...first,
+          episode: 7,
+          listed: true,
+          versionCount: 1,
+          numberingGaps: [],
+          versions: [
+            {
+              itemId: "7",
+              sourceId: "selected",
+              stream: "header_verified",
+              subtitles: [
+                { index: 2, format: "subrip", external: false },
+                { index: 4, format: "srt", external: true },
+              ],
+            },
+          ],
+          sidecars: {
+            sourceId: "selected",
+            externalTracks: 1,
+            unchecked: 0,
+            groups: [
+              {
+                indexes: [4],
+                cues: 711,
+                untimedBlocks: 0,
+                hanCues: 0,
+                firstMs: 11660,
+                lastMs: 2433250,
+                durationCheck: "within",
+                embeddedTiming: { ...timing, ...change },
+              },
+            ],
+          },
+        };
+      }
+    );
+  expect(await inspect({})).toMatchObject({
+    status: "episode_found",
+    results: {
+      selectedSubtitles: {
+        timingComparison: "embedded_by_position",
+        sync: "unverified",
+        translation: "unverified",
+        groups: [{ embeddedTiming: timing }],
+      },
+    },
+  });
+  for (const change of [{ index: 4 }, { index: 3 }, { comparedCues: 710 }]) {
+    const result = await inspect(change);
+    expect(result.status).toBe("incomplete");
+    expect(result).not.toHaveProperty("results.selectedSubtitles");
+  }
 });
 
 it("does not assume all Chinese subtitles share a script", async () => {

@@ -106,6 +106,7 @@ export function createMediaLibraryTools(
         args.season === undefined &&
         args.episode === undefined &&
         args.verifySubtitles === undefined &&
+        args.compareTiming === undefined &&
         args.sourceId === undefined
       ) {
         if (!provider.inspectMovie)
@@ -116,6 +117,7 @@ export function createMediaLibraryTools(
         (args.season !== undefined ||
           args.episode !== undefined ||
           args.verifySubtitles !== undefined ||
+          args.compareTiming !== undefined ||
           args.sourceId !== undefined)
       ) {
         const season = integerOptional(args.season);
@@ -126,6 +128,9 @@ export function createMediaLibraryTools(
             : requiredString(args.sourceId, "sourceId");
         if (
           !provider.inspectSeason ||
+          (args.compareTiming !== undefined &&
+            (args.verifySubtitles !== true ||
+              typeof args.compareTiming !== "boolean")) ||
           (sourceId !== undefined && args.verifySubtitles !== true) ||
           ((args.verifyStream === true || args.verifySubtitles === true) &&
             episode === undefined) ||
@@ -141,7 +146,12 @@ export function createMediaLibraryTools(
           season,
           episode,
           args.verifyStream === true,
-          args.verifySubtitles === true ? { sourceId } : undefined
+          args.verifySubtitles === true
+            ? {
+                sourceId,
+                ...(args.compareTiming === true ? { compareTiming: true } : {}),
+              }
+            : undefined
         );
       } else {
         result = await provider.getItem(requiredString(args.id, "id"));

@@ -12,6 +12,14 @@
 4. 只写稳定的 OpenList 签名地址和本次所需的字幕或描述文件，保留原 NFO、封面和网盘文件。需要不会过期的签名和支持 Range 的服务器。STRM 含可播放链接，仅向本地媒体服务授予读取权限。
 5. 配置了 `embyFolder` 时，先匹配该目录中的相邻集，再通知 Emby 新增了一个文件。否则仅刷新指定季。未收到索引证据时保留 `refresh_unconfirmed`，不扩大扫描范围。
 
+## 核对外挂字幕时间轴
+
+询问时间差时，用 `media_check` 的 `subtitles` 意图传剧名、季、集和 `compareTiming: true`。多版本先选择来源。普通查库、回执和写入预览不启用此检查。直接调用 `emby_item` 时同时传 `verifySubtitles: true` 和 `compareTiming: true`。
+
+Core 只读取同一来源中第一条可识别且编号唯一的内嵌文本轨，Emby 可能需要提取字幕。按顺序核对两份 SRT 的全部起止时间。只有条数一致、时间有序、每段可解析且各自不超过 20,000 条时才会返回该组的 `embeddedTiming`。其中 `index` 为参照轨道号，`comparedCues` 是核对条数，`maxStartDeltaMs` 与 `maxEndDeltaMs` 为起止时间的最大绝对差。不会把字幕正文传给模型。
+
+读不到参照轨或所有组都无法比较时，`timingComparison` 为 `unavailable`，仍保留读到的外挂统计。接近的时间轴不能证明对白同步或翻译准确。
+
 ## 给已发布的版本补一份外挂字幕
 
 连接器默认关闭此功能。管理员在获准的目标里设置 `allowSiblingSubtitles: true`，并配置 `embyFolder`。对于自动定位目标，顶层开关会影响所有继承该配置的目标。只给已有发布回执、Emby 能确认精确路径和来源的编号版本使用。使用新版连接器时，在原有 `readTools` 里增加 `subtitle_preview` 和 `subtitle_status`。保留 `subtitle_apply` 的写入审批。不要把任何 apply 工具列入只读清单。

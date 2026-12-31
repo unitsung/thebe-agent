@@ -1,5 +1,9 @@
 import { createHash } from "node:crypto";
-import type { SubtitleInspection } from "../../../agent/capabilities/media.ts";
+import {
+  embeddedReference,
+  readableSubtitle,
+  type SubtitleInspection,
+} from "../../../agent/capabilities/media.ts";
 
 const limit = 4_000_000;
 const timing =
@@ -12,12 +16,13 @@ function milliseconds(time: string) {
 
 // Emby converts supported text formats to SRT. Compare those exports, not
 // the original ASS styling or the language tags supplied by the library.
-export function summarizeSrt(bytes: Buffer, durationMs?: number) {
+function parseSrt(bytes: Buffer, durationMs?: number, collectTiming = false) {
   const text = new TextDecoder("utf-8", { fatal: true })
     .decode(bytes)
     .replace(/\r\n?/g, "\n")
     .trim();
   if (!text || text.includes("\0")) return;
+  const boundaries: number[] = [];
   let cues = 0,
     untimedBlocks = 0,
     hanCues = 0,
@@ -41,6 +46,13 @@ export function summarizeSrt(bytes: Buffer, durationMs?: number) {
       .join(" ")
       .trim();
     if (from >= to || !payload) return;
+    if (
+      collectTiming &&
+      cues < 20000 &&
+      !payload.includes("-->") &&
+      from >= (boundaries.at(-2) ?? 0)
+    )
+      boundaries.push(from, to);
     firstMs = Math.min(firstMs, from);
     lastMs = Math.max(lastMs, to);
     cues++;
@@ -48,7 +60,37 @@ export function summarizeSrt(bytes: Buffer, durationMs?: number) {
   }
   const durationCheck: SubtitleInspection["groups"][number]["durationCheck"] =
     !durationMs ? "unknown" : lastMs > durationMs ? "overrun" : "within";
-  return { cues, untimedBlocks, hanCues, firstMs, lastMs, durationCheck };
+  return {
+    stats: { cues, untimedBlocks, hanCues, firstMs, lastMs, durationCheck },
+    boundaries:
+      !untimedBlocks && boundaries.length === 2 * cues ? boundaries : undefined,
+  };
+}
+
+function compareBoundaries(
+  sidecar: number[],
+  embedded: number[],
+  index: number
+) {
+  if (!embedded.length || embedded.length !== sidecar.length) return;
+  let maxStartDeltaMs = 0,
+    maxEndDeltaMs = 0;
+  for (let i = 0; i < embedded.length; i += 2) {
+    maxStartDeltaMs = Math.max(
+      maxStartDeltaMs,
+      Math.abs(sidecar[i]! - embedded[i]!)
+    );
+    maxEndDeltaMs = Math.max(
+      maxEndDeltaMs,
+      Math.abs(sidecar[i + 1]! - embedded[i + 1]!)
+    );
+  }
+  return {
+    index,
+    comparedCues: embedded.length / 2,
+    maxStartDeltaMs,
+    maxEndDeltaMs,
+  };
 }
 
 async function readTrack(
@@ -87,6 +129,7 @@ export async function inspectSidecars(options: {
   sourceId: string;
   durationTicks: unknown;
   tracks: { index?: number; external?: boolean; format?: string }[];
+  compareTiming?: boolean;
   signal: AbortSignal;
 }): Promise<SubtitleInspection> {
   const { fetchImpl, headers, url, sourceId, durationTicks, tracks, signal } =
@@ -99,17 +142,12 @@ export async function inspectSidecars(options: {
       : undefined;
   const external = tracks.filter((track) => track.external);
   const groups = new Map<string, SubtitleInspection["groups"][number]>();
+  const timings = new Map<string, number[]>();
   let unchecked = external.length;
-  for (const { index, format } of external.slice(0, 12)) {
+  for (const track of external.slice(0, 12)) {
     if (signal.aborted) break;
-    if (
-      index === undefined ||
-      !Number.isSafeInteger(index) ||
-      index < 0 ||
-      !/^(?:srt|subrip|ass|ssa|webvtt|vtt)$/i.test(format ?? "") ||
-      tracks.filter((s) => s.index === index).length !== 1
-    )
-      continue;
+    const { index } = track;
+    if (index === undefined || !readableSubtitle(track, tracks)) continue;
     try {
       const bytes = await readTrack(
         url + "/" + index + "/Stream.srt",
@@ -122,13 +160,36 @@ export async function inspectSidecars(options: {
       const previous = groups.get(digest);
       if (previous) previous.indexes.push(index);
       else {
-        const stats = summarizeSrt(bytes, duration);
-        if (!stats) continue;
-        groups.set(digest, { indexes: [index], ...stats });
+        const parsed = parseSrt(bytes, duration, options.compareTiming);
+        if (!parsed) continue;
+        groups.set(digest, { indexes: [index], ...parsed.stats });
+        if (parsed.boundaries) timings.set(digest, parsed.boundaries);
       }
       unchecked--;
     } catch {
       // An unavailable or malformed track is not evidence of a missing subtitle.
+    }
+  }
+  if (timings.size && !signal.aborted) {
+    const index = embeddedReference(tracks);
+    if (index !== undefined) {
+      try {
+        const bytes = await readTrack(
+          url + "/" + index + "/Stream.srt",
+          headers,
+          fetchImpl,
+          signal
+        );
+        const embedded = bytes && parseSrt(bytes, duration, true)?.boundaries;
+        if (embedded) {
+          for (const [digest, timeline] of timings) {
+            const comparison = compareBoundaries(timeline, embedded, index);
+            if (comparison) groups.get(digest)!.embeddedTiming = comparison;
+          }
+        }
+      } catch {
+        // A failed reference export does not invalidate an independently verified sidecar.
+      }
     }
   }
   return {

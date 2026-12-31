@@ -190,7 +190,7 @@ export class MediaBrowserAdapter implements MediaLibraryProvider {
     season: number,
     episode?: number,
     verifyStream = false,
-    subtitles?: { sourceId?: string }
+    subtitles?: { sourceId?: string; compareTiming?: boolean }
   ) {
     const path = `/Shows/${mediaItemPathSegment(id)}/Episodes?UserId=${encodeURIComponent(this.userId)}&Season=${season}&Fields=MediaSources,MediaStreams&Limit=500`;
     const report = summarizeSeason(
@@ -270,17 +270,22 @@ export class MediaBrowserAdapter implements MediaLibraryProvider {
               sources[target]?.RunTimeTicks ??
               (versions.length === 1 ? detail.RunTimeTicks : undefined),
             tracks: selected.subtitles,
+            compareTiming: subtitles.compareTiming,
             signal,
           })
         : undefined;
     if (!verifyStream) return { ...result, sidecars };
+    // Waiting for Emby to extract an embedded track can exhaust the subtitle budget.
+    const streamSignal = subtitles?.compareTiming
+      ? AbortSignal.timeout(12_000)
+      : signal;
     const checked = [];
     for (const [index, version] of versions.entries()) {
       const stream = await this.probeSource(
         report.itemId,
         version.sourceId,
         sources[index]?.Size,
-        signal
+        streamSignal
       );
       checked.push({ ...version, stream });
     }

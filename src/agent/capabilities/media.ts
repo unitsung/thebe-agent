@@ -41,6 +41,27 @@ export type MediaSearchPage = {
   total?: number;
 };
 
+type TextTrack = { index?: number; external?: boolean; format?: string };
+
+export function readableSubtitle(
+  track: TextTrack,
+  tracks: readonly TextTrack[]
+) {
+  const { index, format } = track;
+  return (
+    index !== undefined &&
+    Number.isSafeInteger(index) &&
+    index >= 0 &&
+    /^(?:srt|subrip|ass|ssa|webvtt|vtt)$/i.test(format ?? "") &&
+    tracks.filter((t) => t.index === index).length === 1
+  );
+}
+
+export function embeddedReference(tracks: readonly TextTrack[]) {
+  return tracks.find((t) => t.external === false && readableSubtitle(t, tracks))
+    ?.index;
+}
+
 export type SubtitleInspection = {
   sourceId: string;
   externalTracks: number;
@@ -53,6 +74,12 @@ export type SubtitleInspection = {
     firstMs: number;
     lastMs: number;
     durationCheck: "within" | "overrun" | "unknown";
+    embeddedTiming?: {
+      index: number;
+      comparedCues: number;
+      maxStartDeltaMs: number;
+      maxEndDeltaMs: number;
+    };
   }[];
 };
 
@@ -95,7 +122,7 @@ export interface MediaLibraryProvider {
     season: number,
     episode?: number,
     verifyStream?: boolean,
-    subtitles?: { sourceId?: string }
+    subtitles?: { sourceId?: string; compareTiming?: boolean }
   ): Promise<
     ReturnType<typeof summarizeSeason> & { sidecars?: SubtitleInspection }
   >;
@@ -220,6 +247,11 @@ export const MEDIA_LOOKUP_SCHEMAS: Record<
         type: "boolean",
         description:
           "Inspect external text tracks of one episode locally. Returns counts and timing only.",
+      },
+      compareTiming: {
+        type: "boolean",
+        description:
+          "With verifySubtitles, compare all cue boundaries against one embedded text track of the same source. May trigger subtitle extraction.",
       },
       sourceId: {
         type: "string",

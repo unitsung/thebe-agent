@@ -1,5 +1,6 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
+import { embeddedReference } from "../capabilities/media.ts";
 
 const positive = z.int().positive();
 const ref = z
@@ -44,6 +45,7 @@ const input = z.strictObject({
   switchFrom: ref.optional(),
   anyVerified: z.literal(true).optional(),
   searchSubtitles: z.literal(true).optional(),
+  compareTiming: z.literal(true).optional(),
   prepareSubtitle: z.literal(true).optional(),
   year: positive.optional(),
   jobId: ref.optional(),
@@ -659,6 +661,14 @@ const sidecarReport = z.object({
           firstMs: n,
           lastMs: positive,
           durationCheck: z.enum(["within", "overrun", "unknown"]),
+          embeddedTiming: z
+            .object({
+              index: n,
+              comparedCues: positive.max(20000),
+              maxStartDeltaMs: n,
+              maxEndDeltaMs: n,
+            })
+            .optional(),
         })
         .refine((g) => g.hanCues <= g.cues && g.firstMs < g.lastMs)
     )
@@ -933,6 +943,7 @@ async function checkEpisode(
     ...(q.intent === "subtitles" || q.intent === "subtitle_receipt"
       ? {
           verifySubtitles: true,
+          ...(q.compareTiming ? { compareTiming: true } : {}),
           ...(q.sourceId ? { sourceId: q.sourceId } : {}),
         }
       : {}),
@@ -1037,8 +1048,19 @@ async function checkEpisode(
     const { sidecars } = z.object({ sidecars: sidecarReport }).parse(raw);
     const external = selected.subtitles.filter((t) => t.external);
     const checked = sidecars.groups.flatMap((g) => g.indexes);
+    const compared = sidecars.groups.filter((g) => g.embeddedTiming);
+    const reference = q.compareTiming
+      ? embeddedReference(selected.subtitles)
+      : undefined;
     if (
       sidecars.sourceId !== selected.sourceId ||
+      compared.some(
+        (g) =>
+          !q.compareTiming ||
+          g.untimedBlocks ||
+          g.cues !== g.embeddedTiming?.comparedCues ||
+          g.embeddedTiming.index !== reference
+      ) ||
       external.length !== sidecars.externalTracks ||
       checked.length + sidecars.unchecked !== external.length ||
       checked.length > 12 ||
@@ -1071,6 +1093,13 @@ async function checkEpisode(
       })),
       sourceId: ids.length === 1 ? undefined : selected.sourceId,
       distinctSrtExports: sidecars.groups.length,
+      ...(q.compareTiming
+        ? {
+            timingComparison: compared.length
+              ? "embedded_by_position"
+              : "unavailable",
+          }
+        : {}),
       textLanguage: "unverified",
       originalStylesCompared: false,
       sync: "unverified",
@@ -1486,6 +1515,7 @@ export async function checkMedia(
     (q.intent === "subtitle_receipt" &&
       (!q.sourceId || q.provider || !q.episode)) ||
     (q.searchSubtitles && q.intent !== "subtitles") ||
+    (q.compareTiming && (q.intent !== "subtitles" || q.prepareSubtitle)) ||
     (q.scanCandidates && q.intent !== "repair" && q.intent !== "alternate") ||
     (q.prepareSubtitle &&
       (!(q.intent === "subtitles" || (q.intent === "receipt" && q.episode)) ||
