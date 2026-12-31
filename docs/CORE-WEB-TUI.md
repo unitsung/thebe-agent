@@ -58,6 +58,8 @@ On Operations, confirm before replacing unsaved settings.
   Choose **Allow once**, **Decline**, or **Review later**. Deferring leaves the original
   deadline in place. Web checks the pending request again before submitting a decision.
   Check the Agent reply for the execution result. Approval alone cannot establish success.
+  Suggested replies under the latest answer append text to your draft. Review
+  it before sending. Selecting a suggestion never authorizes a tool or runs a skill.
   Model preview and other sessions do not share this dialog.
   To connect a new HTTP MCP service, give the main
   conversation its name and endpoint ending in `/mcp`. Manual asks for each new connection. Auto reviews the exact endpoint

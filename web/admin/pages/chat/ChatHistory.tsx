@@ -15,6 +15,7 @@ import type { AdminApi } from "../../shared/types.ts";
 
 import type { Entry } from "./Thread.tsx";
 import { Markdown } from "./Markdown.tsx";
+import { splitSuggestions } from "./suggestions.ts";
 
 export const messagesPath = "/v1/main-session/messages";
 type Page = { messages: Entry[]; before?: string };
@@ -115,7 +116,7 @@ export function ChatHistory({
                       {m.role === "user" ? t("You") : "Thebe Agent"}
                     </Typography.Text>
                     {m.role === "assistant" ? (
-                      <Markdown text={m.text} />
+                      <Markdown text={splitSuggestions(m.text).visible} />
                     ) : (
                       <div className="chat-text">{m.text}</div>
                     )}

@@ -150,6 +150,16 @@
 .chat-prompts .semi-icon {
   color: var(--semi-color-primary);
 }
+.chat-suggestions {
+  justify-content: flex-start;
+  margin-top: 12px;
+}
+.chat-suggestions button {
+  padding: 8px 12px;
+  text-align: start;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
 .chat-prompts button:hover {
   background: var(--semi-color-primary-light-default);
   border-color: var(--semi-color-primary);

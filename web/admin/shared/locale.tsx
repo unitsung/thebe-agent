@@ -605,6 +605,7 @@ const chinese: Record<string, string> = {
   "Copy message": "复制消息",
   "Copy snippet": "复制代码",
   "Reuse message": "填入输入框",
+  "Suggested replies": "建议回复",
   "Restore failed message": "找回发送失败的消息",
   "Generating…": "正在生成…",
   "Stopping…": "正在停止…",

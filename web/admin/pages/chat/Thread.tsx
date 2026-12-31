@@ -11,6 +11,7 @@ import { useAdminLocale } from "../../shared/locale.tsx";
 import thebeIcon from "../../thebe-icon.png";
 import { CopyButton } from "./CopyButton.tsx";
 import { Markdown } from "./Markdown.tsx";
+import { splitSuggestions } from "./suggestions.ts";
 import type { Progress } from "./stream.ts";
 
 export type Entry = { id: string; role: "user" | "assistant"; text: string };
@@ -132,7 +133,9 @@ export function Thread({
                 <img src={thebeIcon} width={26} height={26} alt="" />
                 {name}
               </header>
-              {progress.text && <Markdown text={progress.text} />}
+              {progress.text && (
+                <Markdown text={splitSuggestions(progress.text).visible} />
+              )}
               <div role="status" className="chat-progress">
                 {stopping
                   ? t("Stopping…")
@@ -195,13 +198,46 @@ const Messages = memo(function Messages({
               <img src={thebeIcon} width={26} height={26} alt="" />
               {name}
             </header>
-            <Markdown text={m.text} />
-            <div className="chat-actions">
-              <CopyButton label="Copy message" text={m.text} />
-            </div>
+            <Reply
+              text={m.text}
+              reuse={m === messages.at(-1) ? reuse : undefined}
+            />
           </article>
         )
       )}
     </>
   );
 });
+
+function Reply({ text, reuse }: { text: string; reuse?: Props["reuse"] }) {
+  const { t } = useAdminLocale();
+  const { visible, items } = splitSuggestions(text);
+  return (
+    <>
+      <Markdown text={visible} />
+      {reuse && items.length > 0 && (
+        <div
+          className="chat-prompts chat-suggestions"
+          role="group"
+          aria-label={t("Suggested replies")}
+        >
+          {items.map((item) => (
+            <button
+              key={item}
+              type="button"
+              title={t("Reuse message")}
+              onClick={() => reuse(item)}
+            >
+              {item}
+            </button>
+          ))}
+        </div>
+      )}
+      {visible && (
+        <div className="chat-actions">
+          <CopyButton label="Copy message" text={visible} />
+        </div>
+      )}
+    </>
+  );
+}
