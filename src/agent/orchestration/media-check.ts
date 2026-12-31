@@ -508,11 +508,12 @@ const seasonRow = z.object({
 const tracking = z.object({ items: z.array(seasonRow).max(20), omitted: n });
 const candidates = {
   cue: z.object({
+    readOnly: z.boolean().optional(),
     items: z
       .array(
         z.object({
           title: label,
-          choice: z.uuid(),
+          choice: z.uuid().optional(),
           resolution: n.optional(),
           year: n.optional(),
           size: n.optional(),
@@ -847,9 +848,11 @@ export async function checkMedia(
     }
     if (provider === "cue") {
       const found = candidates.cue.parse(await call(sources.cue, params));
+      const readOnly =
+        found.readOnly === true || !available.has("mcp__cue__enqueue");
       const partial = Boolean(found.failedSources || found.omitted);
       const items =
-        partial || !available.has("mcp__cue__enqueue")
+        partial || readOnly || found.items.some((item) => !item.choice)
           ? found.items.map(({ title, year, resolution, size }) => ({
               title,
               year,
@@ -857,7 +860,7 @@ export async function checkMedia(
               size,
             }))
           : found.items;
-      results.cue = { ...found, items };
+      results.cue = { ...found, items, readOnly };
       if (partial) return report("partial");
       return report(found.items.length ? "found" : "empty");
     }

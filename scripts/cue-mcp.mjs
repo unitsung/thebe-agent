@@ -26,7 +26,10 @@ const choices = new Map();
 const tools = [
   tool(
     "search",
-    "Search Cue for authorized media. Show choices and ask the user to select a version before queuing.",
+    "Search authorized media using Cue's configured sources, which may include a public gateway. " +
+      (drive
+        ? "Only complete results offer transfer choices."
+        : "This connection is read-only. No downloader is configured."),
     "query"
   ),
   tool(
@@ -135,18 +138,28 @@ async function run(name, args) {
         !/^[a-f0-9]{24}$/.test(item.id)
       )
         continue;
-      const choice = randomUUID();
-      if (choices.size >= 100) choices.delete(choices.keys().next().value);
-      choices.set(choice, { id: item.id, expires: Date.now() + 600000 });
-      const row = { choice, title: title(item) };
+      const row = { title: title(item) };
       for (const key of ["year", "resolution", "size"])
         if (Number.isSafeInteger(item[key]) && item[key] > 0)
           row[key] = item[key];
       items.push(row);
     }
+    const omitted = data.items.length - items.length;
+    if (drive && !omitted && !data.errors.length) {
+      for (const [index, row] of items.entries()) {
+        const choice = randomUUID();
+        if (choices.size >= 100) choices.delete(choices.keys().next().value);
+        choices.set(choice, {
+          id: data.items[index].id,
+          expires: Date.now() + 600000,
+        });
+        row.choice = choice;
+      }
+    }
     return {
       items,
-      omitted: data.items.length - items.length,
+      readOnly: !drive,
+      omitted,
       failedSources: data.errors.length,
     };
   }

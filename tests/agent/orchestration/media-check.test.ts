@@ -81,7 +81,12 @@ describe("media checks", () => {
         status: omitted ? "partial" : "found",
         checked: ["mcp__cue__search"],
         results: {
-          cue: { items: [{ title: "Sample" }], omitted, failedSources: 0 },
+          cue: {
+            items: [{ title: "Sample" }],
+            omitted,
+            failedSources: 0,
+            readOnly: !writable,
+          },
         },
       });
     }
