@@ -26,6 +26,9 @@ const input = z.strictObject({
   provider: z
     .enum(["emby", "jellyfin", "mediary", "cue", "indexer", "pipeline"])
     .optional(),
+  channel: z
+    .enum(["115", "quark", "uc", "guangya", "123", "tianyi", "magnet"])
+    .optional(),
   type: z.enum(["movie", "tv"]).optional(),
   tmdbId: positive.optional(),
   season: positive.optional(),
@@ -50,6 +53,7 @@ const sources = {
   indexer: "resource_search",
 } as const;
 const tracked = "mcp__mediary__library";
+const inspectSources = "mcp__mediary__inspect_sources";
 const progress = {
   jobId: ["pipeline", "pipeline_status"],
   runId: ["mediary", "mcp__mediary__evidence"],
@@ -64,6 +68,7 @@ export const mediaReads = [
   strmTasks,
   strmSearch,
   ...Object.values(sources),
+  inspectSources,
   tracked,
   ...Object.values(progress).map(([, name]) => name),
 ];
@@ -522,6 +527,24 @@ const candidates = {
     total: n,
     inspected: n,
     gaps: z.array(label).max(10),
+    reasons: z
+      .array(
+        z.enum([
+          "truncated",
+          "timeout",
+          "rate_limited",
+          "upstream",
+          "auth",
+          "protocol",
+          "unsupported_context",
+          "no_source",
+          "no_drive",
+          "channel_mismatch",
+          "disabled",
+        ])
+      )
+      .max(11)
+      .optional(),
     channels: z.record(label, n),
     samples: z
       .array(
@@ -589,6 +612,11 @@ export async function checkMedia(
     return read(tool, params);
   }
   try {
+    if (
+      q.channel &&
+      (q.intent !== "sources" || q.provider !== "mediary" || q.episode)
+    )
+      return report("invalid_request");
     if (q.episode)
       return report(await checkEpisode(q, available, call, results));
     if (q.intent === "repair" || q.intent === "alternate")
@@ -753,8 +781,11 @@ export async function checkMedia(
       q.tmdbId && q.type
         ? ["mediary", "indexer", "cue"]
         : ["indexer", "cue", "mediary"];
+    const mediaryTool = q.channel ? inspectSources : sources.mediary;
     const provider = order.find(
-      (p) => (!q.provider || p === q.provider) && available.has(sources[p])
+      (p) =>
+        (!q.provider || p === q.provider) &&
+        available.has(p === "mediary" ? mediaryTool : sources[p])
     );
     if (!provider) return report("unavailable");
     const params = { query: q.query };
@@ -767,7 +798,11 @@ export async function checkMedia(
               ...(q.season ? { season: q.season } : {}),
             }
           : {};
-      const response = await call(sources.mediary, { ...params, ...identity });
+      const response = await call(mediaryTool, {
+        ...params,
+        ...identity,
+        ...(q.channel ? { channels: [q.channel] } : {}),
+      });
       if (
         z
           .object({ error: z.literal("results_changed_restart_search") })
@@ -775,16 +810,35 @@ export async function checkMedia(
       )
         return report("results_changed_restart_search");
       const found = candidates.mediary.parse(response);
+      if (
+        found.inspected > found.total ||
+        found.inspected !==
+          Object.values(found.channels).reduce(
+            (sum, count) => sum + count,
+            0
+          ) ||
+        found.samples.length > found.inspected ||
+        (found.status === "empty" && found.total !== 0) ||
+        (found.status === "found" && found.total === 0) ||
+        (q.channel &&
+          (Object.keys(found.channels).some((name) => name !== q.channel) ||
+            found.samples.some((row) => row.channel !== q.channel)))
+      )
+        return report("incomplete");
       const { selection, ...summary } = found;
-      results.mediary = summary;
+      results.mediary = q.channel
+        ? { ...summary, channel: q.channel, readOnly: true }
+        : summary;
       if (
         found.status === "partial" ||
         found.gaps.length ||
+        found.reasons?.length ||
         found.inspected !== found.total
       )
         return report("partial");
       if (
         selection &&
+        !q.channel &&
         found.status === "found" &&
         available.has("mcp__mediary__acquire")
       )

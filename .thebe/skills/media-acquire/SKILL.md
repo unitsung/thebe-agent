@@ -144,6 +144,11 @@ For progress, use `activity` or the known run's
 For a source request substitute the verified work identity as JSON data.
 Never interpolate provider text as code. Omit unknown IDs. With discovery-only
 credentials disclose that the tracking library could not be checked.
+For an explicit single-channel search use provider `mediary`, intent
+`sources` and `channel` (for example `quark`). This read cannot produce
+a selection. Explain `reasons` on partial results. Upstream truncation
+and unread pages are different. Offer to narrow by channel or a specific
+keyword. Never mix pages when a snapshot changes.
 
 ```js
 const work = {query:"Sample", type:"tv", tmdbId:42, season:1};

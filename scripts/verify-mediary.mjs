@@ -6,7 +6,7 @@ import { createInterface } from "node:readline";
 import { resolve } from "node:path";
 const config = JSON.parse(readFileSync(resolve(".thebe/mcp.json"), "utf8"))
   .mcpServers.mediary;
-const [query, media] = process.argv.slice(2);
+const [query, media, channel] = process.argv.slice(2);
 assert(
   query && media,
   "Supply a real subtitle title and an authorized media search term"
@@ -74,6 +74,41 @@ try {
   assert(
     results.status === "found" && results.total > 0 && !results.gaps.length
   );
+  if (channel) {
+    const { checkMedia } =
+      await import("../src/agent/orchestration/media-check.ts");
+    const tool = "mcp__mediary__inspect_sources";
+    const report = await checkMedia(
+      { intent: "sources", provider: "mediary", query: media, channel },
+      new Set(Array.from(enabled, (name) => "mcp__mediary__" + name)),
+      (name, args) => {
+        assert(["mcp__mediary__library", tool].includes(name));
+        return call(name.slice("mcp__mediary__".length), args);
+      }
+    );
+    assert(report.checked.includes(tool));
+    assert(!report.results.selection);
+    const scoped = report.results.mediary;
+    assert(scoped.readOnly && scoped.channel === channel);
+    assert.equal(scoped.channels[channel] ?? 0, scoped.inspected);
+    assert(scoped.samples.every((row) => row.channel === channel));
+    assert.equal(
+      report.status,
+      scoped.gaps.length ||
+        scoped.reasons?.length ||
+        scoped.inspected !== scoped.total
+        ? "partial"
+        : scoped.total
+          ? "found"
+          : "empty"
+    );
+    console.log({
+      channel,
+      inspected: scoped.inspected,
+      status: report.status,
+      reasons: scoped.reasons,
+    });
+  }
   await call(
     "inspect_sources",
     { query: media, episode: 1 },

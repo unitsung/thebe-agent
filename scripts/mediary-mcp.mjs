@@ -157,17 +157,34 @@ function work(args) {
   return { query: args.query.trim(), type, tmdbId, season };
 }
 
+const coverageReasons = new Set([
+  "truncated",
+  "timeout",
+  "rate_limited",
+  "upstream",
+  "auth",
+  "protocol",
+  "unsupported_context",
+  "no_source",
+  "no_drive",
+  "channel_mismatch",
+  "disabled",
+]);
+
 async function search(input, filters) {
   const { query, type, tmdbId, season } = input;
-  const body = { operation: "search", keyword: query, limit: 100, ...filters };
+  // Each next page reruns the upstream search. Keep the total sample bounded.
+  const body = { operation: "search", keyword: query, limit: 200, ...filters };
   if (type) body.mediaContext = { tmdbId, mediaType: type, season };
   const samples = [];
   const channels = new Map();
   let inspected = 0;
   const gaps = new Set();
+  const reasons = new Set();
   let total;
   const signal = AbortSignal.timeout(20000);
-  for (let page = 0; page < 3; page++) {
+  for (let page = 0; page < 3 && inspected < 300; page++) {
+    body.limit = Math.min(200, 300 - inspected);
     const data = await request("discovery", body, signal);
     if (data.error) return data;
     if (
@@ -180,24 +197,31 @@ async function search(input, filters) {
     if (page && (body.snapshotId !== data.snapshotId || total !== data.total))
       return { error: "results_changed_restart_search" };
     total = data.total;
-    for (const outcome of [
-      data.status,
+    for (const observation of [data, ...data.searches]) {
+      const outcome = observation.status;
       // Subtitle-only connectors cannot contribute a media release.
-      ...data.searches
-        .filter((s) => !(s.status === "skipped" && s.reason === "no_media"))
-        .map((s) => s.status),
-    ]) {
-      if (!["found", "empty"].includes(outcome))
+      if (
+        observation !== data &&
+        outcome === "skipped" &&
+        observation.reason === "no_media"
+      )
+        continue;
+      if (!["found", "empty"].includes(outcome)) {
+        if (coverageReasons.has(observation.reason))
+          reasons.add(observation.reason);
         gaps.add(
           ["skipped", "failed", "partial"].includes(outcome)
             ? outcome
             : "unknown"
         );
+      }
     }
     if (data.status !== (total ? "found" : "empty") && !gaps.size)
       gaps.add("inconsistent");
     for (const item of data.candidates) {
       const channel = label(item.channel) || "unknown";
+      if (filters?.channels && !filters.channels.includes(channel))
+        throw new Error("Unexpected discovery channel");
       channels.set(channel, (channels.get(channel) ?? 0) + 1);
       if (samples.length < 6 && label(item.title))
         samples.push({
@@ -207,6 +231,7 @@ async function search(input, filters) {
         });
     }
     inspected += data.candidates.length;
+    if (inspected > total) throw new Error("Invalid total");
     if (data.nextOffset === null) break;
     if (inspected >= total) throw new Error("Invalid total");
     if (
@@ -224,6 +249,7 @@ async function search(input, filters) {
   const result = {
     status,
     gaps: [...gaps],
+    ...(reasons.size ? { reasons: [...reasons] } : {}),
     total,
     inspected,
     channels: Object.fromEntries(channels),
