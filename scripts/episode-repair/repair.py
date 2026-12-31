@@ -293,19 +293,18 @@ class Repair:
             }
         return receipt or {"status": "not_listed"}
 
-    def sample(self, plan, offset):
-        number = (plan["episode"], bool(plan.get("series")))
+    def sample(self, key, plan, offset):
         with self.lock:
             now = time.monotonic()
             self.samples = {k: v for k, v in self.samples.items() if v["expires"] > now}
-            sample = self.samples.get(number)
+            sample = self.samples.get(key)
             if sample and sample["target"] == plan:
                 require(offset <= sample["attempted"], "invalid_offset")
                 return sample
             require(offset == 0, "sample_expired")
         links = quark.discover(self.c)
         with self.lock:
-            require(self.samples.get(number) is sample, "sample_changed")
+            require(self.samples.get(key) is sample, "sample_changed")
             sample = {
                 "links": links,
                 "target": dict(plan),
@@ -313,7 +312,7 @@ class Repair:
                 "attempted": 0,
                 "incomplete": set(),
             }
-            self.samples[number] = sample
+            self.samples[key] = sample
             return sample
 
     def preview(self, number, offset, alternate=False, numbered=False):
@@ -341,7 +340,8 @@ class Repair:
             require(
                 self.c.get("quarkConfig") and self.c.get("quarkFolder"), "need_source"
             )
-            sample = self.sample(plan, offset)
+            sample_key = (number, numbered)
+            sample = self.sample(sample_key, plan, offset)
             links = sample["links"]
             q = quark.account(self.c)
             incomplete = set()
@@ -377,7 +377,7 @@ class Repair:
                 end = min(len(links), offset + 2)
                 more = end < len(links)
                 with self.lock:
-                    require(self.samples.get(number) is sample, "sample_changed")
+                    require(self.samples.get(sample_key) is sample, "sample_changed")
                     sample["attempted"] = max(end, sample["attempted"])
                     sample["incomplete"].difference_update(range(offset, end))
                     sample["incomplete"].update(incomplete)

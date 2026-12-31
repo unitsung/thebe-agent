@@ -31,13 +31,13 @@ or tokens. For `review_repair` explain failed identity, NFO or mount checks
 from `results.repair` and stop. Prefer verified CDN redirects, then OpenList
 on the original drive. Never order a season or copy to a second drive.
 
-When the episodes connector returns `more_candidates`, pass only the returned
-offset and unchanged title, season, episode and optional `alternate:true`
-to `mcp__episodes__preview`.
+On `more_candidates` call `mcp__episodes__preview` with the returned offset
+and unchanged title, season, episode and edition flag (alternate or numbered,
+if set). A nonzero incomplete count does not prevent reading the next page.
 Coverage is cumulative across the same ten-minute sample. Do not add pages
 together. Report attempted, sampleSize and incomplete. When hasMore is false
 there is no next page. Never treat an unread share as a confirmed non-match.
-Stop on incomplete results, conflicting versions or missing configuration.
+Stop on conflicting versions, expired samples or missing configuration.
 Offer to guide setup of the optional episodes connector if unavailable.
 Explain the exact files, provider, route and destination before approval.
 Only if the user accepts a numbered edition to fill a first-season gap, set
