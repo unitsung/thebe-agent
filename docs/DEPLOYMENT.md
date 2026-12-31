@@ -20,6 +20,11 @@ examples below refer to the last stable release.
 For a new installation, use the [v0.2.1 checkout](https://github.com/unitsung/thebe-agent/tree/v0.2.1).
 Prepare the bind mounts before starting Compose. See §1.2 for NAS permissions.
 
+Optional [Mediary](MEDIARY.md) and [Cue](CUE.md) bridges run as stdio
+processes under Node. The image includes the scripts under `/app/scripts`.
+Install the media-acquire skill in the mounted workspace and configure
+the desired MCP servers separately. Keep provider tokens out of the image.
+
 ```bash
 cd deploy
 umask 077

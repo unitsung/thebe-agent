@@ -1,0 +1,352 @@
+import { randomUUID } from "node:crypto";
+import { serveTools } from "./media-stdio.mjs";
+
+const base = new URL(process.env.MEDIARY_BASE_URL);
+const admin = process.env.MEDIARY_AGENT_TOKEN?.trim();
+const discovery = process.env.MEDIARY_DISCOVERY_TOKEN?.trim() || admin;
+const storageId = process.env.MEDIARY_STORAGE_ID?.trim();
+const writable = admin && process.env.MEDIARY_ALLOW_ACQUIRE === "true";
+if (
+  !discovery ||
+  base.username ||
+  base.password ||
+  base.search ||
+  base.hash ||
+  base.pathname !== "/" ||
+  !(
+    base.protocol === "https:" ||
+    (base.protocol === "http:" &&
+      ["localhost", "127.0.0.1", "[::1]"].includes(base.hostname))
+  )
+) {
+  throw new Error(
+    "Configure a Mediary token and an HTTPS or loopback HTTP origin"
+  );
+}
+
+const string = { type: "string", minLength: 1, maxLength: 128 };
+const positive = { type: "integer", minimum: 1 };
+const identity = {
+  query: string,
+  type: { type: "string", enum: ["movie", "tv"] },
+  tmdbId: positive,
+  season: positive,
+};
+function tool(name, description, properties, required = []) {
+  return {
+    name,
+    description,
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties,
+      required,
+    },
+  };
+}
+const tools = [
+  tool(
+    "search",
+    "Read authorized Mediary sources without ordering. Return coverage and sample titles. Include type and TMDB ID together when known. TV acquisition covers one season.",
+    identity,
+    ["query"]
+  ),
+  tool(
+    "evidence",
+    "Read transfer evidence for a Mediary run. Retained files do not establish playback.",
+    { runId: { ...string, maxLength: 256 } },
+    ["runId"]
+  ),
+];
+if (admin)
+  tools.push(
+    tool(
+      "library",
+      "Read tracked works and missing aired episodes. Filter by TMDB ID when available.",
+      { tmdbId: positive }
+    ),
+    tool(
+      "activity",
+      "Read active workflows for reconciliation. Absence is inconclusive.",
+      {}
+    )
+  );
+if (writable)
+  tools.push(
+    tool(
+      "acquire",
+      "Order one selected work after approval. Echo the exact search identity and single-use selection. Mediary chooses the release.",
+      { ...identity, selection: string },
+      ["query", "type", "tmdbId", "selection"]
+    )
+  );
+
+const selections = new Map();
+const count = (n) => Number.isSafeInteger(n) && n >= 0;
+const validId = (n) => count(n) && n > 0;
+const label = (s) =>
+  typeof s === "string" &&
+  !/https?:|magnet:|\p{Cc}|\p{Bidi_Control}/iu.test(s) &&
+  ![admin, discovery].some((key) => key && s.includes(key))
+    ? s.trim().slice(0, 128)
+    : "";
+const validRun = (id) =>
+  typeof id === "string" && /^[a-zA-Z0-9_.:-]{1,256}$/.test(id);
+const validType = (type) => type === "movie" || type === "tv";
+
+async function request(path, body, signal = AbortSignal.timeout(20000)) {
+  const token = path.startsWith("discovery") ? discovery : admin;
+  const response = await fetch(new URL("/api/agent/" + path, base), {
+    method: body ? "POST" : "GET",
+    redirect: "error",
+    signal,
+    headers: {
+      Authorization: "Bearer " + token,
+      ...(body ? { "Content-Type": "application/json" } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (!response.ok) {
+    if (response.status === 409 && path === "discovery")
+      return { error: "results_changed_restart_search" };
+    if (response.status === 404 && path.startsWith("discovery?"))
+      return { error: "unknown_run" };
+    if (response.status === 429 || response.status >= 500)
+      throw new Error("Unavailable");
+    return {
+      error:
+        {
+          400: "invalid_request",
+          401: "unauthorized",
+          403: "forbidden",
+          404: "not_found",
+          409: "order_conflict",
+        }[response.status] ?? "request_rejected",
+    };
+  }
+  const result = await response.json();
+  if (
+    !result ||
+    typeof result !== "object" ||
+    Array.isArray(result) ||
+    result.error
+  )
+    throw new Error("Invalid response");
+  return result;
+}
+
+function work(args) {
+  const { type, tmdbId, season } = args;
+  if (!label(args.query) || args.query.length > 128) return;
+  if (type !== undefined || tmdbId !== undefined) {
+    if (!validType(type) || !validId(tmdbId)) return;
+  }
+  if (season !== undefined && (type !== "tv" || !validId(season))) return;
+  return { query: args.query.trim(), type, tmdbId, season };
+}
+
+async function search(input) {
+  const { query, type, tmdbId, season } = input;
+  const body = { operation: "search", keyword: query, limit: 100 };
+  if (type) body.mediaContext = { tmdbId, mediaType: type, season };
+  const samples = [];
+  const channels = new Map();
+  let inspected = 0;
+  const gaps = new Set();
+  let total;
+  const signal = AbortSignal.timeout(20000);
+  for (let page = 0; page < 3; page++) {
+    const data = await request("discovery", body, signal);
+    if (data.error) return data;
+    if (
+      !Array.isArray(data.candidates) ||
+      !Array.isArray(data.searches) ||
+      !count(data.total) ||
+      data.candidates.length > body.limit
+    )
+      throw new Error("Invalid search");
+    if (page && (body.snapshotId !== data.snapshotId || total !== data.total))
+      return { error: "results_changed_restart_search" };
+    total = data.total;
+    for (const outcome of [
+      data.status,
+      ...data.searches.map((s) => s.status),
+    ]) {
+      if (!["found", "empty"].includes(outcome))
+        gaps.add(
+          ["skipped", "failed", "partial"].includes(outcome)
+            ? outcome
+            : "unknown"
+        );
+    }
+    if (data.status !== (total ? "found" : "empty") && !gaps.size)
+      gaps.add("inconsistent");
+    for (const item of data.candidates) {
+      const channel = label(item.channel) || "unknown";
+      channels.set(channel, (channels.get(channel) ?? 0) + 1);
+      if (samples.length < 6 && label(item.title))
+        samples.push({
+          title: label(item.title),
+          channel,
+          sizeBytes: count(item.sizeBytes) ? item.sizeBytes : null,
+        });
+    }
+    inspected += data.candidates.length;
+    if (data.nextOffset === null) break;
+    if (inspected >= total) throw new Error("Invalid total");
+    if (
+      !data.candidates.length ||
+      data.nextOffset !== inspected ||
+      !label(data.snapshotId) ||
+      data.snapshotId.length > 128
+    )
+      throw new Error("Invalid cursor");
+    body.offset = inspected;
+    body.snapshotId = data.snapshotId;
+  }
+  if (inspected !== total) gaps.add("unread_pages");
+  const status = gaps.size ? "partial" : inspected ? "found" : "empty";
+  const result = {
+    status,
+    gaps: [...gaps],
+    total,
+    inspected,
+    channels: Object.fromEntries(channels),
+    samples,
+  };
+  // Discovery IDs identify releases, while acquire accepts a work, never a release ID.
+  if (
+    writable &&
+    type &&
+    (type === "movie" || season) &&
+    inspected > 0 &&
+    status === "found"
+  ) {
+    if (selections.size >= 64)
+      selections.delete(selections.keys().next().value);
+    result.selection = randomUUID();
+    selections.set(result.selection, { input, expires: Date.now() + 600000 });
+  }
+  return result;
+}
+
+async function acquire(args, input) {
+  const selected = selections.get(args.selection);
+  if (
+    !selected ||
+    selected.expires <= Date.now() ||
+    JSON.stringify(selected.input) !== JSON.stringify(input)
+  )
+    return { error: "invalid_or_used_selection" };
+  // Invalidate all previews of this work before dispatch, including on transport failure.
+  for (const [key, { input: other }] of selections) {
+    if (
+      other.tmdbId === input.tmdbId &&
+      other.type === input.type &&
+      other.season === input.season
+    )
+      selections.delete(key);
+  }
+  const data = await request("acquire", {
+    ...input,
+    storageId: storageId || undefined,
+  });
+  if (data.error) return data;
+  if (
+    ![
+      "requested",
+      "already_tracked",
+      "reserved",
+      "dispatched_to_peer",
+      "queued_waiting_for_peer",
+      "already_running_on_peer",
+      "already_queued",
+      "unsupported",
+    ].includes(data.status)
+  )
+    throw new Error("Unknown submission");
+  return {
+    status: data.status,
+    runId: validRun(data.workflowRunId) ? data.workflowRunId : null,
+  };
+}
+
+async function run(name, args) {
+  if (!tools.some((t) => t.name === name)) return { error: "unsupported_tool" };
+  if (name === "search" || name === "acquire") {
+    const input = work(args);
+    if (!input) return { error: "invalid_work" };
+    return name === "search" ? search(input) : acquire(args, input);
+  }
+  if (name === "evidence") {
+    if (!validRun(args.runId)) return { error: "invalid_run" };
+    const data = await request(
+      "discovery?runId=" + encodeURIComponent(args.runId)
+    );
+    if (data.error) return data;
+    if (!Array.isArray(data.attempts)) throw new Error("Invalid evidence");
+    const rows = data.attempts;
+    const kept =
+      rows.length && rows.every((a) => count(a.kept))
+        ? rows.reduce((sum, a) => sum + a.kept, 0)
+        : null;
+    return {
+      attempts: rows.length,
+      kept,
+      retained: rows.some(
+        (a) =>
+          a.status === "succeeded" &&
+          validId(a.kept) &&
+          count(a.materialized) &&
+          a.materialized >= a.kept
+      ),
+    };
+  }
+  if (name === "library" && args.tmdbId !== undefined && !validId(args.tmdbId))
+    return { error: "invalid_work" };
+  const data = await request(
+    name === "library" && storageId
+      ? "library?storageId=" + encodeURIComponent(storageId)
+      : name
+  );
+  if (data.error) return data;
+  const rows = name === "library" ? data.items : data.active;
+  if (!Array.isArray(rows)) throw new Error("Invalid inventory");
+  const filtered = rows.filter((row) =>
+    name === "library"
+      ? !args.tmdbId || Number(row.tmdbId) === args.tmdbId
+      : !storageId || row.connectedStorageId === storageId
+  );
+  const items = filtered.slice(0, 20).map((row) => {
+    const common = {
+      title: label(row.title),
+      season: count(row.seasonNumber) ? row.seasonNumber : null,
+      status: label(row.status),
+    };
+    if (name === "activity")
+      return {
+        ...common,
+        runId: validRun(row.workflowRunId) ? row.workflowRunId : null,
+      };
+    return {
+      ...common,
+      tmdbId: validId(Number(row.tmdbId)) ? Number(row.tmdbId) : null,
+      type: label(row.type),
+      obtained: count(row.obtainedCount) ? row.obtainedCount : null,
+      missingAired: Array.isArray(row.missingAired)
+        ? row.missingAired.slice(0, 20).map(label)
+        : null,
+      missingCount: Array.isArray(row.missingAired)
+        ? row.missingAired.length
+        : null,
+    };
+  });
+  return { items, omitted: filtered.length - items.length };
+}
+
+await serveTools("mediary", tools, run, (name) => ({
+  error:
+    name === "acquire"
+      ? "submission_unknown_check_activity_do_not_retry"
+      : "mediary_unavailable",
+}));

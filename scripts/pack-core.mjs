@@ -17,6 +17,12 @@ const app = {
 await mkdir("build", { recursive: true });
 await create({ file, prefix, gzip: true, portable: true }, [
   "dist",
+  "scripts/media-stdio.mjs",
+  "scripts/cue-mcp.mjs",
+  "scripts/mediary-mcp.mjs",
+  ".thebe/skills/media-acquire/SKILL.md",
+  "docs/CUE.md",
+  "docs/MEDIARY.md",
   "LICENSE",
   "README.md",
   "package-lock.json",

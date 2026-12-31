@@ -7,7 +7,8 @@
 
 ## 先只读验证
 
-在运行 Agent 的主机上放置 [脚本](../scripts/cue-mcp.mjs)，需要 Node.js 24。
+在运行 Agent 的主机上将 [Cue 脚本](../scripts/cue-mcp.mjs) 与
+[共享传输模块](../scripts/media-stdio.mjs) 放在同一目录，需要 Node.js 24。
 容器部署时将脚本只读挂载到容器内。将以下配置合并到私有的
 `.thebe/mcp.json`，替换路径和示例地址。回环地址仅在共享网络命名空间时可用。
 

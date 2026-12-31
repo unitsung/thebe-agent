@@ -848,6 +848,236 @@ describe("PiCodingAgentRuntime sessions", () => {
     }
   });
 
+  it.each([
+    "allow",
+    "deny",
+    "disconnect",
+    "tracked",
+    "partial",
+    "readonly",
+    "changed",
+  ] as const)(
+    "orchestrates Mediary through the media-acquire Code Mode recipe (%s)",
+    async (scenario) => {
+      const skill = readFileSync(
+        ".thebe/skills/media-acquire/SKILL.md",
+        "utf8"
+      );
+      const [inspect, submit, reconcile] = Array.from(
+        skill.matchAll(/```js\n([\s\S]*?)\n```/g),
+        (match) => match[1]!
+      );
+      const seen: string[] = [];
+      const writes: unknown[] = [];
+      const server = createServer(async (req, res) => {
+        const path = req.url!.split("/").at(-1)!;
+        seen.push(path);
+        let raw = "";
+        for await (const chunk of req) raw += chunk;
+        const body = raw ? JSON.parse(raw) : {};
+        const reply = (data: unknown, status = 200) => {
+          res.writeHead(status, { "Content-Type": "application/json" });
+          res.end(JSON.stringify(data));
+        };
+        if (
+          req.headers.authorization !==
+          "Bearer " +
+            (path.startsWith("discovery") ? "discovery-secret" : "admin-secret")
+        )
+          return reply({}, 401);
+        if (path === "activity")
+          return reply({
+            active: [
+              {
+                title: "Sample",
+                seasonNumber: 1,
+                workflowRunId: "possible-run",
+                connectedStorageId: "home",
+              },
+              {
+                title: "Sample",
+                seasonNumber: 1,
+                workflowRunId: "other-drive",
+                connectedStorageId: "away",
+              },
+            ],
+            recent: [{ body: "private-message" }],
+          });
+        if (path === "library?storageId=home")
+          return reply({
+            items:
+              scenario === "tracked"
+                ? [
+                    {
+                      title: "Sample",
+                      type: "tv",
+                      tmdbId: 42,
+                      seasonNumber: 1,
+                      missingAired: ["S01E02"],
+                    },
+                  ]
+                : [],
+          });
+        if (path === "discovery") {
+          if (
+            body.offset &&
+            (body.snapshotId !== "snapshot" || scenario === "changed")
+          )
+            return reply({ error: "results_changed" }, 409);
+          return reply({
+            status: "found",
+            searches: [{ status: scenario === "partial" ? "failed" : "found" }],
+            total: 2,
+            snapshotId: "snapshot",
+            nextOffset: body.offset ? null : 1,
+            candidates: [
+              {
+                title: "Sample",
+                channel: body.offset ? "quark" : "115",
+                url: "secret-url",
+              },
+            ],
+          });
+        }
+        if (path === "acquire") {
+          writes.push(body);
+          if (scenario === "disconnect") return res.destroy();
+          return reply({
+            status: "requested",
+            workflowRunId: "run-1",
+            message: "private-message",
+          });
+        }
+        if (path === "discovery?runId=run-1")
+          return reply({
+            attempts: [
+              { status: "succeeded", materialized: 2, kept: 1 },
+              { status: "succeeded", materialized: 1, kept: null },
+            ],
+          });
+        return reply({}, 404);
+      });
+      await new Promise<void>((resolve) =>
+        server.listen(0, "127.0.0.1", resolve)
+      );
+      try {
+        const address = server.address();
+        if (!address || typeof address === "string")
+          throw new Error("Missing fixture address");
+        const { faux, runtime } = await piWithFaux();
+        const request = vi.fn(async () =>
+          scenario === "deny" ? ("deny" as const) : ("allow" as const)
+        );
+        const session = await runtime.createSession({
+          customTools: [],
+          builtinTools: ["read"],
+          permissionHandler: { request },
+          mcp: {
+            ...mcpFixture().options,
+            servers: () => [
+              {
+                name: "mediary",
+                command: process.execPath,
+                args: [join(process.cwd(), "scripts/mediary-mcp.mjs")],
+                enabled: true,
+                exposure: "codemode" as const,
+                readTools: ["search", "activity", "library", "evidence"],
+                env: {
+                  MEDIARY_BASE_URL: "http://127.0.0.1:" + address.port,
+                  MEDIARY_STORAGE_ID: "home",
+                  MEDIARY_DISCOVERY_TOKEN: "discovery-secret",
+                  MEDIARY_AGENT_TOKEN:
+                    scenario === "readonly" ? "" : "admin-secret",
+                  MEDIARY_ALLOW_ACQUIRE: "true",
+                },
+              },
+            ],
+          },
+        });
+        const turn = async (code: string) => {
+          faux.setResponses([
+            fauxAssistantMessage([fauxToolCall("codemode", { code })]),
+            fauxAssistantMessage("done"),
+          ]);
+          await session.prompt("Sample");
+          return session
+            .messages()
+            .filter((m) => m.role === "tool")
+            .map((m) => m.text)
+            .join("\n");
+        };
+        try {
+          const first = await turn(
+            scenario === "readonly"
+              ? 'text(JSON.stringify((await tools.mcp__mediary__search({query:"Sample",type:"tv",tmdbId:42,season:1})).structuredContent));'
+              : inspect!
+          );
+          expect(writes).toEqual([]);
+          expect(request).not.toHaveBeenCalled();
+          const selection = first.match(/"selection":"([a-f0-9-]{36})"/)?.[1];
+          if (scenario === "tracked") {
+            expect(seen).toEqual(["library?storageId=home"]);
+            expect(first).toContain("S01E02");
+            return;
+          }
+          expect(seen.filter((x) => x === "discovery")).toHaveLength(2);
+          if (
+            scenario === "readonly" ||
+            scenario === "partial" ||
+            scenario === "changed"
+          ) {
+            expect(selection).toBeUndefined();
+            expect(first).toContain(
+              scenario === "changed"
+                ? "results_changed_restart_search"
+                : scenario === "partial"
+                  ? "partial"
+                  : '"inspected":2'
+            );
+            return;
+          }
+          expect(selection).toBeDefined();
+          const work = { query: "Sample", type: "tv", season: 1, tmdbId: 42 };
+          const prefix =
+            "const work=" +
+            JSON.stringify(work) +
+            ", selection=" +
+            JSON.stringify(selection) +
+            ";";
+          const result = await turn(prefix + submit);
+          expect(request).toHaveBeenCalledWith(
+            expect.objectContaining({ toolName: "mcp__mediary__acquire" })
+          );
+          if (scenario === "allow") {
+            expect(result).toContain('"retained":true');
+            expect(result).toContain('"kept":null');
+          }
+          if (scenario === "disconnect") {
+            expect(result).toContain("submission_unknown");
+            const recovery = await turn(prefix + reconcile);
+            expect(recovery).toContain("possible-run");
+            expect(recovery).toContain("unconfirmed");
+            expect(recovery).not.toMatch(/other-drive|private-message/);
+          }
+          if (scenario !== "deny")
+            expect(await turn(prefix + submit)).toContain(
+              "invalid_or_used_selection"
+            );
+          expect(writes).toEqual(
+            scenario === "deny" ? [] : [{ ...work, storageId: "home" }]
+          );
+          expect(result).not.toMatch(
+            /admin-secret|discovery-secret|private-message|secret-url/
+          );
+        } finally {
+          session.dispose();
+        }
+      } finally {
+        server.close();
+      }
+    }
+  );
+
   it.each(["allow", "deny", "disconnect"] as const)(
     "runs Cue selection and submission across Code Mode turns (%s)",
     async (decision) => {

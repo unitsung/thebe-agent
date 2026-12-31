@@ -841,7 +841,7 @@ they need are not configured instead of inventing results.
 
 - `container-triage`: read-only container status and log triage (`container_*`); restarts are not called by the model and still go through the diagnosis approval flow. Needs a container provider such as Arcane.
 - `download-monitor`: follows download and import progress with `download_*`, `pipeline_status`/`pipeline_advance`, and `files_list`.
-- `media-acquire` supports selected links via OpenList, torrent search via an indexer, or an optional Cue MCP bridge using Cue's own 115 queue. See `docs/CUE.md` in the Agent repository. Confirm queue submission, file arrival and library visibility separately.
+- `media-acquire` uses Code Mode to check tracked seasons, missing episodes and source coverage in Mediary. Confirm the work before ordering and check retained files separately. Alternatives include Cue's 115 queue, selected links via OpenList and torrent search via an indexer. Submit to one backend only. See `docs/MEDIARY.md` and `docs/CUE.md` in the Agent repository.
 
 ## Command risk guard (homelab and NAS heuristics)
 
