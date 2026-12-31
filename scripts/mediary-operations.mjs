@@ -390,6 +390,7 @@ export function mediaryOperations({
         if (d.error) return d;
         return {
           providerFailed: !!d.providerError,
+          truncated: d.external.length > 12,
           items: d.external.slice(0, 12).map((x) => ({
             tmdbId: number(x.tmdbId),
             title: label(x.title),

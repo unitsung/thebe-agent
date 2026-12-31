@@ -178,8 +178,9 @@ destination. Mediary selects the actual release. Never promise a specific
 candidate or submit a season for a single episode. When comparing with
 Cue, summarize both read results and wait for one backend choice.
 
-For movie publication with `results.canPublish`, use only
-`mcp__mediary__movie_order({query,year,tmdbId,drive,selection})` after
+For movie publication, start with sources, type movie and the title alone
+if IDs are unknown. With `results.canPublish`, use only
+`mcp__mediary__movie_order({...results.work,selection:results.selection})` after
 confirmation. It adds STRM/NFO and refreshes a scoped Emby folder.
 Read `media_check({intent:"receipt",type:"movie",query,year,tmdbId})`.
 Repeat only that read on movie_pending. Never reorder.

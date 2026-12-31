@@ -125,7 +125,7 @@ Thebe iOS 使用已有的 Emby 连接。巡影设置中开启私人影院直连�
 
 只将 `movie_status` 加入 `readTools`。不要将 `movie_order`、`movie_resume` 标成只读。主会话按以下顺序执行。
 
-1. 先用 `media_check` 的 `sources` 核对片库和来源，传入纯片名、电影类型和 TMDB 编号，省略 provider。只有返回 `canPublish`、目标盘和选择凭据时才申请整条流程的审批。只需转存时仍使用 `acquire`。
+1. 先用 `media_check` 的 `sources` 核对片库和来源，传入纯片名和电影类型，省略 provider。可选年份和 TMDB 编号。缺少其中一项时，查库未命中才调用 `identify`，仅接受与给定条件完全相符的唯一电影。结果截断、同名歧义或已跟踪时停止。只有返回 `canPublish`、`work` 和选择凭据时才申请整条流程的审批，审批中核对年份、编号和目标盘。只需转存时仍使用 `acquire`。
 2. `movie_order` 校验片名、年份、地址范围和现有目录，先占用该作品的记录再提交。等待原订单的留存证据、巡影片库确认和 OpenList 新鲜目录。仅支持 Movies 下名为「片名 (年份) {tmdb-编号}」且只有一个视频的目录。核验文件大小、签名和 Range 后新增 STRM 与 NFO，不覆盖原文件。必要时只刷新配置的 Emby 目录。
 3. 在新的 Code Mode 调用内使用 `media_check` 的 `intent=receipt`、`type=movie`、`query`、`tmdbId` 和 `year`。仅在 `movie_pending` 时继续只读等待。核对 Emby 的路径、来源、作品和条目 ID，读流通过后才返回卡片。读到视频头不代表客户端已解码。
 4. MCP 进程中断后先查回执。`resume_required` 表示需要批准 `movie_resume`，沿用原订单核对并继续入库。没有可验证的订单编号、配置变化、目录歧义或部分写入时停止并人工核对。不要删除记录、重发订单或切换后端。

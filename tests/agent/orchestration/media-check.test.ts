@@ -6,6 +6,90 @@ import {
 } from "../../../src/agent/orchestration/media-check.ts";
 
 describe("media checks", () => {
+  it("resolves a bare movie title after checking holdings and before searching the confirmed work", async () => {
+    const selection = randomUUID();
+    const entry = {
+      title: "Sample",
+      year: 1921,
+      type: "movie",
+      tmdbId: 101,
+      inLibrary: false,
+      state: "can_request",
+    };
+    const available = new Set([
+      "emby_search",
+      "mcp__mediary__movie_order",
+      "mcp__mediary__movie_status",
+      "mcp__mediary__identify",
+      "mcp__mediary__search",
+      "mcp__mediary__library",
+      "mcp__mediary__acquire",
+    ]);
+    const request = { intent: "sources", type: "movie", query: entry.title };
+    const page = {
+      items: [entry, { ...entry, type: "tv", tmdbId: 102 }],
+      truncated: false,
+      providerFailed: false,
+    };
+    const read = vi.fn(async (tool: string) => {
+      if (tool === "emby_search") return { items: [], total: 0 };
+      if (tool === "mcp__mediary__identify") return page;
+      if (tool === "mcp__mediary__library") return { items: [], omitted: 0 };
+      if (tool === "mcp__mediary__search")
+        return {
+          status: "found",
+          total: 1,
+          inspected: 1,
+          titleMatches: 1,
+          channels: { quark: 1 },
+          drive: "quark",
+          selection,
+          samples: [],
+          gaps: [],
+        };
+      throw Error("unexpected write");
+    });
+    expect(await checkMedia(request, available, read)).toMatchObject({
+      status: "found",
+      results: {
+        canPublish: true,
+        work: { query: "Sample", year: 1921, tmdbId: 101, drive: "quark" },
+        selection,
+      },
+    });
+    expect(read.mock.calls).toEqual([
+      [
+        "emby_search",
+        { query: "Sample", limit: 5, itemTypes: ["Movie", "Video"] },
+      ],
+      ["mcp__mediary__identify", { query: "Sample" }],
+      ["mcp__mediary__library", { tmdbId: 101 }],
+      ["mcp__mediary__search", { query: "Sample", type: "movie", tmdbId: 101 }],
+    ]);
+    page.items.push({ ...entry, tmdbId: 103, year: 1999 });
+    expect(await checkMedia(request, available, read)).toMatchObject({
+      status: "unverified_title",
+      checked: ["emby_search", "mcp__mediary__identify"],
+    });
+    expect(
+      await checkMedia({ ...request, year: 1921 }, available, read)
+    ).toMatchObject({ status: "found" });
+    page.truncated = true;
+    expect(
+      await checkMedia({ ...request, year: 1921 }, available, read)
+    ).toMatchObject({
+      status: "partial",
+      checked: ["emby_search", "mcp__mediary__identify"],
+    });
+    page.truncated = false;
+    entry.inLibrary = true;
+    expect(
+      await checkMedia({ ...request, year: 1921 }, available, read)
+    ).toMatchObject({
+      status: "review_existing",
+      checked: ["emby_search", "mcp__mediary__identify"],
+    });
+  });
   it("follows only the saved movie and verifies the same Emby item before returning a card", async () => {
     const work = { query: "Sample", year: 1902, tmdbId: 775 };
     const args = { ...work, intent: "receipt", type: "movie" };

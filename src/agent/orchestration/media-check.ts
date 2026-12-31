@@ -58,6 +58,8 @@ const strmSearch = "mcp__openstrm__strm_search";
 const episodePreview = "mcp__episodes__preview";
 const episodeStatus = "mcp__episodes__status";
 const movieStatus = "mcp__mediary__movie_status";
+const movieIdentify = "mcp__mediary__identify";
+const movieOrder = "mcp__mediary__movie_order";
 const subtitleSearch = "mcp__mediary__subtitle_search";
 const subtitlePreview = "mcp__episodes__subtitle_preview";
 const sources = {
@@ -78,6 +80,7 @@ export const mediaReads = [
   episodePreview,
   episodeStatus,
   movieStatus,
+  movieIdentify,
   subtitleSearch,
   subtitlePreview,
   jellyfinMcp,
@@ -1164,6 +1167,54 @@ async function checkMovie(
   return "movie_found";
 }
 
+const movieMatches = z.object({
+  providerFailed: z.boolean(),
+  truncated: z.boolean(),
+  items: z
+    .array(
+      z.object({
+        title: label,
+        type: label,
+        year: n.nullable(),
+        tmdbId: n.nullable(),
+        state: label,
+        inLibrary: z.boolean(),
+      })
+    )
+    .max(12),
+});
+
+async function identifyMovie(
+  q: Check,
+  call: Read,
+  results: Record<string, unknown>
+) {
+  const page = movieMatches.parse(
+    await call(movieIdentify, { query: q.query })
+  );
+  if (page.providerFailed || page.truncated) return "partial";
+  const exact = page.items.filter(
+    (item) =>
+      item.type === "movie" &&
+      item.title === q.query &&
+      (!q.year || item.year === q.year) &&
+      (!q.tmdbId || item.tmdbId === q.tmdbId)
+  );
+  const [item] = exact;
+  if (
+    exact.length !== 1 ||
+    !item?.tmdbId ||
+    !item.year ||
+    item.year < 1870 ||
+    item.year > 9999
+  ) {
+    results.movieChoices = exact.map(({ year, tmdbId }) => ({ year, tmdbId }));
+    return "unverified_title";
+  }
+  if (item.inLibrary || item.state !== "can_request") return "review_existing";
+  return { query: item.title, year: item.year, tmdbId: item.tmdbId };
+}
+
 const movieReceipt = z.object({
   status: z.enum([
     "transferring",
@@ -1251,7 +1302,7 @@ export async function checkMedia(
 ) {
   const parsed = input.safeParse(args);
   if (!parsed.success) return { status: "invalid_request" };
-  const q = parsed.data;
+  let q = parsed.data;
   const choices = [
     q.sourceId,
     q.videoWidth,
@@ -1416,6 +1467,25 @@ export async function checkMedia(
         matches += folders + files;
       }
     }
+    // Resolve a plain title only for a connected publishing workflow after
+    // checking holdings. Never widen a provider- or channel-specific search.
+    const publish =
+      q.intent === "sources" &&
+      q.type === "movie" &&
+      !q.provider &&
+      available.has(movieOrder) &&
+      available.has(movieStatus);
+    if (publish && !matches && !incomplete && (!q.tmdbId || !q.year)) {
+      if (
+        !available.has(movieIdentify) ||
+        !available.has(tracked) ||
+        !available.has(sources.mediary)
+      )
+        return report("unavailable");
+      const movie = await identifyMovie(q, call, results);
+      if (typeof movie === "string") return report(movie);
+      q = { ...q, ...movie };
+    }
     if (
       (q.intent === "missing" ||
         q.tmdbId ||
@@ -1546,12 +1616,15 @@ export async function checkMedia(
         available.has("mcp__mediary__acquire")
       ) {
         results.selection = selection;
-        if (
-          q.type === "movie" &&
-          available.has("mcp__mediary__movie_order") &&
-          available.has(movieStatus)
-        )
+        if (publish && q.year) {
           results.canPublish = true;
+          results.work = {
+            query: q.query,
+            year: q.year,
+            tmdbId: q.tmdbId,
+            drive: found.drive,
+          };
+        }
       }
       return report(found.status);
     }
