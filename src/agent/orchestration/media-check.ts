@@ -38,6 +38,9 @@ const input = z.strictObject({
   episode: positive.optional(),
   numbered: z.literal(true).optional(),
   sourceId: ref.optional(),
+  videoWidth: positive.optional(),
+  switchFrom: ref.optional(),
+  anyVerified: z.literal(true).optional(),
   searchSubtitles: z.literal(true).optional(),
   year: positive.optional(),
   jobId: ref.optional(),
@@ -699,8 +702,8 @@ async function checkEpisode(
     return "partial";
   if (!data.listed) {
     if (data.versionCount || q.intent === "receipt") return "incomplete";
+    if (q.sourceId || q.switchFrom || q.videoWidth) return "review_existing";
     if (q.intent === "subtitles") {
-      if (q.sourceId) return "review_existing";
       if (q.searchSubtitles)
         await findSubtitles(
           series,
@@ -751,6 +754,28 @@ async function checkEpisode(
   const readable = data.versions.filter(
     (version) => version.stream === "header_verified"
   );
+  if (
+    q.intent === "library" &&
+    (q.sourceId || q.videoWidth || q.switchFrom || q.anyVerified)
+  ) {
+    if (q.switchFrom && !ids.includes(q.switchFrom)) return "review_existing";
+    let selected;
+    if (q.sourceId || q.videoWidth) {
+      const matches = data.versions.filter((v) =>
+        q.sourceId ? v.sourceId === q.sourceId : v.width === q.videoWidth
+      );
+      if (matches.length !== 1) return "review_existing";
+      selected = matches[0];
+    } else {
+      selected = readable.find((v) => v.sourceId !== q.switchFrom);
+      if (!selected && q.switchFrom) return "no_other_verified_version";
+    }
+    if (selected?.stream !== "header_verified") return "stream_unconfirmed";
+    results.verification = "video_header_only";
+    results.selectedSubtitles = subtitleEvidence(selected);
+    results.libraryCard = { ...card, source_id: selected.sourceId };
+    return "episode_found";
+  }
   if (q.intent === "subtitles") {
     const selected = q.sourceId
       ? data.versions.find((v) => v.sourceId === q.sourceId)
@@ -863,12 +888,13 @@ async function checkEpisode(
   if (!readable.length) return "stream_unconfirmed";
   if (readable.length === 1)
     results.selectedSubtitles = subtitleEvidence(readable[0]!);
-  if (ids.length > 1)
+  if (ids.length > 1) {
     results.versionCards = readable.map(({ sourceId }) => ({
       ...card,
       source_id: sourceId,
     }));
-  if (readable.length !== ids.length) return "alternate_versions";
+    return "alternate_versions";
+  }
   results.libraryCard = card;
   return "episode_found";
 }
@@ -994,8 +1020,19 @@ export async function checkMedia(
   const parsed = input.safeParse(args);
   if (!parsed.success) return { status: "invalid_request" };
   const q = parsed.data;
+  const choices = [
+    q.sourceId,
+    q.videoWidth,
+    q.switchFrom,
+    q.anyVerified,
+  ].filter(Boolean);
   if (
-    ((q.sourceId || q.searchSubtitles) && q.intent !== "subtitles") ||
+    choices.length > 1 ||
+    (choices.length && !q.episode) ||
+    (choices.length &&
+      q.intent !== "library" &&
+      !(q.intent === "subtitles" && q.sourceId)) ||
+    (q.searchSubtitles && q.intent !== "subtitles") ||
     (q.intent === "subtitles" &&
       (!q.episode || (q.provider && q.searchSubtitles)))
   )

@@ -13,16 +13,21 @@ explicitly limits the lookup to Emby. On a confirmed gap, library may verify
 an existing publication with episodes status. Never preview or submit a repair
 for a lookup. For episode_found or source_ready copy the whole
 results.libraryCard into one thebe:library fence when the user wants to watch.
-For a specific version, use the corresponding results.versionCards entry
-unchanged. Match source_id to the requested episode.versions sourceId. If
-versions have reordered, follow the previously chosen ID. If that ID is gone
-or the choice is unclear, ask for a new choice without a card. A different
+For an existing version use intent library with at most one selector.
+Pass videoWidth for width in pixels, sourceId for the exact choice,
+switchFrom for any other working version
+excluding the current source ID, or anyVerified:true when any working version
+is acceptable. Use the previous card's source_id or the sourceId from
+episode.versions. If the current version is unclear, ask before switching.
+Use results.libraryCard unchanged. On no_other_verified_version or a stale
+selection explain the result without a card. A different
 subtitle count does not establish quality or the language of the audio.
 For stream_unconfirmed the catalog still lists the episode. Explain what
 failed and offer to check its path. Do not send a playback card, repeat a
 transfer, or conclude that the cloud original is gone. For alternate_versions
-only entries in versionCards passed the stream check. Match by ID even if the
-first version failed. Ask before choosing a different version.
+only entries in versionCards passed the stream check. Resolve a requested
+choice with library, preserving source_id. Never send a generic card.
+Ask before choosing a different version.
 Otherwise explain the missing or ambiguous entry without a card. Never substitute
 a series, another episode or a player URL. Catalog evidence cannot prove playback.
 

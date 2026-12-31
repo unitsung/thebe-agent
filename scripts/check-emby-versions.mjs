@@ -48,7 +48,7 @@ assert.equal(
   report.status,
   verified === 0
     ? "stream_unconfirmed"
-    : verified === expected
+    : expected === 1
       ? "episode_found"
       : "alternate_versions"
 );
@@ -65,7 +65,7 @@ if (verified === 1) {
     scope: "this_source_only",
   });
 } else assert.equal(report.results.selectedSubtitles, undefined);
-if (verified < expected) assert.equal(libraryCard, undefined);
+if (verified < expected || expected > 1) assert.equal(libraryCard, undefined);
 else {
   assert.equal(libraryCard.source_id, undefined);
   assert.equal(libraryCard.item_id, result.versions[0].itemId);
@@ -84,8 +84,73 @@ if (expected === 1 || !verified) {
     const { source_id, ...episodeCard } = card;
     assert(source_id && source_id === passed[index].sourceId);
     assert.equal(episodeCard.item_id, passed[index].itemId);
-    if (libraryCard) assert.deepEqual(episodeCard, libraryCard);
+    assert.deepEqual(episodeCard.episode, {
+      series: query,
+      season: Number(season),
+      number: Number(episode),
+    });
   }
+}
+if (process.env.THEBE_CHECK_SELECTION === "1") {
+  async function select(options, target, failure) {
+    const choice = await checkMedia(
+      {
+        intent: "library",
+        provider: "emby",
+        query,
+        season: Number(season),
+        episode: Number(episode),
+        ...options,
+      },
+      new Set(Object.keys(reads)),
+      (name, args) => reads[name](args)
+    );
+    assert.deepEqual(choice.checked, ["emby_search", "emby_item"]);
+    assert.equal(choice.results.versionCards, undefined);
+    if (!target) {
+      assert.equal(choice.status, failure);
+      assert.equal(choice.results.libraryCard, undefined);
+      assert.equal(choice.results.selectedSubtitles, undefined);
+      return;
+    }
+    assert.equal(choice.status, "episode_found");
+    assert.equal(choice.results.verification, "video_header_only");
+    assert.equal(choice.results.libraryCard.source_id, target.sourceId);
+    assert.equal(choice.results.libraryCard.item_id, target.itemId);
+    assert.equal(choice.results.selectedSubtitles.sourceId, target.sourceId);
+    assert.equal(
+      choice.results.selectedSubtitles.listedTracks,
+      target.subtitles.length
+    );
+  }
+  await select({ anyVerified: true }, passed[0], "stream_unconfirmed");
+  for (const version of result.versions) {
+    const id = version.sourceId;
+    await select(
+      { sourceId: id },
+      passed.find((v) => v.sourceId === id),
+      "stream_unconfirmed"
+    );
+    await select(
+      { switchFrom: id },
+      passed.find((v) => v.sourceId !== id),
+      "no_other_verified_version"
+    );
+  }
+  const widths = new Set(
+    result.versions.flatMap((v) => (v.width ? [v.width] : []))
+  );
+  for (const videoWidth of widths) {
+    const matches = result.versions.filter((v) => v.width === videoWidth);
+    await select(
+      { videoWidth },
+      matches.length === 1
+        ? passed.find((v) => v.width === videoWidth)
+        : undefined,
+      matches.length === 1 ? "stream_unconfirmed" : "review_existing"
+    );
+  }
+  console.log("Verified selections", 1 + 2 * expected + widths.size);
 }
 if (process.env.THEBE_CHECK_SUBTITLES === "1") {
   function parseClock(clock) {
