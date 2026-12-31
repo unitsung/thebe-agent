@@ -2,6 +2,7 @@
 
 import hmac
 import json
+import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from library import Stop
@@ -165,13 +166,46 @@ class Handler(BaseHTTPRequestHandler):
         self.send(200, {**envelope, "result": result})
 
 
+def verify_publications(targets):
+    """Check the original drive and companions even if Emby already has an item."""
+    failures = 0
+    checked = 0
+    for (title, season, number), repair in targets.routes.items():
+        path = repair.key(number)
+        if not path.is_file():
+            continue
+        checked += 1
+        result = {"title": title, "season": season, "episode": number}
+        try:
+            receipt = json.loads(path.read_bytes())
+            if receipt.get("status") not in (
+                "indexed",
+                "refreshing",
+                "refresh_unconfirmed",
+            ):
+                raise Stop("reconcile")
+            _, route, cues = repair.verify_source(number, receipt)
+            result.update(source="verified", route=route, cues=cues)
+            result["indexed"] = bool(repair.library.episode(number))
+        except Exception as error:  # noqa: BLE001 - never log provider errors containing signed URLs
+            result["error"] = str(error) if isinstance(error, Stop) else "check_failed"
+            failures += 1
+        print(json.dumps(result, ensure_ascii=False))
+    return 1 if failures or not checked else 0
+
+
 if __name__ == "__main__":
     with open("/run/episodes.json") as config:
         settings = json.load(config)
     key = settings.pop("key")
     if len(key) < 32 or key in (settings["embyKey"], settings["openlistKey"]):
         raise ValueError("Use a separate private key")
+    targets = Targets(settings)
+    if sys.argv[1:] == ["--verify-published"]:
+        raise SystemExit(verify_publications(targets))
+    if sys.argv[1:]:
+        raise SystemExit("Unknown argument")
     server = ThreadingHTTPServer(("0.0.0.0", 9082), Handler)
     server.authorization = ("Bearer " + key).encode()
-    server.repair = Targets(settings)
+    server.repair = targets
     server.serve_forever()

@@ -49,6 +49,8 @@ Core 包含 `scripts/episode-repair/`，连接器单独运行。基础模式需�
 
 ## 运行和对账
 
+用 `python -B /repair/server.py --verify-published` 在同一连接器容器内只读检查有回执的目标。检查会独立核对原盘视频、本地 STRM、配套字幕或描述信息，再查 Emby 索引。Emby 改写 NFO 时，季集和至少一个已有 TVDB 或 IMDb 标识必须匹配，不能有冲突。无回执可查或文件核对失败时命令返回非零。索引延迟单独报告为 `indexed=false`。命令不转存、不写文件、不刷新媒体库。
+
 - 普通查库用 `media_check` 的 `library` 意图。明确要求补集时用 `repair`，传纯剧名 `query`、`season` 和 `episode`。只在完整查库确认缺集后调用预览。预览不写媒体文件。
 - 核对文件名、大小、盘、季和集号。获得批准后将原样的 `selection` 与 `title`、`season`、`episode` 交给 `mcp__episodes__apply`。预览十分钟有效，重启即失效。服务端先独占创建操作记录，再执行写入。
 - 只凭 `accepted` 不能说已入库。用 `mcp__episodes__status` 核对状态。正在转存时，它会等待最多六秒再返回当前阶段，不要在脚本里循环查询。重启、超时、拒绝或 `reconcile` 时不要重新下单。先核对原盘、目录、已有操作记录和 Emby。确实未发生写入时才由管理员归档该条记录并重新预览。

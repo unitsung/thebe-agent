@@ -82,6 +82,45 @@ def episode_metadata(nfo):
     return ElementTree.tostring(output, encoding="utf-8", xml_declaration=True)
 
 
+def matches_metadata(path, expected):
+    # Emby enriches newly indexed NFOs with stream data and additional IDs.
+    if not path.is_file() or path.is_symlink() or path.stat().st_size >= 1048576:
+        return False
+    raw = path.read_bytes()
+    if raw == expected:
+        return True
+    if b"<!DOCTYPE" in raw.upper():
+        return False
+    try:
+        original = ElementTree.fromstring(expected)
+        current = ElementTree.fromstring(raw)
+    except ElementTree.ParseError:
+        return False
+    if current.tag != "episodedetails" or original.tag != current.tag:
+        return False
+    for key in ("season", "episode"):
+        if (
+            len(current.findall(key)) != 1
+            or not original.findtext(key)
+            or current.findtext(key) != original.findtext(key)
+        ):
+            return False
+    matched = False
+    for provider in ("tvdb", "imdb"):
+        value = original.findtext(provider + "id")
+        if not value:
+            continue
+        ids = {
+            child.text
+            for child in current.findall(provider + "id")
+            + current.findall(f"uniqueid[@type='{provider}']")
+        }
+        if ids and ids != {value}:
+            return False
+        matched |= bool(ids)
+    return matched
+
+
 def captions(raw):
     require(0 < len(raw) <= 4_000_000, "invalid_subtitle")
     try:

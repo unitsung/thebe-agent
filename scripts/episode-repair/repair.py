@@ -16,6 +16,7 @@ from library import (
     episode_metadata,
     fingerprint,
     identity,
+    matches_metadata,
     require,
 )
 
@@ -79,6 +80,31 @@ class Repair:
         tmp.write_bytes(data)
         tmp.replace(path)
 
+    def verify_source(self, number, receipt):
+        plan = self.target(number)
+        files = self.files(plan)
+        require(files, "missing_source")
+        sizes = [f["size"] for f in files]
+        plan["sizes"] = sizes
+        link, sub, route, cues, signature = self.probe(plan, publish=True)
+        if self.release or "signature" in receipt:
+            require(
+                sizes == receipt.get("sizes") and signature == receipt.get("signature"),
+                "source_changed",
+            )
+        local = self.library.root
+        companion = self.companion(plan)
+        require(
+            (local / (plan["published"] + ".strm")).read_text().strip() == link
+            and (
+                matches_metadata(companion, sub)
+                if self.release
+                else companion.read_bytes() == sub
+            ),
+            "publication_changed",
+        )
+        return plan, route, cues
+
     def status(self, number):
         # One bounded wait per read lets the writer signal publication without
         # a model loop repeatedly hitting Emby while a transfer is still pending.
@@ -113,24 +139,8 @@ class Repair:
         if receipt.get("status") in ("refreshing", "refresh_unconfirmed", "indexed"):
             # Emby indexing can lag a verified stream by minutes. Recheck the actual
             # published pair before handing the client a reference to its own mount.
-            plan = self.target(number)
-            files = self.files(plan)
-            require(files, "missing_source")
-            sizes = [f["size"] for f in files]
-            plan["sizes"] = sizes
-            link, sub, route, cues, signature = self.probe(plan, publish=True)
-            if self.release:
-                require(
-                    sizes == receipt.get("sizes")
-                    and signature == receipt.get("signature"),
-                    "source_changed",
-                )
-            local = self.library.root
-            require(
-                (local / (plan["published"] + ".strm")).read_text().strip() == link
-                and self.companion(plan).read_bytes() == sub,
-                "publication_changed",
-            )
+            plan, route, cues = self.verify_source(number, receipt)
+            sizes = plan["sizes"]
             parts = self.library.folder.split("/")[1:]
             require(len(parts) <= 5, "folder_too_deep")
             parts.append(
