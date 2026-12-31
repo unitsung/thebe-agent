@@ -154,19 +154,24 @@ major, short SHA and `latest` tags for Linux amd64 and arm64. Leave the field em
 
 ### 2.1 Build the container image on this host
 
-`.github/workflows/publish-image.yml` runs the container smoke and dependency
-checks on version tags before pushing the multi-arch image. Pull requests and
-branch pushes run the npm build, tests, and Core smoke check. To reproduce the
-container checks locally, run:
+For both registries, `.github/workflows/publish-image.yml` checks the tag against
+the package, lockfile and release manifest. Before registry login it loads each
+Linux target separately, checks the platform, commit and version, then runs
+the Pi, Core, Web, notification and inspection checks without external network
+access. To reproduce one target from a clean checkout, run:
 
 ```bash
-docker build -t thebe-core:local .
-docker run --rm --entrypoint node thebe-core:local scripts/smoke.mjs
-docker run --rm --entrypoint node thebe-core:local scripts/check-pi-resolution.mjs
+platform=linux/amd64   # or linux/arm64 on an ARM host or a configured cross-builder
+revision=$(git rev-parse HEAD)
+version=$(node -p 'require("./package.json").version')
+docker buildx build --load --platform "$platform" --build-arg VCS_REF="$revision" -t thebe-core:local .
+bash scripts/check-release-image.sh thebe-core:local "$platform" "$revision" "$version"
 ```
 
 BuildKit is required (the Dockerfile mounts a cache); Docker 23+ and Compose v2
-enable it by default. This never pushes.
+enable it by default. This never pushes. The Dockerfile writes `VCS_REF` to
+`/app/REVISION` and the OCI revision label. Unstamped developer builds report
+`unknown` and cannot pass the release image check.
 
 ## 3. Production configuration
 
@@ -789,7 +794,9 @@ node scripts/smoke.mjs --keep                             # keep the temp data d
 docker compose run --rm thebe-core node scripts/smoke.mjs # inside the image
 ```
 
-The local check prints `SMOKE OK (9 checks)`.
+The local check prints `SMOKE OK (10 checks)`. For the bundled `dist/` it verifies
+the package version on initial startup and after restart. An explicit alternate
+build directory or existing deployment can run a different version.
 
 The release check also exercises local notification receivers and a
 simulated Docker incident with device approval and a recovery check.

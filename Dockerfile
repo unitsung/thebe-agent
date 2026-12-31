@@ -55,7 +55,10 @@ COPY --chmod=0755 scripts/smoke.mjs scripts/smoke-notifications.mjs scripts/smok
 COPY --chmod=0644 scripts/episode-repair/*.py ./scripts/episode-repair/
 COPY --chmod=0644 scripts/openlist-mcp-gateway.mjs ./scripts/
 COPY --chmod=0644 scripts/media-stdio.mjs scripts/cue-mcp.mjs scripts/mediary-mcp.mjs scripts/mediary-operations.mjs scripts/mediary-library.mjs scripts/mediary-movie.mjs ./scripts/
-RUN mkdir -p /data/config /data/agent /data/store /data/outputs /data/home /workspace \
+ARG VCS_REF=unknown
+LABEL org.opencontainers.image.revision=$VCS_REF
+RUN printf '%s\n' "$VCS_REF" > /app/REVISION \
+  && mkdir -p /data/config /data/agent /data/store /data/outputs /data/home /workspace \
   && chmod 0755 /app/scripts/episode-repair \
   && chown -R node:node /data /workspace
 USER node

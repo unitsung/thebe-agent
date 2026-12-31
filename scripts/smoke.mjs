@@ -26,7 +26,7 @@
 
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import http from "node:http";
 import https from "node:https";
 import net from "node:net";
@@ -298,19 +298,33 @@ export async function stopCore(core, { timeoutMs = 10_000 } = {}) {
   return result;
 }
 
-async function readChecks(run, { baseUrl, token, expectedRuntimeId }) {
-  await run("GET /v1/health with token", async () => {
-    const res = await request(baseUrl, { path: "/v1/health", token });
-    assert(res.status === 200, `status ${res.status}`);
-    assert(res.json?.ok === true, `body ${res.text.slice(0, 120)}`);
-    if (expectedRuntimeId) {
-      assert(
-        res.json?.runtimeId === expectedRuntimeId,
-        `expected ${expectedRuntimeId}, got ${res.json?.runtimeId ?? "none"}`
-      );
-    }
-    return `version=${res.json?.version ?? "unknown"} runtime=${res.json.runtimeId}`;
-  });
+export function checkHealth(body, { expectedRuntimeId, expectedVersion }) {
+  assert(body?.ok === true, "unhealthy Core");
+  if (expectedRuntimeId) {
+    assert(
+      body.runtimeId === expectedRuntimeId,
+      `expected ${expectedRuntimeId}, got ${body.runtimeId ?? "none"}`
+    );
+  }
+  if (expectedVersion) {
+    assert(
+      body.version === expectedVersion,
+      `expected version ${expectedVersion}, got ${body.version ?? "none"}`
+    );
+  }
+  return `version=${body.version ?? "unknown"} runtime=${body.runtimeId}`;
+}
+
+async function healthCheck({ baseUrl, token, ...expected }) {
+  const res = await request(baseUrl, { path: "/v1/health", token });
+  assert(res.status === 200, `status ${res.status}`);
+  return checkHealth(res.json, expected);
+}
+
+async function readChecks(run, { baseUrl, token, ...expected }) {
+  await run("GET /v1/health with token", () =>
+    healthCheck({ baseUrl, token, ...expected })
+  );
   await run("protected route rejects a missing token", async () => {
     const res = await request(baseUrl, { path: "/v1/activity" });
     assert(res.status === 401, `status ${res.status}`);
@@ -400,6 +414,14 @@ export async function main(argv = process.argv.slice(2)) {
       );
     }
   } else {
+    const expected = {
+      expectedRuntimeId: "pi-coding-agent",
+      expectedVersion:
+        options.dist === join(coreRoot, "dist")
+          ? JSON.parse(readFileSync(join(coreRoot, "package.json"), "utf8"))
+              .version
+          : undefined,
+    };
     const dirs = makeTempDirs();
     const port = options.port ?? (await findFreePort());
     const env = coreEnv({ dirs, token, port });
@@ -415,7 +437,7 @@ export async function main(argv = process.argv.slice(2)) {
       await readChecks(run, {
         baseUrl: first.baseUrl,
         token,
-        expectedRuntimeId: "pi-coding-agent",
+        ...expected,
       });
       await run("packaged Thebe Web shell and bundle are served", async () => {
         const shell = await request(first.baseUrl, { path: "/web/" });
@@ -458,6 +480,9 @@ export async function main(argv = process.argv.slice(2)) {
         env,
         timeoutMs: options.timeoutMs,
       });
+      await run("GET /v1/health after restart", () =>
+        healthCheck({ baseUrl: second.baseUrl, token, ...expected })
+      );
       await run("durable setting survives Core recreation", async () => {
         const res = await request(second.baseUrl, {
           path: "/v1/settings/agent",

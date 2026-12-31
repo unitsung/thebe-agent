@@ -16,6 +16,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
+  PLATFORMS: linux/amd64,linux/arm64
   REGISTRY: ${{ inputs.dockerhub_image && 'docker.io' || 'ghcr.io' }}
   IMAGE_NAME: ${{ inputs.dockerhub_image || github.repository }}
 
@@ -34,15 +35,23 @@ jobs:
 
       - name: Require the tag to be on main
         run: |
-          [[ "$GITHUB_REF" == refs/tags/v* ]]
+          [[ "$GITHUB_REF" == refs/tags/v* ]] || exit 1
           git fetch --no-tags origin main:refs/remotes/origin/main
           git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main
 
-      - name: Validate Docker Hub destination and release version
+      - name: Require the release tag to match the package and manifests
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "Release tag must be v$version" >&2
+            exit 1
+          fi
+          node scripts/check-release-version.mjs
+
+      - name: Validate Docker Hub destination
         if: inputs.dockerhub_image != ''
         run: |
           [[ "$IMAGE_NAME" =~ ^[a-z0-9]+([_-][a-z0-9]+)*/[a-z0-9]+([._-][a-z0-9]+)*$ ]]
-          [[ "$GITHUB_REF_NAME" == "v$(node -p 'require("./package.json").version')" ]]
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@49b3bc8e6bdd4a60e6116a5414239cba5943d3cf # v3.2.0
@@ -50,27 +59,16 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
 
-      - name: Build the release smoke image
-        uses: docker/build-push-action@263435318d21b8e681c14492fe198d362a7d2c83 # v6.18.0
-        with:
-          context: .
-          file: ./Dockerfile
-          load: true
-          push: false
-          tags: thebe-core:release-smoke
-          cache-from: type=gha
-
-      - name: Smoke the image
-        run: docker run --rm --entrypoint node thebe-core:release-smoke scripts/smoke.mjs
-
-      - name: Verify notification delivery with isolated receivers
-        run: docker run --rm --network none --entrypoint node thebe-core:release-smoke scripts/smoke-notifications.mjs
-
-      - name: Verify inspection approvals against a local Docker fixture
-        run: docker run --rm --network none --entrypoint node thebe-core:release-smoke scripts/smoke-inspection-incidents.mjs
-
-      - name: Check pi-ai resolves in the pruned production install
-        run: docker run --rm --entrypoint node thebe-core:release-smoke scripts/check-pi-resolution.mjs
+      - name: Verify every target before registry login
+        shell: bash
+        run: |
+          IFS=, read -ra targets <<< "$PLATFORMS"
+          (( ${#targets[@]} > 0 )) || exit 1
+          for platform in "${targets[@]}"; do
+            image="thebe-core:release-smoke-${platform#linux/}"
+            docker buildx build --load --platform "$platform" --build-arg VCS_REF="$GITHUB_SHA" -t "$image" .
+            bash scripts/check-release-image.sh "$image" "$platform" "$GITHUB_SHA" "${GITHUB_REF_NAME#v}"
+          done
 
       - name: Log in to Docker Hub
         if: inputs.dockerhub_image != ''
@@ -106,7 +104,8 @@ jobs:
         with:
           context: .
           file: ./Dockerfile
-          platforms: linux/amd64,linux/arm64
+          platforms: ${{ env.PLATFORMS }}
+          build-args: VCS_REF=${{ github.sha }}
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}

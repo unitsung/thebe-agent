@@ -3,6 +3,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
+  checkHealth,
   coreEnv,
   main,
   makeTempDirs,
@@ -14,6 +15,20 @@ import {
 const coreRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
 describe("smoke helpers", () => {
+  it("requires the packaged version for local checks while allowing other deployments", () => {
+    const health = { ok: true, runtimeId: "pi-coding-agent", version: "1.2.3" };
+    expect(checkHealth(health, {})).toContain("version=1.2.3");
+    expect(checkHealth(health, { expectedVersion: health.version })).toContain(
+      "version=1.2.3"
+    );
+    expect(() => checkHealth(health, { expectedVersion: "1.2.4" })).toThrow(
+      /expected version/
+    );
+    expect(() =>
+      checkHealth({ ok: true }, { expectedVersion: "1.2.4" })
+    ).toThrow(/got none/);
+  });
+
   it("parses the documented flags and defaults", () => {
     const defaults = parseArgs([]);
     expect(defaults).toMatchObject({
