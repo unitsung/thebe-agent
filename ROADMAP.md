@@ -25,6 +25,14 @@
 - [x] [压缩状态](tests/adapters/pi/session/compaction.test.ts)按当前分支恢复时间并读取模型设置。冷恢复、切换分支、旧时间戳和关闭压缩均已复验。
 - [x] [A18](#a18) 检索与首轮提示复用 Pi 的参数声明检查。[模拟模型请求](tests/adapters/pi/session/pi-session.test.ts)与[检索测试](tests/adapters/pi/session/tool-search.test.ts)验证了过滤、权限和相关性。
 
+## First priority: programmatic tool calling (PTC)
+
+The first workflow is an authorized transfer through [Cue](docs/CUE.md).
+Use Code Mode to compare candidates, wait for selection and approval, then
+submit once and read back the task. Verify remote files separately from
+media library visibility. Keep this workflow independent of the client OS.
+The read-only inspection benchmark below is a control for orchestration cost.
+
 - [x] SDK 加载器删除两个无调用的绑定，其余 17 项中 14 项改用公开接口，包管理也使用公开入口。Node.js 24.24.0 和 26.15.1 均用构建产物完成模拟对话和分支回读。[最终退出](tests/adapters/pi/lifecycle.test.ts)释放自建模型运行时，暂停期间保留。
 
 - [x] [Goal 和 Ticket 评审](src/agent/orchestration/executors/runner.ts)在声称通过却缺少证据时最多补答一次。已验证补答禁用工具，预算不足不补答，证据仍为空不通过。

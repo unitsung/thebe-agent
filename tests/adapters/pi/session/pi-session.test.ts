@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { createServer } from "node:http";
 import { mkdtempSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -846,6 +847,131 @@ describe("PiCodingAgentRuntime sessions", () => {
       session.dispose();
     }
   });
+
+  it.each(["allow", "deny", "disconnect"] as const)(
+    "runs Cue selection and submission across Code Mode turns (%s)",
+    async (decision) => {
+      const writes: string[] = [];
+      const drive = "drive-a";
+      const resource = "a".repeat(24);
+      const server = createServer(async (req, res) => {
+        const item = {
+          id: "task-id",
+          title: "Sample",
+          downloader_id: drive,
+          magnet: "magnet:?private",
+          status: "completed",
+          files: ["secret-name"],
+        };
+        res.setHeader("content-type", "application/json");
+        if (req.url === "/api/search?q=Sample")
+          return res.end(
+            JSON.stringify({
+              items: [{ id: resource, title: item.title, magnet: item.magnet }],
+              errors: [],
+            })
+          );
+        if (req.url === "/api/tasks" && req.method === "POST") {
+          let body = "";
+          for await (const part of req) body += part;
+          writes.push(body);
+          if (decision === "disconnect") return res.destroy();
+          return res.end(
+            JSON.stringify({ ...item, status: "queued", files: [] })
+          );
+        }
+        res.end(JSON.stringify([item]));
+      });
+      await new Promise<void>((resolve) =>
+        server.listen(0, "127.0.0.1", resolve)
+      );
+      try {
+        const address = server.address();
+        if (!address || typeof address === "string")
+          throw new Error("Missing fixture address");
+        const { faux, runtime } = await piWithFaux();
+        const request = vi.fn(async () =>
+          decision === "disconnect" ? ("allow" as const) : decision
+        );
+        const mcp = mcpFixture({ exposure: "codemode" });
+        const options = {
+          ...mcp.options,
+          servers: () => [
+            {
+              name: "cue",
+              command: process.execPath,
+              args: [join(process.cwd(), "scripts/cue-mcp.mjs")],
+              enabled: true,
+              exposure: "codemode" as const,
+              readTools: ["search", "status"],
+              env: {
+                CUE_URL: "http://127.0.0.1:" + address.port,
+                CUE_DOWNLOADER_ID: drive,
+              },
+            },
+          ],
+        };
+        faux.setResponses([
+          fauxAssistantMessage([
+            fauxToolCall("codemode", {
+              code: `const r=await tools.mcp__cue__search({query:"Sample"});
+          text("selection="+r.structuredContent.items[0].choice);`,
+            }),
+          ]),
+          fauxAssistantMessage("choose a version"),
+        ]);
+        const session = await runtime.createSession({
+          customTools: [],
+          builtinTools: ["read"],
+          permissionHandler: { request },
+          mcp: options,
+        });
+        try {
+          await session.prompt("find sample");
+          expect(writes).toEqual([]);
+          const choice = JSON.stringify(session.messages()).match(
+            /selection=([a-f0-9-]{36})/
+          )?.[1];
+          expect(choice).toBeDefined();
+          faux.setResponses([
+            fauxAssistantMessage([
+              fauxToolCall("codemode", {
+                code: `const choice=${JSON.stringify(choice)};
+          const queued=await tools.mcp__cue__enqueue({choice});
+          if(queued.structuredContent?.ref){
+            const checked=await tools.mcp__cue__status({ref:queued.structuredContent.ref});
+            text(checked.structuredContent.verified ? "confirmed-"+"file" : "unverified");
+          } else { text(JSON.stringify(queued)); }
+          await tools.mcp__cue__enqueue({choice});`,
+              }),
+            ]),
+            fauxAssistantMessage("done"),
+          ]);
+          await session.prompt("transfer sample");
+          expect(request).toHaveBeenCalledWith(
+            expect.objectContaining({ toolName: "mcp__cue__enqueue" })
+          );
+          expect(writes.map((body) => JSON.parse(body))).toEqual(
+            decision !== "deny"
+              ? [{ resource_id: resource, downloader_id: drive }]
+              : []
+          );
+          const transcript = JSON.stringify(session.messages());
+          if (decision === "disconnect")
+            expect(transcript).toContain("submission_unknown");
+          expect(transcript.includes("confirmed-file")).toBe(
+            decision === "allow"
+          );
+          expect(transcript).not.toContain("magnet:?private");
+          expect(transcript).not.toContain("secret-name");
+        } finally {
+          session.dispose();
+        }
+      } finally {
+        server.close();
+      }
+    }
+  );
 
   it("keeps approval, policy and redaction on calls a codemode script makes", async () => {
     const { faux, runtime } = await piWithFaux();

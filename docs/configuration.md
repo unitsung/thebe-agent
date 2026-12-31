@@ -579,8 +579,7 @@ OpenAPI 的 camelCase。`emby_search` / `jellyfin_search` 按标题、人物或�
   仍走诊断审批流程。需要配置容器 provider（Arcane，或经 docker-socket-proxy 的 Docker Engine API）。
 - `download-monitor`：用 `download_*`、`pipeline_status` / `pipeline_advance`、
   `files_list` 查看下载与入库任务进度，定位卡住或失败的环节。
-- `media-acquire`：`resource_search` 找片源，由用户选定后用 `pipeline_acquire`
-  下载入库；后两者需要配置索引器、下载器、文件管理器和媒体服务器。
+- `media-acquire` 支持三条独立路径。已选链接可交给 OpenList 转存，种子检索需要索引器。可选的 Cue MCP 桥接使用 Cue 自己的 115 队列，配置见 Agent 仓库的 `docs/CUE.md`。任务入队、文件到达和媒体库可见分开确认。
 
 对应工具未配置时，skill 会照实报告而不是编造结果。
 

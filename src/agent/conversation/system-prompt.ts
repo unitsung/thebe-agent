@@ -5,7 +5,7 @@ function PIPELINE_PLAYBOOK(tools: readonly string[]): string {
   return [
     ...(tools.includes("pipeline_acquire")
       ? [
-          "Preferred route: resource_search → let the user choose a release → ONE pipeline_acquire (it runs download, copy, scan and verify deterministically with bounded retries) → pipeline_advance until done or failed → act on failure.advice. Use the individual download_*/files_*/library_* tools only for manual repair or when no job fits.",
+          "For a selected share or direct link with a configured transfer provider, skip indexer search and use pipeline_acquire with kind=cloud_transfer and transferSource. For torrents, use resource_search if available and let the user choose. Start ONE approved job, check pipeline_status and advance that job only. If a provider such as Cue already accepted a task, check it there instead. Never duplicate a write or retry an uncertain submission.",
         ]
       : []),
     "Acquisition pipeline (find → download → place in library → scrape → verify). Work it as an explicit plan: state the steps once, then execute them, keeping a running checklist of what is done, pending and blocked. Writes are approved one by one, so batch related arguments (several URLs, several names) into one call and never repeat a step that already succeeded.",
