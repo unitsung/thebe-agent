@@ -49,7 +49,7 @@ def parse(raw, duration):
     }
 
 
-def export(c, item, source, track, duration, deadline):
+def read_export(c, item, source, track, deadline):
     sid, index = source["Id"], track["Index"]
     require(
         re.fullmatch(r"mediasource_[0-9]+", sid) and type(index) is int and index >= 0
@@ -68,7 +68,38 @@ def export(c, item, source, track, duration, deadline):
         require(reply.status_code == 200, "subtitle_unavailable")
         raw = reply.raw.read(LIMIT + 1)
     require(time.monotonic() < deadline, "subtitle_timeout")
-    return parse(raw, duration)
+    require(0 < len(raw) <= LIMIT, "invalid_subtitle")
+    return raw
+
+
+def export(c, item, source, track, duration, deadline):
+    return parse(read_export(c, item, source, track, deadline), duration)
+
+
+def paired_status(c, item, source, path, content):
+    unknown = {"status": "unconfirmed"}
+    folder = c.get("embyFolder")
+    if not folder:
+        return unknown
+    try:
+        matches = [
+            s
+            for s in tracks(source)
+            if s.get("IsExternal") is True
+            and s.get("IsTextSubtitleStream") is True
+            and s.get("Path") == str(Path(folder) / path.name)
+        ]
+        if len(matches) != 1:
+            return unknown
+        raw = read_export(c, item, source, matches[0], time.monotonic() + 5)
+        if (
+            raw.replace(b"\r\n", b"\n").strip()
+            == content.replace(b"\r\n", b"\n").strip()
+        ):
+            return {"status": "indexed", "index": matches[0]["Index"]}
+    except (Stop, RequestException, OSError, KeyError):
+        pass
+    return unknown
 
 
 def tracks(source):

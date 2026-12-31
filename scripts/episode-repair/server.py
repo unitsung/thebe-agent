@@ -319,9 +319,14 @@ def verify_publications(targets):
                 "refresh_unconfirmed",
             ):
                 raise Stop("reconcile")
-            _, route, cues = repair.verify_source(number, receipt)
+            plan, route, cues = repair.verify_source(number, receipt)
             result.update(source="verified", route=route, cues=cues)
-            result["indexed"] = bool(repair.indexed(number, receipt))
+            indexed = repair.indexed(number, receipt, plan)
+            result["indexed"] = bool(indexed)
+            if indexed:
+                result["sourceId"] = indexed["sourceId"]
+                if "pairedSubtitle" in indexed:
+                    result["pairedSubtitle"] = indexed["pairedSubtitle"]
             subtitle = targets.subtitles.verify(repair, number)
             if subtitle:
                 result.update(cues=subtitle["cues"], subtitle=subtitle["status"])

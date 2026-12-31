@@ -74,6 +74,56 @@ it("previews the exact missing pair without issuing a write or authorizing a lib
 const receiptRequest = { ...request, intent: "receipt" };
 const receiptReads = [reads[0], statusReads[2]];
 
+it("pins the publication to the STRM source and rechecks the paired track separately", async () => {
+  const receipt = {
+    status: "indexed",
+    route: preview.route,
+    cues: preview.cues,
+    playback: "unverified",
+    sourceId: "selected",
+    pairedSubtitle: { status: "indexed", index: 4 },
+  };
+  const tracks = [
+    { index: 2, external: false },
+    { index: 3, external: false },
+    { index: 4, external: true },
+  ];
+  const check = (proof: object, subtitles = tracks, sourceId = "selected") =>
+    checkMedia(receiptRequest, available, async (name) => {
+      if (name === "emby_search") return page;
+      if (name === "mcp__episodes__status") return proof;
+      expect(name).toBe("emby_item");
+      return {
+        ...gap,
+        listed: true,
+        numberingGaps: [],
+        versionCount: 1,
+        versions: [
+          { itemId: "7", sourceId, stream: "header_verified", subtitles },
+        ],
+      };
+    });
+  expect(await check(receipt)).toMatchObject({
+    status: "episode_found",
+    results: { repair: receipt, libraryCard: { source_id: "selected" } },
+  });
+  for (const subtitles of [tracks.slice(0, 2), [...tracks, tracks[2]!]]) {
+    expect(await check(receipt, subtitles)).toMatchObject({
+      status: "episode_found",
+      results: { repair: { pairedSubtitle: { status: "unconfirmed" } } },
+    });
+  }
+  expect(await check(receipt, tracks, "older")).not.toHaveProperty(
+    "results.libraryCard"
+  );
+  expect(
+    await check({ ...receipt, sourceId: undefined, versions: 1 })
+  ).toMatchObject({
+    status: "incomplete",
+    checked: receiptReads,
+  });
+});
+
 it("checks a prior submission without looking for new shares, even after refusal or a lost reply", async () => {
   for (const state of [
     { status: "existing" },

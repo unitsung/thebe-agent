@@ -55,6 +55,8 @@ selection and alternate. It waits briefly and checks the existing operation.
 On no_receipt the submission is unconfirmed. results.episode.listed means
 the episode exists in Emby. Neither a series search nor a missing receipt
 proves a gap. Never re-preview for status, loop or retry writes.
+For paired files, cues counts the saved SRT. Only results.repair.pairedSubtitle.status
+of indexed confirms that exact external track in Emby. It does not prove sync.
 On source_ready use the matching OpenList connection while Emby indexing
 is pending. On episode_found use Emby. Return results.libraryCard unchanged
 in one thebe:library fence. Verify playback separately in the client.

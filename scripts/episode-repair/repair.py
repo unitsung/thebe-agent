@@ -21,6 +21,7 @@ from library import (
     matches_metadata,
     require,
 )
+from subtitles import paired_status
 
 
 class Repair:
@@ -150,8 +151,14 @@ class Repair:
             )
         local = self.library.root
         companion = self.companion(plan)
+        entry = local / (plan["published"] + ".strm")
         require(
-            (local / (plan["published"] + ".strm")).read_text().strip() == link
+            entry.is_file()
+            and not entry.is_symlink()
+            and companion.is_file()
+            and not companion.is_symlink()
+            and entry.read_text().strip() == link
+            and cues == receipt.get("cues")
             and (
                 matches_metadata(companion, sub)
                 if plan["release"]
@@ -159,23 +166,59 @@ class Repair:
             ),
             "publication_changed",
         )
+        plan["entryDigest"] = fingerprint(link.encode())
+        if not plan["release"]:
+            plan["subtitleDigest"] = fingerprint(sub)
         return plan, route, cues
 
-    def indexed(self, number, receipt):
-        if receipt.get("baseline") or receipt.get("edition"):
-            plan = self.target(number, receipt.get("baseline"), receipt.get("edition"))
-            entry = self.library.root / (plan["published"] + ".strm")
-            require(entry.is_file() and not entry.is_symlink(), "publication_changed")
-            link = entry.read_text().strip()
+    def indexed(self, number, receipt, verified=None):
+        if not receipt:
+            return self.library.episode(number)
+        # Older single-file and paired publications predate entry digests.
+        if "entryDigest" not in receipt:
             require(
-                fingerprint(link.encode()) == receipt.get("entryDigest"),
+                not receipt.get("baseline") and not receipt.get("edition"),
                 "publication_changed",
             )
-            source = self.library.indexed_source(number, link)
-            if source and source not in receipt.get("baseline", {}).get("sources", []):
-                return {"sourceId": source, "playback": "unverified"}
+            if verified is None:
+                verified, _, _ = self.verify_source(number, receipt)
+            proof = verified
+        else:
+            proof = receipt
+        plan = verified or self.target(
+            number, receipt.get("baseline"), receipt.get("edition")
+        )
+        entry = self.library.root / (plan["published"] + ".strm")
+        require(entry.is_file() and not entry.is_symlink(), "publication_changed")
+        link = entry.read_text().strip()
+        require(
+            fingerprint(link.encode()) == proof.get("entryDigest"),
+            "publication_changed",
+        )
+        indexed = self.library.indexed_source(number, link)
+        if not indexed:
             return None
-        return self.library.episode(number)
+        item, source = indexed
+        if source["Id"] in receipt.get("baseline", {}).get("sources", []):
+            return None
+        result = {"sourceId": source["Id"], "playback": "unverified"}
+        if not plan["release"]:
+            path = self.companion(plan)
+            require(
+                path.is_file()
+                and not path.is_symlink()
+                and path.stat().st_size <= 4_000_000,
+                "publication_changed",
+            )
+            content = path.read_bytes()
+            require(
+                fingerprint(content) == proof.get("subtitleDigest"),
+                "publication_changed",
+            )
+            result["pairedSubtitle"] = paired_status(
+                self.c, item, source, path, content
+            )
+        return result
 
     def status(self, number):
         # One bounded wait per read lets the writer signal publication without
@@ -526,23 +569,14 @@ class Repair:
                 "cues": cues,
                 "sizes": plan["sizes"],
                 "signature": signature,
-                **(
-                    {
-                        "edition": plan["release"],
-                        "entryDigest": fingerprint(link.encode()),
-                    }
-                    if plan.get("series")
-                    else {}
-                ),
-                **(
-                    {
-                        "baseline": plan["baseline"],
-                        "entryDigest": fingerprint(link.encode()),
-                    }
-                    if plan.get("baseline")
-                    else {}
-                ),
+                "entryDigest": fingerprint(link.encode()),
             }
+            if not plan["release"]:
+                evidence["subtitleDigest"] = fingerprint(sub)
+            if plan.get("series"):
+                evidence["edition"] = plan["release"]
+            if plan.get("baseline"):
+                evidence["baseline"] = plan["baseline"]
             self.record(n, status="refreshing", **evidence)
             phase = "refresh"
             event.set()

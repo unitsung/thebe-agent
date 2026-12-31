@@ -340,12 +340,22 @@ class Library:
         if not item:
             return None
         matches = [
-            source.get("Id")
+            source
             for source in item.get("MediaSources") or []
             if source.get("Path") == link
         ]
         require(len(matches) <= 1, "ambiguous_version")
-        return matches[0] if matches else None
+        if not matches:
+            return None
+        source = matches[0]
+        sid = source.get("Id")
+        require(
+            isinstance(sid, str)
+            and sid
+            and sum(s.get("Id") == sid for s in item["MediaSources"]) == 1,
+            "ambiguous_version",
+        )
+        return item["Id"], source
 
     def refresh(self, stem):
         # Virtual Emby seasons may have no filesystem path to rescan.

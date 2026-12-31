@@ -294,10 +294,16 @@ const indexedReceipt = z
     route: z.enum(["cdn", "openlist"]),
     cues: positive.nullable(),
     playback: z.literal("unverified"),
-    sourceId: ref.optional(),
-    versions: positive.optional(),
+    sourceId: ref,
+    versions: z.never().optional(),
+    pairedSubtitle: z
+      .discriminatedUnion("status", [
+        z.object({ status: z.literal("indexed"), index: n }),
+        z.object({ status: z.literal("unconfirmed") }),
+      ])
+      .optional(),
   })
-  .refine((v) => (v.sourceId ? v.versions === undefined : v.versions === 1));
+  .refine((v) => (v.cues === null) === (v.pairedSubtitle === undefined));
 
 async function readReceipt(
   call: Read,
@@ -348,7 +354,6 @@ async function readReceipt(
   }
   if (state.status === "indexed") {
     const receipt = indexedReceipt.parse(raw);
-    results.repair = { status: state.status, ...receipt };
     return receipt;
   }
   results.repair = { status: state.status };
@@ -943,16 +948,19 @@ async function checkEpisode(
     return "episode_found";
   }
   if (receipt) {
-    const selected = receipt.sourceId
-      ? readable.find((v) => v.sourceId === receipt.sourceId)
-      : ids.length === 1
-        ? readable[0]
-        : undefined;
+    const selected = readable.find((v) => v.sourceId === receipt.sourceId);
+    const paired = receipt.pairedSubtitle;
+    if (paired?.status === "indexed") {
+      const matches = selected?.subtitles.filter(
+        (s) => s.index === paired.index
+      );
+      if (matches?.length !== 1 || !matches[0]?.external)
+        receipt.pairedSubtitle = { status: "unconfirmed" };
+    }
+    results.repair = { status: "indexed", ...receipt };
     if (!selected) return "review_repair";
     results.selectedSubtitles = subtitleEvidence(selected);
-    results.libraryCard = receipt.sourceId
-      ? { ...card, source_id: receipt.sourceId }
-      : card;
+    results.libraryCard = { ...card, source_id: receipt.sourceId };
     return "episode_found";
   }
   if (q.intent === "alternate") {
