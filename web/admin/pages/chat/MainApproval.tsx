@@ -120,7 +120,26 @@ export function MainApproval({
             <p>
               <code>{request.toolName}</code>
             </p>
-            {request.kind === "subtitle" ? (
+            {request.kind === "mediary" ? (
+              <>
+                <p>
+                  <strong>{request.query}</strong> · TMDB {request.tmdbId}
+                </p>
+                <p>
+                  {request.type === "movie" ? (
+                    t("Acquire this movie")
+                  ) : (
+                    <strong>
+                      {t("Acquire the entire season")} · S{request.season}
+                    </strong>
+                  )}
+                </p>
+                <p>
+                  {t("Mediary chooses the release. Destination drive")} ·{" "}
+                  <strong>{request.drive}</strong>
+                </p>
+              </>
+            ) : request.kind === "subtitle" ? (
               <>
                 <p>
                   <strong>

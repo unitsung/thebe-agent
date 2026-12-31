@@ -26,6 +26,33 @@ it("shows the episode identity without the private selection handle", () => {
   });
 });
 
+it("distinguishes Mediary movies and full seasons without exposing the selection", () => {
+  const movie = { query: "月球旅行记", type: "movie", tmdbId: 775 };
+  const season = { query: "Sample", type: "tv", tmdbId: 42, season: 1 };
+  const pending = (input: Record<string, unknown>) => ({
+    ...request,
+    toolName: "mcp__mediary__acquire",
+    input: { drive: "quark", ...input, selection: crypto.randomUUID() },
+  });
+  for (const work of [movie, season]) {
+    const current = pending(work);
+    const shown = mainApproval(current)!;
+    expect(shown).toMatchObject({ kind: "mediary", drive: "quark", ...work });
+    expect(() =>
+      decisionFor(shown, pending({ ...work, drive: "115" }), "allow")
+    ).toThrow();
+    expect(shown).not.toHaveProperty("selection");
+    expect(decisionFor(shown, current, "deny").body.remember).toBe(false);
+    expect(() =>
+      decisionFor(shown, pending({ ...season, season: 2 }), "allow")
+    ).toThrow();
+  }
+  expect(mainApproval(pending({ ...season, episode: 7 }))).toBeUndefined();
+  expect(
+    mainApproval(pending({ ...season, season: undefined }))
+  ).toBeUndefined();
+});
+
 it("keeps approval and denial scoped to a single request", () => {
   const shown = mainApproval(request)!;
   for (const response of ["allow", "deny"] as const) {

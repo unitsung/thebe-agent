@@ -48,7 +48,7 @@ function tool(name, description, properties, required = []) {
 const tools = [
   tool(
     "search",
-    "Read authorized Mediary sources without ordering. Return coverage and sample titles. Include type and TMDB ID together when known. TV acquisition covers one season.",
+    "Read authorized Mediary sources without ordering. For acquisition use the canonical title alone with type and TMDB ID. titleMatches counts lexical matches only. TV acquisition covers one season.",
     identity,
     ["query"]
   ),
@@ -76,9 +76,9 @@ if (writable)
   tools.push(
     tool(
       "acquire",
-      "Order one selected work after approval. Echo the exact search identity and single-use selection. Mediary chooses the release.",
-      { ...identity, selection: string },
-      ["query", "type", "tmdbId", "selection"]
+      "Order one selected work after approval. Echo the exact search identity, drive and single-use selection. Mediary chooses the release.",
+      { ...identity, drive: string, selection: string },
+      ["query", "type", "tmdbId", "drive", "selection"]
     )
   );
 
@@ -171,8 +171,19 @@ const coverageReasons = new Set([
   "disabled",
 ]);
 
+function titleWords(value) {
+  return value
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\p{M}]+/gu, " ")
+    .trim();
+}
+
 async function search(input, filters) {
   const { query, type, tmdbId, season } = input;
+  const title = titleWords(query);
+  let titleMatches = 0;
+  const matchingChannels = new Set();
   // Each next page reruns the upstream search. Keep the total sample bounded.
   const body = { operation: "search", keyword: query, limit: 200, ...filters };
   if (type) body.mediaContext = { tmdbId, mediaType: type, season };
@@ -223,12 +234,30 @@ async function search(input, filters) {
       if (filters?.channels && !filters.channels.includes(channel))
         throw new Error("Unexpected discovery channel");
       channels.set(channel, (channels.get(channel) ?? 0) + 1);
-      if (samples.length < 6 && label(item.title))
-        samples.push({
-          title: label(item.title),
+      const name = label(item.title);
+      if (!name) continue;
+      const words = " " + titleWords(name) + " ";
+      const statedSeason = words.match(/ s(\d{1,3})(?:e\d+)? /)?.[1];
+      const matches =
+        type &&
+        title &&
+        words.includes(" " + title + " ") &&
+        (!statedSeason || Number(statedSeason) === season);
+      // Keep matching examples visible even if all early pages are noise.
+      if (matches) {
+        titleMatches++;
+        matchingChannels.add(channel);
+      }
+      if (samples.length < 6 || (matches && titleMatches <= 6)) {
+        const sample = {
+          title: name,
           channel,
           sizeBytes: count(item.sizeBytes) ? item.sizeBytes : null,
-        });
+        };
+        if (matches) samples.splice(titleMatches - 1, 0, sample);
+        else samples.push(sample);
+        if (samples.length > 6) samples.pop();
+      }
     }
     inspected += data.candidates.length;
     if (inspected > total) throw new Error("Invalid total");
@@ -252,6 +281,7 @@ async function search(input, filters) {
     ...(reasons.size ? { reasons: [...reasons] } : {}),
     total,
     inspected,
+    ...(type ? { titleMatches } : {}),
     channels: Object.fromEntries(channels),
     samples,
   };
@@ -261,13 +291,39 @@ async function search(input, filters) {
     !filters &&
     type &&
     (type === "movie" || season) &&
-    inspected > 0 &&
+    titleMatches > 0 &&
     status === "found"
   ) {
+    if (operations.has("metadata")) {
+      const meta = await operations
+        .run("metadata", { type, tmdbId })
+        .catch(() => null);
+      if (!meta?.title || titleWords(meta.title) !== title)
+        return { ...result, identityUnconfirmed: true };
+    }
+    // Bind the exact connection before approval. A later default change must
+    // never redirect an approved order to another account.
+    const config = await request("config").catch(() => null);
+    const targets = Array.isArray(config?.storages)
+      ? config.storages.filter((s) => !storageId || s?.id === storageId)
+      : [];
+    const target = targets.length === 1 ? targets[0] : undefined;
+    if (
+      !validRun(target?.id) ||
+      !/^[a-z0-9_-]{1,24}$/.test(label(target.brand)) ||
+      !matchingChannels.has(target.brand)
+    )
+      return { ...result, driveUnconfirmed: true };
+    result.drive = target.brand;
     if (selections.size >= 64)
       selections.delete(selections.keys().next().value);
     result.selection = randomUUID();
-    selections.set(result.selection, { input, expires: Date.now() + 600000 });
+    selections.set(result.selection, {
+      input,
+      drive: result.drive,
+      storageId: target.id,
+      expires: Date.now() + 600000,
+    });
   }
   return result;
 }
@@ -276,6 +332,7 @@ async function acquire(args, input) {
   const selected = selections.get(args.selection);
   if (
     !selected ||
+    args.drive !== selected.drive ||
     selected.expires <= Date.now() ||
     JSON.stringify(selected.input) !== JSON.stringify(input)
   )
@@ -291,7 +348,7 @@ async function acquire(args, input) {
   }
   const data = await request("acquire", {
     ...input,
-    storageId: storageId || undefined,
+    storageId: selected.storageId,
   });
   if (data.error) return data;
   if (
@@ -333,6 +390,14 @@ async function run(name, args) {
   if (!tools.some((t) => t.name === name)) return { error: "unsupported_tool" };
   if (operations.has(name)) return operations.run(name, args);
   if (name === "search" || name === "acquire") {
+    if (
+      Object.keys(args).some(
+        (key) =>
+          !Object.hasOwn(identity, key) &&
+          !(name === "acquire" && (key === "selection" || key === "drive"))
+      )
+    )
+      return { error: "invalid_work" };
     const input = work(args);
     if (!input) return { error: "invalid_work" };
     return name === "search" ? search(input) : acquire(args, input);

@@ -1050,6 +1050,13 @@ const candidates = {
   }),
   mediary: z.object({
     status: z.enum(["partial", "found", "empty"]),
+    titleMatches: n.optional(),
+    identityUnconfirmed: z.literal(true).optional(),
+    driveUnconfirmed: z.literal(true).optional(),
+    drive: z
+      .string()
+      .regex(/^[a-z0-9_-]{1,24}$/)
+      .optional(),
     total: n,
     inspected: n,
     gaps: z.array(label).max(10),
@@ -1364,6 +1371,7 @@ export async function checkMedia(
       const found = candidates.mediary.parse(response);
       if (
         found.inspected > found.total ||
+        (found.titleMatches ?? 0) > found.inspected ||
         found.inspected !==
           Object.values(found.channels).reduce(
             (sum, count) => sum + count,
@@ -1389,7 +1397,24 @@ export async function checkMedia(
       )
         return report("partial");
       if (
+        found.status === "found" &&
+        !q.channel &&
+        q.type &&
+        q.tmdbId &&
+        (!found.titleMatches || found.identityUnconfirmed)
+      )
+        return report("unverified_title");
+      if (
+        found.driveUnconfirmed ||
+        (selection && (!found.drive || !found.channels[found.drive]))
+      )
+        return report("unverified_drive");
+      if (
         selection &&
+        found.titleMatches &&
+        !found.identityUnconfirmed &&
+        q.tmdbId &&
+        (q.type === "movie" || (q.type === "tv" && q.season)) &&
         !q.channel &&
         found.status === "found" &&
         available.has("mcp__mediary__acquire")

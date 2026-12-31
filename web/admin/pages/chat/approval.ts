@@ -30,6 +30,39 @@ export function mainApproval(value: unknown) {
       url: input.url,
     };
   }
+  if (toolName === "mcp__mediary__acquire") {
+    if (
+      !record(input) ||
+      typeof input.query !== "string" ||
+      !input.query.trim() ||
+      input.query.length > 128 ||
+      /https?:|magnet:|\p{Cc}|\p{Bidi_Control}/iu.test(input.query) ||
+      typeof input.tmdbId !== "number" ||
+      !Number.isSafeInteger(input.tmdbId) ||
+      input.tmdbId <= 0 ||
+      typeof input.drive !== "string" ||
+      !/^[a-z0-9_-]{1,24}$/.test(input.drive) ||
+      input.episode !== undefined
+    )
+      return;
+    const work = {
+      ...base,
+      kind: "mediary" as const,
+      drive: input.drive,
+      query: input.query,
+      tmdbId: input.tmdbId,
+    };
+    if (input.type === "movie" && input.season === undefined)
+      return { ...work, type: "movie" as const };
+    if (
+      input.type === "tv" &&
+      typeof input.season === "number" &&
+      Number.isSafeInteger(input.season) &&
+      input.season > 0
+    )
+      return { ...work, type: "tv" as const, season: input.season };
+    return;
+  }
   if (toolName === "mcp__episodes__subtitle_apply") {
     if (
       !record(input) ||

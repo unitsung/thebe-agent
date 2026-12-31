@@ -905,6 +905,11 @@ describe("PiCodingAgentRuntime sessions", () => {
     "deny",
     "disconnect",
     "tracked",
+    "unrelated",
+    "late-match",
+    "ambiguous-drive",
+    "other-drive-only",
+    "changed-drive",
     "partial",
     "readonly",
     "changed",
@@ -955,7 +960,14 @@ describe("PiCodingAgentRuntime sessions", () => {
             ],
             recent: [{ body: "private-message" }],
           });
-        if (path === "library?storageId=home")
+        if (path === "config")
+          return reply({
+            storages: [
+              { id: "home", brand: "quark" },
+              { id: "other", brand: "115" },
+            ],
+          });
+        if (path === "library?storageId=home" || path === "library")
           return reply({
             items:
               scenario === "tracked"
@@ -984,7 +996,13 @@ describe("PiCodingAgentRuntime sessions", () => {
             nextOffset: body.offset ? null : 1,
             candidates: [
               {
-                title: "Sample",
+                title:
+                  scenario === "unrelated" ||
+                  (scenario === "late-match" && !body.offset)
+                    ? "Sampler (有声剧)"
+                    : scenario === "other-drive-only" && body.offset
+                      ? "Sample.S02E01"
+                      : "ＳＡＭＰＬＥ.S01.1080p",
                 channel: body.offset ? "quark" : "115",
                 url: "secret-url",
               },
@@ -1036,7 +1054,8 @@ describe("PiCodingAgentRuntime sessions", () => {
                 readTools: ["search", "activity", "library", "evidence"],
                 env: {
                   MEDIARY_BASE_URL: "http://127.0.0.1:" + address.port,
-                  MEDIARY_STORAGE_ID: "home",
+                  MEDIARY_STORAGE_ID:
+                    scenario === "ambiguous-drive" ? "" : "home",
                   MEDIARY_DISCOVERY_TOKEN: "discovery-secret",
                   MEDIARY_AGENT_TOKEN:
                     scenario === "readonly" ? "" : "admin-secret",
@@ -1070,6 +1089,27 @@ describe("PiCodingAgentRuntime sessions", () => {
           }
           expect(seen.filter((x) => x === "discovery")).toHaveLength(2);
           if (
+            scenario === "ambiguous-drive" ||
+            scenario === "other-drive-only"
+          ) {
+            expect(selection).toBeUndefined();
+            expect(first).toContain('"status":"unverified_drive"');
+            if (scenario === "other-drive-only")
+              expect(first).toContain('"titleMatches":1');
+            return;
+          }
+          if (scenario === "unrelated") {
+            expect(selection).toBeUndefined();
+            expect(first).toContain('"status":"unverified_title"');
+            expect(first).toContain('"titleMatches":0');
+            return;
+          }
+          if (scenario === "late-match") {
+            expect(first).toContain('"titleMatches":1');
+            expect(selection).toBeDefined();
+            return;
+          }
+          if (
             scenario === "readonly" ||
             scenario === "partial" ||
             scenario === "changed"
@@ -1085,14 +1125,22 @@ describe("PiCodingAgentRuntime sessions", () => {
             return;
           }
           expect(selection).toBeDefined();
+          expect(first).toContain('"drive":"quark"');
           const work = { query: "Sample", type: "tv", season: 1, tmdbId: 42 };
           const prefix =
             "const work=" +
             JSON.stringify(work) +
+            ", drive=" +
+            JSON.stringify(scenario === "changed-drive" ? "115" : "quark") +
             ", selection=" +
             JSON.stringify(selection) +
             ";";
           const result = await turn(prefix + submit);
+          if (scenario === "changed-drive") {
+            expect(result).toContain("invalid_or_used_selection");
+            expect(writes).toEqual([]);
+            return;
+          }
           expect(request).toHaveBeenCalledWith(
             expect.objectContaining({ toolName: "mcp__mediary__acquire" })
           );

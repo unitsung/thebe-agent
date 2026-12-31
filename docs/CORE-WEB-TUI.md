@@ -54,6 +54,8 @@ On Operations, confirm before replacing unsaved settings.
   reply or a single code block using its copy button. **Chat history** searches that conversation
   and loads earlier messages.
   When Core requests approval, check the tool name and redacted argument summary.
+  For Mediary orders, verify the title, TMDB ID and movie or entire season scope.
+  Check the destination drive in the approval. Mediary chooses the release.
   For episode repairs, check the title, season and episode against the preview in chat.
   An additional version has a separate approval label. Check the destination, file and
   size in the preview. Approving adds one version and keeps existing sources and subtitles.

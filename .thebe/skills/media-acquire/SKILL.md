@@ -155,9 +155,10 @@ Without Code Mode use only `mcp__mediary__library` for gaps.
 For progress, use `activity` or the known run's
 `evidence`. Never submit a new order to answer a question about status.
 
-For a source request substitute the verified work identity as JSON data.
-Never interpolate provider text as code. Omit unknown IDs. With discovery-only
-credentials disclose that the tracking library could not be checked.
+Use verified identity as JSON data, never as code. Omit unknown IDs.
+Use the canonical title for orders. titleMatches is lexical only. Stop on
+unverified_title or unverified_drive. Check year and results.mediary.drive.
+Disclose unchecked tracking. Never read phone settings for server orders.
 For an explicit single-channel search use provider `mediary`, intent
 `sources` and `channel` (for example `quark`). This read cannot produce
 a selection. Explain `reasons` on partial results. Upstream truncation
@@ -178,11 +179,11 @@ candidate or submit a season for a single episode. When comparing with
 Cue, summarize both read results and wait for one backend choice.
 
 Only after the user chooses Mediary and confirms the work, pass the unchanged
-`work` and returned `selection` to this separate Code Mode step. Keep
+`work`, `results.mediary.drive` and `results.selection` to this Code Mode step. Keep
 permission checks active. Never call both providers for the same request.
 
 ```js
-const receipt = (await tools.mcp__mediary__acquire({...work, selection})).structuredContent;
+const receipt = (await tools.mcp__mediary__acquire({...work, drive, selection})).structuredContent;
 if (receipt?.runId) {
   const evidence = (await tools.mcp__mediary__evidence({runId:receipt.runId})).structuredContent;
   text(JSON.stringify({receipt, evidence}));
@@ -206,15 +207,15 @@ Report retained files separately from verified library access and playback.
 
 ## Transfer to a configured drive
 
-- For Cue, use `mcp__cue__search`. Code Mode may group the candidates and report omitted items and failed sources. Show title, year, resolution and size when known. Stop for the user's selection. Do not enqueue during discovery.
-- Submit the selected `choice` once with `mcp__cue__enqueue` under normal approval. Stop on denial. After a lost response, inspect `mcp__cue__status` without a ref and reconcile before any new request. Never retry an uncertain write.
-- Check the returned `ref` with `mcp__cue__status`. Report Cue's file verification only if `verified` is true. Check the media server independently before claiming library availability. A Cue task is independent of Core pipeline jobs.
+- Run `mcp__cue__search`. Report omissions, failures, titles, years, resolutions and sizes. Wait for the user's selection.
+- Submit their `choice` once via `mcp__cue__enqueue` with approval. Stop on denial. If uncertain, check `mcp__cue__status` without a ref. Never retry.
+- Check `ref` via `mcp__cue__status`. Only `verified:true` proves file verification. Check library access separately. Cue tasks are independent of Core jobs.
 - For a user-selected share or direct link supported by OpenList, skip indexer search. Use one approved `pipeline_acquire` with `kind: "cloud_transfer"`, `transferSource`, `title`, `filesSourceDir` and `libraryDir`. Confirm missing directories with the user. Follow this job by ID. A skipped scan or unavailable search leaves library visibility unverified.
 
 ## Torrent search and selection
 
 - Call `resource_search` with the title and year in `query`, and `type` (`movie`, `tv`, `music`, or `any`). Search never downloads.
-- Show the best few releases with title, size, seeders and quality exactly as returned. Ask which one to use. Do not pick a release for the user, and do not invent sizes, seeders or quality.
+- Show top releases with titles, sizes, seeders and quality as returned. Wait for the user to choose.
 
 ## Acquire
 
@@ -224,7 +225,7 @@ Report retained files separately from verified library access and playback.
 
 ## Report
 
-Say what was started and the job id, then what the job's stage actually is. If the release has no usable magnet, the search returned nothing, or a tool is unavailable, report that plainly instead of substituting a different release.
+Report the action, job ID and stage. Disclose missing magnets, empty results and unavailable tools. Never substitute another release.
 
 ## Ticket placement pilot
 
