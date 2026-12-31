@@ -801,6 +801,17 @@ follow the manual release process. Editing the manifest alone creates no tag.
 Run the image publishing workflow manually on a version tag from `main`.
 It does not rerun the local release check.
 
+### Live check for setup guidance
+
+Use a fresh session with a real model. Check one unconnected service and one
+working integration on the target host. Ask for read-only status, then inspect
+the calls in that session. A missing connection should lead to one relevant
+question and a complete `thebe:suggest` block. Continue with the installation
+guide and stop before making changes. Check that the response honors confirmed
+details, requests no credentials and does not claim success. A connected
+service should return its actual data, including an empty result, without
+prompting for installation. Compare the result with the service directly.
+
 ## 11. Troubleshooting
 
 | Symptom                                                  | Cause                                                                     | Fix                                                                                                                                            |

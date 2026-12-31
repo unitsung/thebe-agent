@@ -2,6 +2,18 @@
 
 English | [简体中文](configuration.md)
 
+## Connecting a missing service
+
+Describe the task. The Agent checks available tools and looks for an existing
+connection first. It can guide connection, diagnosis or installation using
+official instructions, one decision at a time. Keep credentials in private
+configuration. Verify readiness and a real read before resuming the task.
+
+Clients can render a complete `thebe:suggest` JSON block as one to three replies
+of up to 60 characters each. Selecting a reply sends a message. Changes still
+require the usual approvals. The shared Main Session can guide setup while an
+authorized environment handles server changes.
+
 For deployment and operations (container shape, production variables, TLS,
 health checks, upgrade, backup, release gate) see [DEPLOYMENT.md](DEPLOYMENT.md).
 
