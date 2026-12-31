@@ -176,6 +176,7 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
 
   const permissions = createSessionPermissions({
     options,
+    tokenUsage,
     runtimeId: options.runtime.runtimeId,
     workspacePath,
     enabledResources,

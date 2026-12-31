@@ -103,7 +103,7 @@ Thebe iOS 使用已有的 Emby 连接。巡影设置中开启私人影院直连�
 
 ## OpenList 与 Jellyfin 的 MCP
 
-为各个服务使用独立的 MCP 注册项和 `exposure: "codemode"`。先检查服务实际返回的工具名，再按用途选择。已安装的服务不重复接入，未注册的免密 HTTP 服务可以在主会话通过 `mcp_connect` 请求接入。凭据只在主机私有配置中填写。
+为各个服务使用独立的 MCP 注册项和 `exposure: "codemode"`。先检查服务实际返回的工具名，再按用途选择。已安装的服务不重复接入，未注册的免密 HTTP 服务可以在主会话通过 `mcp_connect` 请求接入。Manual 每次询问，Auto 由模型复核用户指定的地址，Full Access 直接尝试接入。凭据只在主机私有配置中填写。
 
 - [OpenList 原生 MCP](https://github.com/OpenListTeam/OpenList-Docs/blob/main/pages/guide/advanced/mcp.md) 使用 `/mcp`。将 `scripts/openlist-mcp-gateway.mjs` 作为独立 Node 服务运行，设置 `OPENLIST_ORIGIN` 为 OpenList 根地址。私有只读文件 `/run/openlist-mcp.json` 包含 `token`（上游凭据）和 `key`（独立随机密钥，至少 32 字符）。在内网用 MCP 地址 `http://openlist-mcp:9081/mcp` 和 Bearer 形式的网关密钥。网关转发原生 MCP 的三个文件查询，映射到 `fs_list`、`fs_get`、`fs_link`。每页最多 100 条。返回名称、字节数、目录标志、修改时间或链接可用性，过滤签名、直链和请求头。此配置仍可列出上游凭据能读到的文件名。
 - [Jellyfin 社区 MCP](https://github.com/jaredtrent/jellyfin-mcp) 以独立服务运行。使用专用 API 密钥，明确设置 `JELLYFIN_USER_ID` 和 `HTTP_TOKEN`。在私有 Docker 网络使用 `--http --addr 0.0.0.0:8080 --toolsets find-media --read-only --disable-destructive`，在 Core 配置 `http://jellyfin-mcp:8080/mcp` 及独立 Bearer 密钥。只读限制由桥接执行，Jellyfin 服务端密钥仍应按敏感凭据保管。按片名检索或按媒体类型浏览，不要把网盘文件计数当作影片数。

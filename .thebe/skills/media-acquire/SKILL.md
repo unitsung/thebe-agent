@@ -27,7 +27,7 @@ share links, signed playback URLs, secrets and subtitle bodies out of chat.
   Search subtitles by the exact Jellyfin item when that is the requested
   server. Never read lyrics, subtitle text or signed links into the model.
 * If a requested HTTP MCP server is missing and its exact endpoint is known,
-  offer mcp_connect for one-time approval. Never send secrets through chat.
+  use mcp_connect under the active permission mode. Never send secrets through chat.
   An endpoint that needs credentials requires private host configuration.
   Do not try another backend after a refusal.
 

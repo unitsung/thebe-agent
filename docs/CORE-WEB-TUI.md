@@ -53,7 +53,9 @@ On Operations, confirm before replacing unsaved settings.
   to return to the latest message. Stop interrupts the shared turn. Copy a full
   reply or a single code block using its copy button. **Chat history** searches that conversation
   and loads earlier messages. To connect a new HTTP MCP service, give the main
-  conversation its name and endpoint ending in `/mcp`. Review the normalized
+  conversation its name and endpoint ending in `/mcp`. Manual asks for each new connection. Auto reviews the exact endpoint
+  with the current model and asks if unsure. Full Access skips the prompt.
+  Review the normalized
   address before approving. The decision applies once. Declining or letting the
   request expire leaves the service unregistered. Opening Chat again checks
   for a pending connection. Core checks tool discovery after approval and

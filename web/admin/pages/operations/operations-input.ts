@@ -61,9 +61,10 @@ export function policyInput(acceptMode: string, fields: string[]) {
 
 export const permissionLabels: Record<string, string> = {
   plan: "Plan only",
-  manual: "Ask each time",
+  manual: "Manual (ask each time)",
+  auto: "Auto (model decides)",
   acceptEdits: "Allow edits",
-  bypassPermissions: "Bypass permissions",
+  bypassPermissions: "Full Access",
 };
 export const permissionModes = Object.keys(permissionLabels);
 export function permissionChange(mode: string) {

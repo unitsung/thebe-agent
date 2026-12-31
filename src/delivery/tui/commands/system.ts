@@ -1,10 +1,11 @@
 import { spawn } from "node:child_process";
 import { join } from "node:path";
 import type { SelectItem, TuiMode } from "../rendering/adapter.ts";
+import { PERMISSION_MODES } from "../../../agent/runtime/interface.ts";
 import {
-  PERMISSION_MODES,
-  parsePermissionMode,
-} from "../../../agent/runtime/interface.ts";
+  parseTuiPermissionMode,
+  permissionModeLabel,
+} from "../settings/permission-mode.ts";
 import type {
   PermissionMode,
   ThebeAgent,
@@ -13,7 +14,8 @@ import type {
 
 const PERMISSION_MODE_SUMMARY: Record<PermissionMode, string> = {
   plan: "read-only; shell and write tools are denied",
-  manual: "risky tools ask before running",
+  manual: "ask for every action that needs approval",
+  auto: "the model reviews each action and asks when unsure",
   acceptEdits:
     "edits inside the workspace and sandboxed commands run without asking",
   bypassPermissions: "nothing asks; the command guard and sandbox are lifted",
@@ -101,7 +103,7 @@ export async function handleSystemCommand(
         try {
           await agent.updatePermissionMode(mode);
           host.notice(
-            `permission mode: ${mode} — ${PERMISSION_MODE_SUMMARY[mode]}`
+            `permission mode: ${permissionModeLabel(mode)} — ${PERMISSION_MODE_SUMMARY[mode]}`
           );
         } catch (error) {
           host.notice(
@@ -112,10 +114,10 @@ export async function handleSystemCommand(
         }
       };
       if (arg) {
-        const chosen = parsePermissionMode(arg);
+        const chosen = parseTuiPermissionMode(arg);
         if (!chosen) {
           host.notice(
-            "usage: /permissions plan|manual|acceptEdits|bypassPermissions"
+            "usage: /permissions plan|manual|auto|acceptEdits|fullaccess"
           );
         } else {
           await applyPermissionMode(chosen);
@@ -126,7 +128,7 @@ export async function handleSystemCommand(
       const selected = await attachSelectList(
         host.tui,
         PERMISSION_MODES.map((mode) => ({
-          label: `${current === mode ? "★ " : "  "}${mode} — ${PERMISSION_MODE_SUMMARY[mode]}`,
+          label: `${current === mode ? "★ " : "  "}${permissionModeLabel(mode)} — ${PERMISSION_MODE_SUMMARY[mode]}`,
           value: mode,
         })),
         host.editor,
@@ -135,7 +137,7 @@ export async function handleSystemCommand(
       );
       if (selected) {
         await applyPermissionMode(
-          parsePermissionMode(selected.value) ?? "manual"
+          parseTuiPermissionMode(selected.value) ?? "manual"
         );
       }
       break;
@@ -281,7 +283,7 @@ export async function handleSystemCommand(
               await host.options.onTuiModeChange(value as TuiMode);
             }
           } else if (id === "permissionMode") {
-            const mode = parsePermissionMode(value) ?? "manual";
+            const mode = parseTuiPermissionMode(value) ?? "manual";
             if (
               mode === "bypassPermissions" &&
               agent.permissionMode() !== "bypassPermissions" &&
@@ -292,7 +294,7 @@ export async function handleSystemCommand(
               try {
                 await agent.updatePermissionMode(mode);
                 host.notice(
-                  `permission mode: ${mode} — ${PERMISSION_MODE_SUMMARY[mode]}`
+                  `permission mode: ${permissionModeLabel(mode)} — ${PERMISSION_MODE_SUMMARY[mode]}`
                 );
               } catch (error) {
                 host.notice(

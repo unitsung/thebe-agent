@@ -9,10 +9,11 @@ import {
 import { acceptEditsApproves } from "../../../src/agent/security/session-policies.ts";
 
 describe("permission mode names", () => {
-  it("are Claude Code's", () => {
+  it("keeps model review separate from manual approval and bypass", () => {
     expect(PERMISSION_MODES).toEqual([
       "plan",
       "manual",
+      "auto",
       "acceptEdits",
       "bypassPermissions",
     ]);
@@ -26,7 +27,6 @@ describe("permission mode names", () => {
       "ask",
       "read-only",
       "full-access",
-      "auto",
       "bypass",
       "yolo",
       "Plan",

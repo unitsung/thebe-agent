@@ -148,7 +148,7 @@ file contents.
 ```
 
 - `autoSummaryDelayMs` is in milliseconds; `60000` or `120000` summarizes after the user has been idle for one or two minutes.
-- `permissionMode` is the host default for new sessions: `plan`, `manual`, `acceptEdits`, or `bypassPermissions` (see [Permission modes](#permission-modes)). Only these four names are read. You can also change it at runtime with `/permissions` or the settings menu.
+- `permissionMode` is the host default for new sessions: `plan`, `manual`, `auto`, `acceptEdits`, or `bypassPermissions` (see [Permission modes](#permission-modes)). You can also change it at runtime with `/permissions` or the settings menu.
 - `maxSubagentConcurrency` and `maxSubagentsPerParent` cap global child concurrency and per-parent concurrency for one-shot in-memory subagents (clamped to 1 to 16). A profile's `maxTurns` is a positive integer with no fixed upper bound; it is the turn budget for one child, and reaching it moves the Goal to verification and the next checkpoint instead of failing the whole task. Normal sessions are unaffected. When total concurrency is above 1, Core reserves one slot for a person's request; background Goal workers and reviewers may use only the remaining slots. At 1 there is no separate background capacity.
 - `watchdog` values are milliseconds; non-positive values fall back to the defaults. Core scans every 60 seconds. A Goal with no semantic progress gets one read-only status check after 30 minutes and is paused into `person / stalled` after 60. A worker or reviewer with no activity for 10 minutes is cancelled and retried once; another 10 minutes without activity pauses the Goal. Each intervention writes `watchdog.status_check`, `watchdog.retry_worker`, or `watchdog.pause` to the audit log and records the latest state on the Goal's `watchdog` field. `goalSecondMs` cannot be shorter than `goalFirstMs`.
 - At startup, non-null `workspacePath` and `outputDirectory` values must be strings. Core names the invalid field and stops if either has the wrong type. Invalid optional booleans, watchdog timings, and provider endpoints are ignored individually, preserving valid settings.
@@ -896,14 +896,17 @@ Before approval, `bash`, `write`, and `edit` pass through a command risk guard
 
 ## Permission modes
 
-One setting decides how much a session may do without asking. The names are Claude Code's.
+Manual is the default. Select Auto in Web settings or run `/permissions auto`. This mode is independent of automatic Eval routing. Explicit grants and denials still apply.
+
+Auto makes an additional metered call to the current model for each action needing review. The reviewer has no tools, packages or history. It sees only the current intent, tool name and arguments. Incomplete inputs, detected credentials, guard warnings, unavailable models and a 20-second timeout require human review. Unattended work stays within its Ticket mandate and stops if a human decision is needed.
 
 | Mode                | What runs without asking                                                                                       | What is asked or refused                                                                                                |
 | ------------------- | -------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
 | `plan`              | Reads inside the workspace                                                                                     | Everything that changes something is refused                                                                            |
 | `manual`            | Reads inside the workspace                                                                                     | `bash`, `write`, `edit`, memory and write tools of services are asked each time                                         |
+| `auto`              | Workspace reads and actions approved by model review                                                           | Uncertain actions require approval                                                                                      |
 | `acceptEdits`       | `write` and `edit` inside the workspace (never `.git`), and `bash` when a sandbox that confines it is in place | Anything the command guard flags, paths outside the workspace, `bash` with no sandbox, `memory`, MCP and service writes |
-| `bypassPermissions` | Everything; the command guard and the sandbox are lifted                                                       | Nothing. Turn it on in the TUI or a graphical client; both ask first                                                    |
+| `bypassPermissions` | Full Access skips ordinary prompts and lifts the command guard and sandbox                                     | Explicit denials, Ticket limits and mandatory one-shot previews remain                                                  |
 
 `acceptEdits` follows Codex's on-request policy with a restricted sandbox: the sandbox, not a list of
 "safe" commands, is what makes running a command without asking acceptable, so with no sandbox

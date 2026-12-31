@@ -127,7 +127,7 @@ export EDITOR=vim
 
 `autoSummaryDelayMs` 的单位是毫秒。建议设置为 `60000` 或 `120000`，表示用户停止操作 1 或 2 分钟后生成自动摘要。
 
-`permissionMode` 是新会话的默认权限模式：`plan`、`manual`、`acceptEdits` 或 `bypassPermissions`（见下文“权限模式”）。只认这四个名字。运行中也可以使用 `/permissions` 或设置菜单修改。
+`permissionMode` 是新会话的默认权限模式：`plan`、`manual`、`auto`、`acceptEdits` 或 `bypassPermissions`（见下文“权限模式”）。运行中也可以使用 `/permissions` 或设置菜单修改。
 
 `maxSubagentConcurrency` 和 `maxSubagentsPerParent` 分别控制全局 child 并发数和单个父会话的并发数；它们只限制一次性 in-memory subagent，不影响普通会话。数值会被限制在 1–16。单个 profile 的 `maxTurns` 是正整数，Core 不设固定上限；它只是单次 child 的 turn 预算，达到后由 Goal 继续验证并进入下一 checkpoint，而不是把整项任务判死。总并发大于 1 时，Core 固定保留 1 个槽位给人工请求，后台 Goal worker/reviewer 最多使用其余槽位；总并发为 1 时没有单独的后台容量。
 
@@ -819,14 +819,17 @@ export THEBE_IMESSAGE_PASSWORD=...
 
 ## 权限模式
 
-一个设置决定会话不问就能做多少。名字沿用 Claude Code。
+默认使用 Manual。通过 Web 默认权限、终端 `/permissions auto` 或单会话设置切换。已有明确授权和拒绝仍然生效。Auto 与事件评估的自动派单独立。
+
+Auto 使用当前会话模型发起一次额外复核，计入 Token 用量。复核会话不带工具、扩展或历史，只接收本轮意图、工具名和参数。检测到凭据、信息不全、命令守卫要求确认、模型不可用或 20 秒超时会转人工。无人值守时不能超出任务的授权范围，需要人确认的调用会被阻止。
 
 | 模式                | 不问就执行                                                          | 仍会询问或拒绝                                                                |
 | ------------------- | ------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
 | `plan`              | 工作区内的读取                                                      | 一切会改动东西的操作都拒绝                                                    |
-| `default`           | 工作区内的读取                                                      | `bash`、`write`、`edit`、记忆写入和各服务的写工具，每次都问                   |
+| `manual`            | 工作区内的读取                                                      | `bash`、`write`、`edit`、记忆写入和各服务的写工具，每次都问                   |
+| `auto`              | 工作区内的读取和模型复核通过的操作                                  | 无法确认时交给用户                                                            |
 | `acceptEdits`       | 工作区内的 `write`/`edit`（不含 `.git`），以及有沙箱隔离时的 `bash` | 命令守卫标出的、工作区外的路径、没有沙箱时的 `bash`、`memory`、MCP 与服务写入 |
-| `bypassPermissions` | 一切；命令守卫和沙箱都关闭                                          | 无。在 TUI 或图形客户端里打开，并先确认                                       |
+| `bypassPermissions` | Full Access 免常规审批，关闭命令守卫和沙箱                          | 保留明确拒绝、任务授权边界和需要人工确认的一次性预览                          |
 
 `acceptEdits` 照 Codex 的“按需询问 + 受限沙箱”：能让命令不问就执行的是沙箱，而不是一张“安全命令”清单，
 所以没有沙箱时命令照常询问。有沙箱时，`tree-sitter-bash` 读不懂的脚本、或含有强制 `rm`（照 Codex 的检查，穿过 `sudo`、`env`、`trap`、`bash -c` 也能找到）的脚本，同样会询问。`.git` 与 Codex 的工作区可写沙箱一样保持只读。

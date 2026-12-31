@@ -233,14 +233,15 @@ export type PermissionRememberScope =
   (typeof PERMISSION_REMEMBER_SCOPES)[number];
 
 /**
- * Permission modes, named as Claude Code names its own so the vocabulary is one people already know:
- * `plan` looks but changes nothing; `manual` asks before each risky action; `acceptEdits` lets
+ * `plan` looks but changes nothing; `manual` asks before each gated action;
+ * `auto` requests a separate model review; `acceptEdits` lets
  * edits inside the workspace and commands the sandbox can contain run without asking; and
  * `bypassPermissions` asks nothing and lifts the command guard and sandbox (host-gated).
  */
 export const PERMISSION_MODES = [
   "plan",
   "manual",
+  "auto",
   "acceptEdits",
   "bypassPermissions",
 ] as const;
@@ -269,6 +270,8 @@ export type PermissionRequest = {
   argsSummary?: string;
   /** A live preview that requires an explicit decision on this one call. */
   oneShot?: boolean;
+  /** A decision for this call must not create or reuse a standing grant. */
+  noRemember?: boolean;
   /** A safe explanation for a refusal before the prompt. */
   denialReason?: string;
   risk?: "high" | "standard";

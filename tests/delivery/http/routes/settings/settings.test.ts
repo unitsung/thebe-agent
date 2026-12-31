@@ -575,7 +575,10 @@ describe("Agent settings product HTTP", () => {
       (await closed.agent.sessionPermissionMode(other.thebeSessionId)).mode
     ).toBe("manual");
 
-    // Only the four names are accepted.
+    expect(await json(await put(closed, "auto"))).toEqual({
+      thebeSessionId: session.thebeSessionId,
+      mode: "auto",
+    });
     expect((await put(closed, "read-only")).status).toBe(400);
     expect(await json(await put(closed, "bypassPermissions"))).toEqual({
       thebeSessionId: session.thebeSessionId,

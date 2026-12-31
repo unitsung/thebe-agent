@@ -6,6 +6,8 @@ import {
   type TuiMode,
 } from "../rendering/adapter.ts";
 import type { PermissionMode, ThinkingLevel } from "../../../agent/index.ts";
+import { PERMISSION_MODES } from "../../../agent/runtime/interface.ts";
+import { permissionModeLabel } from "../settings/permission-mode.ts";
 import { chalk, type ThemeName } from "../theme.ts";
 import { THINKING_LEVELS } from "../commands/registry.ts";
 import { insertOverlay, type DismissibleOverlay } from "./primitives.ts";
@@ -80,9 +82,9 @@ export function attachSettingsMenu(
         id: "permissionMode",
         label: "Permissions",
         description:
-          "plan: read-only · manual: ask before risky tools · acceptEdits: workspace edits and sandboxed commands run unasked · bypassPermissions: ask nothing, no sandbox",
-        currentValue: options.permissionMode ?? "manual",
-        values: ["plan", "manual", "acceptEdits", "bypassPermissions"],
+          "Manual: ask each time · Auto: model review · Full Access: no routine prompts or sandbox · plan: read-only · acceptEdits: workspace edits and sandboxed commands",
+        currentValue: permissionModeLabel(options.permissionMode ?? "manual"),
+        values: PERMISSION_MODES.map(permissionModeLabel),
       },
       {
         id: "sandboxEnabled",

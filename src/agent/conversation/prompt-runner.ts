@@ -29,7 +29,9 @@ export function createPromptTurns() {
   return {
     interactiveTurns: new Map<
       string,
-      Pick<ThebePromptOptions, "signal" | "onPermissionPending">
+      Pick<ThebePromptOptions, "signal" | "onPermissionPending"> & {
+        intent?: string;
+      }
     >(),
     inspectionTurns: new Map<string, InspectionTurn>(),
     planOwners: new Map<string, ThebePromptOptions["writePlanOwner"]>(),
@@ -172,6 +174,9 @@ export function createPromptRunner(dependencies: PromptDependencies) {
       });
       if (queueOnly) {
         inspectionTurns.delete(sid);
+        // A queued follow-up changes intent while this run can still dispatch tools.
+        const turn = interactiveTurns.get(sid);
+        if (turn) turn.intent = undefined;
         if (mode === "steer") await opened.session.steer(body.text);
         else await opened.session.followUp(body.text);
         return promptResult(
@@ -237,8 +242,11 @@ export function createPromptRunner(dependencies: PromptDependencies) {
       guard.armTtfb();
       const cancel = () => void interruptSession(opened).catch(() => {});
       signal?.addEventListener("abort", cancel, { once: true });
-      if (signal || onPermissionPending)
-        interactiveTurns.set(sid, { signal, onPermissionPending });
+      interactiveTurns.set(sid, {
+        signal,
+        onPermissionPending,
+        intent: promptText,
+      });
       try {
         signal?.throwIfAborted();
         if (mode === "steer") await opened.session.steer(body.text);

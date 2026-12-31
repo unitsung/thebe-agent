@@ -16,9 +16,11 @@ const request = (toolName: string): PermissionRequest => ({
 function control(
   mandates: Record<string, Pick<TicketMandate, "scope">>,
   unattended: string[] = [],
-  refusals: Record<string, string> = {}
+  refusals: Record<string, string> = {},
+  review?: Parameters<typeof createPermissionControl>[0]["review"]
 ) {
   return createPermissionControl({
+    review,
     initialMode: "manual",
     // The workspace policy asks about every tool that is not a read in the workspace.
     preflight: async () => "ask" as const,
@@ -38,6 +40,42 @@ function control(
       refusals[sessionId] ?? `${sessionId} refused the request`,
   });
 }
+
+describe("permission modes", () => {
+  it("reviews each Auto call and never promotes an earlier decision to a standing grant", async () => {
+    const permissions = control({}, [], {}, async (_, call) =>
+      call.toolName === "mcp_connect" ? "allow" : "ask"
+    );
+    const handler = permissions.permissionHandler("chat");
+    const connect = { ...request("mcp_connect"), noRemember: true };
+    expect(await handler.preflight(connect)).toBe("ask");
+    permissions.setPermissionMode("auto");
+    expect(await handler.preflight(connect)).toBe("allow");
+    expect(await handler.preflight(request("bash"))).toBe("ask");
+    expect(await handler.preflight({ ...connect, oneShot: true })).toBe("ask");
+    permissions.setPermissionMode("bypassPermissions");
+    expect(await handler.preflight(request("bash"))).toBe("allow");
+  });
+
+  it("asks on review failure and cannot expand an unattended Ticket's scope", async () => {
+    const permissions = control(
+      { job: { scope: ["container:write"] } },
+      ["job"],
+      {},
+      async (_, call) => {
+        if (call.toolName === "write") throw new Error("offline");
+        return "allow";
+      }
+    );
+    permissions.setPermissionMode("auto");
+    expect(
+      await permissions.permissionHandler("chat").preflight(request("write"))
+    ).toBe("ask");
+    const job = permissions.permissionHandler("job");
+    expect(await job.preflight(request(RESTART))).toBe("allow");
+    expect(await job.preflight(request("bash"))).toBe("deny");
+  });
+});
 
 describe("a write inside a Ticket's Mandate", () => {
   const covered = { scope: ["container:write"] };

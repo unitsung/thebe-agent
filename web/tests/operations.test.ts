@@ -8,6 +8,7 @@ import {
   classifierName,
   policyInput,
   permissionChange,
+  permissionLabels,
 } from "../admin/pages/operations/operations-input.ts";
 it("counts per-rule differences against the assessor and isolates providers and failed samples", () => {
   const model = { providerId: "typesafe", modelId: "jev-latest" };
@@ -147,6 +148,15 @@ it.each(["typesafe", "typesafe/ ", "/jev", "typesafe//jev"])(
     expect(() => classifierChange(name)).toThrow(/provider and model/);
   }
 );
+
+it("saves Auto independently of Manual and Full Access", () => {
+  expect(permissionLabels.auto).toBe("Auto (model decides)");
+  expect(permissionChange("manual")).toEqual({
+    mode: "manual",
+    confirm: false,
+  });
+  expect(permissionChange("auto")).toEqual({ mode: "auto", confirm: false });
+});
 it("requires explicit confirmation to save bypass mode", () => {
   expect(permissionChange("bypassPermissions")).toEqual({
     mode: "bypassPermissions",

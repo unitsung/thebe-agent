@@ -1,3 +1,5 @@
+import { PERMISSION_MODES } from "../../../../agent/runtime/interface.ts";
+
 export function settingsSchemas() {
   return {
     PermissionModeSettings: {
@@ -6,7 +8,7 @@ export function settingsSchemas() {
       properties: {
         mode: {
           type: "string",
-          enum: ["plan", "manual", "acceptEdits", "bypassPermissions"],
+          enum: [...PERMISSION_MODES],
         },
       },
     },
@@ -48,7 +50,7 @@ export function settingsSchemas() {
         },
         permissionMode: {
           type: "string",
-          enum: ["plan", "manual", "acceptEdits", "bypassPermissions"],
+          enum: [...PERMISSION_MODES],
         },
         maxSubagentConcurrency: {
           type: "integer",

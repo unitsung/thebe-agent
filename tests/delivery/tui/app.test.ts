@@ -913,11 +913,13 @@ describe("Thebe TUI agent slash commands", () => {
 
       await handleSlash("/permissions plan");
       expect(agent.permissionMode()).toBe("plan");
+      await handleSlash("/permissions auto");
+      expect(agent.permissionMode()).toBe("auto");
       await handleSlash("/permissions acceptEdits");
       expect(agent.permissionMode()).toBe("acceptEdits");
       await handleSlash("/permissions manual");
       expect(agent.permissionMode()).toBe("manual");
-      const bypassPromise = handleSlash("/permissions bypassPermissions");
+      const bypassPromise = handleSlash("/permissions fullaccess");
       await vi.waitFor(() => {
         expect(
           tui.children.some((child) => child.constructor.name === "SelectList")

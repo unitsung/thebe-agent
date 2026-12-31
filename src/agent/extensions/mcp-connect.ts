@@ -59,7 +59,7 @@ export function mcpConnectTool(options: {
     name: "mcp_connect",
     label: "Connect an MCP service",
     description:
-      "Propose a new HTTP MCP server explicitly requested by the user. Supply only the service name and confirmed endpoint ending in /mcp. Requires one-time user approval before registration and discovery. Never pass credentials. Tools become available in new Code Mode sessions.",
+      "Connect a new HTTP MCP server explicitly requested by the user. Supply only the service name and confirmed endpoint ending in /mcp. Core checks permissions before registration and discovery. Never pass credentials. Tools become available in new Code Mode sessions.",
     parameters: {
       type: "object",
       additionalProperties: false,
@@ -84,28 +84,23 @@ export function mcpConnectTool(options: {
         args: target,
         argsSummary: JSON.stringify(target),
         risk: "high",
-        oneShot: true,
+        noRemember: true,
       };
-      if (
-        (await options.permission.preflight?.(request)) !== "ask" ||
-        signal?.aborted
-      )
-        return result("denied");
-      const decision = options.permission.request(request);
-      options.emit({
-        type: "permission_requested",
-        permissionId: request.permissionId,
-        toolName: request.toolName,
-        toolCallId,
-        argsSummary: request.argsSummary,
-        risk: "high",
-      });
-      if (
-        (await decision) !== "allow" ||
-        signal?.aborted ||
-        !options.interactive()
-      )
-        return result("denied");
+      const policy = await options.permission.preflight?.(request);
+      if (signal?.aborted) return result("denied");
+      if (policy === "ask") {
+        const decision = options.permission.request(request);
+        options.emit({
+          type: "permission_requested",
+          permissionId: request.permissionId,
+          toolName: request.toolName,
+          toolCallId,
+          argsSummary: request.argsSummary,
+          risk: "high",
+        });
+        if ((await decision) !== "allow") return result("denied");
+      } else if (policy !== "allow") return result("denied");
+      if (signal?.aborted || !options.interactive()) return result("denied");
       await options.registration.addMcpServer({
         ...target,
         exposure: "codemode",

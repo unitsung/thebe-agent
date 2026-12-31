@@ -384,9 +384,14 @@ export class EventPresenter {
               value: "remember-conversation",
             },
           ];
+    const scopes = agent.getPendingPermission(permissionId)?.rememberScopes;
     const selected = await picker(
       tui,
-      choices,
+      choices.filter(
+        ({ value }) =>
+          !value.startsWith("remember-") ||
+          scopes?.some((scope) => value === "remember-" + scope)
+      ),
       tui.hasOverlay() ? undefined : editor,
       undefined,
       this.deps.getActiveSelectListTheme()

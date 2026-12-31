@@ -25,6 +25,8 @@ import {
 } from "../capabilities/service-api.ts";
 import { hashParameters, type createAuditLog } from "./audit-log.ts";
 import { commandGuardPreflight } from "./commands/command-risk.ts";
+import { reviewEvidence, reviewPermission } from "./permission-review.ts";
+import type { createTokenUsage } from "../observability/usage/tokens.ts";
 import { buildIsolationReport } from "./isolation.ts";
 import { resolveHostSecurity } from "./host-security.ts";
 import { createPermissionControl } from "./permission-control.ts";
@@ -107,6 +109,10 @@ function createCommandPolicy(
   };
   return {
     preflight,
+    needsHuman: (request: PermissionRequest) =>
+      hostSecurity.commandGuard &&
+      commandGuardPreflight(request.toolName, request.args, guard) !==
+        undefined,
     autoApprove: (request: PermissionRequest) =>
       acceptEditsApproves(request, {
         workspacePath,
@@ -123,6 +129,7 @@ function createCommandPolicy(
 export function createSessionPermissions(input: {
   options: Pick<
     CreateThebeAgentOptions,
+    | "runtime"
     | "permissionMode"
     | "serviceAPIProviders"
     | "remoteBashAllowed"
@@ -130,6 +137,7 @@ export function createSessionPermissions(input: {
     | "mcpWritesApproval"
   >;
   runtimeId: string;
+  tokenUsage: ReturnType<typeof createTokenUsage>;
   workspacePath?: string;
   enabledResources: readonly EnabledResource[];
   state: SessionState;
@@ -241,6 +249,50 @@ export function createSessionPermissions(input: {
         .catch(() => {});
     },
     sessionMode: sessionModeOf,
+    async review(sessionId, request) {
+      const turn = interactiveTurns.get(sessionId);
+      const intent = turn?.intent;
+      const model = state.openedSessions
+        .get(sessionId)
+        ?.session.currentModel?.();
+      if (!turn || !intent || !model || commands.needsHuman(request))
+        return "ask";
+      const evidence = reviewEvidence(intent, request);
+      if (!evidence) return "ask";
+      const verdict = await reviewPermission({
+        runtime: options.runtime,
+        tokenUsage: input.tokenUsage,
+        model,
+        evidence,
+        signal: turn.signal,
+      });
+      if (
+        interactiveTurns.get(sessionId) !== turn ||
+        turn.signal?.aborted ||
+        state.abortRequested.has(sessionId)
+      )
+        return "deny";
+      if (
+        turn.intent !== intent ||
+        reviewEvidence(intent, request) !== evidence
+      )
+        return "ask";
+      await audit
+        ?.append({
+          method: "runtime.permission_review",
+          subjectId: request.permissionId,
+          sessionId,
+          parameterHash: hashParameters(request.args),
+          summary: request.toolName,
+          source: verdict,
+          responseBytes: 0,
+          budgetConsumed: 0,
+          redactionFired: false,
+          result: verdict === "deny" ? "denied" : "ok",
+        })
+        .catch(() => {});
+      return verdict;
+    },
     autoApprove: commands.autoApprove,
     mandateAllows: async (thebeSessionId, request) =>
       mandateAllows(

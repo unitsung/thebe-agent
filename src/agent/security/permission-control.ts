@@ -37,6 +37,10 @@ export function createPermissionControl(input: {
    * request does (a file write inside the workspace, a command the sandbox contains).
    */
   autoApprove?(request: PermissionRequest): Promise<boolean>;
+  review?(
+    sessionId: string,
+    request: PermissionRequest
+  ): Promise<"allow" | "ask" | "deny">;
   /**
    * Whether the Ticket this session carries out authorises the request without asking: the write is
    * inside its Mandate. A session with no Ticket, or a write outside the scope, is not allowed here and
@@ -204,7 +208,8 @@ export function createPermissionControl(input: {
         scopeId !== thebeSessionId;
       // Subagents ask under their parent session so approvals reach the parent UI,
       // but never inherit parent-remembered allows.
-      if (isSubagentScope && decision === "allow") return undefined;
+      if (decision === "allow" && (isSubagentScope || request.noRemember))
+        return undefined;
       return decision;
     };
     return {
@@ -242,18 +247,35 @@ export function createPermissionControl(input: {
             return deny(thebeSessionId, request);
           return "allow";
         }
-        if (
+        const covered =
           thebeSessionId &&
-          (await input.mandateAllows?.(thebeSessionId, request)) === true
-        )
-          return "allow";
+          (await input.mandateAllows?.(thebeSessionId, request)) === true;
+        if (covered && effective !== "auto") return "allow";
         if (
           effective === "acceptEdits" &&
           (await input.autoApprove?.(request)) === true
         )
           return "allow";
-        if (await noOneIsThere(thebeSessionId))
-          return deny(thebeSessionId, request);
+        const unattended = await noOneIsThere(thebeSessionId);
+        if (unattended && !covered) return deny(thebeSessionId, request);
+        if (
+          effective === "auto" &&
+          thebeSessionId &&
+          scopeOf() === thebeSessionId
+        ) {
+          const verdict = await input
+            .review?.(thebeSessionId, request)
+            .catch(() => "ask");
+          if (
+            verdict === "deny" ||
+            modeOf() !== "auto" ||
+            (await rememberedFor(thebeSessionId, request)) === "deny" ||
+            (await bypassLeavesTheMandate(thebeSessionId, request))
+          )
+            return deny(thebeSessionId, request);
+          if (verdict === "allow") return "allow";
+        }
+        if (unattended) return deny(thebeSessionId, request);
         return "ask";
       },
       async request(request: PermissionRequest): Promise<"allow" | "deny"> {
@@ -332,7 +354,11 @@ export function createPermissionControl(input: {
       await input.recordDecision?.(pending, decision.response);
       return;
     }
-    if (decision.remember && !pending.request.oneShot) {
+    if (
+      decision.remember &&
+      !pending.request.oneShot &&
+      !pending.request.noRemember
+    ) {
       const key = rememberedPermissionKey(
         pending.request,
         decision.response,
