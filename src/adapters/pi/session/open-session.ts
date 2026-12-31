@@ -537,7 +537,8 @@ export async function openPiSession(
           createRelevantToolSearchExtension(
             turnToolHints &&
               ((prompt) => turnToolHints(prompt).map(toolNames.toWire)),
-            create.recallMethods
+            create.recallMethods,
+            () => create.mcp?.servers() ?? []
           ) as never,
           create.cwd ?? cwd,
           sdk.createEventBus(),

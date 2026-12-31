@@ -9,7 +9,12 @@
  * Pi itself is untouched: this replaces only the extension Core registers.
  */
 
-import { isMcpInputSchemaDeclarable } from "@earendil-works/pi-mcp";
+import {
+  isMcpInputSchemaDeclarable,
+  mcpNamespace,
+} from "@earendil-works/pi-mcp";
+import type { RuntimeMcpServer } from "../../../agent/runtime/interface.ts";
+import { disabledMcpTool } from "./mcp-extension.ts";
 
 const DEFAULT_LIMIT = 8;
 /** A tool must score at least this share of the best match. */
@@ -166,6 +171,63 @@ function searchAndLoad(api: ToolsApi, query: string, limit: number) {
   }));
 }
 
+function inspectService(
+  api: ToolsApi,
+  servers: readonly RuntimeMcpServer[],
+  service: string,
+  limit: number
+) {
+  const prefixes = servers
+    .filter(
+      (s) =>
+        s.enabled && s.exposure !== "hidden" && s.name.toLowerCase() === service
+    )
+    .map((s) => mcpNamespace(s.name) + "__");
+  const active = new Set(api.getActiveTools());
+  const names = api
+    .getAllTools()
+    .filter((tool) => {
+      if (tool.exposure === "hidden" || tool.exposure === "model-only")
+        return false;
+      if (tool.name.startsWith("mcp__")) {
+        if (
+          !prefixes.some((prefix) => tool.name.startsWith(prefix)) ||
+          disabledMcpTool(servers, tool.name)
+        )
+          return false;
+      } else if (!tool.name.toLowerCase().startsWith(service + "_"))
+        return false;
+      if (tool.exposure === "deferred" || tool.exposure === "codemode")
+        return isMcpInputSchemaDeclarable(tool.parameters);
+      return active.has(tool.name);
+    })
+    .map((tool) => tool.name);
+  const status = names.length
+    ? "tools_visible"
+    : prefixes.length
+      ? "configured_no_visible_tools"
+      : "no_visible_match";
+  const result = {
+    service,
+    status,
+    count: names.length,
+    tools: names.slice(0, limit),
+    health: "unchecked",
+  };
+  const next = names.length
+    ? "Use a relevant read for live status only if requested. A tool listing does not establish health."
+    : prefixes.length
+      ? "Check access or reload tool discovery before suggesting another installation."
+      : "No matching service tools here. Installation and aliases are unknown. Offer an existing connection or guided installation. Do not check paired App settings.";
+  return {
+    content: [{ type: "text", text: JSON.stringify(result) + "\n" + next }],
+    details: { ...result, loaded: [] },
+  };
+}
+
+const SERVICE_LOOKUP =
+  "For a service connection check use query service:<name> (e.g. service:cue). This lists active and discoverable tools by exact service name without loading or calling them.";
+
 const DESCRIPTION = `# Tool discovery
 
 Searches deferred tools and makes the best matches available from your next call. Use short English keywords for what the task needs. A miss covers only deferred tools for that query. Consider active tools, Pi Code Mode, or a different relevant capability. Avoid repeating the same search.
@@ -175,7 +237,8 @@ Some tools, such as those of MCP servers, are not provided upfront; use this too
 /** The Pi extension factory: registers `tool_search` in place of Pi's own. */
 export function createRelevantToolSearchExtension(
   turnHints?: (prompt: string) => readonly string[],
-  recallMethods?: (prompt: string) => string
+  recallMethods?: (prompt: string) => string,
+  servers: () => readonly RuntimeMcpServer[] = () => []
 ) {
   return (
     pi: ToolsApi & {
@@ -218,9 +281,12 @@ export function createRelevantToolSearchExtension(
     pi.registerTool({
       name: "tool_search",
       label: "tool_search",
-      description: turnHints
-        ? "Load a missing tool by exact name or short English keywords for this request. Call it after search. Do not search for tools already listed."
-        : DESCRIPTION,
+      description:
+        SERVICE_LOOKUP +
+        " " +
+        (turnHints
+          ? "Load a missing tool by exact name or short English keywords for this request. Call it after search. Do not search for tools already listed."
+          : DESCRIPTION),
       promptSnippet:
         "Search for tools that are not loaded yet and load the matches",
       parameters: {
@@ -228,7 +294,8 @@ export function createRelevantToolSearchExtension(
         properties: {
           query: {
             type: "string",
-            description: "Short English keywords for the tool the task needs.",
+            description:
+              "Short English tool keywords, or service:<name> to check a service in this session.",
           },
           limit: {
             type: "number",
@@ -249,6 +316,18 @@ export function createRelevantToolSearchExtension(
         const max = limit ?? defaultLimit;
         if (!Number.isInteger(max) || max <= 0)
           throw new Error("limit must be a positive integer");
+        const normalized = query.trim().toLowerCase();
+        if (normalized.startsWith("service:")) {
+          const service = normalized.slice(8).trim();
+          if (!/^[a-z0-9][a-z0-9_.-]{0,63}$/.test(service))
+            throw new Error("Use service:<name> with one exact service name");
+          return inspectService(
+            pi,
+            servers(),
+            service,
+            Math.min(limit ?? DEFAULT_LIMIT, 32)
+          );
+        }
         const loaded = searchAndLoad(pi, query, max);
         return {
           content: [

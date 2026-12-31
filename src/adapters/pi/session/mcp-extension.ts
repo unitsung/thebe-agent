@@ -12,6 +12,7 @@ import {
 } from "../../../agent/security/redaction.ts";
 import {
   createMcpToolName,
+  mcpNamespace,
   STATELESS_PROTOCOL_VERSION,
   StdioTransport,
 } from "@earendil-works/pi-mcp";
@@ -84,30 +85,31 @@ function redactBlocks(
   return { blocks: next, redacted };
 }
 
-/**
- * Guards for the runtime's own MCP client: policy, approval, audit and redaction ride on Pi's
- * `tool_call` and `tool_result` hooks, which also see calls made from a codemode script.
- */
+export function disabledMcpTool(
+  servers: readonly RuntimeMcpServer[],
+  toolName: string
+) {
+  // Pi sanitizes names and may append a hash for collisions or long names.
+  // Match both aliases so neither a trusted read nor a codemode call can bypass a deny.
+  return servers.some(
+    (server) =>
+      (!server.enabled &&
+        toolName.startsWith(`${mcpNamespace(server.name)}__`)) ||
+      server.disabledTools?.some(
+        (tool) =>
+          createMcpToolName(server.name, tool) === toolName ||
+          createMcpToolName(server.name, tool, () => true) === toolName
+      )
+  );
+}
+
+/** Pi's tool hooks see both direct calls and calls made from a Code Mode script. */
 export function createToolGuardExtension(
   sdk: PiSdk,
   mcp: RuntimeMcpOptions | undefined,
   permission?: PermissionPort
 ) {
   const started = new Map<string, number>();
-  // Pi sanitizes names and may append a hash for collisions or long names.
-  // Match both aliases so neither a trusted read nor a codemode call can bypass a deny.
-  const disabled = (servers: RuntimeMcpServer[], toolName: string) =>
-    servers.some(
-      (server) =>
-        (!server.enabled &&
-          toolName.startsWith(`${sdk.mcpNamespace(server.name)}__`)) ||
-        server.disabledTools?.some(
-          (tool) =>
-            createMcpToolName(server.name, tool) === toolName ||
-            createMcpToolName(server.name, tool, () => true) === toolName
-        )
-    );
-
   return (pi: GuardPi): void => {
     if (mcp) {
       pi.on("tool_execution_end", ({ toolCallId }) => {
@@ -136,7 +138,7 @@ export function createToolGuardExtension(
           return { block: true, reason: redactToolOutput(blocked.block) };
         const servers = mcp.servers();
         const denied = { block: true, reason: "MCP tool disabled" };
-        if (disabled(servers, event.toolName)) return denied;
+        if (disabledMcpTool(servers, event.toolName)) return denied;
         started.set(toolCallId, Date.now());
         const server = servers.find((entry) =>
           event.toolName.startsWith(`${sdk.mcpNamespace(entry.name)}__`)
@@ -171,7 +173,9 @@ export function createToolGuardExtension(
           (await permission.request(request)) !== "allow"
         )
           return { block: true, reason: "denied by user" };
-        return disabled(mcp.servers(), event.toolName) ? denied : undefined;
+        return disabledMcpTool(mcp.servers(), event.toolName)
+          ? denied
+          : undefined;
       }
     );
 

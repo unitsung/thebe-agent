@@ -63,6 +63,12 @@ On Operations, confirm before replacing unsaved settings.
   Suggested replies under the latest answer append text to your draft. Review
   it before sending. Selecting a suggestion never authorizes a tool or runs a skill.
   Model preview and other sessions do not share this dialog.
+  To check whether Core has a service, ask which tools are available for that
+  service in this workspace. The Agent can check the exact service name across
+  active and discoverable tools without reading paired App settings. A configured
+  connection with no visible tools may need a reload or permission review.
+  No match can also mean a different connection name. Ask for a live read to
+  check connectivity. A tool listing alone cannot establish service health.
   To connect a new HTTP MCP service, give the main
   conversation its name and endpoint ending in `/mcp`. Manual asks for each new connection. Auto reviews the exact endpoint
   with the current model and asks if unsure. Full Access skips the prompt.

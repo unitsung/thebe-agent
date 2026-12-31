@@ -120,6 +120,52 @@ it("keeps invalid schemas out of hints and exact searches without hiding valid t
   expect(active).toEqual(["read", "photos", "movies"]);
 });
 
+it("checks active and discoverable tools by service without loading or searching descriptions", async () => {
+  const install = createRelevantToolSearchExtension();
+  let search!: {
+    execute(
+      id: string,
+      args: { query: string; limit?: number }
+    ): Promise<unknown>;
+  };
+  const active = [tools[0]!.name];
+  install({
+    getActiveTools: () => active,
+    getAllTools: () =>
+      tools.map((tool) => ({
+        ...tool,
+        exposure: active.includes(tool.name) ? "direct" : "deferred",
+        parameters: { type: "object" },
+      })),
+    setActiveTools: () => {
+      throw new Error("inventory must not load tools");
+    },
+    registerTool: (definition) => {
+      search = definition as typeof search;
+    },
+    on: () => undefined,
+  });
+  expect(
+    await search.execute("check", { query: "service:Navidrome", limit: 1 })
+  ).toMatchObject({
+    details: {
+      status: "tools_visible",
+      health: "unchecked",
+      count: 2,
+      tools: ["navidrome_search"],
+      loaded: [],
+    },
+  });
+  expect(
+    await search.execute("check", { query: "service:music" })
+  ).toMatchObject({
+    details: { status: "no_visible_match", count: 0 },
+  });
+  await expect(search.execute("check", { query: "service:" })).rejects.toThrow(
+    "exact service"
+  );
+});
+
 it("appends method context for a matching user turn only", () => {
   const install = createRelevantToolSearchExtension(
     () => [],
