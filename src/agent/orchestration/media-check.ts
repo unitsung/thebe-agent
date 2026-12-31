@@ -81,6 +81,17 @@ const seriesPage = catalog.extend({
     )
     .max(5),
 });
+const subtitle = z
+  .object({
+    index: n.optional(),
+    language: label.optional(),
+    format: label.optional(),
+  })
+  .transform((track) => {
+    if (/^(zh|chi|zho)$/i.test(track.language ?? ""))
+      return { ...track, chineseScript: "unspecified" };
+    return track;
+  });
 const episodeReport = z.object({
   season: positive,
   episode: positive,
@@ -93,13 +104,7 @@ const episodeReport = z.object({
       z.object({
         itemId: ref,
         container: label.optional(),
-        subtitles: z.array(
-          z.object({
-            index: n.optional(),
-            language: label.optional(),
-            format: label.optional(),
-          })
-        ),
+        subtitles: z.array(subtitle),
       })
     )
     .max(10),

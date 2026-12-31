@@ -18,6 +18,23 @@ const items = [1, 2, 3, 4, 5, 6, 8].map((IndexNumber) => ({
 const season = { Items: items, TotalRecordCount: items.length };
 const first = summarizeSeason(season, 1, 1);
 
+it("does not assume all Chinese subtitles share a script", async () => {
+  const subtitles = ["zh-CN", "zh"].map((language, index) => ({
+    language,
+    index,
+    format: "ass",
+  }));
+  const result = await checkMedia(request, tools, async (name) =>
+    name === "emby_search"
+      ? catalog
+      : { ...first, versions: [{ itemId: "1", subtitles }] }
+  );
+  expect(result).toHaveProperty("results.episode.versions.0.subtitles", [
+    subtitles[0],
+    { ...subtitles[1], chineseScript: "unspecified" },
+  ]);
+});
+
 it("hands off only the matched episode, without claiming playback", async () => {
   const result = await checkMedia(request, tools, async (name, args) => {
     if (name === "emby_search") return catalog;

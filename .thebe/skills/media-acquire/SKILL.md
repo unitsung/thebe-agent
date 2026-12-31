@@ -27,6 +27,8 @@ share links, signed playback URLs, secrets and subtitle bodies out of chat.
   emby_search for a verified series id and emby_item with season and episode
   to inspect numbering gaps, versions and subtitle indexes. A gap is a lead.
   Check for combined episodes and alternate numbering before acquisition.
+  Report bare zh, chi or zho as Chinese with unspecified script. Never infer
+  simplified or traditional Chinese from another track on the same item.
   A listed stream or a 302 redirect alone cannot prove App playback.
 * For Jellyfin membership, browse or search with Jellyfin MCP. Use
   jellyfin_libraries for views, jellyfin_browse with type Movie and a
