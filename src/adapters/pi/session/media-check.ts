@@ -11,6 +11,7 @@ import {
 } from "../../../agent/orchestration/media-check.ts";
 import { redactStructured } from "../../../agent/security/redaction.ts";
 import { fenceToolOutput } from "../../../agent/security/session-policies.ts";
+import { episodeReceipts } from "./episode-receipt.ts";
 
 const mcpReply = z.object({
   structuredContent: z.unknown().optional(),
@@ -115,9 +116,11 @@ function preserveMovieCard(pi: Pick<ExtensionAPI, "on">) {
 export function mediaCheckExtension(
   pi: Pick<ExtensionAPI, "on"> & {
     registerTool(definition: unknown): unknown;
-  }
+  },
+  privateTitle?: (title: string) => string
 ) {
   preserveMovieCard(pi);
+  episodeReceipts(pi, privateTitle);
   pi.registerTool({
     name: "media_check",
     label: "Check media",

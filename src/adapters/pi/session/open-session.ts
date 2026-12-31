@@ -532,7 +532,11 @@ export async function openPiSession(
       if (hasMedia && !tools.includes("media_check")) {
         permissionExtension.push(
           await sdk.loadExtensionFromFactory(
-            mediaCheckExtension as never,
+            (pi: ExtensionAPI) =>
+              mediaCheckExtension(
+                pi,
+                (title) => episodeTitle?.hide(title) ?? title
+              ),
             create.cwd ?? cwd,
             sdk.createEventBus(),
             extensionRuntime,
