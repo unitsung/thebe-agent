@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { serveTools } from "./media-stdio.mjs";
+import { mediaryOperations } from "./mediary-operations.mjs";
 
 const base = new URL(process.env.MEDIARY_BASE_URL);
 const admin = process.env.MEDIARY_AGENT_TOKEN?.trim();
@@ -87,17 +88,27 @@ const validId = (n) => count(n) && n > 0;
 const label = (s) =>
   typeof s === "string" &&
   !/https?:|magnet:|\p{Cc}|\p{Bidi_Control}/iu.test(s) &&
-  ![admin, discovery].some((key) => key && s.includes(key))
+  ![
+    admin,
+    discovery,
+    process.env.MEDIARY_WEB_GATEWAY_TOKEN,
+    process.env.MEDIARY_OPENLIST_KEY,
+  ].some((key) => key && s.includes(key))
     ? s.trim().slice(0, 128)
     : "";
 const validRun = (id) =>
   typeof id === "string" && /^[a-zA-Z0-9_.:-]{1,256}$/.test(id);
 const validType = (type) => type === "movie" || type === "tv";
 
-async function request(path, body, signal = AbortSignal.timeout(20000)) {
+async function request(
+  path,
+  body,
+  signal = AbortSignal.timeout(20000),
+  method = body ? "POST" : "GET"
+) {
   const token = path.startsWith("discovery") ? discovery : admin;
   const response = await fetch(new URL("/api/agent/" + path, base), {
-    method: body ? "POST" : "GET",
+    method,
     redirect: "error",
     signal,
     headers: {
@@ -107,12 +118,12 @@ async function request(path, body, signal = AbortSignal.timeout(20000)) {
     body: body ? JSON.stringify(body) : undefined,
   });
   if (!response.ok) {
-    if (response.status === 409 && path === "discovery")
+    if (response.status === 409 && body?.operation === "search")
       return { error: "results_changed_restart_search" };
     if (response.status === 404 && path.startsWith("discovery?"))
       return { error: "unknown_run" };
-    if (response.status === 429 || response.status >= 500)
-      throw new Error("Unavailable");
+    if (response.status === 429) return { error: "rate_limited" };
+    if (response.status >= 500) throw new Error("Unavailable");
     return {
       error:
         {
@@ -120,7 +131,8 @@ async function request(path, body, signal = AbortSignal.timeout(20000)) {
           401: "unauthorized",
           403: "forbidden",
           404: "not_found",
-          409: "order_conflict",
+          409: path === "acquire" ? "order_conflict" : "revision_conflict",
+          422: "unverified_source",
         }[response.status] ?? "request_rejected",
     };
   }
@@ -145,9 +157,9 @@ function work(args) {
   return { query: args.query.trim(), type, tmdbId, season };
 }
 
-async function search(input) {
+async function search(input, filters) {
   const { query, type, tmdbId, season } = input;
-  const body = { operation: "search", keyword: query, limit: 100 };
+  const body = { operation: "search", keyword: query, limit: 100, ...filters };
   if (type) body.mediaContext = { tmdbId, mediaType: type, season };
   const samples = [];
   const channels = new Map();
@@ -170,7 +182,10 @@ async function search(input) {
     total = data.total;
     for (const outcome of [
       data.status,
-      ...data.searches.map((s) => s.status),
+      // Subtitle-only connectors cannot contribute a media release.
+      ...data.searches
+        .filter((s) => !(s.status === "skipped" && s.reason === "no_media"))
+        .map((s) => s.status),
     ]) {
       if (!["found", "empty"].includes(outcome))
         gaps.add(
@@ -217,6 +232,7 @@ async function search(input) {
   // Discovery IDs identify releases, while acquire accepts a work, never a release ID.
   if (
     writable &&
+    !filters &&
     type &&
     (type === "movie" || season) &&
     inspected > 0 &&
@@ -271,8 +287,25 @@ async function acquire(args, input) {
   };
 }
 
+const operations = mediaryOperations({
+  admin,
+  base,
+  tool,
+  string,
+  positive,
+  identity,
+  request,
+  label,
+  work,
+  count,
+  search,
+  storageId,
+});
+tools.push(...operations.tools);
+
 async function run(name, args) {
   if (!tools.some((t) => t.name === name)) return { error: "unsupported_tool" };
+  if (operations.has(name)) return operations.run(name, args);
   if (name === "search" || name === "acquire") {
     const input = work(args);
     if (!input) return { error: "invalid_work" };
@@ -341,12 +374,26 @@ async function run(name, args) {
         : null,
     };
   });
-  return { items, omitted: filtered.length - items.length };
+  return {
+    items,
+    omitted: filtered.length - items.length,
+    ...(name === "activity" && !storageId && Array.isArray(data.recent)
+      ? {
+          recent: data.recent.slice(0, 20).map((r) => ({
+            kind: label(r.kind),
+            title: label(r.title),
+            at: label(r.createdAt),
+          })),
+        }
+      : {}),
+  };
 }
 
 await serveTools("mediary", tools, run, (name) => ({
   error:
     name === "acquire"
       ? "submission_unknown_check_activity_do_not_retry"
-      : "mediary_unavailable",
+      : operations.writes.has(name)
+        ? "outcome_unknown_check_state_do_not_retry"
+        : "mediary_unavailable",
 }));

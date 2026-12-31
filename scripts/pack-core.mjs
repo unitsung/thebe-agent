@@ -20,6 +20,8 @@ await create({ file, prefix, gzip: true, portable: true }, [
   "scripts/media-stdio.mjs",
   "scripts/cue-mcp.mjs",
   "scripts/mediary-mcp.mjs",
+  "scripts/mediary-operations.mjs",
+  "scripts/mediary-library.mjs",
   ".thebe/skills/media-acquire/SKILL.md",
   "docs/CUE.md",
   "docs/MEDIARY.md",

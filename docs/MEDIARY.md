@@ -4,7 +4,7 @@
 用户确认作品、季和目标网盘之后，另起一步申请写入。巡影负责选源与转存，
 Thebe 负责调用、审批和回读。与 [Mukicheung/Cue](CUE.md) 可并存。
 
-接口按[巡影 Agent API](https://github.com/fancydirty/mediary-scout/blob/092c750bdc3fdaa92a451f158864934e5310b12c/docs/agent-api.md)核对。
+接口按[巡影 Agent API](https://github.com/fancydirty/mediary-scout/blob/8e63cc6c86255c7f48f7b4ed24a47867bc839b85/docs/agent-api.md)核对。
 使用自有或获授权的内容。来源可能记录查询或按次收费。先在巡影主机配置网盘和来源。
 
 ## 没装巡影时能做什么
@@ -25,8 +25,8 @@ Thebe Agent 自带只读工具 `media_check`。在启用 Code Mode 且存在相�
 ## 只读接入
 
 本仓库构建的 Agent 镜像包含 `/app/scripts/mediary-mcp.mjs` 与同目录的
-`media-stdio.mjs`。本地运行请用 Node.js 24 和实际绝对路径。旧镜像需将
-两个脚本一起只读挂载。将 [media-acquire](../.thebe/skills/media-acquire/SKILL.md)
+`media-stdio.mjs`、`mediary-operations.mjs` 和 `mediary-library.mjs`。本地运行请用 Node.js 24 和实际绝对路径。旧镜像需将
+四个脚本一起只读挂载。将 [media-acquire](../.thebe/skills/media-acquire/SKILL.md)
 放到工作区的 `.thebe/skills/media-acquire/SKILL.md`。不要覆盖已定制的版本。
 Ticket 如锁定了旧 Skill 摘要，按新版本重新审核。
 
@@ -61,11 +61,11 @@ Agent 私有 MCP 配置的 `MEDIARY_DISCOVERY_TOKEN`。两端变量名不同。
 
 在同一 `env` 内按需增加配置。更改后重启 MCP 进程，新开会话。
 
-| Agent 侧变量            | 用途                                                                                                                                               |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `MEDIARY_AGENT_TOKEN`   | 对应巡影的 `MEDIA_TRACK_AGENT_TOKEN`。启用 `library` 与 `activity`。未提供只读令牌时也用于查源。此密钥在上游有管理权限，桥接不提供修改设置的工具。 |
-| `MEDIARY_STORAGE_ID`    | 可选的目标连接。限定片库、活动和下单，查源仍统计主机的可用通道。省略时下单由巡影选盘。                                                             |
-| `MEDIARY_ALLOW_ACQUIRE` | 仅当值为字符串 `true` 且配置管理令牌时才提供 `acquire`。使用逐次审批，禁止将其加入 `readTools` 或将整个服务标为读。                                |
+| Agent 侧变量            | 用途                                                                                                                               |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `MEDIARY_AGENT_TOKEN`   | 对应巡影的 `MEDIA_TRACK_AGENT_TOKEN`。启用 `library`、`activity`、`settings`。未提供只读令牌时也用于查源。此密钥在上游有管理权限。 |
+| `MEDIARY_STORAGE_ID`    | 可选的目标连接。限定片库、活动和下单，查源仍统计主机的可用通道。省略时下单由巡影选盘。                                             |
+| `MEDIARY_ALLOW_ACQUIRE` | 仅当值为字符串 `true` 且配置管理令牌时才提供 `acquire`。使用逐次审批，禁止将其加入 `readTools` 或将整个服务标为读。                |
 
 1. 先问「巡影里这部剧哪几集已播未收？」。`results.trackingCoverage` 返回检查数、匹配数、省略数和完整性。完整且没有匹配时只代表本次范围内无追踪记录，不能推断片库已收齐。无需再次查询活动或下单。
 2. 确认身份后按 `query`、`type`、`tmdbId` 查源。剧集额外指定 `season`。
@@ -79,7 +79,31 @@ Agent 私有 MCP 配置的 `MEDIARY_DISCOVERY_TOKEN`。两端变量名不同。
    不能据此判断可播放。远端待接单、已在追或没有编号时查活动和片库。
    连接中断后先核对，禁止自动重发。进程重启和重新搜索不提供跨请求去重。
 
+## 选片、来源和播放
+
+- `sources` 返回通道和来源版本。`verify_source` 单次探测媒体和字幕能力，可能消耗配额。`inspect_sources` 按单来源、通道、季集缩小范围，不产生下单选择。纯字幕源的 `no_media` 不影响媒体覆盖。
+- 将 `MEDIARY_ALLOW_WEB` 设为 `true` 可在受信任的同源局域网实例上启用 `identify`、`metadata`、`subtitle_search`、`cinema`、`index_status`。这些接口跟随 Web 版本，要求主机允许访问。前置私有网关可单独配置 `MEDIARY_WEB_GATEWAY_TOKEN`。没有 Web 访问权限时保留登录提示。
+- 将 `MEDIARY_ALLOW_MANAGE` 设为 `true` 可逐次审批 `source_enabled`、`recheck`、`preferences`、`patrol` 和 Web 的 `index_title`。巡检会作用于整个主机，可能触发获取。校准只为指定在库作品补索引。收到不确定回执后先查状态。
+- 可用 `MEDIARY_SOURCE_PROFILES` 在私有环境预置按名称索引的 JSON 对象，每项包含官方安装协议的 kind、baseUrl 及可选凭据或 definition。配置后提供 `validate_source` 和需审批的 `install_source`。由运营者审核配置，模型只选择名称和测试条件。配对、密钥轮换、账号和模型管理继续在巡影设置中操作。
+- 仅将经审核的查询工具加入 `readTools`。禁止给服务设置全局只读标记来免除逐次审批。通过 `exposure: "codemode"` 调用时，先筛选结果再将摘要传给模型。
+
+Thebe iOS 使用已有的 Emby 连接。巡影设置中开启私人影院直连，填入局域网根地址、用户名 `default` 和设置页访问密钥。不要在地址里重复加 `/emby`。主页能打开、作品有索引、播放请求成功是三个独立的检查。
+
+## 本地字幕
+
+单独运行 `node scripts/mediary-subtitles.mjs`，只读挂载媒体根目录至 `/library` 和至少 32 字符的随机密钥文件至 `/run/subtitle-key`。可用 `SUBTITLE_ROOT`、`SUBTITLE_KEY_FILE` 覆盖位置。服务只需在巡影私有网络暴露 9080 端口。把内网服务地址和访问密钥添加为巡影连接器，用真实片名核对字幕搜索和正文两项。
+
+每小时重建一次文件名索引，首次就绪前返回 503。上限 25 万项、16 层。查询时验证 UTF-8 文本和时间轴，只读 SRT、ASS、SSA、VTT 文件，单份上限 4 MiB。引用有效期 30 分钟，最多保留 2048 个。上限、编码错误或部分失败都不能当成已查全。
+
+## 文件整理
+
+1. 对已有同步任务，直接配置 OpenStrm 的 Streamable HTTP MCP 地址、私有 Bearer 请求头和 Code Mode 暴露方式，按需签发日常权限。先检查 `tasks_list` 的清理策略。`strm_check` 查本地，`strm_verify` 查网盘。预览限定到子目录，凭原始 `planVersion` 和用户看过的摘要审批。清理开启时避免自动同步。
+2. 需要独立 STRM 时配置 Web 和管理开关、专用可写目录 `MEDIARY_STRM_ROOT`、OpenList 路径前缀 `MEDIARY_OPENLIST_ROOT`、查询服务根地址 `MEDIARY_OPENLIST_API`、仅允许该范围 fs/get 的 `MEDIARY_OPENLIST_KEY` 以及播放器可达的根地址 `MEDIARY_OPENLIST_PLAYER`。只允许受信任用户读取生成目录，STRM 中含持久签名。
+3. `organize_preview` 核验单个视频、永久签名和 Range 响应，返回源路径、目标和十分钟内有效的一次性选择。核实 TMDB 身份后可附带 NFO，剧集需指定季集。素材省略作品参数。确认后单独调用 `organize_apply`，原样传回 source、target 和 selection。目标目录必须不存在，源文件保留。中断后核对目录，不自动覆盖或重试。独立文件不自动加入巡影视图库。
+
 ## 验证
+
+在受信任的工作区执行 `node /实际路径/verify-mediary.mjs "本地字幕对应的完整片名" "有权查询的媒体关键词"`。使用真实的工作区 MCP 配置，要求已配置字幕和 Web，检查检索、刮削、字幕、影院发现、越界拦截及写操作审批配置。不会提交获取或修改网盘。
 
 ```sh
 npx vitest run tests/agent/orchestration/media-check.test.ts tests/adapters/pi/session/pi-session.test.ts -t 'media checks|Core holdings|Mediary|runs Cue'
