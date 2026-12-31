@@ -5,7 +5,7 @@ import {
 } from "../../../../src/plugins/media/navidrome/index.ts";
 
 describe("createNavidromeProviderFromEnv", () => {
-  it("requires a URL, username, and password", () => {
+  it("requires a URL, username, and authentication", () => {
     expect(createNavidromeProviderFromEnv({})).toBeUndefined();
     expect(
       createNavidromeProviderFromEnv({
@@ -13,6 +13,23 @@ describe("createNavidromeProviderFromEnv", () => {
         NAVIDROME_USERNAME: "listener",
       })
     ).toBeUndefined();
+  });
+
+  it("requires a complete saved token pair and blocks playlist writes before dispatch", async () => {
+    const env = {
+      THEBE_NAVIDROME_BASE_URL: "http://navidrome:4533",
+      THEBE_NAVIDROME_USERNAME: "listener",
+      THEBE_NAVIDROME_TOKEN: "a".repeat(32),
+    };
+    expect(createNavidromeProviderFromEnv(env)).toBeUndefined();
+    const provider = createNavidromeProviderFromEnv({
+      ...env,
+      THEBE_NAVIDROME_SALT: "salt",
+    });
+    expect(provider?.readOnly).toBe(true);
+    await expect(provider!.createPlaylist({ name: "test" })).rejects.toThrow(
+      "Read-only"
+    );
   });
 
   it("accepts bare and THEBE-prefixed names with fallback URL", () => {

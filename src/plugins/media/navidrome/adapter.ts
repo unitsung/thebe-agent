@@ -27,11 +27,13 @@ const MAX_QUEUE_ITEMS = 500;
 export type NavidromeAdapterOptions = {
   baseUrl: string;
   username: string;
-  password: string;
   fallbackUrl?: string;
   fetch?: typeof fetch;
   salt?: () => string;
-};
+} & (
+  | { password: string; authPair?: never }
+  | { password?: never; authPair: { token: string; salt: string } }
+);
 
 type Json = Record<string, unknown>;
 
@@ -41,7 +43,9 @@ export class NavidromeAdapter implements NavidromeProvider {
   private readonly baseUrl: string;
   private readonly fallbackUrl?: string;
   private readonly username: string;
-  private readonly password: string;
+  private readonly password?: string;
+  private readonly authPair?: { token: string; salt: string };
+  readonly readOnly: boolean;
   private readonly fetchImpl: typeof fetch;
   private readonly salt: () => string;
   private activeBaseUrl: string;
@@ -53,6 +57,8 @@ export class NavidromeAdapter implements NavidromeProvider {
       : undefined;
     this.username = options.username.trim();
     this.password = options.password;
+    this.authPair = options.authPair;
+    this.readOnly = !!this.authPair;
     this.fetchImpl = options.fetch ?? fetch;
     this.salt = options.salt ?? (() => randomBytes(16).toString("hex"));
     this.activeBaseUrl = this.baseUrl;
@@ -259,6 +265,8 @@ export class NavidromeAdapter implements NavidromeProvider {
   async createPlaylist(
     input: NavidromeCreatePlaylistInput
   ): Promise<NavidromePlaylist | undefined> {
+    if (this.readOnly)
+      throw new ProviderError("UNAUTHORIZED", "Read-only Navidrome connection");
     const params = new URLSearchParams({ name: input.name });
     for (const songId of input.songIds ?? []) {
       params.append("songId", songId);
@@ -272,6 +280,8 @@ export class NavidromeAdapter implements NavidromeProvider {
   }
 
   async updatePlaylist(input: NavidromeUpdatePlaylistInput): Promise<void> {
+    if (this.readOnly)
+      throw new ProviderError("UNAUTHORIZED", "Read-only Navidrome connection");
     const params = new URLSearchParams({ playlistId: input.playlistId });
     if (input.name !== undefined) params.set("name", input.name);
     if (input.comment !== undefined) params.set("comment", input.comment);
@@ -288,6 +298,8 @@ export class NavidromeAdapter implements NavidromeProvider {
   }
 
   async deletePlaylist(id: string): Promise<void> {
+    if (this.readOnly)
+      throw new ProviderError("UNAUTHORIZED", "Read-only Navidrome connection");
     await this.requestJson("/rest/deletePlaylist.view", { id });
   }
 
@@ -444,10 +456,14 @@ export class NavidromeAdapter implements NavidromeProvider {
   }
 
   private authorizationItems(): Array<[string, string]> {
-    const salt = this.salt();
+    const salt = this.authPair?.salt ?? this.salt();
     return [
       ["u", this.username],
-      ["t", createHash("md5").update(`${this.password}${salt}`).digest("hex")],
+      [
+        "t",
+        this.authPair?.token ??
+          createHash("md5").update(`${this.password}${salt}`).digest("hex"),
+      ],
       ["s", salt],
       ["v", SUBSONIC_API_VERSION],
       ["c", SUBSONIC_CLIENT_NAME],

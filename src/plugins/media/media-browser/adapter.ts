@@ -4,6 +4,7 @@ import {
   mapMediaItems,
   mapMediaLibraries,
   mapMediaSearch,
+  summarizeSeason,
   mapMediaSessions,
   mediaItemPathSegment,
   mediaLibrarySearchQuery,
@@ -120,12 +121,18 @@ export class MediaBrowserAdapter implements MediaLibraryProvider {
     }
   }
 
+  async inspectSeason(id: string, season: number, episode?: number) {
+    const path = `/Shows/${mediaItemPathSegment(id)}/Episodes?UserId=${encodeURIComponent(this.userId)}&Season=${season}&Fields=MediaSources,MediaStreams&Limit=500`;
+    return summarizeSeason(await this.requestJson(path), season, episode);
+  }
+
   private async requestJson(path: string): Promise<Json | unknown[]> {
     const { label, pathPrefix, authHeaders } = this.flavor;
     let response: Response;
     try {
       response = await this.fetchImpl(`${this.baseUrl}${pathPrefix}${path}`, {
         method: "GET",
+        redirect: "error",
         headers: { Accept: "application/json", ...authHeaders(this.apiKey) },
       });
     } catch (cause) {

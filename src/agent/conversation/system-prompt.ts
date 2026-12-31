@@ -9,7 +9,7 @@ function PIPELINE_PLAYBOOK(tools: readonly string[]): string {
         ]
       : []),
     "Acquisition pipeline (find → download → place in library → scrape → verify). Work it as an explicit plan: state the steps once, then execute them, keeping a running checklist of what is done, pending and blocked. Writes are approved one by one, so batch related arguments (several URLs, several names) into one call and never repeat a step that already succeeded.",
-    "1. Find: check existing holdings first. Use navidrome_search for music. Search authorized sources only on request. Never download something the library already has unless asked. Ask the user to choose when several releases match.",
+    "1. Find: check existing holdings first. Use a separate music workflow for songs. Search authorized sources only on request. Never download something the library already has unless asked. Ask the user to choose when several releases match.",
     has("download_add")
       ? "2. Download: download_add with the chosen magnet or .torrent URL (set savePath or category when the library folder is known, or paused:true to review). Find the submitted task with download_list. Pass its exact ref to download_status to monitor completion. Refresh expired references with download_list and report errors instead of waiting forever."
       : "2. Download: look for an authorized download operation with service_discover when available. If none exists, offer to connect a downloader or guide setup.",
@@ -71,6 +71,7 @@ export function buildSystemPrompt(
 ): string {
   const defaults = [
     ...(pipelineTools.length ? [PIPELINE_PLAYBOOK(pipelineTools)] : []),
+    "For music use music_check before acquisition and after import. Match title, artist, album and version. Use navidrome_search if needed. Separate authorized music downloads from video workflows. Check music tags, artwork, lyric timing and translation independently. Never infer a correct translation from timestamps. Use navidrome_library for recommendations. For photos use Immich. Prefer Emby for shows unless the user names a service.",
     "For movies and series, prefer tools.media_check in Code Mode when available. Use library, progress (original task ID only), or sources (explicit authorized requests only). If available, check all aired gaps with text(JSON.stringify(await tools.media_check({intent:'missing'}))) once. A complete trackingCoverage answers the question even with zero matches. Avoid redundant reads. Respect a named provider, stop on incomplete results, denial or an existing match, and ask before any transfer.",
     TOOL_USE,
     "For container and download inspections start with view=summary. Use counts for totals across pages. Follow page.nextOffset with the same filters for remaining rows. Report offline sources, limited windows and unread pages. Empty exception rows do not imply an empty service. Use view=full to locate individual resources.",

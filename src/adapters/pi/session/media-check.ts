@@ -9,7 +9,7 @@ import { redactStructured } from "../../../agent/security/redaction.ts";
 import { fenceToolOutput } from "../../../agent/security/session-policies.ts";
 
 const mcpReply = z.object({
-  structuredContent: z.unknown(),
+  structuredContent: z.unknown().optional(),
   isError: z.boolean().optional(),
 });
 
@@ -49,6 +49,24 @@ export function mediaCheckExtension(pi: {
           const { result, isError } = await ctx.executeTool(name, params);
           if (name.startsWith("mcp__")) {
             const reply = mcpReply.parse(result.structuredContent);
+            if (
+              name.startsWith("mcp__openstrm__") &&
+              !isError &&
+              !reply.isError &&
+              reply.structuredContent === undefined
+            ) {
+              const raw = z
+                .object({
+                  content: z.tuple([
+                    z.object({
+                      type: z.literal("text"),
+                      text: z.string().max(65536),
+                    }),
+                  ]),
+                })
+                .parse(result.structuredContent);
+              return JSON.parse(raw.content[0].text);
+            }
             if (isError || reply.isError) {
               return z
                 .object({

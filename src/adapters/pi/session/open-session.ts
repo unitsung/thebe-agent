@@ -508,7 +508,7 @@ export async function openPiSession(
             (s) =>
               s.enabled &&
               s.exposure !== "hidden" &&
-              ["cue", "mediary"].includes(s.name)
+              ["cue", "mediary", "jellyfin", "openstrm"].includes(s.name)
           );
       if (hasMedia && !tools.includes("media_check")) {
         permissionExtension.push(

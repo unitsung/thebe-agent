@@ -27,7 +27,14 @@ export function navidromeOptionsFromEnv(
     env.THEBE_NAVIDROME_PASSWORD,
     env.NAVIDROME_PASSWORD
   );
-  if (!baseUrl || !username || !password) return undefined;
+  if (!baseUrl || !username) return undefined;
+  const token = firstNonEmpty(env.THEBE_NAVIDROME_TOKEN);
+  const salt = firstNonEmpty(env.THEBE_NAVIDROME_SALT);
+  if (token || salt) {
+    if (!token || !salt || !/^[a-f\d]{32}$/i.test(token)) return undefined;
+    return { baseUrl, username, authPair: { token, salt } };
+  }
+  if (!password) return undefined;
   const fallbackUrl = firstNonEmpty(
     env.THEBE_NAVIDROME_FALLBACK_URL,
     env.NAVIDROME_FALLBACK_URL

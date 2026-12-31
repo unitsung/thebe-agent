@@ -187,6 +187,7 @@ export type NavidromeUpdatePlaylistInput = {
  * response mapping, and generation of provider-native playback URLs.
  */
 export interface NavidromeProvider {
+  readonly readOnly?: boolean;
   readonly service: string;
   listLibrary(input: NavidromeLibraryInput): Promise<NavidromeLibraryResult>;
   search(query: string, limit: number): Promise<NavidromeSearchResult>;

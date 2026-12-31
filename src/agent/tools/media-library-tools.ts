@@ -4,6 +4,9 @@ import {
   JELLYFIN_LOOKUP_TOOL_NAMES,
   MEDIA_LOOKUP_DESCRIPTIONS,
   MEDIA_LOOKUP_SCHEMAS,
+  MEDIA_READ_DESCRIPTIONS,
+  MEDIA_READ_SCHEMAS,
+  type MEDIA_READ_TOOL_NAMES,
   clampMediaLimit,
   clampMediaPage,
   clampMediaStart,
@@ -25,6 +28,48 @@ import {
 type Policy = ReturnType<typeof createPolicyEngine>;
 
 const OVERVIEW_LIMIT = 2000;
+
+export function createMediaReads(
+  providers: {
+    emby?: MediaLibraryProvider;
+    jellyfin?: MediaLibraryProvider;
+    immich?: PhotoLibraryProvider;
+  },
+  options: { policy: Policy; callerId: string }
+): CustomToolDefinition[] {
+  const { emby, jellyfin, immich } = providers;
+  const reads: Record<
+    (typeof MEDIA_READ_TOOL_NAMES)[number],
+    (() => Promise<unknown>) | undefined
+  > = {
+    emby_libraries: emby && (() => emby.listLibraries()),
+    emby_recent: emby && (() => emby.listRecent()),
+    emby_sessions: emby && (() => emby.listSessions()),
+    jellyfin_libraries: jellyfin && (() => jellyfin.listLibraries()),
+    jellyfin_recent: jellyfin && (() => jellyfin.listRecent()),
+    jellyfin_sessions: jellyfin && (() => jellyfin.listSessions()),
+    immich_statistics: immich && (() => immich.getStatistics()),
+    immich_assets: immich && (() => immich.listAssets()),
+    immich_albums: immich && (() => immich.listAlbums()),
+  };
+  const tools: CustomToolDefinition[] = [];
+  for (const name of Object.keys(reads) as (keyof typeof reads)[]) {
+    const read = reads[name];
+    if (!read) continue;
+    tools.push({
+      name,
+      label: MEDIA_READ_DESCRIPTIONS[name],
+      description: MEDIA_READ_DESCRIPTIONS[name],
+      parameters: MEDIA_READ_SCHEMAS[name],
+      async execute() {
+        const decision = options.policy.allow(name, options.callerId);
+        if (!decision.ok) throw new Error(decision.reason);
+        return textResult(await read());
+      },
+    });
+  }
+  return tools;
+}
 
 export function createMediaLibraryTools(
   service: "emby" | "jellyfin",
@@ -55,6 +100,26 @@ export function createMediaLibraryTools(
           startIndex: clampMediaStart(integerOptional(args.startIndex)),
           limit: clampMediaLimit(integerOptional(args.limit)),
         });
+      } else if (
+        name === "emby_item" &&
+        (args.season !== undefined || args.episode !== undefined)
+      ) {
+        const season = integerOptional(args.season);
+        const episode = integerOptional(args.episode);
+        if (
+          !provider.inspectSeason ||
+          season === undefined ||
+          season < 0 ||
+          (args.episode !== undefined && (episode === undefined || episode < 1))
+        )
+          throw new Error(
+            "Use a series id, season and optional episode number"
+          );
+        result = await provider.inspectSeason(
+          requiredString(args.id, "id"),
+          season,
+          episode
+        );
       } else {
         result = await provider.getItem(requiredString(args.id, "id"));
       }

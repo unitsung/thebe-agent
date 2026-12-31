@@ -72,6 +72,11 @@ export interface MediaLibraryProvider {
   listSessions(): Promise<MediaSession[]>;
   searchItems(query: MediaSearchQuery): Promise<MediaSearchPage>;
   getItem(id: string): Promise<MediaItemDetail | undefined>;
+  inspectSeason?(
+    id: string,
+    season: number,
+    episode?: number
+  ): Promise<ReturnType<typeof summarizeSeason>>;
 }
 
 export interface PhotoLibraryProvider {
@@ -169,7 +174,23 @@ export const MEDIA_LOOKUP_SCHEMAS: Record<
   Record<string, unknown>
 > = {
   emby_search: MEDIA_LIBRARY_SEARCH_SCHEMA,
-  emby_item: MEDIA_LIBRARY_ITEM_SCHEMA,
+  emby_item: {
+    ...MEDIA_LIBRARY_ITEM_SCHEMA,
+    properties: {
+      ...MEDIA_LIBRARY_ITEM_SCHEMA.properties,
+      season: {
+        type: "integer",
+        minimum: 0,
+        description: "For a Series id, inspect a season. Zero means specials.",
+      },
+      episode: {
+        type: "integer",
+        minimum: 1,
+        description:
+          "Optional episode number within this season for versions and subtitle tracks.",
+      },
+    },
+  },
   jellyfin_search: MEDIA_LIBRARY_SEARCH_SCHEMA,
   jellyfin_item: MEDIA_LIBRARY_ITEM_SCHEMA,
   immich_search: IMMICH_SEARCH_SCHEMA,
@@ -179,7 +200,7 @@ export const MEDIA_LOOKUP_DESCRIPTIONS: Record<MediaLookupToolName, string> = {
   emby_search:
     "Search the configured Emby library by title, person, or year. Returns verified item ids.",
   emby_item:
-    "Read one Emby item: overview, year, genres, people, and the server community rating.",
+    "Read one Emby item. With a series id and season, list internal numbering gaps. Add episode to check sources and subtitle indexes. These records do not prove playback.",
   jellyfin_search:
     "Search the configured Jellyfin library by title, person, or year. Returns verified item ids.",
   jellyfin_item:
@@ -412,15 +433,98 @@ export function mapMediaItemDetail(
   };
 }
 
+export function summarizeSeason(
+  payload: unknown,
+  season: number,
+  episode?: number
+) {
+  const root = asObject(payload);
+  if (!Array.isArray(root.Items)) throw new Error("Missing episode list");
+  const numbers = new Set<number>();
+  const versions = [];
+  let unknown = 0;
+  for (const raw of root.Items) {
+    const item = asObject(raw);
+    if (item.IsMissing === true || item.LocationType === "Virtual") continue;
+    const first = numberField(item, "IndexNumber");
+    const last = numberField(item, "IndexNumberEnd") ?? first;
+    if (
+      item.ParentIndexNumber !== season ||
+      !first ||
+      !last ||
+      !Number.isInteger(first) ||
+      !Number.isInteger(last) ||
+      first < 1 ||
+      last < first ||
+      last > 10000 ||
+      last - first > 100
+    ) {
+      unknown++;
+      continue;
+    }
+    for (let i = first; i <= last; i++) numbers.add(i);
+    if (episode === undefined || episode < first || episode > last) continue;
+    const id = stringField(item, "Id");
+    if (!id) {
+      unknown++;
+      continue;
+    }
+    for (const row of asArray(item.MediaSources)) {
+      const source = asObject(row);
+      const streams = asArray(source.MediaStreams).length
+        ? asArray(source.MediaStreams)
+        : asArray(item.MediaStreams);
+      versions.push({
+        itemId: id,
+        sourceId: stringField(source, "Id"),
+        container: stringField(source, "Container"),
+        subtitles: streams
+          .map(asObject)
+          .filter((s) => s.Type === "Subtitle")
+          .map((s) => ({
+            index: numberField(s, "Index"),
+            language: stringField(s, "Language"),
+            format: stringField(s, "Codec"),
+          })),
+      });
+    }
+  }
+  const highest = Math.max(0, ...numbers);
+  const gaps = Array.from({ length: highest }, (_, i) => i + 1).filter(
+    (i) => !numbers.has(i)
+  );
+  return {
+    season,
+    observed: numbers.size,
+    highest,
+    numberingGaps: gaps.slice(0, 50),
+    gapCount: gaps.length,
+    partial:
+      unknown > 0 ||
+      numberField(root, "TotalRecordCount") !== root.Items.length,
+    ...(episode === undefined
+      ? {}
+      : {
+          episode,
+          listed: numbers.has(episode),
+          versions: versions.slice(0, 10),
+          versionCount: versions.length,
+          playback: "unverified",
+        }),
+  };
+}
+
 export function mapMediaSearch(payload: unknown): MediaSearchPage {
   const root = asObject(payload);
   const rows =
     asArray(root.Items).length > 0 ? asArray(root.Items) : asArray(payload);
+  const items = rows
+    .map((row) => mapMediaItemDetail(row))
+    .filter((item): item is MediaItemDetail => item !== undefined);
+  const total = numberField(root, "TotalRecordCount");
   return {
-    items: rows
-      .map((row) => mapMediaItemDetail(row))
-      .filter((item): item is MediaItemDetail => item !== undefined),
-    total: numberField(root, "TotalRecordCount"),
+    items,
+    total: total !== undefined && total < items.length ? undefined : total,
   };
 }
 

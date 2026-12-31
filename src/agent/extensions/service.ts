@@ -97,7 +97,9 @@ export function createExtensionApi(
     [
       ...listCoreMcpTools({
         strmRepairProvider: ctx.options.strmRepairProvider,
-        navidrome: Boolean(ctx.options.navidrome),
+        navidrome: ctx.options.navidrome?.readOnly
+          ? "read"
+          : Boolean(ctx.options.navidrome),
         musicResearch: Boolean(ctx.options.musicResearch),
         netease: Boolean(ctx.options.musicSources?.netease),
         sqmusic: Boolean(ctx.options.musicSources?.sqmusic),

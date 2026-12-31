@@ -111,6 +111,12 @@ Thebe iOS 使用已有的 Emby 连接。巡影设置中开启私人影院直连�
 
 ## 验证
 
+先在 Code Mode 调用 `media_check` 检索已有库。默认先查 Emby，再查 Jellyfin。缺少原生 Jellyfin 配置时可用同名 MCP。未命中时检查 OpenStrm 的任务和目录，只返回计数。目录可能尚未入库，分页不全时不能据此自动下单。指定服务时只查该服务。
+
+对 Emby 返回的剧集 ID，使用 `emby_item` 的 `season` 和可选 `episode`。核对编号断档、合并集、候选版本和字幕轨道。编号断档只覆盖已知的最大集号。播放器验收需要记录实际选择的服务、视频读流、首帧和字幕显示。302 跳转或 STRM 文件存在都不能单独证明可播。
+
+Immich 通过 Core 的 `/mcp` 提供 `immich_statistics`、`immich_albums`、`immich_assets` 和 `immich_search`。只核验连通性时优先使用统计，语义检索失败不能视为相册为空。
+
 在受信任的工作区执行 `node /实际路径/verify-mediary.mjs "本地字幕对应的完整片名" "有权查询的媒体关键词"`。使用真实的工作区 MCP 配置，要求已配置字幕和 Web，检查检索、刮削、字幕、影院发现、越界拦截及写操作审批配置。不会提交获取或修改网盘。
 
 ```sh

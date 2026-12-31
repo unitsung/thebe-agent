@@ -525,6 +525,10 @@ export NAVIDROME_FALLBACK_URL=https://music.example.com
 
 `THEBE_NAVIDROME_BASE_URL`、`THEBE_NAVIDROME_USERNAME`、
 `THEBE_NAVIDROME_PASSWORD` 和 `THEBE_NAVIDROME_FALLBACK_URL` 是等价别名。
+若已有 Subsonic 授权，可保留服务器地址和用户名，同时设置 `THEBE_NAVIDROME_TOKEN` 和 `THEBE_NAVIDROME_SALT` 代替密码。两项须配套保密。此方式仅连接主地址，禁用歌单写入。播放地址含授权参数，只交给已授权的播放器。
+
+音乐查找和导入后验收使用 `music_check`。按曲名、歌手、专辑和曲库 ID 匹配版本，检查封面标记与歌词时间轴。多个版本需要先选定录音。时间戳有效不能证明译文正确。
+
 缺少任一必填变量时不会暴露 Navidrome 能力。可用能力包括最近添加、最近播放、
 专辑、歌手、歌单、歌曲、搜索、歌手详情、歌词和播放队列。
 

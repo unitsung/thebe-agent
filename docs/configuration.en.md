@@ -715,7 +715,14 @@ export NAVIDROME_PASSWORD=your-password
 export NAVIDROME_FALLBACK_URL=https://music.example.com
 ```
 
-Needs the URL, username, and password together. Uses the Subsonic API for recent
+Provide a URL and username. Use a password or an existing Subsonic pair in
+`THEBE_NAVIDROME_TOKEN` and `THEBE_NAVIDROME_SALT`. Keep both private. The pair
+enables a read-only connection to the primary server and disables playlist edits.
+Playback URLs include authorization parameters and belong only in trusted clients.
+Use `music_check` to match a recording by title, artist, album and library ID,
+and check artwork and lyric timing after import. Translation needs separate verification.
+
+The adapter uses the Subsonic API for recent
 and most-played albums, artists, playlists, songs, search, artist details,
 lyrics, and the playback queue. `navidrome_queue` returns uniform song entries
 (direct or transcoded stream URL, cover, title, artist, album, optional lyrics);

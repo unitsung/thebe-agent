@@ -20,6 +20,7 @@ import {
 } from "./runtime/index.ts";
 import { createContainerTools } from "./tools/container-tools.ts";
 import { createNavidromeTools } from "./tools/navidrome-tools.ts";
+import { musicCheckTool } from "./orchestration/music-check.ts";
 import {
   createMusicResearchTools,
   createMusicSourcesTools,
@@ -36,6 +37,7 @@ import { setupPipeline } from "./capabilities/pipeline/setup.ts";
 import {
   createImmichSearchTools,
   createMediaLibraryTools,
+  createMediaReads,
 } from "./tools/media-library-tools.ts";
 import { createEmptyMcpRegistry } from "./extensions/mcp.ts";
 import {
@@ -251,6 +253,7 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
     });
     if (options.navidrome) {
       tools.push(
+        musicCheckTool(options.navidrome, toolPolicy, toolCallerId),
         ...createNavidromeTools(options.navidrome, {
           policy: toolPolicy,
           callerId: toolCallerId,
@@ -306,6 +309,7 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
           researchBudget
         ).map(unlessWebSearchOff)
       );
+    tools.push(...createMediaReads(options, toolOptions));
     if (options.emby)
       tools.push(...createMediaLibraryTools("emby", options.emby, toolOptions));
     if (options.jellyfin) {

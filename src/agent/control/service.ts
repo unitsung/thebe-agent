@@ -292,7 +292,9 @@ export function createControlApi(
   const coreCapabilities = () =>
     listCoreMcpTools({
       strmRepairProvider: options.strmRepairProvider,
-      navidrome: Boolean(options.navidrome),
+      navidrome: options.navidrome?.readOnly
+        ? "read"
+        : Boolean(options.navidrome),
       musicResearch: Boolean(options.musicResearch),
       netease: Boolean(options.musicSources?.netease),
       sqmusic: Boolean(options.musicSources?.sqmusic),

@@ -41,6 +41,7 @@ import {
   NAVIDROME_PROVIDER_ID,
   NAVIDROME_TOOL_DESCRIPTIONS,
   NAVIDROME_TOOL_NAMES,
+  NAVIDROME_READ_TOOL_NAMES,
   NAVIDROME_TOOL_SCHEMAS,
   type NavidromeToolName,
 } from "../capabilities/navidrome.ts";
@@ -398,7 +399,7 @@ function mediaServiceForTool(
 export function listCoreMcpTools(
   options: {
     strmRepairProvider?: StrmRepairProvider;
-    navidrome?: boolean;
+    navidrome?: boolean | "read";
     musicResearch?: boolean;
     netease?: boolean;
     sqmusic?: boolean;
@@ -605,7 +606,9 @@ export function listCoreMcpTools(
   }
 
   if (options.navidrome) {
-    for (const name of NAVIDROME_TOOL_NAMES) {
+    for (const name of options.navidrome === "read"
+      ? NAVIDROME_READ_TOOL_NAMES
+      : NAVIDROME_TOOL_NAMES) {
       const meta = NAVIDROME_CAPABILITY_METADATA[name];
       tools.push(
         withProductMetadata({

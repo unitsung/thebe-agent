@@ -20,7 +20,12 @@ share links, signed playback URLs, secrets and subtitle bodies out of chat.
 * For a mounted path use mcp__openlist__fs_list, fs_get or fs_link. A file
   size proves existence. Link availability alone cannot prove playback.
   Use the native Core folder provider when the gateway is not configured.
-* For library membership, browse or search with Jellyfin MCP. Use
+* Prefer Emby when connected unless the person names another server. Call
+  emby_search for a verified series id and emby_item with season and episode
+  to inspect numbering gaps, versions and subtitle indexes. A gap is a lead.
+  Check for combined episodes and alternate numbering before acquisition.
+  A listed stream or a 302 redirect alone cannot prove App playback.
+* For Jellyfin membership, browse or search with Jellyfin MCP. Use
   jellyfin_libraries for views, jellyfin_browse with type Movie and a
   small limit for total_count, and jellyfin_search for a title. Avoid an
   expensive analytics scan when a listing already supplies the answer.
@@ -59,6 +64,11 @@ share links, signed playback URLs, secrets and subtitle bodies out of chat.
   as a health check. Keep all mutating tools behind approval.
 
 ## Check first
+
+Route music to the music workflow. Never send songs to the video organizer.
+For a library miss inspect OpenStrm evidence before requesting a release.
+The count of a directory is not the count of its episodes. Never start a sync
+for verification. Keep originals when changing subtitle tracks or versions.
 
 Prefer `media_check` in Code Mode. It selects registered reads in the current
 session. Never pass a link, password, cookie or access token as a title.

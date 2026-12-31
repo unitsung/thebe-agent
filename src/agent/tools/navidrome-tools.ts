@@ -3,6 +3,7 @@ import {
   NAVIDROME_LIBRARY_MODES,
   NAVIDROME_TOOL_DESCRIPTIONS,
   NAVIDROME_TOOL_NAMES,
+  NAVIDROME_READ_TOOL_NAMES,
   NAVIDROME_TOOL_SCHEMAS,
   NAVIDROME_WRITE_TOOL_NAMES,
   type NavidromeLibraryMode,
@@ -272,7 +273,9 @@ export function createNavidromeTools(
       };
     };
 
-  return NAVIDROME_TOOL_NAMES.map((name) => ({
+  return (
+    provider.readOnly ? NAVIDROME_READ_TOOL_NAMES : NAVIDROME_TOOL_NAMES
+  ).map((name) => ({
     name,
     requiresApproval: (
       NAVIDROME_WRITE_TOOL_NAMES as readonly string[]

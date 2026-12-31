@@ -31,6 +31,9 @@ const input = z.strictObject({
 export const mediaCheckParameters = z.toJSONSchema(input, { io: "input" });
 type Check = z.infer<typeof input>;
 const libraries = { emby: "emby_search", jellyfin: "jellyfin_search" } as const;
+const jellyfinMcp = "mcp__jellyfin__jellyfin_search";
+const strmTasks = "mcp__openstrm__tasks_list";
+const strmSearch = "mcp__openstrm__strm_search";
 const sources = {
   mediary: "mcp__mediary__search",
   cue: "mcp__cue__search",
@@ -44,6 +47,9 @@ const progress = {
 } as const;
 export const mediaReads = [
   ...Object.values(libraries),
+  jellyfinMcp,
+  strmTasks,
+  strmSearch,
   ...Object.values(sources),
   tracked,
   ...Object.values(progress).map(([, name]) => name),
@@ -61,6 +67,17 @@ const title = z.object({
   type: label.nullish(),
 });
 const catalog = z.object({ items: z.array(title), total: n.optional() });
+const remoteCatalog = z.object({
+  total_count: n,
+  items: z
+    .array(z.object({ name: label, year: n.nullish(), type: label }))
+    .max(5),
+});
+const tasks = z.object({ total: n, tasks: z.array(z.object({ id: ref })) });
+const hits = z.object({
+  hits: z.array(z.object({ kind: label, isDir: z.boolean() })).max(10),
+  truncated: z.union([z.boolean(), z.string()]).optional(),
+});
 const seasonRow = z.object({
   title: label,
   tmdbId: positive.nullable(),
@@ -195,24 +212,78 @@ export async function checkMedia(
     let matches = 0;
     let incomplete = false;
     if (q.intent !== "missing") {
-      for (const [provider, tool] of Object.entries(libraries)) {
-        if (!available.has(tool) || (q.provider && provider !== q.provider))
-          continue;
-        const page = catalog.parse(
-          await call(tool, {
-            query: q.query,
-            limit: 5,
-            ...(q.year ? { year: q.year } : {}),
-            ...(q.type
-              ? { itemTypes: [q.type === "movie" ? "Movie" : "Series"] }
-              : {}),
-          })
-        );
+      for (const [provider, native] of Object.entries(libraries)) {
+        if (q.provider && provider !== q.provider) continue;
+        const tool =
+          provider === "jellyfin" && !available.has(native)
+            ? jellyfinMcp
+            : native;
+        if (!available.has(tool)) continue;
+        const type = q.type === "movie" ? "Movie" : "Series";
+        let page: z.infer<typeof catalog>;
+        if (tool === jellyfinMcp) {
+          const data = remoteCatalog.parse(
+            await call(tool, {
+              query: q.query,
+              limit: 5,
+              type: q.type ? type : "Movie,Series",
+            })
+          );
+          if (data.total_count < data.items.length) return report("incomplete");
+          page = {
+            total: data.total_count,
+            items: data.items.map(({ name, year, type }) => ({
+              title: name,
+              year,
+              type,
+            })),
+          };
+        } else
+          page = catalog.parse(
+            await call(tool, {
+              query: q.query,
+              limit: 5,
+              ...(q.year ? { year: q.year } : {}),
+              ...(q.type
+                ? { itemTypes: [q.type === "movie" ? "Movie" : "Series"] }
+                : {}),
+            })
+          );
         matches += page.items.length;
         incomplete ||=
           (page.total ?? 0) > page.items.length ||
           (page.total === undefined && page.items.length >= 5);
         results[provider] = page.items.slice(0, 5);
+        if (provider === "emby" && matches) break;
+      }
+      // An unindexed STRM directory can already contain the requested season.
+      // Paths can contain account names and signed URLs. Only expose counts.
+      if (
+        !q.provider &&
+        !matches &&
+        !incomplete &&
+        available.has(strmTasks) &&
+        available.has(strmSearch)
+      ) {
+        const list = tasks.parse(await call(strmTasks, {}));
+        let folders = 0,
+          files = 0,
+          inspected = 0;
+        for (const task of list.tasks.slice(0, 4)) {
+          const data = hits.parse(
+            await call(strmSearch, { task: task.id, query: q.query, limit: 10 })
+          );
+          inspected++;
+          folders += data.hits.filter((x) => x.isDir).length;
+          files += data.hits.filter(
+            (x) => !x.isDir && x.kind === "strm"
+          ).length;
+          incomplete ||= Boolean(data.truncated);
+          if (folders || files) break;
+        }
+        incomplete ||= inspected !== list.total;
+        results.openstrm = { folders, files, inspected, total: list.total };
+        matches += folders + files;
       }
     }
     if (

@@ -7,6 +7,10 @@ description: Find photos or videos in Immich by what is visible in them. Use whe
 
 Use Core's photo search tool.
 
+Use `immich_statistics` for counts and `immich_albums` for album listings.
+Use `immich_assets` only when recent assets are requested. Never fetch image
+contents for a connectivity check. Keep asset names private when reporting counts.
+
 ## Semantic search
 
 - Call `immich_search` with the description as `query`. This matches image content through the server's machine-learning index.

@@ -1,11 +1,27 @@
 ---
 name: navidrome-recommend
-description: Recommend music from the user's Navidrome library, curate mood-based playlists, or refine earlier recommendations for playback or playlist creation.
+description: Check a song, recording, album, tags, music downloads and timed lyrics, or curate Navidrome recommendations and playlists.
 ---
 
 # Navidrome recommendations
 
 Use Core's `navidrome_*` tools. The client owns playback; `navidrome_queue` supplies playable items.
+
+## Music acquisition and verification
+
+- Use `music_check` with the title and any artist, album or recording version
+  supplied by the person. Verify a version with its songId. Preserve alternatives.
+- If missing, check authorized music sources. Require a selected authorized
+  recording before a download. Use the configured music provider and the
+  active permission policy. Never route a song through a TV or film provider.
+- Check the original task receipt and wait for Navidrome to index the track.
+  Repeat `music_check` after import. Compare title, artist, album, year,
+  duration, format and artwork. Report absent tags and wrong editions.
+- Verify timed lyrics for the same recording. A timing check cannot confirm
+  lyric content, translation quality or playback. Never infer those from a
+  filename. Keep private URLs, credentials and lyric bodies out of reports.
+- A read-only library supports discovery and recommendations. If the download
+  provider is missing, give a setup step without asking for secrets in chat.
 
 ## Match the request
 

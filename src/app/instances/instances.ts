@@ -13,6 +13,7 @@ import {
 } from "../../agent/capabilities/media.ts";
 import {
   NAVIDROME_TOOL_NAMES,
+  NAVIDROME_READ_TOOL_NAMES,
   type NavidromeProvider,
 } from "../../agent/capabilities/navidrome.ts";
 import { redactToolOutput } from "../../agent/security/redaction.ts";
@@ -119,7 +120,9 @@ export function mediaInstances(
       displayName: "Navidrome",
       source: "env",
       connection: navidromeOptionsFromEnv(env),
-      capabilities: NAVIDROME_TOOL_NAMES,
+      capabilities: navidrome.readOnly
+        ? NAVIDROME_READ_TOOL_NAMES
+        : NAVIDROME_TOOL_NAMES,
       check: async () => {
         await navidrome.listLibrary({ mode: "recent", limit: 1, offset: 0 });
         return { status: "online" };

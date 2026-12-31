@@ -79,6 +79,7 @@ export class ImmichAdapter implements PhotoLibraryProvider {
     try {
       response = await this.fetchImpl(`${this.baseUrl}${path}`, {
         method: init.method ?? "GET",
+        redirect: "error",
         headers: {
           Accept: "application/json",
           "content-type": "application/json",
