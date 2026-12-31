@@ -8,7 +8,14 @@ const ref = z
   .max(256)
   .regex(/^[\w.:-]+$/);
 const input = z.strictObject({
-  intent: z.enum(["library", "missing", "sources", "progress", "repair"]),
+  intent: z.enum([
+    "library",
+    "missing",
+    "sources",
+    "progress",
+    "repair",
+    "alternate",
+  ]),
   query: z
     .string()
     .trim()
@@ -134,6 +141,7 @@ const episodeReport = z.object({
 });
 
 const approval = z.object({
+  alternate: z.literal(true).optional(),
   status: z.literal("approval_required"),
   target: label,
   season: positive,
@@ -153,6 +161,8 @@ const repair = z.discriminatedUnion("action", [
   }),
   approval.extend({
     action: z.literal("save_video_and_publish"),
+    existingVersions: positive.max(9).optional(),
+    existingItemId: ref.optional(),
     files: z.tuple([label]),
     bytes: z.tuple([positive]),
     subtitle: z.literal("unverified"),
@@ -164,25 +174,31 @@ const repair = z.discriminatedUnion("action", [
 ]);
 
 async function checkPublication(
-  intent: "library" | "repair",
+  intent: "library" | "repair" | "alternate",
   title: string,
   season: number,
   episode: number,
   available: ReadonlySet<string>,
   call: Read,
-  results: Record<string, unknown>
+  results: Record<string, unknown>,
+  existing?: { id: string; count: number }
 ) {
   if (!available.has(episodeStatus))
     return intent === "library" ? "episode_not_listed" : "repair_unavailable";
   if (
-    intent === "repair" &&
+    intent !== "library" &&
     (!available.has(episodePreview) || !available.has("mcp__episodes__apply"))
   )
     return "repair_unavailable";
   const response = await call(
     intent === "library" ? episodeStatus : episodePreview,
-    { title, season, episode }
+    { title, season, episode, ...(existing ? { alternate: true } : {}) }
   );
+  if (
+    intent === "alternate" &&
+    z.object({ error: z.literal("outside_scope") }).safeParse(response).success
+  )
+    return "alternate_unavailable";
   const ready = z
     .object({
       status: z.literal("source_ready"),
@@ -243,6 +259,7 @@ async function checkPublication(
       offset: n.max(18).optional(),
       phase: ref.optional(),
       reason: ref.optional(),
+      sourceId: ref.optional(),
     })
     .safeParse(response);
   if (pending.success) {
@@ -253,6 +270,11 @@ async function checkPublication(
   if (intent === "library") return "incomplete";
   const plan = repair.parse(response);
   if (
+    Boolean(plan.alternate) !== Boolean(existing) ||
+    (existing &&
+      (plan.action !== "save_video_and_publish" ||
+        plan.existingItemId !== existing.id ||
+        plan.existingVersions !== existing.count)) ||
     plan.target !== title ||
     plan.season !== season ||
     plan.episode !== episode
@@ -301,7 +323,9 @@ async function checkEpisode(
   results: Record<string, unknown>
 ) {
   if (
-    (q.intent !== "library" && q.intent !== "repair") ||
+    (q.intent !== "library" &&
+      q.intent !== "repair" &&
+      q.intent !== "alternate") ||
     !q.season ||
     !q.episode ||
     q.type === "movie" ||
@@ -364,6 +388,7 @@ async function checkEpisode(
     return "partial";
   if (!data.listed) {
     if (data.versionCount) return "incomplete";
+    if (q.intent === "alternate") return "need_existing_episode";
     if (q.intent === "library" && q.provider === "emby")
       return "episode_not_listed";
     return checkPublication(
@@ -399,6 +424,41 @@ async function checkEpisode(
   const readable = data.versions.filter(
     (version) => version.stream === "header_verified"
   );
+  if (q.intent === "alternate") {
+    if (q.provider) return "alternate_unavailable";
+    if (
+      data.versions.some(
+        (v) =>
+          !v.stream ||
+          !["header_verified", "unknown_header", "size_mismatch"].includes(
+            v.stream
+          )
+      )
+    )
+      return "stream_unconfirmed";
+    const outcome = await checkPublication(
+      "alternate",
+      series.title,
+      q.season,
+      q.episode,
+      available,
+      call,
+      results,
+      { id: first.itemId, count: ids.length }
+    );
+    const indexed = z
+      .object({ status: z.literal("indexed"), sourceId: ref })
+      .safeParse(results.repair);
+    if (
+      outcome === "review_repair" &&
+      indexed.success &&
+      readable.some((v) => v.sourceId === indexed.data.sourceId)
+    ) {
+      results.libraryCard = { ...card, source_id: indexed.data.sourceId };
+      return "episode_found";
+    }
+    return outcome;
+  }
   if (!readable.length) return "stream_unconfirmed";
   if (ids.length > 1)
     results.versionCards = readable.map(({ sourceId }) => ({
@@ -521,7 +581,8 @@ export async function checkMedia(
   try {
     if (q.episode)
       return report(await checkEpisode(q, available, call, results));
-    if (q.intent === "repair") return report("invalid_request");
+    if (q.intent === "repair" || q.intent === "alternate")
+      return report("invalid_request");
     if (q.intent === "progress") {
       const route = progressRead(q);
       if (!route) return report("need_one_matching_reference");

@@ -784,6 +784,8 @@ const chinese: Record<string, string> = {
     "暂时无法核对待审批操作，正在重新连接…",
   "Decision unconfirmed. Check the request before retrying.":
     "尚未确认审批结果，请核对当前请求后再试。",
+  "Add one alternate video and a new playback entry. Keep existing versions and subtitles.":
+    "新增这一集的一个版本和独立播放入口，保留现有版本和字幕。",
   "Check the preview in chat. This may save the video and subtitles, create a playback entry and notify Emby.":
     "请核对对话中的补集预览。执行后可能会保存视频和字幕、创建播放入口并通知 Emby。",
   "No argument summary available.": "未提供参数摘要。",

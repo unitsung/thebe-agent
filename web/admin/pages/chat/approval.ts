@@ -40,6 +40,7 @@ export function mainApproval(value: unknown) {
     return {
       ...base,
       kind: "episode" as const,
+      ...(input.alternate === true ? { alternate: true } : {}),
       title: input.title,
       season: input.season,
       episode: input.episode,

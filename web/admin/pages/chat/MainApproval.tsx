@@ -128,9 +128,13 @@ export function MainApproval({
                   </strong>
                 </p>
                 <p>
-                  {t(
-                    "Check the preview in chat. This may save the video and subtitles, create a playback entry and notify Emby."
-                  )}
+                  {request.alternate
+                    ? t(
+                        "Add one alternate video and a new playback entry. Keep existing versions and subtitles."
+                      )
+                    : t(
+                        "Check the preview in chat. This may save the video and subtitles, create a playback entry and notify Emby."
+                      )}
                 </p>
               </>
             ) : (

@@ -55,6 +55,10 @@ def tools():
         "season": {"type": "integer", "minimum": 1},
         "episode": {"type": "integer", "minimum": 1},
     }
+    alternate = {
+        "type": "boolean",
+        "description": "True only to add another version to an existing episode. Preserve the preview's value on apply.",
+    }
     for name, description, extra in [
         (
             "preview",
@@ -62,7 +66,10 @@ def tools():
                 "Read a single episode plan for an exact pair or a numbered video. Use the series title. "
                 "Follow more_candidates with its offset. No transfers or library changes."
             ),
-            {"offset": {"type": "integer", "minimum": 0, "maximum": 18}},
+            {
+                "offset": {"type": "integer", "minimum": 0, "maximum": 18},
+                "alternate": alternate,
+            },
         ),
         (
             "apply",
@@ -70,7 +77,10 @@ def tools():
                 "After approval of this exact preview, save only the listed files, create only new "
                 "STRM and companion files, then notify Emby. Never copy across drives or retry."
             ),
-            {"selection": {"type": "string", "pattern": "^[a-f0-9]{32}$"}},
+            {
+                "selection": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
+                "alternate": alternate,
+            },
         ),
         (
             "status",
@@ -186,7 +196,7 @@ def verify_publications(targets):
                 raise Stop("reconcile")
             _, route, cues = repair.verify_source(number, receipt)
             result.update(source="verified", route=route, cues=cues)
-            result["indexed"] = bool(repair.library.episode(number))
+            result["indexed"] = bool(repair.indexed(number, receipt))
         except Exception as error:  # noqa: BLE001 - never log provider errors containing signed URLs
             result["error"] = str(error) if isinstance(error, Stop) else "check_failed"
             failures += 1

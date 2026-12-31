@@ -1,4 +1,4 @@
-"""One mounted season, one existing NFO per episode. No moves or replacements."""
+"""Verify one mounted season and its Emby identity. No moves or replacements."""
 
 import hashlib
 import os
@@ -79,6 +79,20 @@ def episode_metadata(nfo):
         value = node.findtext(key)
         if value:
             ElementTree.SubElement(output, key).text = value
+    return ElementTree.tostring(output, encoding="utf-8", xml_declaration=True)
+
+
+def alternate_metadata(season, number, identity):
+    output = ElementTree.Element("episodedetails")
+    for key, value in (
+        ("season", season),
+        ("episode", number),
+        ("title", identity["name"]),
+        ("tvdbid", identity["tvdb"]),
+        ("imdbid", identity["imdb"]),
+    ):
+        if value:
+            ElementTree.SubElement(output, key).text = str(value)
     return ElementTree.tostring(output, encoding="utf-8", xml_declaration=True)
 
 
@@ -195,7 +209,7 @@ class Library:
             return
         return data(r)
 
-    def episode(self, number):
+    def episode(self, number, *, details=False):
         c = self.c
         season = c["season"]
         series = self.emby(
@@ -243,16 +257,94 @@ class Library:
         require(len(found) <= 1, "ambiguous_version")
         if found:
             item = found[0]
+            if details or (
+                item["IndexNumber"] == number
+                and (item.get("IndexNumberEnd") or number) == number
+            ):
+                require(
+                    item["IndexNumber"] == number
+                    and (item.get("IndexNumberEnd") or number) == number
+                    and str(item["Id"]).isdigit(),
+                    "ambiguous_version",
+                )
+                detail = self.emby(
+                    f"Users/{c['user']}/Items/{item['Id']}",
+                    {"Fields": "MediaSources,Path,ProviderIds"},
+                )
+                require(
+                    detail.get("Type") == "Episode"
+                    and detail.get("Id") == item["Id"]
+                    and detail.get("SeriesId") == c["seriesId"]
+                    and detail.get("SeasonId") == c["seasonId"]
+                    and detail.get("ParentIndexNumber") == season
+                    and detail.get("IndexNumber") == number
+                    and (detail.get("IndexNumberEnd") or number) == number,
+                    "identity_mismatch",
+                )
+                if details:
+                    return detail
+                item = detail
+            sources = item.get("MediaSources") or []
             return {
                 "status": "existing",
-                "versions": len(item.get("MediaSources") or []),
+                "versions": len(sources),
                 "subtitles": sum(
-                    s.get("Type") == "Subtitle" for s in item.get("MediaStreams", [])
+                    s.get("Type") == "Subtitle"
+                    for source in sources
+                    for s in source.get("MediaStreams") or []
                 ),
                 "playback": "unverified",
             }
         if folder:
             require(sibling, "season_folder_mismatch")
+
+    def alternate_target(self, number):
+        item = self.episode(number, details=True)
+        require(item, "need_existing_episode")
+        path = Path(item.get("Path") or "")
+        local = self.root / path.name
+        require(
+            str(path.parent) == self.c["embyFolder"]
+            and path.suffix.lower() == ".strm"
+            and local.is_file()
+            and not local.is_symlink(),
+            "season_folder_mismatch",
+        )
+        ids = item.get("ProviderIds") or {}
+        tvdb, imdb = ids.get("Tvdb"), ids.get("Imdb")
+        require(
+            (tvdb or imdb)
+            and (not tvdb or re.fullmatch(r"[1-9]\d*", tvdb))
+            and (not imdb or re.fullmatch(r"tt\d+", imdb)),
+            "need_episode_id",
+        )
+        sources = item.get("MediaSources") or []
+        source_ids = [s.get("Id") for s in sources]
+        require(
+            0 < len(sources) < 10
+            and all(source_ids)
+            and len(set(source_ids)) == len(sources),
+            "ambiguous_version",
+        )
+        return {
+            "id": item["Id"],
+            "sources": sorted(source_ids),
+            "name": item["Name"],
+            "tvdb": tvdb,
+            "imdb": imdb,
+        }
+
+    def indexed_source(self, number, link):
+        item = self.episode(number, details=True)
+        if not item:
+            return None
+        matches = [
+            source.get("Id")
+            for source in item.get("MediaSources") or []
+            if source.get("Path") == link
+        ]
+        require(len(matches) <= 1, "ambiguous_version")
+        return matches[0] if matches else None
 
     def refresh(self, stem):
         # Virtual Emby seasons may have no filesystem path to rescan.

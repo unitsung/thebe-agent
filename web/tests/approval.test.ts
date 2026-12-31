@@ -43,6 +43,7 @@ it("rejects expired, replaced, changed and unrelated approvals before writing", 
     { ...request, id: crypto.randomUUID() },
     { ...request, sessionId: crypto.randomUUID() },
     { ...request, input: { ...request.input, episode: 8 } },
+    { ...request, input: { ...request.input, alternate: true } },
   ]) {
     expect(() => decisionFor(shown, pending, "allow")).toThrow();
   }

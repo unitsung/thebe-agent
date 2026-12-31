@@ -11,6 +11,7 @@ import quark
 from library import (
     Library,
     Stop,
+    alternate_metadata,
     captions,
     create_only,
     episode_metadata,
@@ -30,6 +31,17 @@ class Repair:
         self.plans = {}
         self.publishing = {}
         self.release = settings.get("numberedRelease")
+        self.alternates = set(settings.get("alternateEpisodes", []))
+        require(
+            not self.alternates
+            or (
+                self.release
+                and settings.get("embyFolder")
+                and self.alternates.issubset(settings["episodes"])
+                and all(type(n) is int for n in self.alternates)
+            ),
+            "invalid_alternate_scope",
+        )
         if self.release is not None:
             r = self.release
             require(
@@ -48,13 +60,18 @@ class Repair:
                 "invalid_numbered_release",
             )
 
-    def target(self, number):
+    def target(self, number, baseline=None):
         season = self.c["season"]
         published = f"Thebe.S{season:02d}E{number:02d}" if self.release else None
-        original = identity(self.library.root, season, number, published)
+        if baseline is not None:
+            require(self.release and published, "need_numbered_release")
+            original = published
+        else:
+            original = identity(self.library.root, season, number, published)
         return {
             "episode": number,
             "stem": original,
+            "baseline": baseline,
             "published": published or original,
             "video": f"{number:02d}" + self.release["suffix"]
             if self.release
@@ -81,7 +98,7 @@ class Repair:
         tmp.replace(path)
 
     def verify_source(self, number, receipt):
-        plan = self.target(number)
+        plan = self.target(number, receipt.get("baseline"))
         files = self.files(plan)
         require(files, "missing_source")
         sizes = [f["size"] for f in files]
@@ -105,6 +122,22 @@ class Repair:
         )
         return plan, route, cues
 
+    def indexed(self, number, receipt):
+        if receipt.get("baseline"):
+            plan = self.target(number, receipt["baseline"])
+            entry = self.library.root / (plan["published"] + ".strm")
+            require(entry.is_file() and not entry.is_symlink(), "publication_changed")
+            link = entry.read_text().strip()
+            require(
+                fingerprint(link.encode()) == receipt.get("entryDigest"),
+                "publication_changed",
+            )
+            source = self.library.indexed_source(number, link)
+            if source and source not in receipt["baseline"]["sources"]:
+                return {"sourceId": source, "playback": "unverified"}
+            return None
+        return self.library.episode(number)
+
     def status(self, number):
         # One bounded wait per read lets the writer signal publication without
         # a model loop repeatedly hitting Emby while a transfer is still pending.
@@ -122,7 +155,9 @@ class Repair:
                 "phase": receipt["status"],
                 "reason": "worker_interrupted",
             }
-        current = self.library.episode(number)
+        if receipt.get("status") == "reconcile":
+            return receipt
+        current = self.indexed(number, receipt)
         if current:
             if receipt.get("status") in (
                 "refreshing",
@@ -175,11 +210,18 @@ class Repair:
             }
         return receipt or {"status": "not_listed"}
 
-    def preview(self, number, offset):
+    def preview(self, number, offset, alternate=False):
+        if alternate:
+            require(number in self.alternates, "outside_scope")
         status = self.status(number)
-        if status["status"] != "not_listed":
+        if alternate and status["status"] == "existing":
+            baseline = self.library.alternate_target(number)
+        elif status["status"] == "not_listed":
+            require(not alternate, "need_existing_episode")
+            baseline = None
+        else:
             return status
-        plan = self.target(number)
+        plan = self.target(number, baseline)
         self.validate_target(plan)
         files = self.files(plan)
         if files:
@@ -220,6 +262,15 @@ class Repair:
             "status": "approval_required",
             "selection": selection,
             "action": plan["action"],
+            **(
+                {
+                    "alternate": True,
+                    "existingVersions": len(baseline["sources"]),
+                    "existingItemId": baseline["id"],
+                }
+                if baseline
+                else {}
+            ),
             "provider": self.c["provider"],
             "target": self.c["title"],
             "season": self.c["season"],
@@ -246,7 +297,11 @@ class Repair:
     def probe(self, plan, publish=False):
         if self.release:
             link, route, header = self.library.stream(plan["video"], plan["sizes"][0])
-            metadata = episode_metadata(self.library.root / (plan["stem"] + ".nfo"))
+            metadata = (
+                alternate_metadata(self.c["season"], plan["episode"], plan["baseline"])
+                if plan.get("baseline")
+                else episode_metadata(self.library.root / (plan["stem"] + ".nfo"))
+            )
             return link, metadata, route, None, fingerprint(header)
         video, sub = plan["sizes"]
         link, route, header = self.library.stream(plan["stem"] + ".mkv", video)
@@ -256,17 +311,18 @@ class Repair:
             return link, content, route, cues, fingerprint(header + raw)
         return {"route": route, "cues": cues, "signature": fingerprint(header + raw)}
 
-    def apply(self, number, selection):
+    def apply(self, number, selection, alternate=False):
         with self.lock:
             plan = self.plans.pop(selection, None)
             require(
                 plan
                 and plan["episode"] == number
+                and bool(plan.get("baseline")) == alternate
                 and plan["expires"] > time.monotonic(),
                 "invalid_or_used_selection",
             )
             require(not self.key(number).exists(), "already_claimed")
-            require(not self.library.episode(number), "already_indexed")
+            self.check_index(plan)
             self.validate_target(plan)
             files = self.files(plan)
             expected = plan["sizes"] if plan["action"] == "publish" else []
@@ -283,8 +339,19 @@ class Repair:
                 raise
             return {"status": "accepted", "episode": number, "next": "status"}
 
+    def check_index(self, plan):
+        number = plan["episode"]
+        if plan.get("baseline"):
+            require(
+                number in self.alternates
+                and self.library.alternate_target(number) == plan["baseline"],
+                "versions_changed",
+            )
+        else:
+            require(not self.library.episode(number), "already_indexed")
+
     def validate_target(self, plan):
-        target = self.target(plan["episode"])
+        target = self.target(plan["episode"], plan.get("baseline"))
         require(
             all(plan[key] == value for key, value in target.items()), "target_changed"
         )
@@ -320,7 +387,7 @@ class Repair:
                     "source_changed",
                 )
             self.validate_target(plan)
-            require(not self.library.episode(n), "already_indexed")
+            self.check_index(plan)
             phase = "publishing"
             self.record(n, status=phase)
             create_only(self.companion(plan), sub)
@@ -330,6 +397,14 @@ class Repair:
                 "cues": cues,
                 "sizes": plan["sizes"],
                 "signature": signature,
+                **(
+                    {
+                        "baseline": plan["baseline"],
+                        "entryDigest": fingerprint(link.encode()),
+                    }
+                    if plan.get("baseline")
+                    else {}
+                ),
             }
             self.record(n, status="refreshing", **evidence)
             phase = "refresh"
@@ -337,7 +412,7 @@ class Repair:
             self.library.refresh(stem)
             for delay in [3, 5, 10, 15, 30, 60, 90, 120]:
                 time.sleep(delay)
-                if self.library.episode(n):
+                if self.indexed(n, evidence):
                     self.record(n, status="indexed", **evidence)
                     return
             self.record(n, status="refresh_unconfirmed", **evidence)
@@ -365,7 +440,11 @@ class Repair:
 
     def call(self, name, args):
         required = {"title", "season", "episode"}
-        allowed = {"preview": {"offset"}, "apply": {"selection"}, "status": set()}
+        allowed = {
+            "preview": {"offset", "alternate"},
+            "apply": {"selection", "alternate"},
+            "status": set(),
+        }
         require(
             name in allowed
             and isinstance(args, dict)
@@ -384,9 +463,11 @@ class Repair:
         )
         if name == "status":
             return self.status(n)
+        alternate = args.get("alternate", False)
+        require(type(alternate) is bool, "invalid_arguments")
         if name == "apply":
             require(isinstance(args.get("selection"), str), "missing_selection")
-            return self.apply(n, args["selection"])
+            return self.apply(n, args["selection"], alternate)
         offset = args.get("offset", 0)
         require(type(offset) is int and 0 <= offset <= 18, "invalid_offset")
-        return self.preview(n, offset)
+        return self.preview(n, offset, alternate)

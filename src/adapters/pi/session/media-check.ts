@@ -20,7 +20,7 @@ export function mediaCheckExtension(pi: {
     name: "media_check",
     label: "Check media",
     description:
-      "Read-only. For a movie or series, automatically choose connected tools. Use library to check holdings. Only for an explicit single-episode repair use intent repair with query, season and episode. This previews the exact files on a confirmed gap. It never executes the plan. For a specific Emby episode pass query (title alone), season and episode. Only episode_found and source_ready supply results.libraryCard for a thebe:library fence. Single-episode reads check static stream headers. For an explicit version choice match results.versionCards by source_id, never by position. alternate_versions lists only readable cards. stream_unconfirmed means listed but not verified. Never transfer on that result. Use missing for aired gaps, progress with exactly one original jobId (Core), ref (Cue) or runId (Mediary). Only use sources when asked to search authorized sources. Stop on partial results or existing matches. Never submits a task.",
+      "Read-only. For a movie or series, automatically choose connected tools. Use library to check holdings. Only for an explicit single-episode repair use intent repair with query, season and episode. This previews the exact files on a confirmed gap. Use intent alternate only for explicit requests to acquire an additional version of an existing episode, without provider. Preserve alternate:true on preview and apply. It never executes the plan. For a specific Emby episode pass query (title alone), season and episode. Only episode_found and source_ready supply results.libraryCard for a thebe:library fence. Single-episode reads check static stream headers. For an explicit version choice match results.versionCards by source_id, never by position. alternate_versions lists only readable cards. stream_unconfirmed means listed but not verified. Never transfer on that result. Use missing for aired gaps, progress with exactly one original jobId (Core), ref (Cue) or runId (Mediary). Only use sources when asked to search authorized sources. Stop on partial results or existing matches. Never submits a task.",
     parameters: mediaCheckParameters,
     outputSchema: {
       type: "object",
@@ -68,7 +68,10 @@ export function mediaCheckExtension(pi: {
               return JSON.parse(raw.content[0].text);
             }
             if (isError || reply.isError) {
-              if (name === "mcp__episodes__status")
+              if (
+                name === "mcp__episodes__status" ||
+                name === "mcp__episodes__preview"
+              )
                 return z
                   .object({ error: z.literal("outside_scope") })
                   .parse(reply.structuredContent);
