@@ -38,6 +38,14 @@ Optional [AstrLink Guard](DEPLOYMENT.md#local-astrlink-guard) runs on the host C
 after the rules. With the model enabled, a failed scan withholds the request
 content. Long prompts add latency on the first read.
 
+For Emby episodes, quote one series in 《》 and specify the season and episode.
+If the local guard detects a person in the title, Core can substitute a
+per-request reference before calling the model. Only single-episode checks,
+repairs and alternate-version tools resolve it locally. Connected media
+services still receive the title. Existing approval policies apply. The local
+reply restores the title in playback cards from that turn's query and tool
+result. This does not resolve arbitrary placeholders or credentials.
+
 ## Files and directories
 
 User configuration lives in:

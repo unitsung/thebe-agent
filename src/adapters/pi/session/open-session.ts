@@ -10,6 +10,7 @@ import { mediaCheckExtension } from "./media-check.ts";
 import { mediaReads } from "../../../agent/orchestration/media-check.ts";
 import { maskModelPayload } from "../../../agent/security/model-privacy.ts";
 import { createAstrLinkScan } from "./astrlink.ts";
+import { episodeTitleReference } from "./episode-title.ts";
 import { randomUUID } from "node:crypto";
 import type {
   CreateRuntimeSessionOptions,
@@ -357,6 +358,8 @@ export async function openPiSession(
   const permissionHandler = createDynamicPermissionPort(getActiveState);
   const observeProvider = createProviderObserver(sessionManager);
   async function loadSessionExtensions() {
+    const scan = createAstrLinkScan();
+    let episodeTitle: Awaited<ReturnType<typeof episodeTitleReference>>;
     const extensionRuntime = sdk.createExtensionRuntime();
     let permissionExtension: LoadExtensionsResult["extensions"] = [];
     try {
@@ -364,6 +367,21 @@ export async function openPiSession(
         await sdk.loadExtensionFromFactory(
           (pi: ExtensionAPI) => {
             observeProvider(pi);
+            if (scan && nasCodemodeEnabled && tools.includes("emby_search")) {
+              pi.on("before_agent_start", async (event) => {
+                episodeTitle = undefined;
+                if (event.messageType !== "user") return;
+                episodeTitle = await episodeTitleReference(event.prompt, scan);
+                if (episodeTitle)
+                  return {
+                    systemPrompt:
+                      event.systemPrompt + "\n\n" + episodeTitle.hint,
+                  };
+              });
+              pi.on("agent_settled", () => {
+                episodeTitle = undefined;
+              });
+            }
             let correcting = false;
             const correct = create.requestFinalCorrection;
             if (correct) {
@@ -416,6 +434,8 @@ export async function openPiSession(
                   reason: "Final correction cannot run tools",
                   terminate: true,
                 };
+              // Resolve before either approval gate so the user sees the actual title.
+              episodeTitle?.bind(event.toolName, event.input);
               const state = getActiveState();
               if (!state.create.permissionHandler) {
                 return undefined;
@@ -570,9 +590,8 @@ export async function openPiSession(
     permissionExtension.push(
       await sdk.loadExtensionFromFactory(
         (pi: ExtensionAPI) => {
-          const scan = createAstrLinkScan();
           pi.on("before_provider_request", ({ payload }) =>
-            maskModelPayload(payload, scan)
+            maskModelPayload(payload, scan, episodeTitle?.hide)
           );
         },
         create.cwd ?? cwd,

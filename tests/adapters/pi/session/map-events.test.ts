@@ -140,6 +140,72 @@ describe("mapPiEvent", () => {
 });
 
 describe("mapPiMessages", () => {
+  it("restores a verified quoted series in the local episode card only for the matching turn", () => {
+    const title = "汤摇庄的幽奈同学";
+    const alias = "series_" + "a".repeat(10);
+    const args = {
+      code: `return await tools.media_check({intent:"library", query:"${alias}",season:1,episode:1})`,
+    };
+    const card = JSON.stringify({
+      provider: "emby",
+      kind: "episode",
+      episode: { series: title, season: 1, number: 1 },
+    });
+    const answer = { role: "assistant", content: card.replace(title, alias) };
+    const request = {
+      role: "user",
+      content: "只查《" + title + "》第一季第1集",
+    };
+    const tool = {
+      role: "toolResult",
+      toolName: "codemode",
+      toolCallId: "lookup",
+      content: card,
+    };
+    const call = {
+      role: "assistant",
+      content: [{ type: "toolCall", id: "lookup", arguments: args }],
+    };
+    const messages = mapPiMessages([
+      request,
+      call,
+      tool,
+      answer,
+      request,
+      answer,
+    ]);
+    expect(messages[3]?.text).toBe(card);
+    expect(messages[5]?.text).toBe(answer.content);
+    const empty = {
+      ...tool,
+      content:
+        '{"status":"empty","checked":["emby_search"],"results":{"emby":[]}}',
+    };
+    const reply = { role: "assistant", content: "没有查到《" + alias + "》" };
+    expect(mapPiMessages([request, call, empty, reply]).at(-1)?.text).toBe(
+      "没有查到《" + title + "》"
+    );
+    const fence = {
+      ...answer,
+      content: "```thebe:library\n" + answer.content + "\n```",
+    };
+    expect(mapPiMessages([request, call, empty, fence]).at(-1)?.text).toBe(
+      fence.content
+    );
+    expect(
+      mapPiMessages([request, call, { ...tool, isError: true }, answer]).at(-1)
+        ?.text
+    ).toBe(answer.content);
+    expect(
+      mapPiMessages([
+        { ...request, content: request.content + "和《万神殿》" },
+        call,
+        tool,
+        answer,
+      ]).at(-1)?.text
+    ).toBe(answer.content);
+  });
+
   it("masks service sign-in codes in tool events and Session history", () => {
     const call = { toolName: "app_service_add", toolCallId: "add" };
     const args = {

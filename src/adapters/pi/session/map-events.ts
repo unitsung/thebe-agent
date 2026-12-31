@@ -8,6 +8,7 @@ import {
   redactStructured,
   summarizeArgs,
 } from "../../../agent/security/redaction.ts";
+import { episodeDisplay } from "./episode-title.ts";
 
 type AgentSessionEvent = {
   type: string;
@@ -130,6 +131,7 @@ export function mapPiMessages(
   fromWire: (name: string) => string = (name) => name
 ): RuntimeMessage[] {
   const out: RuntimeMessage[] = [];
+  let display: ReturnType<typeof episodeDisplay>;
   let index = 0;
 
   const toolCallArgs = new Map<string, unknown>();
@@ -167,24 +169,25 @@ export function mapPiMessages(
     const id = typeof message.id === "string" ? message.id : `pi-${index}`;
     index += 1;
     if (message.role === "user") {
+      const text = contentToText(message.content);
+      display = episodeDisplay(text);
       out.push({
         id,
         role: "user",
-        text: contentToText(message.content),
+        text,
         attachments: contentAttachments(message.content),
       });
       continue;
     }
     if (message.role === "assistant") {
+      const text = contentToText(message.content);
       out.push({
         id,
         role: "assistant",
         text:
           message.stopReason === "error"
-            ? redactToolOutput(
-                contentToText(message.content) || message.errorMessage || ""
-              )
-            : contentToText(message.content) ||
+            ? redactToolOutput(text || message.errorMessage || "")
+            : (display?.render(text) ?? text) ||
               redactToolOutput(message.errorMessage ?? ""),
         thinking: contentThinking(message.content),
         ...(message.stopReason === "error" ? { isError: true } : {}),
@@ -196,10 +199,13 @@ export function mapPiMessages(
       const args = message.toolCallId
         ? (toolCallArgs.get(message.toolCallId) ?? message.args)
         : message.args;
+      const text = redactToolOutput(contentToText(message.content));
+      if (message.toolName === "codemode" && !message.isError)
+        display?.observe(args, text);
       out.push({
         id,
         role: "tool",
-        text: redactToolOutput(contentToText(message.content)),
+        text,
         toolName: message.toolName
           ? fromWire(message.toolName)
           : message.toolName,

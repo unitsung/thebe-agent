@@ -96,22 +96,26 @@ function maskArgument(value: unknown, filter: TextFilter): unknown {
 
 export async function maskModelPayload(
   payload: unknown,
-  scan?: PrivateTextScan
+  scan?: PrivateTextScan,
+  hideReference?: TextFilter
 ): Promise<unknown> {
   // Pi continues with the original payload if a hook throws. An invalid request
   // must instead reach the provider without the unfiltered transcript.
   try {
-    if (!scan) return maskValue(payload, "prompt", maskText);
+    const filter = hideReference
+      ? (text: string) => hideReference(maskText(text))
+      : maskText;
+    if (!scan) return maskValue(payload, "prompt", filter);
     const texts = new Set<string>();
     const masked = maskValue(payload, "prompt", (text) => {
-      const safe = maskText(text);
+      const safe = filter(text);
       texts.add(safe);
       return safe;
     });
     const replacements = await scan(texts);
     if (!replacements.size) return masked;
     return maskValue(payload, "prompt", (text) => {
-      const safe = maskText(text);
+      const safe = filter(text);
       return replacements.get(safe) ?? safe;
     });
   } catch {
