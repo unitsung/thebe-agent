@@ -274,7 +274,7 @@ account stores at most 12 token digests with absolute expiries. An account reset
 replaces this list, and a rotated owner key invalidates the account.
 Neither phone credentials nor scoped MCP keys can enroll additional devices.
 
-See the [Lite Admin and TUI guide](CORE-WEB-TUI.md) for Web sections and terminal entry points.
+See the [Web and TUI guide](CORE-WEB-TUI.md) for Web sections and terminal entry points.
 
 `POST /v1/session/{id}/bash` with `{ "command": string }` runs one command in that session's
 workspace and returns `{ exitCode, cancelled, output, truncated }`. It exists for a client whose own
@@ -686,9 +686,9 @@ remaining work. The audit method `write_plan.resolve` links the plan ID and dige
 
 `GET /v1/machines/services` returns configured service identifiers and their
 latest connection-check metadata without exposing credentials or raw service
-errors. The Lite Admin uses this for remote MCP connection checks. Broader
+errors. Thebe Web uses this for remote MCP connection checks. Broader
 container, storage, and service workflows remain available through Core APIs
-and are not presented as Web administration screens.
+and are not presented as Web pages.
 
 | HTTP                                    | Behavior                                                                              |
 | --------------------------------------- | ------------------------------------------------------------------------------------- |

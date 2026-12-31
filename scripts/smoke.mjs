@@ -5,7 +5,7 @@
  *
  * Default mode spawns `dist/serve.js` with a throwaway data directory and checks:
  *   - `GET /v1/health` answers ok with the token
- *   - the packaged Agent Web shell and bundle are served
+ *   - the packaged Thebe Web shell and bundle are served
  *   - a protected route without the token is 401
  *   - a protected route with the token is 200
  *   - a mutating request with a foreign `Host` header is 403
@@ -416,13 +416,17 @@ export async function main(argv = process.argv.slice(2)) {
         token,
         expectedRuntimeId: "pi-coding-agent",
       });
-      await run("packaged Agent Web shell and bundle are served", async () => {
+      await run("packaged Thebe Web shell and bundle are served", async () => {
         const shell = await request(first.baseUrl, { path: "/web/" });
         assert(shell.status === 200, `shell status ${shell.status}`);
+        assert(
+          shell.text.includes("<title>Thebe Web</title>"),
+          "unexpected Web title"
+        );
         const script = /src="(\/web\/assets\/[\w-]+\.js)"/.exec(
           shell.text
         )?.[1];
-        assert(script, "the HTML does not reference an Agent Web bundle");
+        assert(script, "the HTML does not reference a Thebe Web bundle");
         const asset = await request(first.baseUrl, { path: script });
         assert(asset.status === 200, `bundle status ${asset.status}`);
         assert(

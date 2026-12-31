@@ -1,4 +1,4 @@
-# Lite Admin and TUI
+# Web and TUI
 
 ### Web sign-in and phone access
 
@@ -32,13 +32,13 @@ On iOS go to **Settings → Assistant → Thebe Agent → Connection settings �
 Scan to pair**. Check the address and confirm. Each code works once, expires
 after two minutes and replaces the previous code. The phone gets its own
 full-access device key. Revoke it on Overview if the phone is lost. Signing out
-of Web Admin or disconnecting the phone locally does not revoke a paired device.
+of Thebe Web or disconnecting the phone locally does not revoke a paired device.
 Notification pairing is separate.
 
 Use HTTPS on shared networks. Plain HTTP exposes passwords, session credentials,
 pairing codes and device keys to observers. Restrict HTTP to a trusted private LAN.
 
-The public Web client at `/web/` is the Lite Admin for operating a Core server.
+Open Thebe Web at `/web/` to manage a Core server.
 It uses the authenticated `/v1` API. The refresh button fetches current data.
 On Operations, confirm before replacing unsaved settings.
 
@@ -146,7 +146,7 @@ On Operations, confirm before replacing unsaved settings.
   Review timestamps before sharing the file. If the export fails, check
   the storage warning and retry from the same page.
 - **App push** lists authorized phones separately from push registrations. The
-  notification QR code lasts five minutes and requires HTTPS on the admin UI,
+  notification QR code lasts five minutes and requires HTTPS on Thebe Web,
   API and pairing relay. With separate ports the code identifies the API.
   Pending registrations do not count as paired push devices. You can revoke
   phone access or push delivery independently and test delivery when available.
@@ -158,7 +158,7 @@ On Operations, confirm before replacing unsaved settings.
 - **Connectors** issues OAuth pairing codes and reviews or revokes connector
   grants.
 
-The Lite Admin does not provide media, downloads, or
+Thebe Web does not provide media, downloads, or
 general service-operation screens. Use the TUI, HTTP API, MCP, or a separate
 client for those workflows. The TUI command registry is documented in
 [`../src/delivery/tui/commands/registry.ts`](../src/delivery/tui/commands/registry.ts).
@@ -178,5 +178,5 @@ after a turn starts. A provider can omit HTTP events. These counters reset
 when the session closes. They exclude headers and message content.
 
 For startup and deployment, follow [DEPLOYMENT.md](DEPLOYMENT.md). `npm start`
-builds the server and Lite Admin assets before launching Core, so the Web page
+builds the server and Web assets before launching Core, so the Web page
 matches the checked-out branch.

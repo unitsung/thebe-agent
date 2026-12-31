@@ -326,7 +326,6 @@ const chinese: Record<string, string> = {
   "HTTP sends your token without encryption. Use HTTPS on shared networks.":
     "HTTP 会明文传输令牌。在共享网络上请使用 HTTPS。",
   "Switch language": "切换语言",
-  Administration: "管理控制台",
   Overview: "运行概览",
   Usage: "用量统计",
   "Date range": "统计周期",
@@ -948,8 +947,6 @@ export function AdminLocaleProvider({ children }: { children: ReactNode }) {
       // Private browsing may deny storage. Keep the selection in memory.
     }
     document.documentElement.lang = language;
-    document.title =
-      language === "zh-CN" ? "Thebe 管理台" : "Thebe administration";
   }, [language]);
 
   const value = useMemo(

@@ -428,7 +428,7 @@ function App() {
               t("Set a new password")
             ) : (
               <>
-                {zh ? "登录" : "Sign in to"} <span>Thebe</span>
+                {zh ? "登录" : "Sign in to"} <span>Thebe Web</span>
               </>
             )}
           </Typography.Title>
@@ -618,7 +618,7 @@ function App() {
       <Layout.Header className="topbar">
         <Space>
           <img width="32" height="32" src={thebeIcon} alt="" />
-          <Typography.Title heading={5}>Thebe</Typography.Title>
+          <Typography.Title heading={5}>Thebe Web</Typography.Title>
         </Space>
         <Space spacing="tight">
           {languageSwitch}
@@ -679,7 +679,7 @@ function App() {
           />
           <Select
             className="mobile-nav"
-            aria-label={t("Administration")}
+            aria-label="Thebe Web"
             value={section}
             optionList={navItems.map((item) => ({
               value: item.itemKey,
@@ -933,7 +933,7 @@ class ErrorBoundary extends React.Component<React.PropsWithChildren> {
   render() {
     return this.state.failed ? (
       <main role="alert">
-        <p>无法加载管理台 / Administration unavailable</p>
+        <p>无法加载 Thebe Web / Thebe Web unavailable</p>
         <Button onClick={() => location.reload()}>重新加载 / Reload</Button>
       </main>
     ) : (

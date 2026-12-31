@@ -55,16 +55,15 @@ Keep entry points thin. Mirror each source feature under `tests/` for its tests.
   the behavior. Resolve the discrepancy against the confirmed product requirement and existing
   caller contract, then align the implementation, tests, and any relevant documentation.
 
-## Web Admin
+## Web
 
-`web/` is the Lite Admin client for server configuration, operations, and
-the shared Main Session chat. Keep administration form-based and limit chat to
-the workflows in [Lite Admin and TUI](docs/CORE-WEB-TUI.md). Keep media and
-download management in the App. Preserve responsive layouts and usable touch controls.
+`web/` is the Web client for server configuration, operations, and
+the shared Main Session chat. Document supported workflows in
+[Web and TUI](docs/CORE-WEB-TUI.md). Preserve responsive layouts and usable touch controls.
 
-Keep the Lite Admin shell in `web/admin/main.tsx`, feature pages in
+Keep the Web shell in `web/admin/main.tsx`, feature pages in
 `web/admin/pages/`, and shared API, locale, and types in `web/admin/shared/`.
-Put Lite Admin unit tests in `web/tests/`. Keep HTTP serving and client
+Put Web unit tests in `web/tests/`. Keep HTTP serving and client
 contract tests in `tests/delivery/http/`.
 
 Use `dev` for day-to-day development. Maintainers can push tested, signed-off

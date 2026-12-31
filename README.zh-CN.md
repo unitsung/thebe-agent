@@ -10,7 +10,7 @@
 
 可以跑在 NAS、迷你主机、树莓派或云服务器上。有五种用法：
 
-- **在浏览器中使用**。打开 `/web/`，和 App 里的同一个 Agent 聊天，配置模型服务商、试聊模型或查看用量。首次登录请看[网页登录指南](docs/CORE-WEB-TUI.md)。
+- **Thebe Web**。打开 `/web/`，和 App 里的同一个 Agent 聊天，配置模型服务商、试聊模型或查看用量。首次登录请看[网页登录指南](docs/CORE-WEB-TUI.md)。
 - **作为 MCP 服务器**，给你已经在用的 Agent 使用。MCP 客户端既可以带 scoped token 调用 HTTP `/mcp` 端点，也可以直接 spawn 独立的 `thebe-mcp` stdio 入口。
 - **作为 ACP Agent**，让支持 ACP 客户端模式的 harness 启动 `thebe-acp`，把完整的多轮对话交给 Thebe。
 - **作为终端 Agent。** TUI 和 CLI 使用内嵌的 [Pi](https://www.npmjs.com/package/@earendil-works/pi-coding-agent)，可在指定工作区读写文件、执行命令。

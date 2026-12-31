@@ -86,7 +86,7 @@ branch with `docker compose up -d --build`. Leave `THEBE_IMAGE` unset in
 
 To move a build between development hosts, run `npm run pack:core` from an
 installed checkout. It writes `build/thebe-core-<version>.tar.gz` with the
-server, Lite Admin and lockfile. Run `npm run check:pack` to verify a fresh
+server, Web and lockfile. Run `npm run check:pack` to verify a fresh
 production install with smoke checks and `npm audit --omit=dev`. The audit uses `registry.npmjs.org` because
 some registry mirrors lack an audit endpoint.
 
@@ -125,7 +125,7 @@ node scripts/smoke.mjs
 ```
 
 Start without a container (development, or a host service on a machine you
-already harden). `npm start` builds the server and Lite Admin assets before it
+already harden). `npm start` builds the server and Web assets before it
 launches, so `dist/` matches the checked-out branch. `npm run start:build` is an
 alias for the same command:
 
@@ -200,7 +200,7 @@ set `THEBE_WEB_PORT=8789` and `THEBE_WEB_ORIGIN=https://nas.example.com:8789`.
 Use the exact browser origin without a trailing slash. The API uses the same
 scheme and host on `THEBE_PORT` (default 8787). Terminate TLS for both listeners
 when using HTTPS. The Web listener serves the UI only, the API listener omits
-the admin UI, and phone pairing uses the API address. Allow the browser host
+the Web interface, and phone pairing uses the API address. Allow the browser host
 in `THEBE_ALLOWED_HOSTS` if it is outside the trusted local names.
 
 With only `THEBE_WEB_PORT` set, a second listener on that port redirects `/` to the
@@ -787,7 +787,7 @@ The release check also exercises local notification receivers and a
 simulated Docker incident with device approval and a recovery check.
 
 ```bash
-bash scripts/check-release.sh     # typecheck, lint, Core and Lite Admin build, tests, smoke
+bash scripts/check-release.sh     # typecheck, lint, Core and Web build, tests, smoke
 ```
 
 Fetch all tags and run `node scripts/check-release-version.mjs` before
