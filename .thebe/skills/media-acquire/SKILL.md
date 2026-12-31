@@ -20,7 +20,10 @@ share links, signed playback URLs, secrets and subtitle bodies out of chat.
 * For a mounted path use mcp__openlist__fs_list, fs_get or fs_link. A file
   size proves existence. Link availability alone cannot prove playback.
   Use the native Core folder provider when the gateway is not configured.
-* Prefer Emby when connected unless the person names another server. Call
+* Prefer Emby when connected unless the person names another server. For a specific
+  episode use media_check with intent library, query (title only), season and episode.
+  For episode_found copy results.libraryCard unchanged into a thebe:library fence.
+  Otherwise give the reason without a card. Without Code Mode, call
   emby_search for a verified series id and emby_item with season and episode
   to inspect numbering gaps, versions and subtitle indexes. A gap is a lead.
   Check for combined episodes and alternate numbering before acquisition.

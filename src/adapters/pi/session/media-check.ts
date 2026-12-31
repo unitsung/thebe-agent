@@ -20,7 +20,7 @@ export function mediaCheckExtension(pi: {
     name: "media_check",
     label: "Check media",
     description:
-      "Read-only. For a movie or series, automatically choose connected tools. Use library to check holdings, missing for aired gaps, progress with exactly one original jobId (Core), ref (Cue) or runId (Mediary). Only use sources when asked to search authorized sources. Stop on partial results or existing matches. Never submits a task.",
+      "Read-only. For a movie or series, automatically choose connected tools. Use library to check holdings. For a specific Emby episode pass query (title alone), season and episode. Only episode_found supplies results.libraryCard for a thebe:library fence. Use missing for aired gaps, progress with exactly one original jobId (Core), ref (Cue) or runId (Mediary). Only use sources when asked to search authorized sources. Stop on partial results or existing matches. Never submits a task.",
     parameters: mediaCheckParameters,
     outputSchema: {
       type: "object",

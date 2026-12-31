@@ -1,6 +1,16 @@
 {
   "version": 1,
   "cards": {
+    "library": {
+      "provider": "emby",
+      "kind": "episode",
+      "item_id": "verified episode ID",
+      "episode": {
+        "series": "Series title",
+        "season": 1,
+        "number": 1
+      }
+    },
     "gallery": {
       "images": [
         "https://example.invalid/a.png"

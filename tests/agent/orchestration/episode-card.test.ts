@@ -1,0 +1,106 @@
+import { expect, it } from "vitest";
+import { summarizeSeason } from "../../../src/agent/capabilities/media.ts";
+import {
+  checkMedia,
+  mediaReads,
+} from "../../../src/agent/orchestration/media-check.ts";
+
+const request = { intent: "library", query: "万神殿", season: 1, episode: 1 };
+const tools = new Set(mediaReads);
+const series = { id: "series", title: request.query, type: "Series" };
+const catalog = { items: [series] };
+const items = [1, 2, 3, 4, 5, 6, 8].map((IndexNumber) => ({
+  Id: String(IndexNumber),
+  ParentIndexNumber: 1,
+  IndexNumber,
+  MediaSources: [{ Container: "mkv" }],
+}));
+const season = { Items: items, TotalRecordCount: items.length };
+const first = summarizeSeason(season, 1, 1);
+
+it("hands off only the matched episode, without claiming playback", async () => {
+  const result = await checkMedia(request, tools, async (name, args) => {
+    if (name === "emby_search") return catalog;
+    expect(args).toEqual({ id: series.id, season: 1, episode: 1 });
+    return first;
+  });
+  expect(result).toMatchObject({
+    status: "episode_found",
+    checked: ["emby_search", "emby_item"],
+    results: {
+      libraryCard: {
+        provider: "emby",
+        kind: "episode",
+        item_id: "1",
+        episode: { series: series.title, season: 1, number: 1 },
+      },
+      episode: { playback: "unverified", numberingGaps: [7] },
+    },
+  });
+});
+
+it("does not substitute the show, another episode or an acquisition for a gap", async () => {
+  const result = await checkMedia(
+    { ...request, episode: 7 },
+    tools,
+    async (name) =>
+      name === "emby_search" ? catalog : summarizeSeason(season, 1, 7)
+  );
+  expect(result).toMatchObject({
+    status: "episode_not_listed",
+    checked: ["emby_search", "emby_item"],
+  });
+  expect(result).not.toHaveProperty("results.libraryCard");
+});
+
+it("withholds cards for ambiguous, truncated, unavailable or inconsistent entries", async () => {
+  for (const data of [
+    { ...first, partial: true },
+    { ...first, episode: 2 },
+    { ...first, versions: [], versionCount: 0 },
+    {
+      ...first,
+      versions: [
+        { itemId: "1", subtitles: [] },
+        { itemId: "2", subtitles: [] },
+      ],
+      versionCount: 2,
+    },
+  ]) {
+    const result = await checkMedia(request, tools, async (name) =>
+      name === "emby_search" ? catalog : data
+    );
+    expect(result).not.toHaveProperty("results.libraryCard");
+  }
+  for (const page of [
+    { items: [series, series] },
+    { ...catalog, total: 2 },
+    { items: [{ ...series, title: "万神殿续集" }] },
+  ]) {
+    expect(await checkMedia(request, tools, async () => page)).toMatchObject({
+      checked: ["emby_search"],
+    });
+  }
+});
+
+it("stops at denied, offline or unsupported reads", async () => {
+  for (const error of ["denied", "timeout"]) {
+    const result = await checkMedia(request, tools, async (name) => {
+      if (name === "emby_search") return catalog;
+      throw new Error(error);
+    });
+    expect(result).toEqual({
+      status: "incomplete",
+      checked: ["emby_search", "emby_item"],
+      results: { emby: [{ title: series.title, type: series.type }] },
+    });
+  }
+  for (const override of [
+    { provider: "jellyfin" },
+    { intent: "sources" },
+    { season: undefined },
+  ])
+    expect(
+      await checkMedia({ ...request, ...override }, tools, async () => catalog)
+    ).toMatchObject({ checked: [] });
+});

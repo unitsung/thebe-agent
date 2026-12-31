@@ -1,9 +1,15 @@
 /**
  * The fenced cards a reply may carry, as example payloads. One list feeds the system prompt and the
  * contract a client can check (`src/agent/capabilities/contracts/cards.json`), so the model is never taught a card a client
- * cannot read. Library, table and file listings from tool results are drawn by the client on its own.
+ * cannot read. A Code Mode lookup can hand off one verified episode without a stream URL.
  */
 export const CARD_EXAMPLES = {
+  library: {
+    provider: "emby",
+    kind: "episode",
+    item_id: "verified episode ID",
+    episode: { series: "Series title", season: 1, number: 1 },
+  },
   gallery: { images: ["https://example.invalid/a.png"], caption: "Caption" },
   player: {
     title: "Title",

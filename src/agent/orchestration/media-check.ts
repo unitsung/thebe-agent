@@ -22,6 +22,7 @@ const input = z.strictObject({
   type: z.enum(["movie", "tv"]).optional(),
   tmdbId: positive.optional(),
   season: positive.optional(),
+  episode: positive.optional(),
   year: positive.optional(),
   jobId: ref.optional(),
   runId: ref.optional(),
@@ -47,6 +48,7 @@ const progress = {
 } as const;
 export const mediaReads = [
   ...Object.values(libraries),
+  "emby_item",
   jellyfinMcp,
   strmTasks,
   strmSearch,
@@ -67,6 +69,132 @@ const title = z.object({
   type: label.nullish(),
 });
 const catalog = z.object({ items: z.array(title), total: n.optional() });
+const seriesPage = catalog.extend({
+  items: z
+    .array(
+      title.extend({
+        id: ref,
+        providerIds: z
+          .object({ Tmdb: z.string().optional(), tmdb: z.string().optional() })
+          .optional(),
+      })
+    )
+    .max(5),
+});
+const episodeReport = z.object({
+  season: positive,
+  episode: positive,
+  listed: z.boolean(),
+  partial: z.boolean(),
+  numberingGaps: z.array(positive).max(50),
+  versionCount: n,
+  versions: z
+    .array(
+      z.object({
+        itemId: ref,
+        container: label.optional(),
+        subtitles: z.array(
+          z.object({
+            index: n.optional(),
+            language: label.optional(),
+            format: label.optional(),
+          })
+        ),
+      })
+    )
+    .max(10),
+  playback: z.literal("unverified"),
+});
+
+async function checkEpisode(
+  q: Check,
+  available: ReadonlySet<string>,
+  call: Read,
+  results: Record<string, unknown>
+) {
+  if (
+    q.intent !== "library" ||
+    !q.season ||
+    !q.episode ||
+    q.type === "movie" ||
+    q.jobId ||
+    q.runId ||
+    q.ref
+  )
+    return "invalid_request";
+  if (!q.query) return "need_title";
+  if (
+    (q.provider && q.provider !== "emby") ||
+    !available.has("emby_search") ||
+    !available.has("emby_item")
+  )
+    return "unavailable";
+  const page = seriesPage.parse(
+    await call("emby_search", {
+      query: q.query,
+      itemTypes: ["Series"],
+      limit: 5,
+      ...(q.year ? { year: q.year } : {}),
+    })
+  );
+  results.emby = page.items.map(({ title, year, type }) => ({
+    title,
+    year,
+    type,
+  }));
+  if (
+    page.total === undefined
+      ? page.items.length === 5
+      : page.total !== page.items.length
+  )
+    return "partial";
+  if (!page.items.length) return "empty";
+  const series = page.items[0]!;
+  if (
+    page.items.length !== 1 ||
+    series.type !== "Series" ||
+    series.title.trim().toLowerCase() !== q.query.toLowerCase() ||
+    (q.year && series.year !== q.year) ||
+    (q.tmdbId &&
+      (series.providerIds?.Tmdb ?? series.providerIds?.tmdb) !==
+        String(q.tmdbId))
+  )
+    return "review_existing";
+
+  const data = episodeReport.parse(
+    await call("emby_item", {
+      id: series.id,
+      season: q.season,
+      episode: q.episode,
+    })
+  );
+  if (data.season !== q.season || data.episode !== q.episode)
+    return "incomplete";
+  results.episode = data;
+  if (data.partial || data.versions.length !== data.versionCount)
+    return "partial";
+  if (!data.listed)
+    return data.versionCount ? "incomplete" : "episode_not_listed";
+  const first = data.versions[0];
+  if (
+    !first ||
+    first.itemId === series.id ||
+    data.versions.some((v) => v.itemId !== first.itemId)
+  )
+    return "review_existing";
+  results.libraryCard = {
+    provider: "emby",
+    kind: "episode",
+    item_id: first.itemId,
+    episode: {
+      series: series.title,
+      season: data.season,
+      number: data.episode,
+    },
+  };
+  return "episode_found";
+}
+
 const remoteCatalog = z.object({
   total_count: n,
   items: z
@@ -176,6 +304,8 @@ export async function checkMedia(
     return read(tool, params);
   }
   try {
+    if (q.episode)
+      return report(await checkEpisode(q, available, call, results));
     if (q.intent === "progress") {
       const route = progressRead(q);
       if (!route) return report("need_one_matching_reference");
