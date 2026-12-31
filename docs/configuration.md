@@ -487,6 +487,7 @@ refresh token，吊销 refresh token 后，相关 access token 在下一次 `/mc
 - `readTools`（可选，工具名数组，用服务器自己的原名）：你确认这些工具只读。列出的工具在会话里不再逐个审批，经 `/mcp` 调用时也不被 `THEBE_MCP_WRITES` 或 token 的 `mcp:write` 当作写操作。服务器级 `permission: "read"` 相当于把全部工具都列进来。
 - `irreversible`（可选，工具名 → 布尔）：经 `/mcp` 调用时，哪些工具的调用无法撤销。默认只看服务器自己的 `destructiveHint`；你的标注优先：`true` 要求 token 带 `mcp:irreversible`，`false` 把服务器标了 destructive 的工具当普通写。例：`"irreversible": { "delete_movie": true, "clear_cache": false }`。
 - Pi 有可发现工具时默认启用 `nas-codemode`。Core 加载 QuickJS 扩展时传入 `models: true`。脚本里的每次 MCP 调用同样经过策略、审批、审计和脱敏。衡量模型用量时也要计入脚本发起的模型调用。
+- 程序化工具调用（PTC）由 Pi Code Mode 提供。在 `config.json` 的 `plugins` 下，`builtin["nas-codemode"]` 控制开关，`codemodeMode` 可选 `on`（默认，允许直接调用和代码编排）或 `only`（仅代码编排）。关闭插件请把开关设为 `false`。修改后新开会话，查看工具记录确认实际调用路径。单个 MCP 服务的 `exposure` 仍在 `.thebe/mcp.json` 中设置。
 - stdio 服务器只继承 `HOME`、`PATH` 等基本变量加自己的 `env`，不继承 Core 的环境变量。
 - 新添加的服务器默认禁用；启用、禁用、删除走 `/v1/extensions/mcp/servers`，会话在下次 reload 时生效。
 - 终端也可以：`thebe mcp add <name> --url <url> --header K=V`（`--header`/`--env`/`--arg` 可重复），再 `thebe mcp enable <name>`；`thebe mcp list`、`thebe mcp tools` 看清单，`thebe mcp remove <name>` 删除 Thebe 自己写入的服务器。

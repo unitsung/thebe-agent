@@ -4,6 +4,8 @@
 
 **Thebe Agent** is an open-source, self-hosted homelab AI agent server with approval gates, an append-only audit log, an MCP server, a terminal TUI, and an HTTP API. It connects to the services you already run (NAS, Docker/Arcane, media library, photos, music, files, downloads, notifications) and lets an agent operate them safely: reads run freely, risky actions wait for your approval, and every call is recorded.
 
+For a multi-page inspection, Pi can use [programmatic tool calling (PTC)](docs/ORCHESTRATION-BENCHMARK.md) to collect results in Code Mode and give the model a short list of anomalies and unchecked sources. Try asking “Which containers or downloads need attention? Include any sources you could not check.” The model chooses the tools, so check the session trace to see which path it used.
+
 Run it on a NAS, a mini PC, a Raspberry Pi, or a cloud server. Use it five ways:
 
 - **In your browser.** Open `/web/` to chat with the same Agent as the App, configure providers, test a model and check usage. See the [Web sign-in guide](docs/CORE-WEB-TUI.md).

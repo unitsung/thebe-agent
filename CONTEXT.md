@@ -4,6 +4,14 @@ The homelab Agent and capability plane. Pi is the only built-in reasoning runtim
 
 ## Language
 
+**Programmatic tool calling (PTC)**:
+A Pi session can use the `codemode` tool to run a QuickJS program that calls
+available tools, follows pagination and returns selected evidence to the model.
+One model tool call can cause several underlying operations. Each MCP operation
+retains its own policy and approval checks. PTC names this pattern in Core.
+The built-in plugin ID is `nas-codemode`. The retired DSH runtime is unrelated
+to current configuration. See the [comparison protocol](docs/ORCHESTRATION-BENCHMARK.md).
+
 **Tool name**:
 One name for one capability, `<service>_<action>` in lower-case snake case (`container_list`, `download_delete`, `navidrome_playlist_update`). The same string is the capability id over `/v1/capabilities` and `/mcp` and the external contract. A runtime adapter may apply its documented MCP namespace prefix when exposing that capability internally. The part before the first underscore is the service a Ticket's Mandate is checked against; the generic `service_discover`, `service_read` and `service_write` take the service as an argument. No dotted ids and no legacy alias remain in the contract. Names that an external MCP server provides are translated once at the selected runtime boundary.
 _Avoid_: dotted ids (`container_list`), `service_api_*`, one name for clients and another for the model

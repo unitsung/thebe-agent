@@ -1143,6 +1143,14 @@ tool-enabled Core chat without adding it to the public catalog.
 Pi supports `tool_search`, direct tools and `codemode`. Tool exposure depends on
 the configured server. Write approvals still apply after discovery.
 
+For programmatic tool calling (PTC), inspect `GET /v1/plugins` and change
+one setting at a time. Send `{"enabled":true}` or `{"enabled":false}` to
+`PATCH /v1/plugins/builtin/nas-codemode`. The separate route
+`PATCH /v1/plugins/codemode-mode` accepts `{"mode":"on"}` or
+`{"mode":"only"}`. Read the settings back and open a fresh Pi session with
+MCP or custom tools. Confirm actual use in the session trace. These settings
+do not add a public `/mcp` tool or grant permission to call an underlying tool.
+
 Permission preflight applies remembered decisions and the current permission
 mode before emitting approval events. Full-access and remembered approvals do
 not produce transient approval cards; explicit denials, read-only restrictions
