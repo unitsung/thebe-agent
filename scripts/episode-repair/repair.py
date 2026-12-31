@@ -31,6 +31,7 @@ class Repair:
         self.state = Path(settings["state"])
         self.lock = threading.Lock()
         self.plans = {}
+        self.samples = {}
         self.publishing = {}
         self.release = settings.get("numberedRelease")
         self.alternates = set(settings.get("alternateEpisodes", []))
@@ -229,6 +230,29 @@ class Repair:
             }
         return receipt or {"status": "not_listed"}
 
+    def sample(self, plan, offset):
+        number = plan["episode"]
+        with self.lock:
+            now = time.monotonic()
+            self.samples = {k: v for k, v in self.samples.items() if v["expires"] > now}
+            sample = self.samples.get(number)
+            if sample and sample["target"] == plan:
+                require(offset <= sample["attempted"], "invalid_offset")
+                return sample
+            require(offset == 0, "sample_expired")
+        links = quark.discover(self.c)
+        with self.lock:
+            require(self.samples.get(number) is sample, "sample_changed")
+            sample = {
+                "links": links,
+                "target": dict(plan),
+                "expires": time.monotonic() + 600,
+                "attempted": 0,
+                "incomplete": set(),
+            }
+            self.samples[number] = sample
+            return sample
+
     def preview(self, number, offset, alternate=False):
         if alternate:
             require(number in self.alternates, "outside_scope")
@@ -252,10 +276,16 @@ class Repair:
             require(
                 self.c.get("quarkConfig") and self.c.get("quarkFolder"), "need_source"
             )
-            links = quark.discover(self.c)
+            sample = self.sample(plan, offset)
+            links = sample["links"]
             q = quark.account(self.c)
-            for link in links[offset : offset + 2]:
-                match = quark.inspect(q, link, plan["stem"], self.release, number)
+            incomplete = set()
+            for index, link in enumerate(links[offset : offset + 2], offset):
+                try:
+                    match = quark.inspect(q, link, plan["stem"], self.release, number)
+                except quark.IncompleteShare:
+                    incomplete.add(index)
+                    continue
                 if match:
                     signature, pair, _, _ = match
                     plan.update(
@@ -268,9 +298,24 @@ class Repair:
                     )
                     break
             else:
-                if len(links) > offset + 2:
-                    return {"status": "more_candidates", "offset": offset + 2}
-                return {"status": "no_exact_pair_in_sample"}
+                end = min(len(links), offset + 2)
+                more = end < len(links)
+                with self.lock:
+                    require(self.samples.get(number) is sample, "sample_changed")
+                    sample["attempted"] = max(end, sample["attempted"])
+                    sample["incomplete"].difference_update(range(offset, end))
+                    sample["incomplete"].update(incomplete)
+                    unverified = sum(i < end for i in sample["incomplete"])
+                return {
+                    "status": "more_candidates" if more else "no_exact_pair_in_sample",
+                    **({"offset": end} if more else {}),
+                    "coverage": {
+                        "sampleSize": len(links),
+                        "attempted": end,
+                        "incomplete": unverified,
+                        "hasMore": more,
+                    },
+                }
         if files:
             plan.update(self.probe(plan))
         selection = secrets.token_hex(16)
@@ -501,5 +546,8 @@ class Repair:
             require(isinstance(args.get("selection"), str), "missing_selection")
             return self.apply(n, args["selection"], alternate)
         offset = args.get("offset", 0)
-        require(type(offset) is int and 0 <= offset <= 18, "invalid_offset")
+        require(
+            type(offset) is int and 0 <= offset <= 18 and offset % 2 == 0,
+            "invalid_offset",
+        )
         return self.preview(n, offset, alternate)

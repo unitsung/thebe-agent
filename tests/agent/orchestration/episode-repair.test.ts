@@ -71,6 +71,32 @@ it("previews the exact missing pair without issuing a write or authorizing a lib
   expect(mediaReads).not.toContain("mcp__episodes__apply");
 });
 
+it("preserves cumulative share coverage and rejects contradictory continuation evidence", async () => {
+  const first = {
+    status: "more_candidates",
+    offset: 2,
+    coverage: { sampleSize: 5, attempted: 2, incomplete: 1, hasMore: true },
+  };
+  const last = {
+    status: "no_exact_pair_in_sample",
+    coverage: { sampleSize: 5, attempted: 5, incomplete: 2, hasMore: false },
+  };
+  for (const observation of [first, last]) {
+    expect(await evaluate(observation)).toMatchObject({
+      status: "review_repair",
+      results: { repair: observation },
+    });
+  }
+  for (const conflict of [
+    { ...first, offset: 4 },
+    { ...first, coverage: { ...first.coverage, incomplete: 3 } },
+    { ...last, coverage: { ...last.coverage, hasMore: true } },
+    { ...last, offset: 6 },
+  ]) {
+    expect(await evaluate(conflict)).toMatchObject({ status: "incomplete" });
+  }
+});
+
 it("binds discovered destinations to the Emby series and never issues a choice on a scope conflict", async () => {
   const matched = await evaluate({
     ...preview,

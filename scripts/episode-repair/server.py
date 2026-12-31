@@ -103,7 +103,7 @@ class Targets:
                 require(active[1].c == repair.c, "target_changed")
                 repair = active[1]
         result = repair.call(name, args)
-        if result["status"] == "approval_required":
+        if result["status"] in ("approval_required", "more_candidates"):
             with self.lock:
                 previous = self.pending.get(key)
                 require(not previous or previous[1] is repair, "target_changed")
@@ -127,7 +127,8 @@ def tools():
             "preview",
             (
                 "Read a single episode plan for an exact pair or a numbered video. Use the series title. "
-                "Follow more_candidates with its offset. No transfers or library changes."
+                "Follow more_candidates only with its offset. coverage.hasMore=false ends the sample. "
+                "Incomplete shares could not be checked fully. No transfers or library changes."
             ),
             {
                 "offset": {"type": "integer", "minimum": 0, "maximum": 18},

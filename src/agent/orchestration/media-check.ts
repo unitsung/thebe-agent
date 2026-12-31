@@ -193,6 +193,10 @@ export const episodeLookupFailure = z.object({
     "local_entry_exists",
     "partial_or_ambiguous_pair",
     "need_source",
+    "sample_expired",
+    "sample_changed",
+    "partial_search",
+    "search_unavailable",
   ]),
 });
 
@@ -289,12 +293,34 @@ async function checkPublication(
         "indexed",
       ]),
       offset: n.max(18).optional(),
+      coverage: z
+        .object({
+          sampleSize: n.max(20),
+          attempted: n.max(20),
+          incomplete: n.max(20),
+          hasMore: z.boolean(),
+        })
+        .optional(),
       phase: ref.optional(),
       reason: ref.optional(),
       sourceId: ref.optional(),
     })
     .safeParse(response);
   if (pending.success) {
+    const { coverage, status, offset } = pending.data;
+    if (
+      coverage &&
+      (coverage.incomplete > coverage.attempted ||
+        coverage.attempted > coverage.sampleSize ||
+        coverage.hasMore !== coverage.attempted < coverage.sampleSize ||
+        (coverage.hasMore
+          ? status !== "more_candidates" ||
+            !offset ||
+            offset % 2 !== 0 ||
+            offset !== coverage.attempted
+          : status !== "no_exact_pair_in_sample" || offset !== undefined))
+    )
+      return "incomplete";
     results.repair = pending.data;
     return "review_repair";
   }

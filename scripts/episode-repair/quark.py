@@ -77,6 +77,7 @@ def discover(config):
                     and link not in links
                 ):
                     links.append(link)
+    require(len(links) <= 20, "partial_search")
     return links
 
 
@@ -109,23 +110,28 @@ def numbered_video(rows, release, number):
     return [v for v in videos if v["file_name"] == f"{number:02d}" + release["suffix"]]
 
 
+class IncompleteShare(Stop):
+    """The bounded read did not establish whether this share has the file."""
+
+
 def inspect(q, link, stem, release=None, number=None):
     pwd, code, root, _ = q.extract_url(link)
     response = q.get_stoken(pwd, code)
     if response.get("code") != 0:
-        return
+        raise IncompleteShare("share_unavailable")
     token = response["data"]["stoken"]
     queue = [(root, 0)]
+    omitted = False
     for _ in range(8):
         if not queue:
             break
         folder, depth = queue.pop(0)
         result = q.get_detail(pwd, token, folder)
         if result.get("code") != 0:
-            return
+            raise IncompleteShare("share_unavailable")
         rows = result["data"]["list"]
         if result.get("metadata", {}).get("_total") != len(rows):
-            return
+            raise IncompleteShare("partial_share")
         if release:
             if depth == 0:
                 folders = [
@@ -143,8 +149,8 @@ def inspect(q, link, stem, release=None, number=None):
         else:
             try:
                 pair = select(rows, stem, "file_name", "dir")
-            except Stop:
-                return
+            except Stop as exc:
+                raise IncompleteShare("unconfirmed_pair") from exc
         if pair:
             signature = fingerprint(
                 json.dumps(
@@ -154,6 +160,10 @@ def inspect(q, link, stem, release=None, number=None):
             return signature, pair, pwd, token
         if depth < 4:
             queue.extend((r["fid"], depth + 1) for r in rows if r["dir"])
+        elif any(r["dir"] for r in rows):
+            omitted = True
+    if queue or omitted:
+        raise IncompleteShare("partial_share")
     return None
 
 

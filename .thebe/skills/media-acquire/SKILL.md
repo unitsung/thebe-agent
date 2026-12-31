@@ -37,6 +37,9 @@ put a CDN ticket, cookie, signed URL or subtitle text in the chat.
 When the episodes connector returns `more_candidates`, pass only the returned
 offset and unchanged title, season, episode and optional `alternate:true`
 to `mcp__episodes__preview`.
+Coverage is cumulative across the same ten-minute sample. Do not add pages
+together. Report attempted, sampleSize and incomplete. When hasMore is false
+there is no next page. Never treat an unread share as a confirmed non-match.
 Stop on incomplete results, conflicting versions or missing configuration.
 Offer to guide setup of the optional episodes connector if unavailable.
 Explain the exact files, provider, route and destination before approval.
