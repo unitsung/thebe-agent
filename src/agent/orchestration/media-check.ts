@@ -116,21 +116,35 @@ const episodeReport = z.object({
   playback: z.literal("unverified"),
 });
 
-const repair = z.object({
+const approval = z.object({
   status: z.literal("approval_required"),
-  action: z.enum(["publish", "save_pair_and_publish"]),
   target: label,
   season: positive,
   episode: positive,
   selection: z.string().regex(/^[a-f0-9]{32}$/),
   provider: label,
-  files: z.tuple([label, label]),
-  bytes: z.tuple([positive, positive]),
   route: z.enum(["cdn", "openlist", "pending"]),
   cues: positive.nullable(),
   refresh: z.literal("season_only"),
   crossDriveCopy: z.literal(false),
 });
+const repair = z.discriminatedUnion("action", [
+  approval.extend({
+    action: z.enum(["publish", "save_pair_and_publish"]),
+    files: z.tuple([label, label]),
+    bytes: z.tuple([positive, positive]),
+  }),
+  approval.extend({
+    action: z.literal("save_video_and_publish"),
+    files: z.tuple([label]),
+    bytes: z.tuple([positive]),
+    subtitle: z.literal("unverified"),
+    directory: label,
+    count: positive.max(99),
+    route: z.literal("pending"),
+    cues: z.null(),
+  }),
+]);
 
 async function checkPublication(
   intent: "library" | "repair",
@@ -156,7 +170,8 @@ async function checkPublication(
     .object({
       status: z.literal("source_ready"),
       route: z.enum(["cdn", "openlist"]),
-      cues: positive,
+      cues: positive.nullable(),
+      subtitle: z.literal("unverified").optional(),
       index: z.literal("pending"),
       playback: z.literal("unverified"),
       libraryCard: z.object({
@@ -170,6 +185,9 @@ async function checkPublication(
         }),
       }),
     })
+    .refine(
+      (value) => (value.cues === null) === (value.subtitle === "unverified")
+    )
     .safeParse(response);
   if (ready.success) {
     const { libraryCard, ...evidence } = ready.data;
@@ -217,6 +235,28 @@ async function checkPublication(
   // A status read cannot authorize or surface a new transfer plan.
   if (intent === "library") return "incomplete";
   const plan = repair.parse(response);
+  if (
+    plan.target !== title ||
+    plan.season !== season ||
+    plan.episode !== episode
+  )
+    return "incomplete";
+  if (plan.action === "save_video_and_publish") {
+    const release = plan.directory.slice(title.length);
+    const [video] = plan.files;
+    if (
+      season !== 1 ||
+      episode > plan.count ||
+      !plan.directory.startsWith(title) ||
+      !/^(19|20)\d{2}全\d{1,2}集$/u.test(release) ||
+      release.slice(4) !== "全" + plan.count + "集" ||
+      !video.startsWith(String(episode).padStart(2, "0") + ".") ||
+      !/^\d{2}\.[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)*\.mp4$/u.test(video)
+    )
+      return "incomplete";
+    results.repair = plan;
+    return "approval_required";
+  }
   const [video, subtitle] = plan.files;
   const tag =
     "S" +
@@ -224,15 +264,12 @@ async function checkPublication(
     "E" +
     String(episode).padStart(2, "0");
   if (
-    plan.target !== title ||
-    plan.season !== season ||
-    plan.episode !== episode ||
     !video.endsWith(".mkv") ||
     subtitle !== video.slice(0, -4) + ".srt" ||
     /[/\\?#%]/.test(video) ||
     !video
       .toUpperCase()
-      .split(/[. _-]/)
+      .split(/[^A-Z0-9]/)
       .includes(tag)
   )
     return "incomplete";

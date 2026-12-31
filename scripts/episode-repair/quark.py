@@ -66,6 +66,9 @@ def discover(config):
         if group["kind"] == "quark":
             for item in group["items"]:
                 link = item["link"]
+                release = config.get("numberedRelease")
+                if release and item.get("title") != release["directory"]:
+                    continue
                 u = urlsplit(link)
                 if (
                     u.scheme == "https"
@@ -86,7 +89,27 @@ def account(settings):
     return Quark(cookies[0])
 
 
-def inspect(q, link, stem):
+def numbered_video(rows, release, number):
+    # Reject extras, alternate cuts and credit sequences even in a matching folder.
+    expected = {f"{i:02d}" + release["suffix"] for i in range(1, release["count"] + 1)}
+    videos = [
+        r
+        for r in rows
+        if not r["dir"]
+        and r["file_name"]
+        .lower()
+        .endswith((".mkv", ".mp4", ".avi", ".ts", ".mov", ".m4v"))
+    ]
+    if (
+        len(videos) != len(expected)
+        or {v["file_name"] for v in videos} != expected
+        or any(type(v["size"]) is not int or v["size"] <= 4096 for v in videos)
+    ):
+        return []
+    return [v for v in videos if v["file_name"] == f"{number:02d}" + release["suffix"]]
+
+
+def inspect(q, link, stem, release=None, number=None):
     pwd, code, root, _ = q.extract_url(link)
     response = q.get_stoken(pwd, code)
     if response.get("code") != 0:
@@ -103,10 +126,25 @@ def inspect(q, link, stem):
         rows = result["data"]["list"]
         if result.get("metadata", {}).get("_total") != len(rows):
             return
-        try:
-            pair = select(rows, stem, "file_name", "dir")
-        except Stop:
-            return
+        if release:
+            if depth == 0:
+                folders = [
+                    r
+                    for r in rows
+                    if r["dir"] and r["file_name"] == release["directory"]
+                ]
+                if len(folders) != 1:
+                    return
+                queue.append((folders[0]["fid"], 1))
+                continue
+            pair = numbered_video(rows, release, number)
+            if not pair:
+                return
+        else:
+            try:
+                pair = select(rows, stem, "file_name", "dir")
+            except Stop:
+                return
         if pair:
             signature = fingerprint(
                 json.dumps(
@@ -121,7 +159,9 @@ def inspect(q, link, stem):
 
 def acquire(settings, plan):
     q = account(settings)
-    result = inspect(q, plan["link"], plan["stem"])
+    result = inspect(
+        q, plan["link"], plan["stem"], settings.get("numberedRelease"), plan["episode"]
+    )
     require(result and result[0] == plan["signature"], "source_changed")
     _, pair, pwd, token = result
     destination = q.get_fids([settings["quarkFolder"]])

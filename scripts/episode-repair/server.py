@@ -8,6 +8,46 @@ from library import Stop
 from repair import Repair
 
 
+class Targets:
+    def __init__(self, config):
+        self.routes = {}
+        targets = config.get("targets", [{}])
+        for item in targets:
+            if (
+                "targets" in config
+                and not {
+                    "title",
+                    "seriesId",
+                    "tmdbId",
+                    "seasonId",
+                    "season",
+                    "episodes",
+                    "local",
+                }
+                <= item.keys()
+            ):
+                raise ValueError(
+                    "Each target needs a complete series and season identity"
+                )
+            repair = Repair({**config, **item})
+            c = repair.c
+            for number in c["episodes"]:
+                key = (c["title"], c["season"], number)
+                if key in self.routes:
+                    raise ValueError("Ambiguous episode scope")
+                self.routes[key] = repair
+
+    def call(self, name, args):
+        if not isinstance(args, dict):
+            raise Stop("invalid_arguments")
+        repair = self.routes.get(
+            (args.get("title"), args.get("season"), args.get("episode"))
+        )
+        if not repair:
+            raise Stop("outside_scope")
+        return repair.call(name, args)
+
+
 def tools():
     common = {
         "title": {"type": "string", "maxLength": 128},
@@ -18,7 +58,7 @@ def tools():
         (
             "preview",
             (
-                "Read one missing Emby episode's exact video and SRT plan. Use the series title. "
+                "Read a single episode plan for an exact pair or a numbered video. Use the series title. "
                 "Follow more_candidates with its offset. No transfers or library changes."
             ),
             {"offset": {"type": "integer", "minimum": 0, "maximum": 18}},
@@ -26,8 +66,8 @@ def tools():
         (
             "apply",
             (
-                "After approval of this exact preview, save the pair if needed, create only new "
-                "subtitle and STRM files, then refresh this season. Never copy across drives or retry."
+                "After approval of this exact preview, save only the listed files, create only new "
+                "STRM and companion files, then notify Emby. Never copy across drives or retry."
             ),
             {"selection": {"type": "string", "pattern": "^[a-f0-9]{32}$"}},
         ),
@@ -133,5 +173,5 @@ if __name__ == "__main__":
         raise ValueError("Use a separate private key")
     server = ThreadingHTTPServer(("0.0.0.0", 9082), Handler)
     server.authorization = ("Bearer " + key).encode()
-    server.repair = Repair(settings)
+    server.repair = Targets(settings)
     server.serve_forever()

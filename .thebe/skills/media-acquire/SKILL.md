@@ -21,10 +21,15 @@ When the episodes connector returns `more_candidates`, pass only the returned
 offset and unchanged title, season and episode to `mcp__episodes__preview`.
 Stop on incomplete results, conflicting versions or missing configuration.
 Offer to guide setup of the optional episodes connector if unavailable.
-Explain the exact video, SRT, provider, route and destination before approval.
+Explain the exact files, provider, route and destination before approval.
+For save_video_and_publish the preview matched an entire numbered release but
+only the one listed MP4 will be saved. This is an alternate version. The new
+playback entry gets descriptive metadata, no external SRT. A label in the
+filename is not evidence that captions work. Respect any required edition.
 Submit the approved selection once to `mcp__episodes__apply` with title,
 season and episode. Keep the runtime permission check. On timeout or restart,
-use `mcp__episodes__status` for this identity. Never retry a write.
+use `mcp__episodes__status` for this identity. After accepted check status once,
+let that read wait briefly and report pending if still running. Never poll in a loop. Never retry a write.
 If source_ready, return the OpenList libraryCard unchanged in a thebe:library
 fence. Invite the user to tap it in Thebe using their matching OpenList connection.
 Emby indexing is pending but optional for this card. Do not retry or infer

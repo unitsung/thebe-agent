@@ -154,4 +154,5 @@ it("hands off only the published OpenList pair while Emby is indexing", async ()
   const rejected = await evaluate({ ...ready, libraryCard: different });
   expect(rejected.status).toBe("incomplete");
   expect(rejected).not.toHaveProperty("results.libraryCard");
+  expect((await evaluate({ ...ready, cues: null })).status).toBe("incomplete");
 });

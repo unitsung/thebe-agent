@@ -1,13 +1,23 @@
 """A preview is disposable. A write claim survives restarts and uncertain receipts."""
 
 import json
+import re
 import secrets
 import threading
 import time
 from pathlib import Path
 
 import quark
-from library import Library, Stop, captions, create_only, fingerprint, identity, require
+from library import (
+    Library,
+    Stop,
+    captions,
+    create_only,
+    episode_metadata,
+    fingerprint,
+    identity,
+    require,
+)
 
 
 class Repair:
@@ -17,6 +27,47 @@ class Repair:
         self.state = Path(settings["state"])
         self.lock = threading.Lock()
         self.plans = {}
+        self.publishing = {}
+        self.release = settings.get("numberedRelease")
+        if self.release is not None:
+            r = self.release
+            require(
+                settings["season"] == 1
+                and type(r["count"]) is int
+                and 1 <= r["count"] <= 99
+                and all(1 <= n <= r["count"] for n in settings["episodes"])
+                and re.fullmatch(r"\.[\w-]+(?:\.[\w-]+)*\.mp4", r["suffix"])
+                and re.fullmatch(
+                    re.escape(settings["title"])
+                    + r"(?:19|20)\d\d全"
+                    + str(r["count"])
+                    + "集",
+                    r["directory"],
+                ),
+                "invalid_numbered_release",
+            )
+
+    def target(self, number):
+        season = self.c["season"]
+        published = f"Thebe.S{season:02d}E{number:02d}" if self.release else None
+        original = identity(self.library.root, season, number, published)
+        return {
+            "episode": number,
+            "stem": original,
+            "published": published or original,
+            "video": f"{number:02d}" + self.release["suffix"]
+            if self.release
+            else original + ".mkv",
+        }
+
+    def files(self, plan):
+        return self.library.files(plan["stem"], plan["video"] if self.release else None)
+
+    def companion(self, plan):
+        if self.release:
+            return self.library.root / (plan["published"] + ".nfo")
+        suffix = ".zh.srt" if self.c.get("subtitleLanguage") == "zh" else ".srt"
+        return self.library.root / (plan["stem"] + suffix)
 
     def key(self, number):
         return self.state / f"{self.c['seriesId']}-{self.c['season']}-{number}.json"
@@ -29,8 +80,22 @@ class Repair:
         tmp.replace(path)
 
     def status(self, number):
+        # One bounded wait per read lets the writer signal publication without
+        # a model loop repeatedly hitting Emby while a transfer is still pending.
+        with self.lock:
+            event = self.publishing.get(number)
+        if event:
+            event.wait(timeout=6)
         path = self.key(number)
         receipt = json.loads(path.read_bytes()) if path.exists() else {}
+        if receipt.get("status") in ("claimed", "transferring", "publishing"):
+            if event:
+                return {"status": receipt["status"], "checkAfterSeconds": 6}
+            return {
+                "status": "reconcile",
+                "phase": receipt["status"],
+                "reason": "worker_interrupted",
+            }
         current = self.library.episode(number)
         if current:
             if receipt.get("status") in (
@@ -38,23 +103,32 @@ class Repair:
                 "indexed",
                 "refresh_unconfirmed",
             ):
-                return {**receipt, **current, "status": "indexed"}
+                return {
+                    "route": receipt["route"],
+                    "cues": receipt["cues"],
+                    **current,
+                    "status": "indexed",
+                }
             return current
         if receipt.get("status") in ("refreshing", "refresh_unconfirmed", "indexed"):
             # Emby indexing can lag a verified stream by minutes. Recheck the actual
             # published pair before handing the client a reference to its own mount.
-            stem = identity(self.library.root, self.c["season"], number)
-            files = self.library.files(stem)
+            plan = self.target(number)
+            files = self.files(plan)
             require(files, "missing_source")
             sizes = [f["size"] for f in files]
-            link, sub, route, cues, _ = self.probe(
-                {"stem": stem, "sizes": sizes}, publish=True
-            )
+            plan["sizes"] = sizes
+            link, sub, route, cues, signature = self.probe(plan, publish=True)
+            if self.release:
+                require(
+                    sizes == receipt.get("sizes")
+                    and signature == receipt.get("signature"),
+                    "source_changed",
+                )
             local = self.library.root
-            suffix = ".zh.srt" if self.c.get("subtitleLanguage") == "zh" else ".srt"
             require(
-                (local / (stem + ".strm")).read_text().strip() == link
-                and (local / (stem + suffix)).read_bytes() == sub,
+                (local / (plan["published"] + ".strm")).read_text().strip() == link
+                and self.companion(plan).read_bytes() == sub,
                 "publication_changed",
             )
             parts = self.library.folder.split("/")[1:]
@@ -62,9 +136,9 @@ class Repair:
             parts.append(
                 "\n".join(
                     [
-                        stem + ".mkv",
+                        plan["video"],
                         str(sizes[0]),
-                        str(sizes[1]),
+                        "0" if self.release else str(sizes[1]),
                         self.c["title"],
                         str(self.c["season"]),
                         str(number),
@@ -75,6 +149,7 @@ class Repair:
                 "status": "source_ready",
                 "route": route,
                 "cues": cues,
+                **({"subtitle": "unverified"} if self.release else {}),
                 "index": "pending",
                 "playback": "unverified",
                 "libraryCard": {
@@ -94,14 +169,11 @@ class Repair:
         status = self.status(number)
         if status["status"] != "not_listed":
             return status
-        stem = identity(self.library.root, self.c["season"], number)
-        for suffix in (".strm", ".srt", ".zh.srt"):
-            require(
-                not (self.library.root / (stem + suffix)).exists(), "local_entry_exists"
-            )
-        files = self.library.files(stem)
-        plan = {"stem": stem, "episode": number}
+        plan = self.target(number)
+        self.validate_target(plan)
+        files = self.files(plan)
         if files:
+            require(not self.release, "unconfirmed_existing_video")
             plan.update(action="publish", sizes=[f["size"] for f in files])
         else:
             require(
@@ -110,11 +182,13 @@ class Repair:
             links = quark.discover(self.c)
             q = quark.account(self.c)
             for link in links[offset : offset + 2]:
-                match = quark.inspect(q, link, stem)
+                match = quark.inspect(q, link, plan["stem"], self.release, number)
                 if match:
                     signature, pair, _, _ = match
                     plan.update(
-                        action="save_pair_and_publish",
+                        action="save_video_and_publish"
+                        if self.release
+                        else "save_pair_and_publish",
                         link=link,
                         signature=signature,
                         sizes=[r["size"] for r in pair],
@@ -140,7 +214,18 @@ class Repair:
             "target": self.c["title"],
             "season": self.c["season"],
             "episode": number,
-            "files": [stem + ".mkv", stem + ".srt"],
+            "files": [plan["video"]]
+            if self.release
+            else [plan["video"], plan["stem"] + ".srt"],
+            **(
+                {
+                    "directory": self.release["directory"],
+                    "count": self.release["count"],
+                    "subtitle": "unverified",
+                }
+                if self.release
+                else {}
+            ),
             "bytes": plan["sizes"],
             "route": plan.get("route", "pending"),
             "cues": plan.get("cues"),
@@ -149,6 +234,10 @@ class Repair:
         }
 
     def probe(self, plan, publish=False):
+        if self.release:
+            link, route, header = self.library.stream(plan["video"], plan["sizes"][0])
+            metadata = episode_metadata(self.library.root / (plan["stem"] + ".nfo"))
+            return link, metadata, route, None, fingerprint(header)
         video, sub = plan["sizes"]
         link, route, header = self.library.stream(plan["stem"] + ".mkv", video)
         _, _, raw = self.library.stream(plan["stem"] + ".srt", sub, subtitle=True)
@@ -169,23 +258,36 @@ class Repair:
             require(not self.key(number).exists(), "already_claimed")
             require(not self.library.episode(number), "already_indexed")
             self.validate_target(plan)
-            files = self.library.files(plan["stem"])
+            files = self.files(plan)
             expected = plan["sizes"] if plan["action"] == "publish" else []
             require([r["size"] for r in files] == expected, "source_changed")
             create_only(self.key(number), b'{"status":"claimed"}')
-            threading.Thread(target=self.run, args=(plan,), daemon=True).start()
+            event = threading.Event()
+            self.publishing[number] = event
+            try:
+                threading.Thread(
+                    target=self.run, args=(plan, event), daemon=True
+                ).start()
+            except Exception:
+                self.publishing.pop(number, None)
+                raise
             return {"status": "accepted", "episode": number, "next": "status"}
 
     def validate_target(self, plan):
-        stem = identity(self.library.root, self.c["season"], plan["episode"])
-        require(stem == plan["stem"], "target_changed")
-        for ext in (".strm", ".srt", ".zh.srt"):
-            require(
-                not (self.library.root / (stem + ext)).exists(), "local_entry_exists"
-            )
+        target = self.target(plan["episode"])
+        require(
+            all(plan[key] == value for key, value in target.items()), "target_changed"
+        )
+        for stem in {plan["stem"], plan["published"]}:
+            for ext in (".strm", ".srt", ".zh.srt"):
+                require(
+                    not (self.library.root / (stem + ext)).exists(),
+                    "local_entry_exists",
+                )
+        require(not self.companion(plan).exists(), "local_entry_exists")
 
-    def run(self, plan):
-        n, stem = plan["episode"], plan["stem"]
+    def run(self, plan, event):
+        n, stem = plan["episode"], plan["published"]
         phase = "preflight"
         try:
             if plan["action"] != "publish":
@@ -194,11 +296,11 @@ class Repair:
                 quark.acquire(self.c, plan)
                 for _ in range(12):
                     time.sleep(5)
-                    if self.library.files(stem):
+                    if self.files(plan):
                         break
             phase = "probe"
             require(
-                [f["size"] for f in self.library.files(stem)] == plan["sizes"],
+                [f["size"] for f in self.files(plan)] == plan["sizes"],
                 "size_mismatch",
             )
             link, sub, route, cues, signature = self.probe(plan, publish=True)
@@ -211,19 +313,29 @@ class Repair:
             require(not self.library.episode(n), "already_indexed")
             phase = "publishing"
             self.record(n, status=phase)
-            suffix = ".zh.srt" if self.c.get("subtitleLanguage") == "zh" else ".srt"
-            create_only(self.library.root / (stem + suffix), sub)
+            create_only(self.companion(plan), sub)
             create_only(self.library.root / (stem + ".strm"), (link + "\n").encode())
+            evidence = {
+                "route": route,
+                "cues": cues,
+                "sizes": plan["sizes"],
+                "signature": signature,
+            }
+            self.record(n, status="refreshing", **evidence)
             phase = "refresh"
-            self.record(n, status="refreshing", route=route, cues=cues)
+            event.set()
             self.library.refresh(stem)
             for delay in [3, 5, 10, 15, 30, 60, 90, 120]:
                 time.sleep(delay)
                 if self.library.episode(n):
-                    self.record(n, status="indexed", route=route, cues=cues)
+                    self.record(n, status="indexed", **evidence)
                     return
-            self.record(n, status="refresh_unconfirmed", route=route, cues=cues)
+            self.record(n, status="refresh_unconfirmed", **evidence)
         except Exception as exc:  # noqa: BLE001 - never retry a possibly submitted provider write
+            if phase == "refresh":
+                # A lost refresh receipt must not hide the already published entry.
+                self.record(n, status="refresh_unconfirmed", **evidence)
+                return
             self.record(
                 n,
                 status="reconcile",
@@ -236,6 +348,10 @@ class Repair:
                     else "unconfirmed"
                 ),
             )
+        finally:
+            event.set()
+            with self.lock:
+                self.publishing.pop(n, None)
 
     def call(self, name, args):
         required = {"title", "season", "episode"}
