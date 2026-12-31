@@ -112,7 +112,7 @@ async function input(serviceType = "arcane") {
   };
 }
 
-it("tracks unique volumes across restart, hysteresis and lost mounts without model work", async () => {
+async function createVolumeInspection() {
   const child = await mkdtemp(join(dir, "volume-"));
   await writeFile(
     join(dir, "config.json"),
@@ -146,6 +146,11 @@ it("tracks unique volumes across restart, hysteresis and lost mounts without mod
     (await (await request("schedules/" + id + "/run", "POST")).json()) as {
       lastInspection: { status: string };
     };
+  return { child, first, run };
+}
+
+it("counts a real volume once across nested roots without exposing paths", async () => {
+  const { run } = await createVolumeInspection();
   const real = await run();
   expect(real).toMatchObject({
     lastInspection: {
@@ -154,6 +159,10 @@ it("tracks unique volumes across restart, hysteresis and lost mounts without mod
     },
   });
   expect(JSON.stringify(real)).not.toContain(dir);
+});
+
+it("tracks unique volumes across restart, hysteresis and lost mounts without model work", async () => {
+  const { child, first, run } = await createVolumeInspection();
   const original = LocalFilesProvider.prototype.inspectionRoots;
   let availableBytes = 0;
   let totalBytes = 100;
