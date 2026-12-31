@@ -8,7 +8,7 @@ const ref = z
   .max(256)
   .regex(/^[\w.:-]+$/);
 const input = z.strictObject({
-  intent: z.enum(["library", "missing", "sources", "progress"]),
+  intent: z.enum(["library", "missing", "sources", "progress", "repair"]),
   query: z
     .string()
     .trim()
@@ -35,6 +35,7 @@ const libraries = { emby: "emby_search", jellyfin: "jellyfin_search" } as const;
 const jellyfinMcp = "mcp__jellyfin__jellyfin_search";
 const strmTasks = "mcp__openstrm__tasks_list";
 const strmSearch = "mcp__openstrm__strm_search";
+const episodePreview = "mcp__episodes__preview";
 const sources = {
   mediary: "mcp__mediary__search",
   cue: "mcp__cue__search",
@@ -49,6 +50,7 @@ const progress = {
 export const mediaReads = [
   ...Object.values(libraries),
   "emby_item",
+  episodePreview,
   jellyfinMcp,
   strmTasks,
   strmSearch,
@@ -112,6 +114,109 @@ const episodeReport = z.object({
   playback: z.literal("unverified"),
 });
 
+const repair = z.object({
+  status: z.literal("approval_required"),
+  action: z.enum(["publish", "save_pair_and_publish"]),
+  target: label,
+  season: positive,
+  episode: positive,
+  selection: z.string().regex(/^[a-f0-9]{32}$/),
+  provider: label,
+  files: z.tuple([label, label]),
+  bytes: z.tuple([positive, positive]),
+  route: z.enum(["cdn", "openlist", "pending"]),
+  cues: positive.nullable(),
+  refresh: z.literal("season_only"),
+  crossDriveCopy: z.literal(false),
+});
+
+async function prepareRepair(
+  title: string,
+  season: number,
+  episode: number,
+  available: ReadonlySet<string>,
+  call: Read,
+  results: Record<string, unknown>
+) {
+  if (
+    ![episodePreview, "mcp__episodes__apply", "mcp__episodes__status"].every(
+      (t) => available.has(t)
+    )
+  )
+    return "repair_unavailable";
+  const response = await call(episodePreview, { title, season, episode });
+  const ready = z
+    .object({
+      status: z.literal("source_ready"),
+      route: z.enum(["cdn", "openlist"]),
+      cues: positive,
+      index: z.literal("pending"),
+      playback: z.literal("unverified"),
+      libraryCard: z.object({
+        provider: z.literal("openlist"),
+        kind: z.literal("episode"),
+        item_id: z.string().regex(/^[a-f0-9]{20}(?:\.[a-f0-9]{20}){1,5}$/),
+        episode: z.object({
+          series: z.literal(title),
+          season: z.literal(season),
+          number: z.literal(episode),
+        }),
+      }),
+    })
+    .safeParse(response);
+  if (ready.success) {
+    const { libraryCard, ...evidence } = ready.data;
+    results.repair = evidence;
+    results.libraryCard = libraryCard;
+    return "source_ready";
+  }
+  const pending = z
+    .object({
+      status: z.enum([
+        "more_candidates",
+        "no_exact_pair_in_sample",
+        "existing",
+        "claimed",
+        "transferring",
+        "publishing",
+        "refreshing",
+        "refresh_unconfirmed",
+        "reconcile",
+        "indexed",
+      ]),
+      offset: n.max(18).optional(),
+      phase: ref.optional(),
+      reason: ref.optional(),
+    })
+    .safeParse(response);
+  if (pending.success) {
+    results.repair = pending.data;
+    return "review_repair";
+  }
+  const plan = repair.parse(response);
+  const [video, subtitle] = plan.files;
+  const tag =
+    "S" +
+    String(season).padStart(2, "0") +
+    "E" +
+    String(episode).padStart(2, "0");
+  if (
+    plan.target !== title ||
+    plan.season !== season ||
+    plan.episode !== episode ||
+    !video.endsWith(".mkv") ||
+    subtitle !== video.slice(0, -4) + ".srt" ||
+    /[/\\?#%]/.test(video) ||
+    !video
+      .toUpperCase()
+      .split(/[. _-]/)
+      .includes(tag)
+  )
+    return "incomplete";
+  results.repair = plan;
+  return "approval_required";
+}
+
 async function checkEpisode(
   q: Check,
   available: ReadonlySet<string>,
@@ -119,7 +224,7 @@ async function checkEpisode(
   results: Record<string, unknown>
 ) {
   if (
-    q.intent !== "library" ||
+    (q.intent !== "library" && q.intent !== "repair") ||
     !q.season ||
     !q.episode ||
     q.type === "movie" ||
@@ -179,8 +284,19 @@ async function checkEpisode(
   results.episode = data;
   if (data.partial || data.versions.length !== data.versionCount)
     return "partial";
-  if (!data.listed)
-    return data.versionCount ? "incomplete" : "episode_not_listed";
+  if (!data.listed) {
+    if (data.versionCount) return "incomplete";
+    if (q.intent === "repair")
+      return prepareRepair(
+        series.title,
+        q.season,
+        q.episode,
+        available,
+        call,
+        results
+      );
+    return "episode_not_listed";
+  }
   const first = data.versions[0];
   if (
     !first ||
@@ -312,6 +428,7 @@ export async function checkMedia(
   try {
     if (q.episode)
       return report(await checkEpisode(q, available, call, results));
+    if (q.intent === "repair") return report("invalid_request");
     if (q.intent === "progress") {
       const route = progressRead(q);
       if (!route) return report("need_one_matching_reference");

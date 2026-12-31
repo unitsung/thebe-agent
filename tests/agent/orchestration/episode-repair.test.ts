@@ -1,0 +1,144 @@
+import { randomBytes } from "node:crypto";
+import { expect, it } from "vitest";
+import {
+  checkMedia,
+  mediaReads,
+} from "../../../src/agent/orchestration/media-check.ts";
+import { summarizeSeason } from "../../../src/agent/capabilities/media.ts";
+
+// Reduced observations from the missing season and its approved OpenList preview.
+// The changing approval handle and private library IDs are not persisted.
+const request = { intent: "repair", query: "万神殿", season: 1, episode: 7 };
+const stem = "Pantheon.S01E07.We.Are.You.1080p.AMZN.WEB-DL.DD+5.1.H.264-NTb";
+const preview = {
+  status: "approval_required",
+  action: "publish",
+  provider: "Quark",
+  target: request.query,
+  season: 1,
+  episode: 7,
+  files: [stem + ".mkv", stem + ".srt"],
+  bytes: [3194029330, 42268],
+  route: "openlist",
+  cues: 711,
+  refresh: "season_only",
+  crossDriveCopy: false,
+  selection: randomBytes(16).toString("hex"),
+};
+const page = {
+  items: [{ id: "series", title: request.query, type: "Series" }],
+};
+const episodes = [1, 2, 3, 4, 5, 6, 8].map((IndexNumber) => ({
+  IndexNumber,
+  ParentIndexNumber: 1,
+}));
+const gap = summarizeSeason(
+  { Items: episodes, TotalRecordCount: episodes.length },
+  1,
+  7
+);
+const reads = ["emby_search", "emby_item", "mcp__episodes__preview"];
+const available = new Set([
+  ...mediaReads,
+  "mcp__episodes__apply",
+  "mcp__episodes__status",
+]);
+
+async function evaluate(plan: unknown, episode = gap, intent = "repair") {
+  return checkMedia({ ...request, intent }, available, async (name) => {
+    if (name === reads[0]) return page;
+    if (name === reads[1]) return episode;
+    if (name === reads[2]) return plan;
+    throw Error("unexpected tool");
+  });
+}
+
+it("previews the exact missing pair without issuing a write or authorizing a library lookup", async () => {
+  expect(await evaluate(preview)).toMatchObject({
+    status: "approval_required",
+    checked: reads,
+    results: { repair: preview },
+  });
+  expect(await evaluate(preview, gap, "library")).toMatchObject({
+    status: "episode_not_listed",
+    checked: reads.slice(0, 2),
+  });
+  expect(mediaReads).not.toContain("mcp__episodes__apply");
+});
+
+it("rejects changed identity, cross-drive copying, mismatched subtitles and incomplete seasons", async () => {
+  for (const delta of [
+    { episode: 8 },
+    { crossDriveCopy: true },
+    { files: [stem + ".mkv", "other.srt"] },
+    { target: "Pantheon" },
+  ]) {
+    const report = await evaluate({ ...preview, ...delta });
+    expect(report.status).toBe("incomplete");
+    expect(report).not.toHaveProperty("results.repair");
+  }
+  expect(await evaluate(preview, { ...gap, partial: true })).toMatchObject({
+    status: "partial",
+    checked: reads.slice(0, 2),
+  });
+});
+
+it("checks prior publication without silently resubmitting", async () => {
+  const result = await evaluate({
+    status: "refresh_unconfirmed",
+    route: "openlist",
+    cues: 711,
+  });
+  expect(result).toMatchObject({
+    status: "review_repair",
+    checked: reads,
+    results: { repair: { status: "refresh_unconfirmed" } },
+  });
+  expect(result).not.toHaveProperty("results.repair.selection");
+});
+
+it("stops on missing permissions, denied or timed out previews", async () => {
+  expect(
+    await checkMedia(request, new Set(mediaReads), async (name) =>
+      name === reads[0] ? page : gap
+    )
+  ).toMatchObject({ status: "repair_unavailable", checked: reads.slice(0, 2) });
+  for (const reason of ["denied", "timeout"]) {
+    const result = await checkMedia(request, available, async (name) => {
+      if (name === reads[0]) return page;
+      if (name === reads[1]) return gap;
+      throw Error(reason);
+    });
+    expect(result).toMatchObject({ status: "incomplete", checked: reads });
+    expect(result).not.toHaveProperty("results.repair");
+  }
+});
+
+it("hands off only the published OpenList pair while Emby is indexing", async () => {
+  const libraryCard = {
+    provider: "openlist",
+    kind: "episode",
+    item_id: "f15b4ec39fd53cc6303b.64cb8fce5b3904c49920.a698af55cff27a23761b",
+    episode: { series: "万神殿", season: 1, number: 7 },
+  };
+  const ready = {
+    status: "source_ready",
+    route: "openlist",
+    cues: 711,
+    index: "pending",
+    playback: "unverified",
+    libraryCard,
+  };
+  expect(await evaluate(ready)).toMatchObject({
+    status: "source_ready",
+    checked: reads,
+    results: { libraryCard },
+  });
+  const different = {
+    ...libraryCard,
+    episode: { ...libraryCard.episode, number: 8 },
+  };
+  const rejected = await evaluate({ ...ready, libraryCard: different });
+  expect(rejected.status).toBe("incomplete");
+  expect(rejected).not.toHaveProperty("results.libraryCard");
+});

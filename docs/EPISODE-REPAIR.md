@@ -1,0 +1,46 @@
+# 在原盘补一集
+
+适用范围为已接入 Emby、季目录已有该集 NFO、缺一份同名 MKV 和 SRT 的场景。连接器每个实例只处理管理员指定的一季和允许的集号。已有 Emby 条目时不查源，已有 STRM 或部分文件时停下核对。这里不负责重命名、覆盖、跨盘复制、订阅或整季下载。
+
+## 播放路径
+
+1. 用 Emby 的剧名、TMDB ID、季 ID 和集号核对索引，包括合并集。元数据、目录、索引和实际解码分别验收。
+2. 在 OpenList 指定目录按 NFO 基名精确查找。目录超过 100 条会停止。只有目录里两个文件都不存在且启用了夸克转存时，才查 OpenStrm 的已配置来源。每次检查两条分享，最多看 20 条，每条最多 8 个目录，深度不超过 4。结果仅代表已检查的样本。
+3. 优先验证 OpenList 的 `/d`。只跟随 `cdnHosts` 明确允许的 HTTPS 主机。只有重定向后实际读取到正确字节范围才报告 `cdn`。原地址直接返回 206 时报告 `openlist`。失败再检查同盘 `/p`。不向客户端分发网盘 Cookie。服务端检查视频头部和完整 SRT，播放器仍需验证首帧、字幕和拖动。
+4. 只写稳定的 OpenList 签名地址和 UTF-8 字幕，保留原 NFO、封面和网盘文件。需要不会过期的签名和支持 Range 的服务器。STRM 含可播放链接，仅向本地媒体服务授予读取权限。
+5. 配置了 `embyFolder` 时，先匹配该目录中的相邻集，再通知 Emby 新增了一个文件。否则仅刷新指定季。未收到索引证据时保留 `refresh_unconfirmed`，不扩大扫描范围。
+
+## 在私有网络部署
+
+Core 包含 `scripts/episode-repair/`，连接器单独运行。基础模式需要 Python 3.11+ 和 requests。自动查源还需能导入已部署的 [quark-auto-save](https://github.com/Cp0204/quark-auto-save) 的 Python 模块。可使用自己的 QAS 镜像并指定 `PYTHONPATH=/app`。按实际版本固定镜像，变更后重新验证。不要将 Docker 套接字挂入容器。
+
+- 将四个 Python 文件只读挂载为 `/repair`，以 `python -B /repair/server.py` 启动。只连接 Core 的私有网络，服务别名为 `episodes`，不要发布主机端口。
+- 仅挂载授权的单季目录到 `/season`，另挂独立的持久目录到 `/state`。两者都需要写权限和硬链接支持。不要让自动清理任务管理这个目录，否则下次同步可能删除新入口。
+- 将独立配置只读挂载为 `/run/episodes.json`，仅服务账号可读。配置不要进仓库、镜像、提示词或日志。
+- 默认不启用转存。只在连接器获准查找和保存资源时提供下面的可选字段。没有配置时缺文件返回 `need_source`。
+
+| 配置字段                       | 值                                                                                            |
+| ------------------------------ | --------------------------------------------------------------------------------------------- |
+| `key`                          | 独立随机密钥，至少 32 字符                                                                    |
+| `title`、`tmdbId`              | Emby 里的剧名和数字 TMDB ID                                                                   |
+| `seriesId`、`seasonId`、`user` | Emby 剧集、季和用户 ID 字符串                                                                 |
+| `season`、`episodes`           | 正整数季号和允许处理的正整数集号数组                                                          |
+| `emby`、`embyKey`              | Emby 服务器根地址，不含 /emby，以及能读取该库并通知刷新的凭据                                 |
+| `local`、`state`               | 容器内的季目录和持久状态目录                                                                  |
+| `embyFolder`                   | 可选，Emby 看到的实际季目录绝对路径，不带末尾斜杠                                             |
+| `openlist`、`openlistKey`      | OpenList 根地址与只读凭据。仅使用 fs/list 和 fs/get                                           |
+| `player`、`provider`、`folder` | 播放器可达的 OpenList 根地址、盘名与已存在的 OpenList 目录绝对路径                            |
+| `cdnHosts`                     | 可选，允许探测的 CDN 域名数组，逐项精确匹配                                                   |
+| `subtitleLanguage`             | 可选，已确认简体或繁体中文时可设为 zh，缺省保留同名 .srt                                      |
+| `url`、`headers`               | 可选，OpenStrm MCP 地址及只读认证头                                                           |
+| `quarkConfig`、`quarkFolder`   | 可选，只读挂载的单账号 QAS 配置和夸克上已有的目标目录，必须和 OpenList 的 folder 指向同一位置 |
+
+在 Core 工作区的私有 MCP 配置中添加名为 `episodes` 的服务器，地址为 `http://episodes:9082/mcp`，认证头为独立的 Bearer 密钥。将 `exposure` 设为 `codemode`，`readTools` 只列 `preview` 和 `status`。用 `thebe mcp tools` 确认 `apply` 仍标为 `confirm`。
+
+## 运行和对账
+
+- 普通查库用 `media_check` 的 `library` 意图。明确要求补集时用 `repair`，传纯剧名 `query`、`season` 和 `episode`。只在完整查库确认缺集后调用预览。预览不写媒体文件。
+- 核对文件名、大小、盘、季和集号。获得批准后将原样的 `selection` 与 `title`、`season`、`episode` 交给 `mcp__episodes__apply`。预览十分钟有效，重启即失效。服务端先独占创建操作记录，再执行写入。
+- 只凭 `accepted` 不能说已入库。用 `mcp__episodes__status` 核对状态。重启、超时、拒绝或 `reconcile` 时不要重新下单。先核对原盘、目录、已有操作记录和 Emby。确实未发生写入时才由管理员归档该条记录并重新预览。
+- 收到 `source_ready` 表示已重新验证原盘视频、同名字幕和本地入口，Emby 仍在索引。直接返回 OpenList 的 `libraryCard`，无需重试。卡片带目录名和文件信息的截短摘要，便于客户端逐层匹配。摘要不加密，也不授予读取权限。iOS 需要能看到相同目录的 OpenList 连接，最多支持五层目录。
+- 在 `indexed` 后再次调用 `media_check` 查库，使用其返回的单集卡片。在 iOS 用相同的 Emby 连接核验播放、字幕选择和时间轴。

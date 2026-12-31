@@ -20,6 +20,9 @@ examples below refer to the last stable release.
 For a new installation, use the [v0.2.1 checkout](https://github.com/unitsung/thebe-agent/tree/v0.2.1).
 Prepare the bind mounts before starting Compose. See §1.2 for NAS permissions.
 
+For narrowly scoped Emby gap repair, see the optional [episode connector](EPISODE-REPAIR.md).
+Run it on a private network with only the selected season mounted.
+
 Optional [Mediary](MEDIARY.md) and [Cue](CUE.md) bridges run as stdio
 processes under Node. The image includes the scripts under `/app/scripts`.
 Install the media-acquire skill in the mounted workspace and configure
