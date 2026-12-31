@@ -53,6 +53,32 @@ it("distinguishes Mediary movies and full seasons without exposing the selection
   ).toBeUndefined();
 });
 
+it("binds movie publication to a year and distinguishes resuming from ordering", () => {
+  const input = { query: "Sample", tmdbId: 775, drive: "quark", year: 1902 };
+  const order = {
+    ...request,
+    toolName: "mcp__mediary__movie_order",
+    input: { ...input, selection: crypto.randomUUID() },
+  };
+  const resume = { ...request, toolName: "mcp__mediary__movie_resume", input };
+  const shown = mainApproval(order)!;
+  expect(shown).toMatchObject({ ...input, resume: false });
+  expect(shown).not.toHaveProperty("selection");
+  expect(mainApproval(resume)).toMatchObject({ ...input, resume: true });
+  expect(() => decisionFor(shown, resume, "allow")).toThrow();
+  expect(() =>
+    decisionFor(
+      shown,
+      { ...order, input: { ...order.input, year: 1903 } },
+      "allow"
+    )
+  ).toThrow();
+  expect(mainApproval({ ...resume, input: order.input })).toBeUndefined();
+  expect(
+    mainApproval({ ...order, input: { ...order.input, year: 0 } })
+  ).toBeUndefined();
+});
+
 it("keeps approval and denial scoped to a single request", () => {
   const shown = mainApproval(request)!;
   for (const response of ["allow", "deny"] as const) {

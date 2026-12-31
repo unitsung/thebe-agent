@@ -785,6 +785,12 @@ const chinese: Record<string, string> = {
   "Acquire the entire season": "获取整季",
   "Mediary chooses the release. Destination drive":
     "巡影会自行选择版本。目标网盘",
+  "Original drive": "原网盘",
+  "Resume from the saved order without transferring again":
+    "从原订单继续入库，不会再次转存",
+  "Transfer this movie": "转存这部电影",
+  "Add STRM and NFO files and refresh the configured Emby folder only":
+    "新增 STRM 播放入口和 NFO 元数据，只刷新已配置的 Emby 目录",
   "Add one Chinese-labelled SRT from another version of this episode and refresh this Emby entry. Keep all originals. Timing may differ.":
     "从同一集的其他版本新增一份标为中文的 SRT 字幕，仅刷新此 Emby 条目。保留所有原件，字幕可能与对白不同步。",
   "Cannot verify pending approvals. Reconnecting…":

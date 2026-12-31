@@ -26,8 +26,8 @@ Thebe Agent 自带只读工具 `media_check`。在启用 Code Mode 且存在相�
 ## 只读接入
 
 本仓库构建的 Agent 镜像包含 `/app/scripts/mediary-mcp.mjs` 与同目录的
-`media-stdio.mjs`、`mediary-operations.mjs` 和 `mediary-library.mjs`。本地运行请用 Node.js 24 和实际绝对路径。旧镜像需将
-四个脚本一起只读挂载。在 Thebe Web 的「技能 → Thebe 技能模板 → 补集与整理」
+`media-stdio.mjs`、`mediary-operations.mjs`、`mediary-library.mjs` 和 `mediary-movie.mjs`。本地运行请用 Node.js 24 和实际绝对路径。旧镜像需将
+五个脚本一起只读挂载。在 Thebe Web 的「技能 → Thebe 技能模板 → 补集与整理」
 检查并保存 [media-acquire](../.thebe/skills/media-acquire/SKILL.md)，然后启用。
 也可手动放到工作区的 `.thebe/skills/media-acquire/SKILL.md`。保留已定制的版本。
 Ticket 如锁定了旧 Skill 摘要，按新版本重新审核。
@@ -110,6 +110,25 @@ Thebe iOS 使用已有的 Emby 连接。巡影设置中开启私人影院直连�
 1. 对已有同步任务，直接配置 OpenStrm 的 Streamable HTTP MCP 地址、私有 Bearer 请求头和 Code Mode 暴露方式，按需签发日常权限。先检查 `tasks_list` 的清理策略。`strm_check` 查本地，`strm_verify` 查网盘。预览限定到子目录，凭原始 `planVersion` 和用户看过的摘要审批。清理开启时避免自动同步。
 2. 需要独立 STRM 时配置 Web 和管理开关、专用可写目录 `MEDIARY_STRM_ROOT`、OpenList 路径前缀 `MEDIARY_OPENLIST_ROOT`、查询服务根地址 `MEDIARY_OPENLIST_API`、仅允许该范围 fs/get 的 `MEDIARY_OPENLIST_KEY` 以及播放器可达的根地址 `MEDIARY_OPENLIST_PLAYER`。只允许受信任用户读取生成目录，STRM 中含持久签名。
 3. `organize_preview` 核验单个视频、永久签名和 Range 响应，返回源路径、目标和十分钟内有效的一次性选择。核实 TMDB 身份后可附带 NFO，剧集需指定季集。素材省略作品参数。确认后单独调用 `organize_apply`，原样传回 source、target 和 selection。目标目录必须不存在，源文件保留。中断后核对目录，不自动覆盖或重试。独立文件不自动加入巡影视图库。
+
+### 电影转存后自动入库
+
+在上述独立 STRM 配置和授权转存都可用时，设置 `MEDIARY_MOVIE_CONFIG` 指向容器内的私有 JSON 文件。只让运行账户读取，权限设为 0600。未配置时保留原有的分步工具。文件的字段都是字符串。
+
+| 字段                      | 配置                                                                                          |
+| ------------------------- | --------------------------------------------------------------------------------------------- |
+| `storageId`、`drive`      | 巡影连接 ID 和网盘品牌。使用该连接对应的 OpenList 挂载。                                      |
+| `openlist`、`openlistKey` | OpenList 或受限代理根地址及授权值。需要对挂载下的 Movies 和影片目录调用带刷新参数的 fs/list。 |
+| `emby`、`user`、`embyKey` | Emby 根地址、用户 ID 和授权密钥。与 Core 电影检索使用同一服务器和用户。                       |
+| `folderId`、`embyFolder`  | Emby 中对应 STRM 根目录的实体 Folder 编号和绝对路径。不可使用整库编号。                       |
+| `stateDir`                | 独立持久化目录的绝对路径。仅运行账户可访问，随配置备份，升级时保留。                          |
+
+只将 `movie_status` 加入 `readTools`。不要将 `movie_order`、`movie_resume` 标成只读。主会话按以下顺序执行。
+
+1. 先用 `media_check` 的 `sources` 核对片库和来源，传入纯片名、电影类型和 TMDB 编号，省略 provider。只有返回 `canPublish`、目标盘和选择凭据时才申请整条流程的审批。只需转存时仍使用 `acquire`。
+2. `movie_order` 校验片名、年份、地址范围和现有目录，先占用该作品的记录再提交。等待原订单的留存证据、巡影片库确认和 OpenList 新鲜目录。仅支持 Movies 下名为「片名 (年份) {tmdb-编号}」且只有一个视频的目录。核验文件大小、签名和 Range 后新增 STRM 与 NFO，不覆盖原文件。必要时只刷新配置的 Emby 目录。
+3. 在新的 Code Mode 调用内使用 `media_check` 的 `intent=receipt`、`type=movie`、`query`、`tmdbId` 和 `year`。仅在 `movie_pending` 时继续只读等待。核对 Emby 的路径、来源、作品和条目 ID，读流通过后才返回卡片。读到视频头不代表客户端已解码。
+4. MCP 进程中断后先查回执。`resume_required` 表示需要批准 `movie_resume`，沿用原订单核对并继续入库。没有可验证的订单编号、配置变化、目录歧义或部分写入时停止并人工核对。不要删除记录、重发订单或切换后端。
 
 ## OpenList 与 Jellyfin 的 MCP
 

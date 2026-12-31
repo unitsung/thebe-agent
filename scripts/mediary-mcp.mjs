@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { serveTools } from "./media-stdio.mjs";
 import { mediaryOperations } from "./mediary-operations.mjs";
+import { keptCount, loadMovieConfig, movieWorkflow } from "./mediary-movie.mjs";
 
 const base = new URL(process.env.MEDIARY_BASE_URL);
 const admin = process.env.MEDIARY_AGENT_TOKEN?.trim();
@@ -328,7 +329,7 @@ async function search(input, filters) {
   return result;
 }
 
-async function acquire(args, input) {
+function selectedWork(args, input) {
   const selected = selections.get(args.selection);
   if (
     !selected ||
@@ -336,7 +337,13 @@ async function acquire(args, input) {
     selected.expires <= Date.now() ||
     JSON.stringify(selected.input) !== JSON.stringify(input)
   )
-    return { error: "invalid_or_used_selection" };
+    return;
+  return selected;
+}
+
+async function acquire(args, input) {
+  const selected = selectedWork(args, input);
+  if (!selected) return { error: "invalid_or_used_selection" };
   // Invalidate all previews of this work before dispatch, including on transport failure.
   for (const [key, { input: other }] of selections) {
     if (
@@ -385,10 +392,71 @@ const operations = mediaryOperations({
   storageId,
 });
 tools.push(...operations.tools);
+const movieConfig = loadMovieConfig(process.env.MEDIARY_MOVIE_CONFIG);
+let movies;
+if (
+  movieConfig &&
+  writable &&
+  operations.has("metadata") &&
+  operations.has("organize_apply")
+) {
+  movies = movieWorkflow({
+    config: movieConfig,
+    run,
+    acquire,
+    selected: selectedWork,
+  });
+  const movie = {
+    query: string,
+    tmdbId: positive,
+    year: { type: "integer", minimum: 1870, maximum: 9999 },
+    drive: string,
+  };
+  tools.push(
+    tool(
+      "movie_order",
+      "After approval, order one movie, add a new STRM/NFO for its single retained video and refresh only the configured Emby folder. Never retry.",
+      { ...movie, selection: string },
+      [...Object.keys(movie), "selection"]
+    ),
+    tool(
+      "movie_status",
+      "Read the saved movie receipt, waiting up to ten seconds. Does not restart work.",
+      { tmdbId: positive },
+      ["tmdbId"]
+    ),
+    tool(
+      "movie_resume",
+      "After approval, continue publishing the saved movie to the configured Emby folder. Never orders again.",
+      movie,
+      Object.keys(movie)
+    )
+  );
+}
 
 async function run(name, args) {
   if (!tools.some((t) => t.name === name)) return { error: "unsupported_tool" };
   if (operations.has(name)) return operations.run(name, args);
+  if (movies && name.startsWith("movie_")) {
+    const keys = tools.find((t) => t.name === name).inputSchema.required;
+    if (
+      !validId(args.tmdbId) ||
+      Object.keys(args).length !== keys.length ||
+      !keys.every((k) => Object.hasOwn(args, k))
+    )
+      return { error: "invalid_work" };
+    if (name === "movie_status") return movies.status(args.tmdbId, true);
+    if (
+      !label(args.query) ||
+      label(args.query) !== args.query ||
+      !Number.isInteger(args.year) ||
+      args.year < 1870 ||
+      args.year > 9999 ||
+      args.drive !== movieConfig.drive
+    )
+      return { error: "invalid_work" };
+    return movies.start(args, name === "movie_resume");
+  }
   if (name === "search" || name === "acquire") {
     if (
       Object.keys(args).some(
@@ -400,6 +468,13 @@ async function run(name, args) {
       return { error: "invalid_work" };
     const input = work(args);
     if (!input) return { error: "invalid_work" };
+    if (
+      movies &&
+      name === "acquire" &&
+      input.type === "movie" &&
+      (await movies.status(input.tmdbId)).status !== "no_order"
+    )
+      return { error: "check_movie_status_do_not_retry" };
     return name === "search" ? search(input) : acquire(args, input);
   }
   if (name === "evidence") {
@@ -410,13 +485,9 @@ async function run(name, args) {
     if (data.error) return data;
     if (!Array.isArray(data.attempts)) throw new Error("Invalid evidence");
     const rows = data.attempts;
-    const kept =
-      rows.length && rows.every((a) => count(a.kept))
-        ? rows.reduce((sum, a) => sum + a.kept, 0)
-        : null;
     return {
       attempts: rows.length,
-      kept,
+      kept: keptCount(rows),
       retained: rows.some(
         (a) =>
           a.status === "succeeded" &&
@@ -482,9 +553,11 @@ async function run(name, args) {
 
 await serveTools("mediary", tools, run, (name) => ({
   error:
-    name === "acquire"
-      ? "submission_unknown_check_activity_do_not_retry"
-      : operations.writes.has(name)
-        ? "outcome_unknown_check_state_do_not_retry"
-        : "mediary_unavailable",
+    name === "movie_order" || name === "movie_resume"
+      ? "check_movie_status_do_not_retry"
+      : name === "acquire"
+        ? "submission_unknown_check_activity_do_not_retry"
+        : operations.writes.has(name)
+          ? "outcome_unknown_check_state_do_not_retry"
+          : "mediary_unavailable",
 }));

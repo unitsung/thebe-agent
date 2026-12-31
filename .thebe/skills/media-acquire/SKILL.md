@@ -178,7 +178,13 @@ destination. Mediary selects the actual release. Never promise a specific
 candidate or submit a season for a single episode. When comparing with
 Cue, summarize both read results and wait for one backend choice.
 
-Only after the user chooses Mediary and confirms the work, pass the unchanged
+For movie publication with `results.canPublish`, use only
+`mcp__mediary__movie_order({query,year,tmdbId,drive,selection})` after
+confirmation. It adds STRM/NFO and refreshes a scoped Emby folder.
+Read `media_check({intent:"receipt",type:"movie",query,year,tmdbId})`.
+Repeat only that read on movie_pending. Never reorder.
+
+For transfer only, after the user confirms Mediary and the work, pass the unchanged
 `work`, `results.mediary.drive` and `results.selection` to this Code Mode step. Keep
 permission checks active. Never call both providers for the same request.
 

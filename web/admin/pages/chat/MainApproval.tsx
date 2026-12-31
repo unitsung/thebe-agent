@@ -123,10 +123,22 @@ export function MainApproval({
             {request.kind === "mediary" ? (
               <>
                 <p>
-                  <strong>{request.query}</strong> · TMDB {request.tmdbId}
+                  <strong>
+                    {request.query}
+                    {"year" in request ? " (" + request.year + ")" : ""}
+                  </strong>{" "}
+                  · TMDB {request.tmdbId}
                 </p>
                 <p>
-                  {request.type === "movie" ? (
+                  {"resume" in request ? (
+                    request.resume ? (
+                      t(
+                        "Resume from the saved order without transferring again"
+                      )
+                    ) : (
+                      t("Transfer this movie")
+                    )
+                  ) : request.type === "movie" ? (
                     t("Acquire this movie")
                   ) : (
                     <strong>
@@ -135,9 +147,18 @@ export function MainApproval({
                   )}
                 </p>
                 <p>
-                  {t("Mediary chooses the release. Destination drive")} ·{" "}
-                  <strong>{request.drive}</strong>
+                  {"resume" in request && request.resume
+                    ? t("Original drive")
+                    : t("Mediary chooses the release. Destination drive")}{" "}
+                  · <strong>{request.drive}</strong>
                 </p>
+                {"resume" in request && (
+                  <p>
+                    {t(
+                      "Add STRM and NFO files and refresh the configured Emby folder only"
+                    )}
+                  </p>
+                )}
               </>
             ) : request.kind === "subtitle" ? (
               <>

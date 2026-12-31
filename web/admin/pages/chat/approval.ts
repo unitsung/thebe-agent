@@ -30,7 +30,11 @@ export function mainApproval(value: unknown) {
       url: input.url,
     };
   }
-  if (toolName === "mcp__mediary__acquire") {
+  if (
+    toolName === "mcp__mediary__acquire" ||
+    toolName === "mcp__mediary__movie_order" ||
+    toolName === "mcp__mediary__movie_resume"
+  ) {
     if (
       !record(input) ||
       typeof input.query !== "string" ||
@@ -52,6 +56,22 @@ export function mainApproval(value: unknown) {
       query: input.query,
       tmdbId: input.tmdbId,
     };
+    if (toolName !== "mcp__mediary__acquire") {
+      const resume = toolName === "mcp__mediary__movie_resume";
+      if (
+        typeof input.year !== "number" ||
+        !Number.isInteger(input.year) ||
+        input.year < 1870 ||
+        input.year > 9999 ||
+        Object.keys(input).some(
+          (k) =>
+            !["query", "tmdbId", "drive", "year"].includes(k) &&
+            !(k === "selection" && !resume)
+        )
+      )
+        return;
+      return { ...work, type: "movie" as const, year: input.year, resume };
+    }
     if (input.type === "movie" && input.season === undefined)
       return { ...work, type: "movie" as const };
     if (

@@ -57,6 +57,7 @@ const strmTasks = "mcp__openstrm__tasks_list";
 const strmSearch = "mcp__openstrm__strm_search";
 const episodePreview = "mcp__episodes__preview";
 const episodeStatus = "mcp__episodes__status";
+const movieStatus = "mcp__mediary__movie_status";
 const subtitleSearch = "mcp__mediary__subtitle_search";
 const subtitlePreview = "mcp__episodes__subtitle_preview";
 const sources = {
@@ -76,6 +77,7 @@ export const mediaReads = [
   "emby_item",
   episodePreview,
   episodeStatus,
+  movieStatus,
   subtitleSearch,
   subtitlePreview,
   jellyfinMcp,
@@ -1162,6 +1164,73 @@ async function checkMovie(
   return "movie_found";
 }
 
+const movieReceipt = z.object({
+  status: z.enum([
+    "transferring",
+    "publishing",
+    "indexed",
+    "review_source",
+    "review_entry",
+    "review_required",
+    "transfer_pending",
+    "index_pending",
+    "submission_unconfirmed",
+    "resume_required",
+  ]),
+  query: label,
+  year: positive,
+  tmdbId: positive,
+  drive: z.string().regex(/^[a-z0-9_-]{1,24}$/),
+  itemId: ref.optional(),
+});
+
+async function checkMovieReceipt(
+  q: Check,
+  available: ReadonlySet<string>,
+  call: Read,
+  results: Record<string, unknown>
+) {
+  if (
+    !q.tmdbId ||
+    !q.query ||
+    !q.year ||
+    Object.keys(q).some(
+      (k) => !["intent", "type", "tmdbId", "query", "year"].includes(k)
+    )
+  )
+    return "invalid_request";
+  if (!available.has(movieStatus)) return "unavailable";
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const value = await call(movieStatus, { tmdbId: q.tmdbId });
+    const stopped = z
+      .object({ status: z.enum(["no_order", "configuration_changed"]) })
+      .safeParse(value);
+    if (stopped.success) return stopped.data.status;
+    const r = movieReceipt.parse(value);
+    if (r.tmdbId !== q.tmdbId || r.query !== q.query || r.year !== q.year)
+      return "review_existing";
+    results.receipt = { status: r.status, drive: r.drive };
+    if (r.status === "transferring" || r.status === "publishing") continue;
+    if (r.status !== "indexed") return r.status;
+    if (
+      !r.itemId ||
+      !available.has("emby_search") ||
+      !available.has("emby_item")
+    )
+      return "unavailable";
+    const page = identifiedPage.parse(
+      await call("emby_search", {
+        query: q.query,
+        limit: 5,
+        itemTypes: ["Movie", "Video"],
+      })
+    );
+    if (page.items[0]?.id !== r.itemId) return "review_existing";
+    return checkMovie(q, page, call, results);
+  }
+  return "movie_pending";
+}
+
 function progressRead(q: Check) {
   const keys = (["jobId", "runId", "ref"] as const).filter(
     (key) => q[key] !== undefined
@@ -1217,6 +1286,8 @@ export async function checkMedia(
       (q.intent !== "sources" || q.provider !== "mediary" || q.episode)
     )
       return report("invalid_request");
+    if (q.intent === "receipt" && q.type === "movie")
+      return report(await checkMovieReceipt(q, available, call, results));
     if (q.episode)
       return report(await checkEpisode(q, available, call, results, signal));
     if (
@@ -1473,8 +1544,15 @@ export async function checkMedia(
         !q.channel &&
         found.status === "found" &&
         available.has("mcp__mediary__acquire")
-      )
+      ) {
         results.selection = selection;
+        if (
+          q.type === "movie" &&
+          available.has("mcp__mediary__movie_order") &&
+          available.has(movieStatus)
+        )
+          results.canPublish = true;
+      }
       return report(found.status);
     }
     if (provider === "cue") {

@@ -10,6 +10,10 @@ const clean = (s) =>
     .slice(0, 60)
     .trim();
 const pad = (n) => String(n).padStart(2, "0");
+export function movieName(title, year, id) {
+  const name = clean(title);
+  return name ? name + " (" + year + ") [tmdbid-" + id + "]" : "";
+}
 const exists = async (p) =>
   lstat(p).then(
     () => true,
@@ -138,12 +142,7 @@ export function registerLibrary({ add, positive, string, identity, metadata }) {
         const title = clean(item.title);
         if (!title) return bad;
         name =
-          title +
-          " (" +
-          item.year +
-          ") [tmdbid-" +
-          a.tmdbId +
-          "]" +
+          movieName(item.title, item.year, a.tmdbId) +
           (episode ? " S" + pad(a.season) + "E" + pad(a.episode) : "");
         const tag = episode ? "episodedetails" : "movie";
         const info = episode

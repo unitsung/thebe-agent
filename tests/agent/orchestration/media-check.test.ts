@@ -6,6 +6,53 @@ import {
 } from "../../../src/agent/orchestration/media-check.ts";
 
 describe("media checks", () => {
+  it("follows only the saved movie and verifies the same Emby item before returning a card", async () => {
+    const work = { query: "Sample", year: 1902, tmdbId: 775 };
+    const args = { ...work, intent: "receipt", type: "movie" };
+    const entry = {
+      title: work.query,
+      id: "42",
+      type: "Video",
+      providerIds: { Tmdb: "775" },
+    };
+    const available = new Set(mediaReads);
+    const status = "mcp__mediary__movie_status";
+    let id = "other";
+    const read = vi.fn(async (tool: string) =>
+      tool === status
+        ? { ...work, status: "indexed", drive: "quark", itemId: id }
+        : tool === "emby_search"
+          ? { items: [entry], total: 1 }
+          : { ...entry, stream: "header_verified" }
+    );
+    expect(
+      await checkMedia({ ...args, episode: 2 }, available, read)
+    ).toMatchObject({ status: "invalid_request" });
+    expect(read).not.toHaveBeenCalled();
+    expect(await checkMedia(args, available, read)).toMatchObject({
+      status: "review_existing",
+      checked: [status, "emby_search"],
+    });
+    id = entry.id;
+    expect(await checkMedia(args, available, read)).toMatchObject({
+      status: "movie_found",
+      results: { libraryCard: { item_id: id } },
+    });
+    const wait = vi.fn(async () => ({
+      ...work,
+      status: "publishing",
+      drive: "quark",
+    }));
+    expect(await checkMedia(args, available, wait)).toMatchObject({
+      status: "movie_pending",
+      checked: [status, status],
+    });
+    expect(
+      await checkMedia({ ...args, year: 1903 }, available, wait)
+    ).toMatchObject({ status: "review_existing", checked: [status] });
+    expect(mediaReads).not.toContain("mcp__mediary__movie_resume");
+    expect(mediaReads).not.toContain("mcp__mediary__movie_order");
+  });
   it("checks an Emby movie STRM even when the home video index omits the year", async () => {
     const entry = {
       id: "video-1",

@@ -23,6 +23,7 @@ await create({ file, prefix, gzip: true, portable: true }, [
   "scripts/mediary-mcp.mjs",
   "scripts/mediary-operations.mjs",
   "scripts/mediary-library.mjs",
+  "scripts/mediary-movie.mjs",
   "scripts/episode-repair/discovery.py",
   "scripts/episode-repair/library.py",
   "scripts/episode-repair/quark.py",
