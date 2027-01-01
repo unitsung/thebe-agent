@@ -46,6 +46,8 @@ export type GoalSchedule = GoalScheduleInput & {
   nextRunAt?: string;
   lastRunAt?: string;
   lastSessionId?: string;
+  /** Most recent occurrence sessions, newest first. Earlier installations only recorded lastSessionId. */
+  recentSessionIds?: string[];
   lastError?: string;
   dispatching?: boolean;
 };

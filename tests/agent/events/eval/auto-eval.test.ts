@@ -114,6 +114,18 @@ async function run(
 }
 
 describe("auto in Eval: a positive assessment becomes a Ticket", () => {
+  it("revoking the rule while the model works prevents automatic acceptance", async () => {
+    let revoke: () => void;
+    const s = await setup({ whileAssessing: () => revoke() });
+    revoke = () => {
+      void s.policy.set({ rules: [] });
+    };
+    expect(await run(s)).toMatchObject({
+      gate: true,
+      unavailableReason: "policy_changed",
+    });
+    expect(s.accepted).toHaveLength(0);
+  });
   it("reuses the recorded session after a failed start and never restarts a persisted goal", async () => {
     const s = await setup();
     await run(s);

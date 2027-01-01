@@ -70,6 +70,49 @@ function fixture(dir?: string, options: { budgetExhausted?: boolean } = {}) {
 }
 
 describe("durable Goal schedules", () => {
+  it("keeps the chosen future first run when editing a one-time or recurring Goal", async () => {
+    const { api } = fixture();
+    const row = await api.createSchedule(input);
+    const future = { ...input, startAt: "2026-11-01T04:00:00.000Z" };
+    for (const next of [future, { ...future, intervalMinutes: 30 }]) {
+      expect(await api.updateSchedule(row.id, next)).toMatchObject({
+        enabled: true,
+        nextRunAt: future.startAt,
+      });
+    }
+  });
+  it("reserves manual request IDs before dispatch and reuses an identical create across restarts", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thebe-schedule-requests-"));
+    dirs.push(dir);
+    const f = fixture(dir);
+    const id = "c".repeat(32),
+      key = "a".repeat(32);
+    const [first, second] = await Promise.all([
+      f.api.createSchedule(input, id),
+      f.api.createSchedule(input, id),
+    ]);
+    expect(second.id).toBe(first.id);
+    expect(await f.api.listSchedules()).toHaveLength(1);
+    await expect(
+      f.api.createSchedule({ ...input, goal: "Another" }, id)
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      f.api.runSchedule(first.id, key, "stale")
+    ).rejects.toMatchObject({ status: 409 });
+    expect(f.createSession).not.toHaveBeenCalled();
+    const result = await f.api.runSchedule(first.id, key, first.updatedAt);
+    expect(result).toMatchObject({ recentSessionIds: ["session-0"] });
+    expect(result).not.toHaveProperty("manualRequests");
+    await f.api.updateSchedule(first.id, { ...input, title: "New title" });
+    const restored = fixture(dir);
+    expect((await restored.api.createSchedule(input, id)).title).toBe(
+      "New title"
+    );
+    await expect(restored.api.runSchedule(first.id, key)).rejects.toMatchObject(
+      { status: 409, code: "request_conflict" }
+    );
+    expect(restored.createSession).not.toHaveBeenCalled();
+  });
   it("loads paused storage plans after an older Core fills all 200 slots", async () => {
     const dir = await mkdtemp(join(tmpdir(), "schedule-rollback-"));
     dirs.push(dir);

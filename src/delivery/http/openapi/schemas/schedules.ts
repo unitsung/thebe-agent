@@ -15,7 +15,36 @@ import {
 } from "../../../../agent/orchestration/schedules/recipe-schema.ts";
 
 export function schedulesSchemas() {
+  const requestId = {
+    type: "string",
+    pattern: "^[a-f0-9]{32}$",
+    description:
+      "Optional request ID for a Goal schedule. Retried creates reuse the existing schedule. Replayed runs return 409 for the most recent 32 manual IDs.",
+  };
   return {
+    ScheduleCreate: {
+      oneOf: [
+        {
+          allOf: [
+            { $ref: "#/components/schemas/GoalScheduleInput" },
+            { type: "object", properties: { requestId } },
+          ],
+        },
+        { $ref: "#/components/schemas/RecipeScheduleInput" },
+      ],
+    },
+    ScheduleRun: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        requestId,
+        expectedUpdatedAt: {
+          type: "string",
+          format: "date-time",
+          description: "Refuse dispatch if the schedule changed since review.",
+        },
+      },
+    },
     OperationsReport: z.toJSONSchema(operationsReport, {
       target: "openapi-3.0",
     }),
@@ -160,6 +189,12 @@ export function schedulesSchemas() {
             nextRunAt: { type: "string", format: "date-time" },
             lastRunAt: { type: "string", format: "date-time" },
             lastSessionId: { type: "string" },
+            recentSessionIds: {
+              type: "array",
+              maxItems: 20,
+              items: { type: "string" },
+              description: "Recent Goal sessions, newest first.",
+            },
             lastError: { type: "string" },
             dispatching: { type: "boolean" },
           },
@@ -190,6 +225,12 @@ export function schedulesSchemas() {
       type: "object",
       required: ["rules", "acceptMode", "revision", "updatedAt"],
       properties: {
+        eventConditions: {
+          type: "integer",
+          enum: [1],
+          description:
+            "Supports exact event conditions before classifier evaluation.",
+        },
         rules: {
           type: "array",
           items: { $ref: "#/components/schemas/PolicyRule" },
@@ -225,6 +266,11 @@ export function schedulesSchemas() {
       description:
         "Any of these; what is left out stays as it was. rules is a list of plain-language strings (at most 20, 500 characters each). model: null returns to Core's default.",
       properties: {
+        expectedRevision: {
+          type: "integer",
+          description:
+            "Fail with HTTP 409 when the stored policy revision has changed.",
+        },
         rules: { type: "array", items: { type: "string" } },
         acceptMode: { type: "string", enum: ["off", "observe", "auto"] },
         classifier: {

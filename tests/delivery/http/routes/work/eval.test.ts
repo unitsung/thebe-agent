@@ -66,6 +66,24 @@ function open(
 afterEach(() => vi.useRealTimers());
 
 describe("policy over HTTP", () => {
+  it("validates event templates and accepts only one concurrent write at the same revision", async () => {
+    const { call, put } = open();
+    expect((await call("/v1/policy")).body.eventConditions).toBe(1);
+    expect(
+      (await put({ rules: ["[event webhook.smuggled] Report"] })).status
+    ).toBe(400);
+    const body = {
+      expectedRevision: 0,
+      rules: ["[event container.went_down emby] Inspect"],
+    };
+    const replies = await Promise.all([put(body), put(body)]);
+    expect(replies.map((reply) => reply.status).sort()).toEqual([200, 409]);
+    expect((await put(body)).body.code).toBe("policy_conflict");
+    expect((await call("/v1/policy")).body).toMatchObject({
+      revision: 1,
+      rules: [{ text: body.rules[0] }],
+    });
+  });
   it("starts empty in observe and takes plain-language rules", async () => {
     const { call, put } = open();
     expect((await call("/v1/policy")).body).toMatchObject({

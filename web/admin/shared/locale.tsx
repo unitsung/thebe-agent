@@ -449,6 +449,7 @@ const chinese: Record<string, string> = {
     "仅统计运行时上报的 Token。预估费用不含未计价用量，实际费用以服务商账单为准。",
   "Usage data is unavailable.": "无法获取用量数据。",
   Retry: "重试",
+  "Events & rules": "事件与规则",
   Schedules: "定时任务",
   "Run once to verify this inspection before resuming.":
     "请先手动运行一次，复查巡检后再启用。",

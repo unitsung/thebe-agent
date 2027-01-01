@@ -55,11 +55,15 @@ export async function handleScheduleRoutes(
     }
     const blocked = quiescedWrite(context);
     if (blocked) return blocked;
-    if (request.method === "POST" && parts.length === 2)
+    if (request.method === "POST" && parts.length === 2) {
+      const { requestId, ...input } = await readJson(request);
+      if (requestId !== undefined && typeof requestId !== "string")
+        return invalidBody("Invalid schedule request ID");
       return json(
-        await agent.createSchedule((await readJson(request)) as ScheduleInput),
+        await agent.createSchedule(input as ScheduleInput, requestId),
         201
       );
+    }
     if (!rawId) return undefined;
     if (
       request.method === "POST" &&
@@ -115,8 +119,30 @@ export async function handleScheduleRoutes(
       await agent.deleteSchedule(id);
       return json({ ok: true });
     }
-    if (request.method === "POST" && parts.length === 4 && parts[3] === "run")
-      return json(await agent.runSchedule(id));
+    if (request.method === "POST" && parts.length === 4 && parts[3] === "run") {
+      const raw = (await request.text()).trim();
+      let data;
+      try {
+        data = JSON.parse(raw || "{}") as Record<string, unknown>;
+      } catch {
+        return invalidBody("Expected a JSON object");
+      }
+      if (
+        !data ||
+        typeof data !== "object" ||
+        Array.isArray(data) ||
+        Object.keys(data).some(
+          (key) => key !== "requestId" && key !== "expectedUpdatedAt"
+        ) ||
+        (data.requestId !== undefined && typeof data.requestId !== "string") ||
+        (data.expectedUpdatedAt !== undefined &&
+          typeof data.expectedUpdatedAt !== "string")
+      )
+        return invalidBody("Invalid schedule run");
+      return json(
+        await agent.runSchedule(id, data.requestId, data.expectedUpdatedAt)
+      );
+    }
     return undefined;
   } catch (error) {
     return agentError(error);

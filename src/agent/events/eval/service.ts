@@ -1,6 +1,7 @@
 import { key } from "../../orchestration/tickets/helpers.ts";
 import { correlationFor } from "../correlations.ts";
 import type { Trigger } from "../sources/types.ts";
+import { eventKinds, matchesEvent } from "./event-rules.ts";
 import {
   buildAssessmentPrompt,
   MAX_REASON_CHARS,
@@ -19,14 +20,7 @@ import type {
 import type { BackgroundBudgetService } from "../../observability/usage/budget.ts";
 
 /** Built-in kinds worth weighing. Sources may add their own kinds through `assessedKinds`. */
-export const ASSESSED_KINDS: ReadonlySet<string> = new Set([
-  "container.went_down",
-  "container.unhealthy",
-  "container.recovered",
-  "container.removed",
-  "container.appeared",
-  "download.completed",
-]);
+export const ASSESSED_KINDS: ReadonlySet<string> = new Set(eventKinds);
 
 const HOUR_MS = 60 * 60 * 1000;
 export const DEFAULT_ASSESSMENTS_PER_HOUR = 60;
@@ -297,6 +291,18 @@ export function createEvalService(options: {
       });
       return;
     }
+    const eligible = policy.rules.filter((rule) =>
+      triggers.some((trigger) => matchesEvent(rule.text, trigger))
+    );
+    if (!eligible.length) {
+      await record({
+        outcome: "ignore",
+        gate: true,
+        reason: "no rule matches this event condition",
+        unavailableReason: "condition_mismatch",
+      });
+      return;
+    }
     if (await options.backgroundBudget?.exhausted()) {
       await record({
         outcome: "unavailable",
@@ -340,7 +346,7 @@ export function createEvalService(options: {
       ]);
       preparation = prepared;
       reply = await options.assess(
-        buildAssessmentPrompt(policy.rules, triggers, earlier, preparation),
+        buildAssessmentPrompt(eligible, triggers, earlier, preparation),
         policy.model
       );
     } catch (error) {
@@ -352,7 +358,7 @@ export function createEvalService(options: {
       );
       return;
     }
-    const verdict = parseAssessment(reply, policy.rules);
+    const verdict = parseAssessment(reply, eligible);
     if (!verdict) {
       await recordUnavailable(
         "the model did not answer in the agreed form",
@@ -408,6 +414,19 @@ export function createEvalService(options: {
         return;
       }
       let ticket: { ticketId: string; goalId?: string };
+      if (
+        policyVersion(await options.policy.get(), options.sources) !==
+          version ||
+        stopped
+      ) {
+        await record({
+          outcome: "ignore",
+          gate: true,
+          unavailableReason: stopped ? "quiesced" : "policy_changed",
+          reason: stopped ? "maintenance" : "policy changed during assessment",
+        });
+        return;
+      }
       try {
         ticket = await options.accept({
           evalId,

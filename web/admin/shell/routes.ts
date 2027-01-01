@@ -16,6 +16,12 @@ export const pages = [
   ["Pi plugins", "plugins", "Extensions", "插件 npm extensions"],
   ["MCP", "mcp", "Extensions", "工具 tools"],
   ["ACP", "acp", "Extensions", "编辑器 editor"],
+  [
+    "Events & rules",
+    "events",
+    "Automation",
+    "事件 规则 自动化 模板 dry run templates triggers",
+  ],
   ["Schedules", "schedules", "Automation", "巡检 定时 任务 报表 cron reports"],
   [
     "Notifications",

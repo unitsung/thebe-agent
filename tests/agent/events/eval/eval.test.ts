@@ -93,6 +93,35 @@ const accept = (policy: { rules: { id: string }[] }) =>
   });
 
 describe("policy", () => {
+  it("checks the source, kind and exact target before asking the model and refuses ineligible rule ids", async () => {
+    const text = "[event container.went_down emby] Inspect";
+    const other = "[event download.completed aria2] Review";
+    let forbidden = "";
+    const s = await setup(
+      () => JSON.stringify({ decision: "accept", matched: [forbidden] }),
+      { rules: [text, other] }
+    );
+    forbidden = (await s.policy.get()).rules[1]!.id;
+    s.service.enqueue([
+      trigger(1, { source: "host" }),
+      trigger(2, { kind: "container.unhealthy" }),
+      trigger(3, { resource: { kind: "container", id: "Emby" } }),
+    ]);
+    await s.service.idle();
+    expect(s.prompts).toEqual([]);
+    expect((await s.decisions.list({}))[0]).toMatchObject({
+      gate: true,
+      unavailableReason: "condition_mismatch",
+    });
+    s.service.enqueue([trigger(4)]);
+    await s.service.idle();
+    expect(s.prompts[0]).toContain(text);
+    expect(s.prompts[0]).not.toContain(other);
+    expect((await s.decisions.list({}))[0]).toMatchObject({
+      outcome: "ignore",
+      matchedRuleIds: [],
+    });
+  });
   it("starts empty in observe, and refuses what it cannot read", async () => {
     const policy = createPolicyStore({ now: () => new Date(T0) });
     expect(await policy.get()).toMatchObject({

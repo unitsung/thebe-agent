@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { httpError } from "../../types.ts";
+import { hashParameters } from "../../security/audit-log.ts";
 import { redactToolOutput } from "../../security/redaction.ts";
 import type { ThebeAgent } from "../../interface.ts";
 import type { ActivityRecord } from "../../activity/types.ts";
@@ -10,13 +11,30 @@ import type { GoalRun } from "../../types.ts";
 import type { GoalSchedule, Schedule, ScheduleInput } from "./types.ts";
 import { recipeInput, recipeSchedule } from "./recipe-schema.ts";
 import { pendingIncidentUpdate, type RecipeRunner } from "./recipes.ts";
-import { isValidTimeZone, nextCronRun, parseCron } from "./cron.ts";
+import { isValidTimeZone, parseCron } from "./cron.ts";
+import {
+  firstOccurrence,
+  followingOccurrence,
+  recurrenceChanged as cadenceChanged,
+} from "./cadence.ts";
 import type { BackgroundBudgetService } from "../../observability/usage/budget.ts";
 
 const isCapacity = (row: ScheduleInput) =>
   row.recipe?.capability === "storage_space";
 
 type GoalPort = Pick<ThebeAgent, "createSession" | "startGoal" | "listGoals">;
+
+// Keep replay metadata on the same atomic record as the reservation.
+type StoredSchedule = Schedule & {
+  creation?: { key: string; digest: string };
+  manualRequests?: string[];
+};
+function requestKey(requestId: string | undefined) {
+  if (requestId === undefined) return;
+  if (typeof requestId !== "string" || !/^[a-f0-9]{32}$/.test(requestId))
+    throw httpError(400, "Invalid schedule request ID", "invalid_body");
+  return hashParameters(requestId);
+}
 
 /** A single Core process owns scheduling. Reservations are durable before a
  * Goal starts; an interrupted dispatch is never replayed after restart. */
@@ -34,7 +52,7 @@ export function createScheduleApi(options: {
   isQuiesced: () => boolean;
   backgroundBudget?: Pick<BackgroundBudgetService, "exhausted">;
 }) {
-  let rows: Schedule[] = [];
+  let rows: StoredSchedule[] = [];
   let loaded = false;
   let chain = Promise.resolve();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -146,7 +164,11 @@ export function createScheduleApi(options: {
     return result;
   }
 
-  const copy = (row: Schedule): Schedule => structuredClone(row);
+  const copy = ({
+    creation: _creation,
+    manualRequests: _requests,
+    ...row
+  }: StoredSchedule): Schedule => structuredClone(row);
   const find = (id: string) => {
     const row = rows.find((row) => row.id === id);
     if (!row) throw httpError(404, "Schedule not found");
@@ -165,7 +187,7 @@ export function createScheduleApi(options: {
     return options.recipes;
   }
 
-  async function dispatch(row: Schedule, manual = false) {
+  async function dispatch(row: StoredSchedule, manual = false) {
     options.checkWritable();
     if (row.kind === "recipe") {
       if (row.quarantined)
@@ -239,6 +261,11 @@ export function createScheduleApi(options: {
         setActive: false,
       });
       reserved.lastSessionId = session.thebeSessionId;
+      reserved.recentSessionIds = [
+        session.thebeSessionId,
+        ...(row.recentSessionIds ??
+          (row.lastSessionId ? [row.lastSessionId] : [])),
+      ].slice(0, 20);
       await save({ ...reserved });
       const run = await options.goals.startGoal({
         thebeSessionId: session.thebeSessionId,
@@ -265,50 +292,28 @@ export function createScheduleApi(options: {
 
   /** When a new or edited schedule first runs: its start, or for a cron the first match at or after it. */
   function firstRun(input: ScheduleInput): string {
-    if (!input.cron) return input.startAt;
-    const next = nextCronRun(
-      parseCron(input.cron),
-      input.timeZone ?? hostZone(),
-      Date.parse(input.startAt)
-    );
+    const next = firstOccurrence(input);
     if (next === undefined)
       throw httpError(
         400,
         "cron never matches a time in the next five years",
         "invalid_body"
       );
-    return new Date(next).toISOString();
+    return next;
   }
 
   function advance<T extends Schedule>(row: T): T {
-    const stamp = options.now().toISOString();
-    if (row.cron) {
-      // The next occurrence after now (and after the one just due): missed ones are not replayed.
-      const after = Math.max(
-        options.now().getTime(),
-        Date.parse(row.nextRunAt ?? row.startAt)
-      );
-      const next = nextCronRun(
-        parseCron(row.cron),
-        row.timeZone ?? hostZone(),
-        after + 1
-      );
-      return next === undefined
-        ? { ...row, enabled: false, nextRunAt: undefined, updatedAt: stamp }
-        : { ...row, nextRunAt: new Date(next).toISOString(), updatedAt: stamp };
-    }
-    if (!row.intervalMinutes)
-      return { ...row, enabled: false, nextRunAt: undefined, updatedAt: stamp };
-    const interval = row.intervalMinutes * 60_000;
-    const due = Date.parse(row.nextRunAt ?? row.startAt);
-    const next =
-      due +
-      (Math.floor(Math.max(0, options.now().getTime() - due) / interval) + 1) *
-        interval;
+    const now = options.now();
+    const nextRunAt = followingOccurrence(
+      row,
+      row.nextRunAt ?? row.startAt,
+      now.getTime()
+    );
     return {
       ...row,
-      nextRunAt: new Date(next).toISOString(),
-      updatedAt: stamp,
+      ...(nextRunAt ? {} : { enabled: false }),
+      nextRunAt,
+      updatedAt: now.toISOString(),
     };
   }
 
@@ -389,16 +394,41 @@ export function createScheduleApi(options: {
         if (row?.kind !== "recipe" || !options.restarts) return false;
         return options.restarts.validate(row, record);
       }),
-    createSchedule: (input: ScheduleInput) =>
+    createSchedule: (input: ScheduleInput, requestId?: string) =>
       serial(async () => {
         options.checkWritable();
         const normalized = validate(input);
+        const key = requestKey(requestId);
+        if (key && normalized.kind === "recipe")
+          throw httpError(
+            400,
+            "Request ID is only supported for Goal schedules",
+            "invalid_body"
+          );
+        const creation = key
+          ? { key, digest: hashParameters(normalized) }
+          : undefined;
+        if (creation) {
+          const earlier = rows.find(
+            (row) => row.creation?.key === creation.key
+          );
+          if (earlier) {
+            if (earlier.creation?.digest !== creation.digest)
+              throw httpError(
+                409,
+                "Schedule request ID already used",
+                "request_conflict"
+              );
+            return copy(earlier);
+          }
+        }
         if (normalized.kind === "recipe") recipes().check(normalized);
         if (rows.length >= 200)
           throw httpError(409, "Schedule limit reached (200)");
         const stamp = options.now().toISOString();
-        const row: Schedule = {
+        const row: StoredSchedule = {
           ...normalized,
+          ...(creation ? { creation } : {}),
           id: randomUUID(),
           enabled: true,
           createdAt: stamp,
@@ -431,13 +461,8 @@ export function createScheduleApi(options: {
         // Editing a title or goal must not move the next run. Recompute only
         // when the recurrence itself changed, and skip occurrences already
         // missed instead of firing one as soon as the edit is saved.
-        const recurrenceChanged =
-          normalized.startAt !== row.startAt ||
-          normalized.intervalMinutes !== row.intervalMinutes ||
-          (normalized.cron ?? undefined) !== (row.cron ?? undefined) ||
-          (normalized.cron ? normalized.timeZone : undefined) !==
-            (row.cron ? row.timeZone : undefined);
-        const edited: Schedule = {
+        const recurrenceChanged = cadenceChanged(normalized, row);
+        const edited: StoredSchedule = {
           ...normalized,
           id: row.id,
           createdAt: row.createdAt,
@@ -448,8 +473,16 @@ export function createScheduleApi(options: {
           lastError: row.lastError,
           dispatching: row.dispatching,
         };
-        if (edited.kind !== "recipe") edited.lastSessionId = row.lastSessionId;
-        else if (row.kind === "recipe" && !row.quarantined) {
+        if (edited.kind !== "recipe" && row.kind !== "recipe") {
+          edited.lastSessionId = row.lastSessionId;
+          edited.recentSessionIds = row.recentSessionIds;
+          edited.creation = row.creation;
+          edited.manualRequests = row.manualRequests;
+        } else if (
+          edited.kind === "recipe" &&
+          row.kind === "recipe" &&
+          !row.quarantined
+        ) {
           const samePolicy =
             JSON.stringify(row.recipe) === JSON.stringify(edited.recipe);
           if (samePolicy) {
@@ -469,12 +502,11 @@ export function createScheduleApi(options: {
             edited.incident = row.incident;
           }
         }
-        const futureRecipe =
-          edited.kind === "recipe" &&
+        const futureRun =
           edited.nextRunAt &&
           Date.parse(edited.nextRunAt) > options.now().getTime();
         const updated =
-          recurrenceChanged && row.enabled && !futureRecipe
+          recurrenceChanged && row.enabled && !futureRun
             ? advance(edited)
             : edited;
         if (!updated.enabled) updated.nextRunAt = undefined;
@@ -513,9 +545,44 @@ export function createScheduleApi(options: {
           deleted
         );
       }),
-    runSchedule: (id: string) =>
+    runSchedule: (id: string, requestId?: string, expectedUpdatedAt?: string) =>
       serial(async () => {
-        await dispatch(find(id), true);
+        options.checkWritable();
+        const row = find(id);
+        const key = requestKey(requestId);
+        if (key && row.kind === "recipe")
+          throw httpError(
+            400,
+            "Request ID is only supported for Goal schedules",
+            "invalid_body"
+          );
+        if (key && row.manualRequests?.includes(key))
+          throw httpError(
+            409,
+            "Run already requested. Check schedule history.",
+            "request_conflict"
+          );
+        if (
+          expectedUpdatedAt !== undefined &&
+          expectedUpdatedAt !== row.updatedAt
+        )
+          throw httpError(
+            409,
+            "Schedule changed. Refresh and retry.",
+            "schedule_changed"
+          );
+        await dispatch(
+          key
+            ? {
+                ...row,
+                manualRequests: [key, ...(row.manualRequests ?? [])].slice(
+                  0,
+                  32
+                ),
+              }
+            : row,
+          true
+        );
         return copy(find(id));
       }),
     tick,

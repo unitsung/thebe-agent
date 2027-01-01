@@ -558,11 +558,15 @@ export interface ThebeAgent {
   ): Promise<OperationsReport>;
   listSchedules(): Promise<Schedule[]>;
   getSchedule(id: string): Promise<Schedule>;
-  createSchedule(input: ScheduleInput): Promise<Schedule>;
+  createSchedule(input: ScheduleInput, requestId?: string): Promise<Schedule>;
   updateSchedule(id: string, input: ScheduleInput): Promise<Schedule>;
   setScheduleEnabled(id: string, enabled: boolean): Promise<Schedule>;
   deleteSchedule(id: string): Promise<void>;
-  runSchedule(id: string): Promise<Schedule>;
+  runSchedule(
+    id: string,
+    requestId?: string,
+    expectedUpdatedAt?: string
+  ): Promise<Schedule>;
   requestInspectionRestart(
     id: string,
     ticketId: string,

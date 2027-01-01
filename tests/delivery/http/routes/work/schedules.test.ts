@@ -44,9 +44,23 @@ describe("schedule product HTTP", () => {
       startAt: "2099-01-01T00:00:00Z",
       intervalMinutes: 60,
     };
-    const response = await request("", "POST", input);
+    const creation = { ...input, requestId: "1".repeat(32) };
+    const response = await request("", "POST", creation);
     expect(response.status).toBe(201);
     const created = (await response.json()) as { id: string };
+    expect(await (await request("", "POST", creation)).json()).toMatchObject({
+      id: created.id,
+    });
+    expect(
+      (await request("", "POST", { ...creation, goal: "changed" })).status
+    ).toBe(409);
+    expect(
+      (
+        await request("/" + created.id + "/run", "POST", {
+          requestId: "invalid",
+        })
+      ).status
+    ).toBe(400);
     expect((await request(`/${created.id}`)).status).toBe(200);
     expect(
       (await request(`/${created.id}`, "PATCH", { enabled: "yes" })).status
@@ -88,7 +102,7 @@ describe("schedule product HTTP", () => {
       (await request(`/${created.id}`, "PATCH", { enabled: false })).status
     ).toBe(200);
     const run = (await (
-      await request(`/${created.id}/run`, "POST")
+      await request(`/${created.id}/run`, "POST", { requestId: "2".repeat(32) })
     ).json()) as {
       lastSessionId: string;
       enabled: boolean;
@@ -110,6 +124,13 @@ describe("schedule product HTTP", () => {
       )
     ).toBe(true);
     await agent.waitGoal(run.lastSessionId);
+    expect(
+      (
+        await request("/" + created.id + "/run", "POST", {
+          requestId: "2".repeat(32),
+        })
+      ).status
+    ).toBe(409);
     expect(
       (await agent.listGoals()).some(
         (goal) => goal.thebeSessionId === run.lastSessionId

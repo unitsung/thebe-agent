@@ -1592,3 +1592,16 @@ mode, container status and effective directory permissions, devices and free spa
 even on HTTP 200. Use `GET /v1/system/migration/{id}` after startup to check
 the receipt against the effective paths. These routes never switch paths.
 Device keys cannot access them. See [offline migration](DIRECTORY-MIGRATION.md).
+
+### Automation conflict checks
+
+Read `eventConditions: 1` on `GET /v1/policy` before saving a rule prefixed
+with an event condition such as `[event container.went_down emby]`. Matching
+checks the event kind and optional exact resource before evaluating instructions.
+Include the current `expectedRevision` in a PUT. A stale edit returns 409.
+
+Goal schedule creation accepts a 32-character lowercase hex `requestId`.
+An identical replay returns the existing schedule. Conflicting inputs return 409.
+For manual runs include `expectedUpdatedAt` and a new request ID. The last
+32 run IDs guard against duplicate submission. Review `recentSessionIds`
+(up to 20) before retrying. These guards do not cover recipe schedules.

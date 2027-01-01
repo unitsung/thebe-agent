@@ -46,8 +46,17 @@ export function buildAdminScheduleInput(
     ...(existing?.model ? { model: existing.model } : {}),
     ...(maxIterations === undefined ? {} : { maxIterations }),
   };
-  const cron = String(values.get("cron") ?? "").trim();
-  const interval = String(values.get("intervalMinutes") ?? "").trim();
+  const repeat = values.get("repeat");
+  const cron =
+    !repeat || repeat === "cron"
+      ? String(values.get("cron") ?? "")
+          .trim()
+          .replace(/\s+/g, " ")
+      : "";
+  const interval =
+    !repeat || repeat === "interval"
+      ? String(values.get("intervalMinutes") ?? "").trim()
+      : "";
   if (cron && interval) throw new Error("Choose either cron or an interval.");
   if (values.get("repeat") === "cron" && !cron)
     throw new Error("Enter a cron expression.");

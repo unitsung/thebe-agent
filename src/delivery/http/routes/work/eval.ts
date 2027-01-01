@@ -1,4 +1,7 @@
-import { PolicyError } from "../../../../agent/events/eval/policy-store.ts";
+import {
+  PolicyConflict,
+  PolicyError,
+} from "../../../../agent/events/eval/policy-store.ts";
 import {
   agentUnavailable,
   quiescedWrite,
@@ -24,13 +27,22 @@ export async function handleEvalRoutes(
   const { agent } = context;
 
   if (isPolicy) {
-    if (request.method === "GET") return json(await agent.getPolicy());
+    if (request.method === "GET")
+      return json({ ...(await agent.getPolicy()), eventConditions: 1 });
     if (request.method === "PUT") {
       const blocked = quiescedWrite(context);
       if (blocked) return blocked;
       try {
-        return json(await agent.setPolicy(await readJson(request)));
+        return json({
+          ...(await agent.setPolicy(await readJson(request))),
+          eventConditions: 1,
+        });
       } catch (error) {
+        if (error instanceof PolicyConflict)
+          return json(
+            { ok: false, error: error.message, code: "policy_conflict" },
+            409
+          );
         if (error instanceof PolicyError) {
           return json(
             { ok: false, error: error.message, code: "invalid_policy" },

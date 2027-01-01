@@ -369,7 +369,7 @@ export const resourcesOperations: Operation[] = [
     tag: "goal",
     response: 201,
     requestBody: { required: true },
-    requestSchema: "ScheduleInput",
+    requestSchema: "ScheduleCreate",
     responseSchema: "Schedule",
   },
   {
@@ -459,6 +459,15 @@ export const resourcesOperations: Operation[] = [
       "Run a Goal or read-only inspection now without changing its cadence",
     tag: "goal",
     parameters: [idParameter()],
+    requestBody: { required: false },
+    requestSchema: "ScheduleRun",
+    extraStatuses: [
+      {
+        status: 409,
+        description:
+          "Schedule changed, prior Goal active or request already reserved",
+      },
+    ],
     responseSchema: "Schedule",
   },
 ];

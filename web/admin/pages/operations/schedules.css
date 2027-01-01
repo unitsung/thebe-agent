@@ -1,0 +1,21 @@
+.schedule-review {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  margin-block: 12px;
+  max-height: max(180px, calc(100dvh - 240px));
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.schedule-review p,
+.schedule-review ol {
+  margin-block: 0;
+  line-height: 1.6;
+}
+.schedule-review article + article {
+  border-top: 1px solid var(--semi-color-border);
+  padding-top: 12px;
+}
+#schedule-editor {
+  max-height: max(160px, calc(100dvh - 256px));
+}

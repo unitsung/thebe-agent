@@ -94,6 +94,9 @@ import {
 import type { AdminApi } from "./shared/types.ts";
 
 import { restartCore, checkRestart } from "./shared/restart.ts";
+const Events = lazy(async () => ({
+  default: (await import("./pages/events/Events.tsx")).Events,
+}));
 const Maintenance = lazy(async () => ({
   default: (await import("./pages/maintenance/Maintenance.tsx")).Maintenance,
 }));
@@ -1048,6 +1051,15 @@ function App() {
                 onNavigate={navigate}
               />
             )}
+            {section === "Events & rules" && (
+              <Events
+                apiCall={apiCall}
+                paused={paused}
+                openTasks={openTasks}
+                openPending={() => navigate("Needs attention")}
+                openSettings={() => navigate("Operations")}
+              />
+            )}
             {section === "My Agent" && (
               <Supervisor
                 apiCall={apiCall}
@@ -1083,7 +1095,7 @@ function App() {
           <Inspections
             apiCall={apiCall}
             action={action}
-            busy={busy}
+            busy={busy || paused}
             updated={lastUpdated ?? undefined}
           />
         )}
@@ -1092,10 +1104,11 @@ function App() {
         )}
         {section === "Schedules" && status?.schedules && (
           <Schedules
+            openTasks={openTasks}
             schedules={status.schedules}
             apiCall={apiCall}
             action={action}
-            busy={busy}
+            busy={busy || paused}
           />
         )}
         {section === "Pi plugins" && status && (
@@ -1120,7 +1133,7 @@ function App() {
               skills={status.skills}
               apiCall={apiCall}
               action={action}
-              busy={busy}
+              busy={busy || paused}
             />
           </Card>
         )}
@@ -1132,7 +1145,7 @@ function App() {
               machineServices={status.machineServices}
               apiCall={apiCall}
               action={action}
-              busy={busy}
+              busy={busy || paused}
             />
           </Card>
         )}
@@ -1157,7 +1170,7 @@ function App() {
           <Notifications
             apiCall={apiCall}
             action={action}
-            busy={busy}
+            busy={busy || paused}
             updatedAt={lastUpdated}
           />
         )}
@@ -1167,7 +1180,7 @@ function App() {
             connections={status.connections}
             apiCall={apiCall}
             action={action}
-            busy={busy}
+            busy={busy || paused}
           />
         )}
       </Layout.Content>

@@ -1,5 +1,7 @@
 import {
   IconPlus,
+  IconPlay,
+  IconPause,
   IconRefresh,
   IconSave,
   IconEdit,
@@ -537,15 +539,28 @@ export function Inspections({ apiCall, action, busy, updated }: Props) {
             <div className="row-actions">
               <Button
                 icon={<IconEdit />}
+                theme="borderless"
+                size="small"
                 aria-label={t("Edit")}
                 title={t("Edit")}
                 disabled={blocked}
                 onClick={() => edit(row)}
               />
-              <Button disabled={runBlocked} onClick={() => void run()}>
-                {t("Run now")}
-              </Button>
               <Button
+                disabled={runBlocked}
+                onClick={() => void run()}
+                icon={<IconRefresh />}
+                size="small"
+                theme="borderless"
+                title={t("Run now")}
+                aria-label={t("Run now")}
+              />
+              <Button
+                theme="borderless"
+                size="small"
+                icon={row.enabled ? <IconPause /> : <IconPlay />}
+                title={t(row.enabled ? "Pause" : "Resume")}
+                aria-label={t(row.enabled ? "Pause" : "Resume")}
                 disabled={
                   blocked ||
                   recheck ||
@@ -559,11 +574,10 @@ export function Inspections({ apiCall, action, busy, updated }: Props) {
                     row.enabled ? "Schedule paused" : "Schedule resumed"
                   )
                 }
-              >
-                {t(row.enabled ? "Pause" : "Resume")}
-              </Button>
+              />
               <Button
                 icon={<IconDelete />}
+                size="small"
                 aria-label={t("Delete")}
                 title={t("Delete")}
                 disabled={blocked}
