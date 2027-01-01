@@ -228,6 +228,16 @@ export const communicationsOperations: Operation[] = [
   },
   {
     method: "post",
+    path: "/v1/notifications/preview",
+    summary:
+      "Evaluate routing without contacting providers or changing quotas, queues or history",
+    tag: "system",
+    requestBody: { required: true },
+    requestSchema: "NotificationPreviewRequest",
+    responseSchema: "NotificationPreview",
+  },
+  {
+    method: "post",
     path: "/v1/notifications/test",
     summary: "Send one test notice to a configured target",
     tag: "system",

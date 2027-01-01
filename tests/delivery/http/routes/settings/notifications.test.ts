@@ -95,6 +95,65 @@ const target = {
 };
 
 describe("notification HTTP routes", () => {
+  it("previews routing without spending quota or contacting providers and rejects replay and stale tests", async () => {
+    const { notifications, call, sent } = await setup();
+    const settings = await notifications.updateSettings({
+      targets: [
+        target,
+        { ...target, id: "also" },
+        { ...target, id: "paused", enabled: false },
+        {
+          ...target,
+          id: "digest",
+          channel: { ...target.channel, thread: "digest" },
+          digest: { windowMinutes: 5, categories: ["pipeline"] },
+        },
+        { ...target, id: "strict", minPriority: "critical" },
+      ],
+      rateLimitPerHour: 1,
+    });
+    const post = (route: string, body: unknown) =>
+      call("/v1/notifications/" + route, {
+        method: "POST",
+        body: JSON.stringify(body),
+      });
+    const preview = () =>
+      post("preview", { category: "pipeline", priority: "normal" });
+    const current = await preview();
+    expect(current.body).toMatchObject({
+      updatedAt: settings.updatedAt,
+      targets: [
+        { targetId: "ops", decision: "queue" },
+        { targetId: "also", decision: "duplicate" },
+        { targetId: "paused", decision: "disabled", available: true },
+        { targetId: "digest", decision: "digest" },
+        { targetId: "strict", decision: "filtered" },
+      ],
+    });
+    expect(await preview()).toEqual(current);
+    expect(JSON.stringify(current.body)).not.toContain("hidden");
+    expect((await post("test", { dryRun: true, targetId: "ops" })).status).toBe(
+      400
+    );
+    expect(sent).toHaveLength(0);
+    expect(await notifications.history(10)).toEqual([]);
+    const send = {
+      targetId: "ops",
+      expectedUpdatedAt: settings.updatedAt,
+      adapterRevision: current.body.adapterRevision,
+      requestId: "a".repeat(32),
+    };
+    const results = await Promise.all([post("test", send), post("test", send)]);
+    expect(results.map((result) => result.status).sort()).toEqual([200, 409]);
+    expect((await post("test", send)).status).toBe(409);
+    await notifications.updateSettings({
+      targets: [{ ...target, enabled: false }],
+    });
+    expect(
+      (await post("test", { ...send, requestId: "b".repeat(32) })).status
+    ).toBe(409);
+    expect(sent).toHaveLength(1);
+  });
   it("advances one retry once without bypassing provider delays or replaying uncertain sends", async () => {
     const { notifications, call, dir } = await setup();
     const keys: string[] = [];
@@ -669,6 +728,17 @@ describe("notification HTTP routes", () => {
       telegram: { botToken: "***REDACTED***" },
     });
     expect(JSON.stringify(saved.body)).not.toContain("do-not-print-me");
+    expect(
+      (
+        await call("/v1/notifications/config", {
+          method: "PUT",
+          body: JSON.stringify({
+            config: {},
+            expectedRevision: empty.body.revision,
+          }),
+        })
+      ).status
+    ).toBe(409);
     expect((await notificationConfig.get()).telegram?.botToken).toBe(
       "do-not-print-me"
     );

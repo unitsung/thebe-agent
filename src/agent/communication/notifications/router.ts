@@ -4,7 +4,10 @@ import { isQuiet, msUntilQuietEnds } from "./quiet-hours.ts";
 import { channelIdentity, deliverToAdapters } from "./delivery.ts";
 import type { NotificationDigest } from "./digest.ts";
 import type { NotificationOutbox, NotificationTargetOrigin } from "./outbox.ts";
-import type { NotificationSettingsStore } from "./settings.ts";
+import {
+  NotificationSettingsConflict,
+  type NotificationSettingsStore,
+} from "./settings.ts";
 import {
   noticePriorityRank,
   type Notification,
@@ -14,7 +17,16 @@ import {
   type NotificationStatus,
   type NotificationTarget,
   type NotificationTargetStatus,
+  type NoticeCategory,
+  type NoticePriority,
 } from "./types.ts";
+
+export type NotificationTestGuard = {
+  requestId: string;
+  expectedUpdatedAt: string;
+  adapterRevision: string;
+};
+export class NotificationTestRepeated extends Error {}
 
 export type NotificationDispatchResult = {
   id: string;
@@ -39,6 +51,53 @@ export function createNotificationRouter(options: {
   const now = options.now ?? (() => new Date());
   let adapters = adapterMap(options.adapters);
   const rateWindows = new Map<string, number[]>();
+  let adapterRevision = randomUUID();
+  const inFlight = new Set<string>();
+  const recentTests = new Set<string>();
+
+  // Model a fresh business event. No adapter calls, reservations, outbox
+  // writes or digest additions are allowed on this path.
+  async function preview(category: NoticeCategory, priority: NoticePriority) {
+    const settings = await options.settings.get();
+    const at = now();
+    const sample: Notification = {
+      id: "preview",
+      title: "",
+      body: "",
+      createdAt: at.toISOString(),
+      category,
+      priority,
+    };
+    const seen = new Set<string>();
+    const targets = settings.targets.map((target) => {
+      const row = {
+        targetId: target.id,
+        available: adapters.has(target.channel.source),
+      };
+      if (!target.enabled) return { ...row, decision: "disabled" };
+      if (!isEnabledTarget(target, sample))
+        return { ...row, decision: "filtered" };
+      const key = channelIdentity(target.channel);
+      if (seen.has(key)) return { ...row, decision: "duplicate" };
+      seen.add(key);
+      if (!row.available) return { ...row, decision: "unavailable" };
+      if (options.digest?.canDigest(target, sample))
+        return { ...row, decision: "digest" };
+      if (!rateAllows(settings, target, sample, false))
+        return { ...row, decision: "rate_limited" };
+      const end = quietEnd(settings, target, sample, at);
+      return end
+        ? { ...row, decision: "quiet", notBefore: end.toISOString() }
+        : { ...row, decision: "queue" };
+    });
+    return {
+      category,
+      priority,
+      targets,
+      updatedAt: settings.updatedAt,
+      adapterRevision,
+    };
+  }
 
   async function notify(
     notification: Notification,
@@ -149,7 +208,8 @@ export function createNotificationRouter(options: {
   /** Sends a test notice immediately, outside the queue, so the settings page gets a real answer. */
   async function test(
     targetId: string,
-    receiptOrigin?: string
+    receiptOrigin?: string,
+    guard?: NotificationTestGuard
   ): Promise<
     | {
         found: true;
@@ -163,6 +223,28 @@ export function createNotificationRouter(options: {
     const settings = await options.settings.get();
     const target = settings.targets.find((row) => row.id === targetId);
     if (!target) return { found: false };
+    if (guard) {
+      if (
+        guard.expectedUpdatedAt !== settings.updatedAt ||
+        guard.adapterRevision !== adapterRevision
+      )
+        throw new NotificationSettingsConflict("Notification target changed.");
+      if (inFlight.has(guard.requestId) || recentTests.has(guard.requestId))
+        throw new NotificationTestRepeated();
+      inFlight.add(guard.requestId);
+    }
+    try {
+      return await sendTest(target, receiptOrigin);
+    } finally {
+      if (guard) {
+        inFlight.delete(guard.requestId);
+        recentTests.add(guard.requestId);
+        if (recentTests.size > 4096)
+          recentTests.delete(recentTests.values().next().value!);
+      }
+    }
+  }
+  async function sendTest(target: NotificationTarget, receiptOrigin?: string) {
     const eventId = `notification-test-${randomUUID()}`;
     const proof = receiptOrigin ? randomBytes(32).toString("hex") : undefined;
     const notification: Notification = {
@@ -187,9 +269,15 @@ export function createNotificationRouter(options: {
       await options.outbox.recordTest(target, eventId, attempt, proof);
     } catch (error) {
       options.onError?.(error);
-      return { found: true, target, attempt, eventId, recorded: false };
+      return {
+        found: true as const,
+        target,
+        attempt,
+        eventId,
+        recorded: false,
+      };
     }
-    return { found: true, target, attempt, eventId, recorded: true };
+    return { found: true as const, target, attempt, eventId, recorded: true };
   }
 
   async function status(): Promise<NotificationStatus> {
@@ -232,18 +320,21 @@ export function createNotificationRouter(options: {
 
   function setAdapters(next: readonly NotificationAdapter[]): void {
     adapters = adapterMap(next);
+    adapterRevision = randomUUID();
   }
 
   function rateAllows(
     settings: NotificationSettings,
     target: NotificationTarget,
-    notification: Notification
+    notification: Notification,
+    consume = true
   ): boolean {
     const limit = settings.rateLimitPerHour;
     if (limit <= 0 || notification.priority === "critical") return true;
     const at = now().getTime();
     const window = rateWindows.get(target.id) ?? [];
     const recent = window.filter((entry) => entry > at - 60 * 60 * 1_000);
+    if (!consume) return recent.length < limit;
     if (recent.length >= limit) {
       rateWindows.set(target.id, recent);
       return false;
@@ -272,6 +363,8 @@ export function createNotificationRouter(options: {
 
   return {
     notify,
+    preview,
+    adapterRevision: () => adapterRevision,
     test,
     status,
     setAdapters,

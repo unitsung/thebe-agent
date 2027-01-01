@@ -119,27 +119,45 @@ export function DeliveryResult({
             size="small"
             disabled={controls.busy}
             onClick={() =>
-              void controls.action(
-                async () => {
-                  try {
-                    await controls.apiCall("/v1/notifications/retry", "POST", {
-                      retryId: row.retryId,
-                    });
-                  } catch (error) {
-                    throw new Error(
-                      t(
-                        error instanceof AdminApiError && error.status === 409
-                          ? "This retry is no longer available. Check the latest status."
-                          : "Could not request a retry. Refresh and try again."
-                      )
-                    );
-                  } finally {
-                    controls.reload();
-                  }
-                },
-                t("Retry queued"),
-                false
-              )
+              Modal.confirm({
+                title: t("Retry delivery"),
+                content:
+                  (language === "zh-CN"
+                    ? "立即请求重试此投递？"
+                    : "Request an earlier retry for this delivery?") +
+                  " · " +
+                  reference,
+                okText: t("Retry delivery"),
+                cancelText: t("Cancel"),
+                onOk: () =>
+                  controls.action(
+                    async () => {
+                      try {
+                        const saved = await controls.apiCall(
+                          "/v1/notifications/retry",
+                          "POST",
+                          {
+                            retryId: row.retryId,
+                          }
+                        );
+                        if (saved.queued !== true) throw new Error();
+                      } catch (error) {
+                        throw new Error(
+                          t(
+                            error instanceof AdminApiError &&
+                              error.status === 409
+                              ? "This retry is no longer available. Check the latest status."
+                              : "Could not request a retry. Refresh and try again."
+                          )
+                        );
+                      } finally {
+                        controls.reload();
+                      }
+                    },
+                    t("Retry queued"),
+                    false
+                  ),
+              })
             }
           >
             {t("Retry delivery")}

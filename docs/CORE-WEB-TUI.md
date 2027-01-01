@@ -327,3 +327,18 @@ when the session closes. They exclude headers and message content.
 For startup and deployment, follow [DEPLOYMENT.md](DEPLOYMENT.md). `npm start`
 builds the server and Web assets before launching Core, so the Web page
 matches the checked-out branch.
+
+### Automation and notifications
+
+**Events & rules** uses the active policy and revision. Select an event and optional
+exact target, review the instructions and try a sample. The dry run checks conditions
+without dispatching work. Open the linked task or pending item to review live activity.
+In **Schedules**, preview upcoming times before saving. Automatic budget limits and
+manual dispatch have different effects. Confirm manual runs separately.
+
+**Notifications** lets you preview routing and adjust defaults for priorities, quiet
+hours and summaries. A routing preview never delivers. Review the target before
+confirming a real test. A stale adapter or settings revision requires another review.
+The service remembers up to 4,096 recent guarded test IDs in this process. Check
+delivery history before retrying an uncertain result. Complete WeChat ClawBot pairing
+only from the current QR session and never publish a pairing PIN.

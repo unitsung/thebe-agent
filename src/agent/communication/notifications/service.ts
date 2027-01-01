@@ -1,10 +1,16 @@
 import { randomUUID } from "node:crypto";
+import type { NotificationChannelConfigService } from "./channel-config-service.ts";
+import { restoreNotificationChannelConfigSecrets } from "./channel-config.ts";
 import { key } from "../../orchestration/tickets/helpers.ts";
 import { notificationChannels } from "./channels.ts";
 import { createNotificationDigest } from "./digest.ts";
 import { channelIdentity, deliverToAdapters } from "./delivery.ts";
 import { createNotificationOutbox } from "./outbox.ts";
-import { createNotificationRouter, isEnabledTarget } from "./router.ts";
+import {
+  createNotificationRouter,
+  isEnabledTarget,
+  type NotificationTestGuard,
+} from "./router.ts";
 import {
   createNotificationSettingsStore,
   NotificationInputError,
@@ -150,8 +156,12 @@ export function createNotificationService(options: {
     return { notification, ...result };
   }
 
-  async function test(targetId: string, receiptOrigin?: string) {
-    const result = await router.test(targetId, receiptOrigin);
+  async function test(
+    targetId: string,
+    receiptOrigin?: string,
+    guard?: NotificationTestGuard
+  ) {
+    const result = await router.test(targetId, receiptOrigin, guard);
     if (!result.found) return result;
     return {
       found: true as const,
@@ -181,6 +191,24 @@ export function createNotificationService(options: {
       const current = await settings.get();
       const target = current.targets.find((target) => target.id === targetId);
       return target ? outbox.confirmTest(target, eventId) : null;
+    });
+  }
+
+  function saveChannelConfig(
+    store: NotificationChannelConfigService,
+    value: unknown,
+    expectedRevision?: unknown
+  ) {
+    return withSettingsWrite(async () => {
+      const current = await store.get();
+      if (
+        expectedRevision !== undefined &&
+        expectedRevision !== router.adapterRevision()
+      )
+        throw new NotificationSettingsConflict(
+          "Channel configuration changed."
+        );
+      return store.set(restoreNotificationChannelConfigSecrets(value, current));
     });
   }
 
@@ -237,6 +265,9 @@ export function createNotificationService(options: {
     history: outbox.history,
     retry: outbox.retry,
     notifyInput,
+    preview: router.preview,
+    adapterRevision: router.adapterRevision,
+    saveChannelConfig,
     test,
     confirmTest,
     recordReceipt,

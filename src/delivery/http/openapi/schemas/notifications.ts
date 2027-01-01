@@ -1,7 +1,10 @@
 import { z } from "zod";
 import { pushHistoryExport } from "../../routes/system/push-history-export.ts";
 import { notificationHistoryExport } from "../../routes/settings/notification-history-export.ts";
-import { notificationTestReceipt } from "../../routes/settings/notifications.ts";
+import {
+  notificationPreview,
+  notificationTestReceipt,
+} from "../../routes/settings/notifications.ts";
 
 export function notificationsSchemas() {
   return {
@@ -184,6 +187,7 @@ export function notificationsSchemas() {
       type: "object",
       required: ["config", "fields"],
       properties: {
+        revision: { type: "string", format: "uuid" },
         config: {
           type: "object",
           additionalProperties: {
@@ -221,6 +225,7 @@ export function notificationsSchemas() {
     NotificationChannelConfigInput: {
       type: "object",
       properties: {
+        expectedRevision: { type: "string", format: "uuid" },
         config: {
           type: "object",
           additionalProperties: {
@@ -366,11 +371,60 @@ export function notificationsSchemas() {
       required: ["retryId"],
       properties: { retryId: { type: "string", format: "uuid" } },
     },
+    NotificationPreviewRequest: z.toJSONSchema(notificationPreview, {
+      target: "openapi-3.0",
+    }),
+    NotificationPreview: {
+      type: "object",
+      required: [
+        "category",
+        "priority",
+        "updatedAt",
+        "adapterRevision",
+        "targets",
+      ],
+      properties: {
+        category: { type: "string" },
+        priority: { type: "string" },
+        updatedAt: { type: "string" },
+        adapterRevision: { type: "string", format: "uuid" },
+        targets: {
+          type: "array",
+          items: {
+            type: "object",
+            required: ["targetId", "available", "decision"],
+            properties: {
+              targetId: { type: "string" },
+              available: { type: "boolean" },
+              decision: {
+                type: "string",
+                enum: [
+                  "queue",
+                  "quiet",
+                  "digest",
+                  "filtered",
+                  "duplicate",
+                  "disabled",
+                  "unavailable",
+                  "rate_limited",
+                ],
+              },
+              notBefore: { type: "string", format: "date-time" },
+            },
+          },
+        },
+      },
+    },
     NotificationTestRequest: {
       type: "object",
       required: ["targetId"],
+      description:
+        "For guarded sends include requestId, expectedUpdatedAt and adapterRevision together. Repeated IDs or stale previews return 409.",
       properties: {
         targetId: { type: "string" },
+        requestId: { type: "string", pattern: "^[a-f0-9]{32}$" },
+        expectedUpdatedAt: { type: "string" },
+        adapterRevision: { type: "string", format: "uuid" },
         trackReceipt: {
           type: "boolean",
           default: false,

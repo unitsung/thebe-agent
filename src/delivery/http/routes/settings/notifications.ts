@@ -1,5 +1,10 @@
 import { z } from "zod";
 import {
+  NOTICE_CATEGORIES,
+  NOTICE_PRIORITIES,
+} from "../../../../agent/communication/notifications/types.ts";
+import { NotificationTestRepeated } from "../../../../agent/communication/notifications/router.ts";
+import {
   testLinkOrigin,
   testProofPattern,
 } from "../../../../agent/communication/notifications/test-link.ts";
@@ -13,13 +18,21 @@ import {
   NOTIFICATION_CHANNEL_CONFIG_GROUPS,
   NotificationChannelConfigError,
   redactNotificationChannelConfig,
-  restoreNotificationChannelConfigSecrets,
 } from "../../../../agent/communication/notifications/channel-config.ts";
 import { exportNotificationHistory } from "./notification-history-export.ts";
 
 export const notificationTestReceipt = z.strictObject({
   proof: z.string().regex(testProofPattern),
   kind: z.enum(["received", "clicked"]),
+});
+export const notificationPreview = z.strictObject({
+  category: z.enum(NOTICE_CATEGORIES),
+  priority: z.enum(NOTICE_PRIORITIES),
+});
+const testGuard = z.strictObject({
+  requestId: z.string().regex(/^[a-f0-9]{32}$/),
+  expectedUpdatedAt: z.string().min(1).max(64),
+  adapterRevision: z.string().uuid(),
 });
 
 /** Settings, test sends, status, and the external `send` entry point for devloop and other hosts. */
@@ -139,6 +152,7 @@ export async function handleNotificationRoutes(
     }
     if (request.method === "GET") {
       return json({
+        revision: notifications.adapterRevision(),
         config: redactNotificationChannelConfig(
           await context.notificationConfig.get()
         ),
@@ -152,15 +166,25 @@ export async function handleNotificationRoutes(
         const body = await readJson(request);
         const value =
           body.config && typeof body.config === "object" ? body.config : body;
-        const current = await context.notificationConfig.get();
-        const saved = await context.notificationConfig.set(
-          restoreNotificationChannelConfigSecrets(value, current)
+        const saved = await notifications.saveChannelConfig(
+          context.notificationConfig,
+          value,
+          body.expectedRevision
         );
         return json({
+          revision: notifications.adapterRevision(),
           config: redactNotificationChannelConfig(saved),
           fields: NOTIFICATION_CHANNEL_CONFIG_GROUPS,
         });
       } catch (error) {
+        if (error instanceof NotificationSettingsConflict)
+          return json(
+            {
+              error: "Refresh channel configuration and retry.",
+              code: "notification_config_changed",
+            },
+            409
+          );
         if (error instanceof NotificationChannelConfigError) {
           return json(
             {
@@ -329,6 +353,19 @@ export async function handleNotificationRoutes(
       );
     }
   }
+  if (path === "/v1/notifications/preview" && request.method === "POST") {
+    const input = notificationPreview.safeParse(await readJson(request));
+    if (!input.success)
+      return json(
+        { error: "Invalid notification preview", code: "invalid_body" },
+        400
+      );
+    return json(
+      await notifications.preview(input.data.category, input.data.priority),
+      200,
+      { "Cache-Control": "no-store" }
+    );
+  }
   if (path === "/v1/notifications/test" && request.method === "POST") {
     const blocked = quiescedWrite(context);
     if (blocked) return blocked;
@@ -368,7 +405,34 @@ export async function handleNotificationRoutes(
           400
         );
     }
-    const result = await notifications.test(targetId, origin);
+    const { targetId: _target, trackReceipt: _track, ...fields } = body;
+    const guard = Object.keys(fields).length
+      ? testGuard.safeParse(fields)
+      : undefined;
+    if (guard && !guard.success)
+      return json({ error: "Invalid test request", code: "invalid_body" }, 400);
+    let result;
+    try {
+      result = await notifications.test(targetId, origin, guard?.data);
+    } catch (error) {
+      if (error instanceof NotificationSettingsConflict)
+        return json(
+          {
+            error: "Review the current target before testing.",
+            code: "notification_settings_changed",
+          },
+          409
+        );
+      if (error instanceof NotificationTestRepeated)
+        return json(
+          {
+            error: "This test was already submitted. Check the history.",
+            code: "notification_test_repeated",
+          },
+          409
+        );
+      throw error;
+    }
     if (!result.found) {
       return json({ ok: false, error: "unknown notification target" }, 404);
     }
