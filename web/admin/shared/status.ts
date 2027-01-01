@@ -62,7 +62,7 @@ export function pushDeliveryResult(item: {
   return item.status === "failed" ? "failed" : "unknown";
 }
 
-export async function loadAdminStatus(apiCall: AdminApi) {
+export async function loadCoreStatus(apiCall: AdminApi) {
   const [health, system] = await Promise.all([
     apiCall("/v1/health"),
     apiCall("/v1/system/status"),
@@ -70,6 +70,13 @@ export async function loadAdminStatus(apiCall: AdminApi) {
   const oauthEnabled =
     Array.isArray(health.capabilities) &&
     health.capabilities.includes("mcp-oauth");
+  return { version: { ...health, ...system } as Json, oauthEnabled };
+}
+
+export type CoreStatus = Awaited<ReturnType<typeof loadCoreStatus>>;
+
+export async function loadAdminStatus(apiCall: AdminApi, ready?: CoreStatus) {
+  const { version, oauthEnabled } = ready ?? (await loadCoreStatus(apiCall));
   const errors: string[] = [];
 
   async function load<T>(path: string, read: (data: Json) => T) {
@@ -78,6 +85,13 @@ export async function loadAdminStatus(apiCall: AdminApi) {
     } catch (reason) {
       if (reason instanceof AdminApiError && reason.status === 401)
         throw reason;
+      // Core can run without the machine directory. MCP shows checks as unavailable there.
+      if (
+        path === "/v1/machines/services" &&
+        reason instanceof AdminApiError &&
+        reason.status === 404
+      )
+        return null;
       errors.push(`${path} · ${errorMessage(reason)}`);
       return null;
     }
@@ -124,7 +138,7 @@ export async function loadAdminStatus(apiCall: AdminApi) {
       : null,
   ]);
   return {
-    version: { ...health, ...system } as Json,
+    version,
     security,
     skills,
     schedules,

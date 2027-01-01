@@ -200,6 +200,18 @@ it("skips disabled OAuth and leaves pairing unavailable without invitation suppo
   expect(api).not.toHaveBeenCalledWith("/v1/oauth/connections");
 });
 
+it("keeps a missing optional machine directory local to connection checks", async () => {
+  const path = "/v1/machines/services";
+  const missing = await loadAdminStatus(
+    mockApi({ [path]: new AdminApiError(404, "Unsupported") })
+  );
+  expect(missing.machineServices).toBeNull();
+  expect(missing.errors).toEqual([]);
+  const failed = await loadAdminStatus(
+    mockApi({ [path]: new AdminApiError(503, "Offline") })
+  );
+  expect(failed.errors).toContain(path + " · Offline");
+});
 it("keeps MCP servers and connection checks available when the tool list fails", async () => {
   const api = mockApi({
     "/v1/extensions/mcp/servers": { servers: [{ name: "notes" }] },
