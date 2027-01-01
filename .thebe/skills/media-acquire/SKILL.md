@@ -72,6 +72,11 @@ share links, signed playback URLs, secrets and subtitle bodies out of chat.
   sourceId for an exact choice,
   switchFrom for any other checked version excluding that source ID, or
   anyVerified:true if any checked version will do. Use only one selector.
+  To play a version with working external subtitles, pass requireExternalSubtitles:true
+  on a library episode read, optionally with one selector. Use the returned
+  libraryCard unchanged. verifiedExternal proves export and time range only.
+  On no_external_subtitles or subtitle_unconfirmed don't retry without the
+  requirement. Explain the limitation without a card or a new transfer.
   On alternate_versions offer the verified alternatives and await a choice.
   On no_other_verified_version explain the limitation without a card.
   For stream_unconfirmed report the listed episode and the failed stream check.

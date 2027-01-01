@@ -1,6 +1,7 @@
 import { setTimeout as delay } from "node:timers/promises";
+import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
-import { embeddedReference } from "../capabilities/media.ts";
+import { embeddedReference, readableSubtitle } from "../capabilities/media.ts";
 import {
   RESOURCE_SEARCH_TOOL_NAME,
   type ReleaseSearchProvider,
@@ -50,6 +51,7 @@ const input = z.strictObject({
   videoWidth: positive.optional(),
   switchFrom: ref.optional(),
   anyVerified: z.literal(true).optional(),
+  requireExternalSubtitles: z.literal(true).optional(),
   searchSubtitles: z.literal(true).optional(),
   compareTiming: z.literal(true).optional(),
   prepareSubtitle: z.literal(true).optional(),
@@ -681,6 +683,126 @@ const sidecarReport = z.object({
     .max(12),
 });
 
+function checkedSidecars(
+  raw: unknown,
+  selected: z.infer<typeof episodeReport>["versions"][number],
+  compareTiming = false
+) {
+  const { sidecars } = z.object({ sidecars: sidecarReport }).parse(raw);
+  const external = selected.subtitles.filter((t) => t.external);
+  const checked = sidecars.groups.flatMap((g) => g.indexes);
+  const compared = sidecars.groups.filter((g) => g.embeddedTiming);
+  const reference = compareTiming
+    ? embeddedReference(selected.subtitles)
+    : undefined;
+  if (
+    sidecars.sourceId !== selected.sourceId ||
+    compared.some(
+      (g) =>
+        !compareTiming ||
+        g.untimedBlocks ||
+        g.cues !== g.embeddedTiming?.comparedCues ||
+        g.embeddedTiming.index !== reference
+    ) ||
+    external.length !== sidecars.externalTracks ||
+    checked.length + sidecars.unchecked !== external.length ||
+    checked.length > 12 ||
+    new Set(checked).size !== checked.length ||
+    checked.some((i) => external.filter((t) => t.index === i).length !== 1)
+  )
+    return;
+  return sidecars;
+}
+
+async function chooseSubtitledVersion(
+  q: Check,
+  seriesId: string,
+  data: z.infer<typeof episodeReport>,
+  call: Read,
+  signal?: AbortSignal
+) {
+  if (q.switchFrom && !data.versions.some((v) => v.sourceId === q.switchFrom))
+    return "review_existing";
+  const candidates = data.versions.filter(
+    (v) =>
+      v.sourceId !== q.switchFrom &&
+      (!q.sourceId || v.sourceId === q.sourceId) &&
+      (!q.videoWidth || q.videoWidth === v.width)
+  );
+  if (!candidates.length && !q.switchFrom) return "review_existing";
+  const eligible = candidates.filter((v) => v.stream === "header_verified");
+  if (!eligible.length)
+    return q.switchFrom ? "no_other_verified_version" : "stream_unconfirmed";
+  const issues = new Set<string>();
+  for (const selected of eligible) {
+    if (selected.subtitles.some((t) => t.external === undefined))
+      issues.add("unknown_track_type");
+    if (!selected.subtitles.some((t) => t.external)) continue;
+    signal?.throwIfAborted();
+    const detail = await call("emby_item", {
+      id: seriesId,
+      season: q.season,
+      episode: q.episode,
+      sourceId: selected.sourceId,
+      verifySubtitles: true,
+    });
+    const current = episodeReport.parse(detail);
+    // Recheck identity across reads. Emby can merge sources or replace a file in place.
+    const matches = current.versions.filter(
+      (v) => v.sourceId === selected.sourceId
+    );
+    const [target] = matches;
+    if (
+      current.partial ||
+      !current.listed ||
+      current.season !== q.season ||
+      current.episode !== q.episode ||
+      current.versionCount !== current.versions.length ||
+      matches.length !== 1 ||
+      !target ||
+      target.itemId !== selected.itemId ||
+      target.width !== selected.width ||
+      !isDeepStrictEqual(target.subtitles, selected.subtitles)
+    )
+      return "review_existing";
+    const sidecars = checkedSidecars(detail, selected);
+    if (!sidecars) return "incomplete";
+    if (sidecars.unchecked) issues.add("unchecked_track");
+    for (const group of sidecars.groups) {
+      if (group.durationCheck !== "within") {
+        issues.add(
+          group.durationCheck === "unknown" ? "unknown_duration" : "overrun"
+        );
+        continue;
+      }
+      if (group.untimedBlocks) {
+        issues.add("untimed_blocks");
+        continue;
+      }
+      const tracks = selected.subtitles.filter(
+        (t) =>
+          t.external && t.index !== undefined && group.indexes.includes(t.index)
+      );
+      if (!tracks.every((t) => readableSubtitle(t, selected.subtitles)))
+        return "incomplete";
+      return {
+        ...subtitleEvidence(selected),
+        verifiedExternal: {
+          indexes: group.indexes,
+          cues: group.cues,
+          firstTime: subtitleTime(group.firstMs),
+          lastTime: subtitleTime(group.lastMs),
+          durationCheck: group.durationCheck,
+        },
+        textLanguage: "unverified",
+        sync: "unverified",
+        translation: "unverified",
+      };
+    }
+  }
+  return issues.size ? { issues: [...issues] } : "no_external_subtitles";
+}
+
 async function findSubtitles(
   series: z.infer<typeof identifiedPage>["items"][number],
   season: number,
@@ -967,6 +1089,7 @@ async function checkEpisode(
       q.intent === "subtitle_receipt"
     )
       return "incomplete";
+    if (q.requireExternalSubtitles) return "episode_not_listed";
     if (q.sourceId || q.switchFrom || q.videoWidth) return "review_existing";
     if (q.intent === "subtitles") {
       if (q.searchSubtitles)
@@ -1022,6 +1145,24 @@ async function checkEpisode(
   const readable = data.versions.filter(
     (version) => version.stream === "header_verified"
   );
+  if (q.requireExternalSubtitles) {
+    const choice = await chooseSubtitledVersion(
+      q,
+      series.id,
+      data,
+      call,
+      signal
+    );
+    if (typeof choice === "string") return choice;
+    if ("issues" in choice) {
+      results.subtitleSelectionIssues = choice.issues;
+      return "subtitle_unconfirmed";
+    }
+    results.verification = "video_header_only";
+    results.selectedSubtitles = choice;
+    results.libraryCard = { ...card, source_id: choice.sourceId };
+    return "episode_found";
+  }
   if (
     q.intent === "library" &&
     (q.sourceId || q.videoWidth || q.switchFrom || q.anyVerified)
@@ -1051,29 +1192,9 @@ async function checkEpisode(
         ? first
         : undefined;
     if (!selected) return "review_existing";
-    const { sidecars } = z.object({ sidecars: sidecarReport }).parse(raw);
-    const external = selected.subtitles.filter((t) => t.external);
-    const checked = sidecars.groups.flatMap((g) => g.indexes);
-    const compared = sidecars.groups.filter((g) => g.embeddedTiming);
-    const reference = q.compareTiming
-      ? embeddedReference(selected.subtitles)
-      : undefined;
-    if (
-      sidecars.sourceId !== selected.sourceId ||
-      compared.some(
-        (g) =>
-          !q.compareTiming ||
-          g.untimedBlocks ||
-          g.cues !== g.embeddedTiming?.comparedCues ||
-          g.embeddedTiming.index !== reference
-      ) ||
-      external.length !== sidecars.externalTracks ||
-      checked.length + sidecars.unchecked !== external.length ||
-      checked.length > 12 ||
-      new Set(checked).size !== checked.length ||
-      checked.some((i) => external.filter((t) => t.index === i).length !== 1)
-    )
-      return "incomplete";
+    const sidecars = checkedSidecars(raw, selected, q.compareTiming);
+    if (!sidecars) return "incomplete";
+    const compared = sidecars.groups.some((g) => g.embeddedTiming);
     // Keep single-version internal IDs out of the narrative evidence.
     // The episode card carries the item ID needed by the client.
     if (ids.length === 1) {
@@ -1101,9 +1222,7 @@ async function checkEpisode(
       distinctSrtExports: sidecars.groups.length,
       ...(q.compareTiming
         ? {
-            timingComparison: compared.length
-              ? "embedded_by_position"
-              : "unavailable",
+            timingComparison: compared ? "embedded_by_position" : "unavailable",
           }
         : {}),
       textLanguage: "unverified",
@@ -1543,6 +1662,7 @@ export async function checkMedia(
   ].filter(Boolean);
   if (
     choices.length > 1 ||
+    (q.requireExternalSubtitles && (q.intent !== "library" || !q.episode)) ||
     (choices.length && !q.episode) ||
     (choices.length &&
       q.intent !== "library" &&
