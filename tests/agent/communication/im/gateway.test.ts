@@ -866,14 +866,22 @@ describe("IM gateway", () => {
       state: "pending",
       content: "qr-payload",
     });
-    const confirmed = await gateway.pollLogin(started.id);
+    const before = (await gateway.channels()).length;
+    const [confirmed, concurrent] = await Promise.all([
+      gateway.pollLogin(started.id),
+      gateway.pollLogin(started.id),
+    ]);
+    expect(concurrent).toEqual(confirmed);
+    expect(await gateway.channels()).toHaveLength(before + 1);
     expect(confirmed).toMatchObject({ state: "confirmed" });
     expect(confirmed.accountId).toBeTruthy();
     expect(confirmed.content).toBeUndefined();
     expect(JSON.stringify(confirmed)).not.toContain(token);
     expect(adapters.get(confirmed.accountId!)).toBeDefined();
+    await expect(gateway.pollLogin(started.id)).resolves.toEqual(confirmed);
+    await gateway.removeChannel(confirmed.accountId!);
     await expect(gateway.pollLogin(started.id)).rejects.toMatchObject({
-      code: "not_found",
+      status: 404,
     });
     await gateway.stop();
   });

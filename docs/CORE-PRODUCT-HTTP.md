@@ -579,6 +579,15 @@ These are **not** deferred accidentally. They are out of this slice:
 - **Provider-native background tasks.** OpenList, Arcane and qBittorrent discovery/control are wired in `bootstrap.ts`. Each Activity read calls `provider.list()`, so Core recreation does not drop provider tasks. They do not use the capability-run `recovery` field. Terminal providers can supply their own output through the bounded `task_output` Artifact seam. Direct/background capability results remain `report` Artifacts. Operation receipts, Diagnosis runs, enabled-resource snapshots, Goal/Worker reports, Pi detached Bash discovery, and runtime-recreation recovery for Core-owned snapshots remain implemented. qBittorrent completion output and the additional task source close the two previously identified code gaps.
 - **Goal identity rewrite** and `GET /v1/goals/{id}/runs`. The public Goal API is retired; a Goal is internal execution state behind a Ticket, not a second product object.
 - **Replacing raw `/mcp`**. The product server enable/disable seam is now available; raw JSON-RPC remains an integration compatibility surface.
+- **QR login and chat replies.** Concurrent polls for the same login share one check.
+  After confirmation, the last five successful results can be read again until
+  the QR deadline or account removal. Restarting clears these results. Only the
+  initial response carries the QR payload. A missing login is not proof of failure.
+  Refresh channels before scanning again. Sign-in does not grant chat access.
+  Send a direct text, select the observed chat and bind it through the authenticated
+  API. Later messages from that sender can reach the assistant. On WeChat, the
+  channel test replies to a recent inbound text. If the reply window has closed,
+  send another text first. A sent response requires a separate check on the phone.
 - **IM real-account acceptance.** Telegram, QQ, local `imsg`, and media/recall test seams are implemented. Weixin remains truthfully text-only because its checked protocol surface has no stable media payload. Live account delivery is an operator check, not a substitute for the deterministic transport tests.
 - **Chat-tool `/v1/approvals` collection.** Diagnose-restart Approval/Receipt stays on `GET /v1/activity`. Runtime tool confirmations are `/v1/permissions`. A separate `/v1/approvals` collection was rejected so it does not compete with Activity.
 - Workers HTTP uses plural `/v1/subagents` (plan examples also allowed `/v1/subagent`).

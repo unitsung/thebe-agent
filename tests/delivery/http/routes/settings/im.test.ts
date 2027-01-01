@@ -437,7 +437,9 @@ describe("IM HTTP routes", () => {
     expect(channels.body.channels).toEqual([
       expect.objectContaining({ label: "Phone" }),
     ]);
-    expect((await call(`/v1/im/logins/${view.id}`)).status).toBe(404);
+    expect((await call(`/v1/im/logins/${view.id}`)).body).toEqual(
+      confirmed.body
+    );
     await gateway.stop();
   });
 

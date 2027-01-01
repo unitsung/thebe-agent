@@ -111,6 +111,7 @@ const MEDIA_FAILED_TEXT =
   "Thebe cannot read that attachment. Send it again or describe it in text.";
 
 type LoginSession = {
+  polling?: Promise<ImLoginView>;
   id: string;
   challenge: ImLoginChallenge;
   adapter: ImLoginAdapter;
@@ -141,6 +142,8 @@ export function createImGateway(options: ImGatewayOptions) {
   const outbound = new Map<string, { at: number; result: ImSendResult }>();
   const replyAnchors = new Map<string, ImReplyAnchor>();
   const logins = new Map<string, LoginSession>();
+  // A phone can miss the confirming response while switching back from WeChat.
+  const confirmations = new Map<string, ImLoginView>();
   const busyRetryMs = options.busy?.retryMs ?? BUSY_RETRY_MS;
   const busyTtlMs = options.busy?.ttlMs ?? BUSY_TTL_MS;
   const busyNoticeMs = options.busy?.noticeMs ?? BUSY_NOTICE_MS;
@@ -199,6 +202,7 @@ export function createImGateway(options: ImGatewayOptions) {
     }
     const pendingLogins = [...logins.values()];
     logins.clear();
+    confirmations.clear();
     await Promise.allSettled(
       pendingLogins.map((session) =>
         session.adapter.cancel(session.challenge.id)
@@ -1120,10 +1124,22 @@ export function createImGateway(options: ImGatewayOptions) {
 
   async function pollLogin(loginId: string): Promise<ImLoginView> {
     await awaitReady();
+    const confirmed = confirmations.get(loginId);
+    if (confirmed && Date.parse(confirmed.expiresAt) > now().getTime())
+      return confirmed;
+    confirmations.delete(loginId);
     const session = logins.get(loginId);
     if (!session) {
       throw new ImInputError("unknown IM login", 404, "not_found");
     }
+    session.polling ??= checkLogin(session).finally(() => {
+      session.polling = undefined;
+    });
+    return session.polling;
+  }
+
+  async function checkLogin(session: LoginSession): Promise<ImLoginView> {
+    const loginId = session.id;
     if (Date.parse(session.challenge.expiresAt) <= now().getTime()) {
       logins.delete(loginId);
       void session.adapter.cancel(session.challenge.id).catch(onError);
@@ -1140,6 +1156,7 @@ export function createImGateway(options: ImGatewayOptions) {
         detail: "the login could not be checked",
       });
     }
+    if (logins.get(loginId) !== session) return loginView(session, "cancelled");
     if (!isLoginState(poll?.state)) {
       logins.delete(loginId);
       void session.adapter.cancel(session.challenge.id).catch(onError);
@@ -1183,10 +1200,14 @@ export function createImGateway(options: ImGatewayOptions) {
         });
       }
       logins.delete(loginId);
-      return loginView(session, "confirmed", {
+      const confirmed = loginView(session, "confirmed", {
         ...(poll.detail ? { detail: poll.detail } : {}),
         accountId: account.id,
       });
+      if (confirmations.size >= MAX_LOGINS)
+        confirmations.delete(confirmations.keys().next().value!);
+      confirmations.set(loginId, confirmed);
+      return confirmed;
     }
     if (
       poll.state !== "pending" &&
@@ -1319,6 +1340,9 @@ export function createImGateway(options: ImGatewayOptions) {
       await runtime.adapter.stop().catch(onError);
     }
     runtimes.delete(channelId);
+    for (const [id, receipt] of confirmations) {
+      if (receipt.accountId === channelId) confirmations.delete(id);
+    }
     await store.update((current) => {
       current.accounts = current.accounts.filter(
         (account) => account.id !== channelId
