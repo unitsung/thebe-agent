@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { Banner, Button, Input, SideSheet, Spin } from "@douyinfe/semi-ui-19";
 import {
+  IconChevronDown,
+  IconChevronRight,
   IconPin,
   IconPlus,
   IconRefresh,
@@ -10,21 +12,21 @@ import { useAdminLocale } from "../../../shared/locale.tsx";
 import type { AdminApi } from "../../../shared/types.ts";
 import {
   chatRows,
+  sessionLabels,
   isChat,
   mainId,
   previewId,
-  supportsChats,
+  chatCapabilities,
   type ChatRow,
 } from "./core.ts";
-import type { chatMemory } from "./memory.ts";
+import type { SessionBook } from "./management.ts";
+import { useSessionMenu } from "./SessionMenu.tsx";
 import { hasContent } from "../chat-input.ts";
-
-type Book = ReturnType<typeof chatMemory>;
 
 export function useSessionList(
   api: AdminApi,
   token: string,
-  book: Book,
+  book: SessionBook,
   updatedAt: Date | null
 ) {
   const { t, language } = useAdminLocale();
@@ -32,6 +34,8 @@ export function useSessionList(
   const [narrow, setNarrow] = useState(() => window.innerWidth <= 900);
   const [open, show] = useState(!narrow);
   const [available, setAvailable] = useState<boolean>();
+  const [management, setManagement] = useState(false);
+  const [showArchived, setShowArchived] = useState(false);
   const [failed, setFailed] = useState(false);
   const [rows, setRows] = useState<ChatRow[]>([]);
   const revision = book.listRevision;
@@ -49,13 +53,14 @@ export function useSessionList(
     const { signal } = controller;
     async function refresh() {
       try {
-        const supported = await supportsChats(token, signal);
+        const supported = await chatCapabilities(token, signal);
         if (signal.aborted) return;
-        setAvailable(supported);
-        const next = supported
+        const next = supported.threads
           ? chatRows((await api("/v1/session/status")).sessions)
           : [];
         if (signal.aborted) return;
+        setAvailable(supported.threads);
+        setManagement(supported.management);
         for (const row of next) {
           const chat = book.chats.get(row.id);
           if (chat) chat.local = false;
@@ -66,6 +71,7 @@ export function useSessionList(
         if (!signal.aborted) {
           setFailed(true);
           setAvailable(false);
+          setManagement(false);
         }
       }
     }
@@ -77,47 +83,63 @@ export function useSessionList(
     book.update();
     if (narrow) show(false);
   }
-  const sessions = [...book.chats]
+  const actions = useSessionMenu(api, token, book, choose);
+  const local = [...book.chats]
     .filter(([id, state]) => isChat(id) && state.local)
-    .map(([id]) => ({ id, title: "", busy: false, updated: "" }))
-    .reverse()
-    .concat(rows.filter((row) => row.id !== mainId));
-  const byId = new Map(rows.map((row) => [row.id, row]));
+    .map(([id]) => ({
+      id,
+      title: "",
+      busy: false,
+      updated: "",
+      pinned: false,
+      archived: false,
+    }))
+    .reverse();
+  const sessions = [...local, ...rows.filter((row) => row.id !== mainId)].sort(
+    (a, b) => Number(b.pinned) - Number(a.pinned)
+  );
+  const byId = new Map([...rows, ...local].map((row) => [row.id, row]));
+  const labels = sessionLabels(rows, t("Main conversation"));
   const title = (id: string) =>
     id === mainId
       ? t("Main conversation")
       : id === previewId
         ? t("Model preview")
-        : byId.get(id)?.title ||
-          (zh ? "新会话" : "New chat") + " · " + id.slice(-5);
+        : labels.get(id) || (zh ? "新会话" : "New chat") + " · " + id.slice(-5);
   const label = zh ? "会话列表" : "Conversations";
   const add = zh ? "新建会话" : "New chat";
   const search = zh ? "搜索会话" : "Search conversations";
   const filtered = sessions.filter((row) =>
     title(row.id).toLowerCase().includes(book.query.trim().toLowerCase())
   );
+  const archived = filtered.filter((row) => row.archived);
+  const expanded = showArchived || !!book.query.trim();
   function item(id: string) {
     const chat = book.chats.get(id);
-    const running = chat?.turn || byId.get(id)?.busy;
+    const row = byId.get(id);
+    const running = chat?.turn || row?.busy;
+    const editable = chat?.local ? !chat.uncertain : management;
     return (
-      <Button
-        type="tertiary"
-        theme="borderless"
-        key={id}
-        className="chat-session"
-        aria-current={book.selected === id}
-        title={title(id)}
-        onClick={() => choose(id)}
-      >
-        {id === mainId && <IconPin />}
-        <span className="chat-session-label">{title(id)}</span>
-        {running ? (
-          <small>{zh ? "进行中" : "Running"}</small>
-        ) : (
-          chat &&
-          hasContent(chat.draft) && <small>{zh ? "草稿" : "Draft"}</small>
-        )}
-      </Button>
+      <div key={id} className="chat-session-row">
+        <Button
+          type="tertiary"
+          theme="borderless"
+          className="chat-session"
+          aria-current={book.selected === id}
+          title={title(id)}
+          onClick={() => choose(id)}
+        >
+          {(id === mainId || row?.pinned) && <IconPin />}
+          <span className="chat-session-label">{title(id)}</span>
+          {running ? (
+            <small>{zh ? "进行中" : "Running"}</small>
+          ) : (
+            chat &&
+            hasContent(chat.draft) && <small>{zh ? "草稿" : "Draft"}</small>
+          )}
+        </Button>
+        {row && editable && actions.menu(row, title(id), !!chat?.local)}
+      </div>
     );
   }
   const content = (
@@ -149,6 +171,12 @@ export function useSessionList(
           book.update();
         }}
       />
+      {actions.error}
+      {available && !management && (
+        <small className="chat-muted">
+          {zh ? "升级 Core 后可管理会话。" : "Upgrade Core to manage chats."}
+        </small>
+      )}
       {item(mainId)}
       <div className="chat-session-scroll">
         {available === undefined ? (
@@ -170,7 +198,25 @@ export function useSessionList(
         ) : !filtered.length && book.query.trim() ? (
           <small>{zh ? "未找到会话" : "No matching chats"}</small>
         ) : (
-          filtered.map((row) => item(row.id))
+          <>
+            {filtered.filter((row) => !row.archived).map((row) => item(row.id))}
+            {!!archived.length && (
+              <>
+                <Button
+                  className="chat-archived"
+                  theme="borderless"
+                  type="tertiary"
+                  icon={expanded ? <IconChevronDown /> : <IconChevronRight />}
+                  aria-expanded={expanded}
+                  onClick={() => setShowArchived(!expanded)}
+                  disabled={!!book.query.trim()}
+                >
+                  {zh ? "已归档" : "Archived"} ({archived.length})
+                </Button>
+                {expanded && archived.map((row) => item(row.id))}
+              </>
+            )}
+          </>
         )}
       </div>
       {item(previewId)}
@@ -190,7 +236,12 @@ export function useSessionList(
     open && content
   );
   return {
-    panel,
+    panel: (
+      <>
+        {panel}
+        {actions.modal}
+      </>
+    ),
     open,
     label,
     show,

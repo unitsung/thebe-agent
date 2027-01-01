@@ -1246,7 +1246,7 @@ messages. A stale cursor returns 409. Reading history never starts a conversatio
 
 `GET /v1/main-session` reads the one durable person-facing Session without
 creating it. Before first use it returns
-`{id: "thebe-main", initialized: false}`. `POST /v1/main-session/messages`
+`{id: "thebe-main", initialized: false, chatTurns: true}`. `POST /v1/main-session/messages`
 accepts the normal prompt body (`text`, `files`, and `mode`) plus optional
 `model` and `thinking` selections, and lazily creates or resumes that Session.
 The selections are applied before the turn, including when lazily creating the
@@ -1263,6 +1263,44 @@ to the main Session. Disable independent sends when support is absent.
 App threads search App threads only. WeChat owner bindings use a separate internal
 conversation with no transcript search or paired App controls. The owner API can still
 administer all sessions. Interactive assistant turns refresh saved facts before generation.
+
+With `chatTurns: true`, send a fresh 32-character lowercase hexadecimal
+`requestId` query parameter with each ordinary message POST. Core echoes it
+on success. A duplicate is rejected while in flight and for the most recent
+4,096 requests in this Core process. After disconnect or restart, check the
+transcript instead of repeating the POST.
+
+`GET /v1/main-session/turn` returns `sessionId` and either a null turn or
+`{turnId, requestId?, stopping}` for an interactive run. POST to the same URL
+with `{turnId, requestId, command, text?}` using a fresh request ID. Both routes
+accept the same optional `conversation` as message POSTs. Commands are
+`interrupt`, `steer` and `followUp`. The latter two require nonblank text of
+up to 8,192 UTF-16 code units. A changed or stopping turn returns 409. Success
+confirms acceptance only. Inspect the resulting transcript for execution.
+
+`X-Thebe-Chat-Management: 1` on the same read enables management of independent
+chats. Check this header before sending management requests. Older versions
+can ignore unsupported fields and fork modes. The configured split Web listener
+exposes both capabilities to the browser.
+
+- `PATCH /v1/session/{id}` accepts `title`, `pinned` and `archived` for an independent
+  chat. Titles are trimmed single lines of 1–80 Unicode code points. The two flags
+  are independent booleans. Omitted fields retain their values and missing flags
+  mean false. The response contains the updated metadata. Both session list routes
+  include archived chats, which retain their transcript. Set `archived` to false to restore.
+- `POST /v1/session/{id}/fork` with `{"mode":"chat"}` copies an initialized main or
+  independent conversation through its current leaf. A successful `201` returns
+  metadata including a fresh `thebe-chat-…` ID and `parentThebeSessionId`.
+  The separate runtime transcript retains the source model and restricted assistant
+  tools. Stored permission grants, sharing, pin and archive flags do not transfer.
+  The existing `new_session` mode also creates a restricted assistant copy for these
+  sources and still accepts a message anchor. Assistant chats reject `branch_in_place`
+  with `409`. Ordinary work sessions retain both existing fork modes.
+- `DELETE /v1/session/{id}` removes the independent transcript and metadata.
+  Main and messaging-channel conversations are protected. Running sessions and
+  pending approvals block chat management writes with `409`. Refresh the session
+  state before retrying. Invalid fields or unsupported management targets return
+  `400`, and unknown sessions return `404`.
 
 The main Session keeps custom instructions and memory but omits the worker's
 workspace, coding, acquisition and file output instructions. Its tool permissions

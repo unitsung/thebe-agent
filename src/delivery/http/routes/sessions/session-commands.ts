@@ -131,12 +131,20 @@ export async function handleSessionCommands(
   }
   if (method === "PATCH" && parts.length === 3) {
     const body = await readJson(request);
+    if (body.title !== undefined && typeof body.title !== "string")
+      return invalidBody("title must be a string");
+    if (body.pinned !== undefined && typeof body.pinned !== "boolean")
+      return invalidBody("pinned must be a boolean");
+    if (body.archived !== undefined && typeof body.archived !== "boolean")
+      return invalidBody("archived must be a boolean");
     const remembered = parseRememberedPermissions(body.rememberedPermissions);
     if (!remembered.ok) {
       return invalidBody(remembered.error);
     }
     const patch: SessionPatchInput = {
       title: typeof body.title === "string" ? body.title : undefined,
+      pinned: body.pinned,
+      archived: body.archived,
       labels: asStringMap(body.labels),
       selectedContext: body.selectedContext
         ? (asObject(
@@ -291,6 +299,17 @@ export async function handleSessionCommands(
   }
   if (method === "POST" && action === "fork") {
     const body = await readJson(request);
+    if (body.mode === "chat") {
+      if (parts.length !== 4 || Object.keys(body).length !== 1)
+        return invalidBody("A chat fork copies the current conversation");
+      return json(await agent.fork(id, { mode: "chat" }), 201);
+    }
+    if (
+      body.mode !== undefined &&
+      body.mode !== "branch_in_place" &&
+      body.mode !== "new_session"
+    )
+      return invalidBody("Unsupported fork mode");
     const messageID =
       typeof body.messageID === "string"
         ? body.messageID

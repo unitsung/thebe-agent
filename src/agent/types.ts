@@ -210,6 +210,7 @@ export type GoalRun = {
 export type ThebeReply = ThebePromptResult;
 
 export type ThebePromptOptions = {
+  chatRequestId?: string;
   signal?: AbortSignal;
   /** Fires after registration, when an immediate reply can resolve this request. */
   onPermissionPending?: (

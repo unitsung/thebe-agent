@@ -621,6 +621,21 @@ export function createMainSessionApi(dependencies: MainSessionDependencies) {
     input: string | PromptInput,
     options: MainSessionPromptOptions = {}
   ): Promise<ThebePromptResult> {
+    if (options.chatRequestId) {
+      const id = options.conversationId ?? MAIN_SESSION_ID;
+      if (ctx.promptLocks.has(id) || ctx.streaming.has(id))
+        throw httpError(409, "Session busy", "session_running");
+      return ctx.chatTurns.once(options.chatRequestId, () =>
+        askPerson(input, options)
+      );
+    }
+    return askPerson(input, options);
+  }
+
+  async function askPerson(
+    input: string | PromptInput,
+    options: MainSessionPromptOptions
+  ): Promise<ThebePromptResult> {
     if (options.conversationId && options.conversationId !== MAIN_SESSION_ID)
       return runMainSession(input, options, false);
     await residentLifecycle?.pauseForPerson();

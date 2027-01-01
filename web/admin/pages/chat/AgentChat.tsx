@@ -20,8 +20,10 @@ import {
   isChat,
   previewId,
   sendPath,
-  sessionPath,
+  chatCapabilities,
 } from "./sessions/core.ts";
+import { TurnControls } from "./TurnControls.tsx";
+import { readTurn, commandTurn, requestId, type ActiveTurn } from "./turns.ts";
 import { chatMemory, type Turn } from "./sessions/memory.ts";
 import { useSessionList } from "./sessions/SessionList.tsx";
 import { MainApproval } from "./MainApproval.tsx";
@@ -185,8 +187,48 @@ function Conversation({
   const [historyError, setHistoryError] = useState("");
   const [loading, setLoading] = useState(!preview);
   const [retry, refresh] = useState(0);
-  const turn = useRef(0);
+  const [activeTurn, setActiveTurn] = useState<ActiveTurn | null>(null);
   const justReplied = useRef(false);
+  const queued = useRef(false);
+  const runningKey = chat.turn?.requestId;
+  useEffect(() => {
+    if (preview) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    let timer: ReturnType<typeof setTimeout>;
+    async function poll() {
+      try {
+        const current = await readTurn(apiCall, sessionId);
+        if (signal.aborted) return;
+        setActiveTurn(current);
+        if (!chat.turn && current && !observing) refresh((n) => n + 1);
+      } catch {
+        if (!signal.aborted) setActiveTurn(null);
+      }
+      if (!signal.aborted)
+        timer = setTimeout(poll, pending || observing ? 1500 : 5000);
+    }
+    void chatCapabilities(token, signal)
+      .then((caps) => {
+        if (caps.turns && !signal.aborted) void poll();
+      })
+      .catch(() => {
+        if (!signal.aborted) setActiveTurn(null);
+      });
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [
+    sessionId,
+    preview,
+    runningKey,
+    observing,
+    apiCall,
+    token,
+    chat,
+    pending,
+  ]);
   const [models, setModels] = useState<RuntimeModel[]>();
   const [selection, select] = useState(chat.model ?? "");
   const [messages, setMessages] = useState<Entry[]>([]);
@@ -317,9 +359,14 @@ function Conversation({
     turn.stopping = true;
     setStopping(true);
     try {
-      const path = independent ? sessionPath(sessionId) : "/v1/main-session";
-      const result = await apiCall(path + "/interrupt", "POST", {});
-      if (result.ok !== true) throw new Error("Unavailable");
+      const current = await readTurn(apiCall, sessionId);
+      if (
+        !current ||
+        current.requestId !== turn.requestId ||
+        chat.turn !== turn
+      )
+        throw new Error("Conversation turn changed");
+      await commandTurn(apiCall, sessionId, current, "interrupt");
       turn.controller.abort();
     } catch (e) {
       turn.stopping = false;
@@ -329,6 +376,7 @@ function Conversation({
     }
   }
   const blocked =
+    !!chat.managing ||
     paused ||
     loading ||
     switching ||
@@ -343,14 +391,18 @@ function Conversation({
     setStopped(false);
     const controller = new AbortController();
     const { signal } = controller;
-    const id = "web-" + ++turn.current;
+    const key = requestId();
+    queued.current = false;
+    const id = "web-" + key;
     const user: Entry = {
       id: id + "-user",
       role: "user",
       text: draftLabel(draft),
+      draftText: draft.text,
     };
     const start = preview ? [] : messages;
     const request: Turn = {
+      requestId: key,
       controller,
       posted: false,
       stopping: false,
@@ -388,7 +440,7 @@ function Conversation({
       signal.throwIfAborted();
       request.posted = true;
       const reply = await apiCall(
-        path,
+        preview ? path : path + (independent ? "&" : "?") + "requestId=" + key,
         "POST",
         preview
           ? { providerId, modelId, ...body }
@@ -399,12 +451,16 @@ function Conversation({
                 : {}),
             }
       );
-      if (!preview && reply.thebeSessionId !== sessionId)
+      if (
+        !preview &&
+        (reply.thebeSessionId !== sessionId ||
+          (reply.requestId !== undefined && reply.requestId !== key))
+      )
         throw new Error("Incompatible response");
       chat.local = false;
       if (typeof reply.text !== "string" || !reply.text.trim())
         throw new Error("No reply received.");
-      justReplied.current = !preview && !request.stopping;
+      justReplied.current = !preview && !request.stopping && !queued.current;
       setMessages([
         ...start,
         user,
@@ -414,7 +470,10 @@ function Conversation({
       if (typeof reply.latencyMs === "number") setLatency(reply.latencyMs);
       if (!preview) select(modelKey(model));
     } catch (e) {
-      if (request.stopping) {
+      if (
+        request.stopping ||
+        (e instanceof AdminApiError && e.code === "turn_interrupted")
+      ) {
         setStopped(true);
       } else {
         setMessages(start);
@@ -529,6 +588,7 @@ function Conversation({
       ) : (
         <>
           <Thread
+            viewKey={chat}
             messages={chat.turn?.messages ?? messages}
             conversationLabel={independent ? label : undefined}
             progress={progress}
@@ -542,6 +602,27 @@ function Conversation({
             }
             reuse={reuse}
           />
+          {activeTurn &&
+            !activeTurn.stopping &&
+            !paused &&
+            (observing ||
+              (runningKey && activeTurn.requestId === runningKey)) && (
+              <TurnControls
+                key={activeTurn.turnId}
+                api={apiCall}
+                id={sessionId}
+                turn={activeTurn}
+                own={pending}
+                draft={draft}
+                consume={() => {
+                  if (chat.draft === draft)
+                    change({ text: "", thinking: draft.thinking });
+                  queued.current = true;
+                  justReplied.current = false;
+                }}
+                refresh={() => refresh((n) => n + 1)}
+              />
+            )}
           {!model ? (
             <div className="chat-model-recovery">
               {pending && !preview ? (

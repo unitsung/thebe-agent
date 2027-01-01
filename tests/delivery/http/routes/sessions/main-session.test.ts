@@ -66,11 +66,215 @@ function open(
     );
     return {
       status: response.status,
+      headers: response.headers,
       body: (await response.json()) as Record<string, any>,
     };
   };
   return { app, fake, call };
 }
+
+describe("chat management", () => {
+  const chat = "thebe-chat-" + "c".repeat(32);
+  const messages = "/v1/main-session/messages";
+  const base = "/v1/session/";
+  const post = (body: unknown) => ({
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+  const patch = (body: unknown) => ({
+    method: "PATCH",
+    body: JSON.stringify(body),
+  });
+
+  it("persists chat metadata through restart and explicitly returns cleared flags", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thebe-chat-meta-"));
+    const { app, fake, call } = open(dir);
+    try {
+      const info = await call("/v1/main-session");
+      expect(info.headers.get("X-Thebe-Chat-Management")).toBe("1");
+      fake.queueTurns([{ kind: "text", text: "Hello" }]);
+      await call(messages + "?conversation=" + chat, post({ text: "Hi" }));
+      const flags = { pinned: true, archived: true };
+      const saved = await call(
+        base + chat,
+        patch({ title: "  Home  ", ...flags })
+      );
+      expect(saved).toMatchObject({
+        status: 200,
+        body: { title: "Home", ...flags },
+      });
+      await app.agent.quiesce();
+      const next = open(dir);
+      try {
+        const list = await next.call(base + "status");
+        expect(list.body.sessions).toMatchObject([
+          { thebeSessionId: chat, title: "Home", ...flags },
+        ]);
+        const cleared = { pinned: false, archived: false };
+        expect(
+          (await next.call(base + chat, patch(cleared))).body
+        ).toMatchObject({
+          title: "Home",
+          ...cleared,
+        });
+      } finally {
+        await next.app.agent.quiesce();
+      }
+    } finally {
+      await app.agent.quiesce();
+      await rm(dir, { recursive: true, force: true, maxRetries: 3 });
+    }
+  });
+
+  it("copies main and independent chats into separate restricted transcripts", async () => {
+    const { app, fake, call } = open();
+    const model = { providerId: "fake", modelId: "fake-2" };
+    const fork = vi.spyOn(fake.runtime, "forkSession");
+    try {
+      fake.queueTurns([
+        { kind: "text", text: "initial" },
+        { kind: "text", text: "child" },
+      ]);
+      expect(
+        (await call(messages, post({ text: "first", model }))).status
+      ).toBe(200);
+      const source = await app.agent.getSession("thebe-main");
+      const copy = await call(base + "thebe-main/fork", post({ mode: "chat" }));
+      expect(copy).toMatchObject({
+        status: 201,
+        body: {
+          thebeSessionId: expect.stringMatching(/^thebe-chat-[a-f0-9]{32}$/),
+          parentThebeSessionId: "thebe-main",
+          builtinTools: [],
+          labels: { kind: "chat" },
+          model,
+        },
+      });
+      expect(copy.body.runtimeSessionId).not.toBe(source.runtimeSessionId);
+      expect(fork.mock.calls[0]![1].systemPrompt).toContain(
+        "Thebe main Session"
+      );
+      expect(fork.mock.calls[0]![1].builtinTools).toEqual([]);
+      expect(fork.mock.calls[0]![2]?.mode).toBe("new_session");
+      const child = copy.body.thebeSessionId;
+      expect(
+        (
+          await call(
+            messages + "?conversation=" + child,
+            post({ text: "next" })
+          )
+        ).status
+      ).toBe(200);
+      expect(
+        (await call(messages)).body.messages.map(
+          (m: { text: string }) => m.text
+        )
+      ).toEqual(["first", "initial"]);
+      await call(
+        base + child,
+        patch({
+          pinned: true,
+          archived: true,
+          rememberedPermissions: { tool: "allow" },
+        })
+      );
+      const second = await call(base + child + "/fork", post({ mode: "chat" }));
+      expect(second.status).toBe(201);
+      expect(second.body.thebeSessionId).not.toBe(child);
+      expect(second.body).not.toHaveProperty("rememberedPermissions");
+      expect(second.body).not.toHaveProperty("archived");
+      expect(second.body).not.toHaveProperty("pinned");
+      expect((await call(base + child, { method: "DELETE" })).status).toBe(200);
+      expect((await call(base + child)).status).toBe(404);
+      const transcript = await app.agent.loadMessages(
+        second.body.thebeSessionId
+      );
+      expect(transcript.map((m) => m.text)).toEqual([
+        "first",
+        "initial",
+        "next",
+        "child",
+      ]);
+    } finally {
+      await app.agent.quiesce();
+    }
+  });
+
+  it("rejects protected targets and malformed operations without changing any session", async () => {
+    const { app, fake, call } = open();
+    const generic = await app.agent.createSession({ title: "work" });
+    const fork = vi.spyOn(fake.runtime, "forkSession");
+    const remove = vi.spyOn(fake.runtime, "deleteSession");
+    try {
+      for (const id of ["thebe-main", "thebe-im-" + "a".repeat(32)]) {
+        expect((await call(base + id, { method: "DELETE" })).status).toBe(409);
+        expect((await call(base + id, patch({ pinned: true }))).status).toBe(
+          400
+        );
+        expect(
+          (await call(base + id + "/fork", post({ mode: "branch_in_place" })))
+            .status
+        ).toBe(409);
+      }
+      expect(
+        (
+          await call(
+            base + generic.thebeSessionId + "/fork",
+            post({ mode: "chat" })
+          )
+        ).status
+      ).toBe(400);
+      expect(
+        (await call(base + generic.thebeSessionId, patch({ archived: true })))
+          .status
+      ).toBe(400);
+      for (const invalid of [
+        { title: " " },
+        { title: "a\nb" },
+        { title: "a".repeat(81) },
+        { archived: 1 },
+        { pinned: "true" },
+      ])
+        expect((await call(base + chat, patch(invalid))).status).toBe(400);
+      expect(
+        (
+          await call(
+            base + chat + "/fork",
+            post({ mode: "chat", messageId: "unrelated" })
+          )
+        ).status
+      ).toBe(400);
+      expect(fork).not.toHaveBeenCalled();
+      expect(remove).not.toHaveBeenCalled();
+    } finally {
+      await app.agent.quiesce();
+    }
+  });
+
+  it("keeps a running chat intact while rejecting fork, archive and deletion", async () => {
+    const { app, fake, call } = open();
+    fake.queueTurns([{ kind: "hang" }]);
+    const run = call(
+      messages + "?conversation=" + chat,
+      post({ text: "wait" })
+    );
+    try {
+      await vi.waitFor(() => expect(app.agent.isStreaming(chat)).toBe(true));
+      expect(
+        (await call(base + chat + "/fork", post({ mode: "chat" }))).status
+      ).toBe(409);
+      expect((await call(base + chat, patch({ archived: true }))).status).toBe(
+        409
+      );
+      expect((await call(base + chat, { method: "DELETE" })).status).toBe(409);
+      expect(app.agent.isStreaming(chat)).toBe(true);
+    } finally {
+      await app.agent.interrupt(chat);
+      await run;
+      await app.agent.quiesce();
+    }
+  });
+});
 
 describe("main Session", () => {
   it("keeps chat threads separate with the same isolated permissions and refuses arbitrary targets", async () => {
@@ -818,6 +1022,7 @@ describe("main Session", () => {
     expect((await call("/v1/main-session")).body).toEqual({
       id: "thebe-main",
       initialized: false,
+      chatTurns: true,
     });
 
     fake.queueTurns([{ kind: "text", text: "Thebe is here." }]);

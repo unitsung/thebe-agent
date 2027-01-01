@@ -6,6 +6,22 @@ import { modelKey } from "../../models/model-settings.ts";
 
 export const mainId = "thebe-main";
 export const previewId = "preview";
+
+export function sessionLabels(rows: ChatRow[], mainTitle: string) {
+  const counts = new Map<string, number>([[mainTitle, 1]]);
+  for (const { id, title } of rows)
+    if (id !== mainId && title) counts.set(title, (counts.get(title) ?? 0) + 1);
+  return new Map(
+    rows.map(({ id, title }) => [
+      id,
+      id === mainId
+        ? mainTitle
+        : (counts.get(title) ?? 0) > 1
+          ? title + " · " + id.slice(-8)
+          : title,
+    ])
+  );
+}
 export const messagesPath = "/v1/main-session/messages";
 export const isChat = (id: string) => /^thebe-chat-[a-f0-9]{32}$/.test(id);
 
@@ -35,7 +51,7 @@ export function sessionPath(id: string) {
   return "/v1/session/" + id;
 }
 
-export async function supportsChats(token: string, signal: AbortSignal) {
+export async function chatCapabilities(token: string, signal: AbortSignal) {
   const response = await fetch(apiOrigin() + "/v1/main-session", {
     headers: { "X-Thebe-Token": token },
     cache: "no-store",
@@ -44,9 +60,18 @@ export async function supportsChats(token: string, signal: AbortSignal) {
   });
   if (!response.ok) throw new Error("Unavailable");
   const data = await response.json();
-  return (
-    data?.id === mainId && response.headers.get("X-Thebe-Chat-Threads") === "1"
-  );
+  const threads =
+    data?.id === mainId && response.headers.get("X-Thebe-Chat-Threads") === "1";
+  return {
+    threads,
+    turns: data?.chatTurns === true,
+    management:
+      threads && response.headers.get("X-Thebe-Chat-Management") === "1",
+  };
+}
+
+export async function supportsChats(token: string, signal: AbortSignal) {
+  return (await chatCapabilities(token, signal)).threads;
 }
 
 export type ChatRow = {
@@ -54,6 +79,8 @@ export type ChatRow = {
   title: string;
   busy: boolean;
   updated: string;
+  pinned: boolean;
+  archived: boolean;
 };
 function record(value: unknown): value is Json {
   return !!value && typeof value === "object" && !Array.isArray(value);
@@ -81,10 +108,15 @@ export function chatRows(sessions: unknown): ChatRow[] {
       id,
       title: typeof row.title === "string" ? row.title.trim() : "",
       busy: busy(row),
+      pinned: row.pinned === true,
+      archived: row.archived === true,
       updated,
     });
   }
-  return [...rows.values()].sort((a, b) => b.updated.localeCompare(a.updated));
+  return [...rows.values()].sort(
+    (a, b) =>
+      Number(b.pinned) - Number(a.pinned) || b.updated.localeCompare(a.updated)
+  );
 }
 
 export async function inspectChat(api: AdminApi, id: string, local: boolean) {

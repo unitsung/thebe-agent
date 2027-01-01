@@ -126,6 +126,23 @@ export type ThebeSession = AgentSessionMeta & {
   streaming: boolean;
 };
 
+export type SessionPatch = Partial<
+  Pick<
+    AgentSessionMeta,
+    | "title"
+    | "pinned"
+    | "archived"
+    | "labels"
+    | "selectedContext"
+    | "shareMetadata"
+    | "rememberedPermissions"
+  >
+>;
+
+export type SessionFork =
+  | ForkSessionOptions
+  | { mode: "chat"; atEntryId?: never };
+
 export type CreateSessionInput = {
   acpWorkspaceId?: string;
   title?: string;
@@ -379,6 +396,13 @@ export interface ThebeAgent {
   ): Promise<RuntimeMessage | undefined>;
   isStreaming(thebeSessionId: string): boolean;
   isBusy(thebeSessionId: string): boolean;
+  chatTurn(
+    id: string
+  ): { turnId: string; requestId?: string; stopping: boolean } | null;
+  controlChatTurn(
+    id: string,
+    command: import("./conversation/chat-turns.ts").ChatTurnCommand
+  ): Promise<void>;
   emitLog(thebeSessionId: string, event: NormalizedEvent): void;
   recentEvents(
     limit?: number
@@ -409,23 +433,14 @@ export interface ThebeAgent {
   getSession(thebeSessionId: string): Promise<AgentSessionMeta>;
   patchSession(
     thebeSessionId: string,
-    patch: Partial<
-      Pick<
-        AgentSessionMeta,
-        | "title"
-        | "labels"
-        | "selectedContext"
-        | "shareMetadata"
-        | "rememberedPermissions"
-      >
-    >
+    patch: SessionPatch
   ): Promise<AgentSessionMeta>;
   deleteSession(thebeSessionId: string): Promise<void>;
   sessionStatus(): Promise<ThebeSession[]>;
   resume(thebeSessionId: string): Promise<AgentSessionMeta>;
   fork(
     thebeSessionId?: string,
-    options?: string | { atEntryId?: string; mode?: ForkSessionOptions["mode"] }
+    options?: string | SessionFork
   ): Promise<AgentSessionMeta>;
   children(thebeSessionId: string): Promise<AgentSessionMeta[]>;
   compact(thebeSessionId?: string, customInstructions?: string): Promise<void>;

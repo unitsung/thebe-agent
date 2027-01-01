@@ -4,6 +4,7 @@ import type { Entry } from "../Thread.tsx";
 import type { Progress } from "../stream.ts";
 
 export type Turn = {
+  requestId: string;
   controller: AbortController;
   messages: Entry[];
   progress: Progress;
@@ -16,6 +17,7 @@ export type ChatState = {
   model?: string;
   failed?: Draft;
   uncertain?: boolean;
+  managing?: boolean;
   turn?: Turn;
 };
 

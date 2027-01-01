@@ -14,6 +14,8 @@ export function createPromptApi(ctx: AgentContext) {
   } = ctx;
 
   return {
+    chatTurn: ctx.chatTurns.status,
+    controlChatTurn: ctx.chatTurns.control,
     listingRefs: ctx.listingCards.refs,
     readListing: ctx.listingCards.read,
     async prompt(

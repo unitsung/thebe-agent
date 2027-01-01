@@ -4,6 +4,22 @@ import { PRODUCT_HTTP_PATH, PRODUCT_HTTP_SEGMENT } from "../../http-helpers.ts";
 export const sessionsOperations: Operation[] = [
   {
     method: "get",
+    path: "/v1/main-session/turn",
+    summary: "Inspect the active interactive turn without opening a session",
+    parameters: [queryParameter("conversation")],
+    tag: "main-session",
+  },
+  {
+    method: "post",
+    path: "/v1/main-session/turn",
+    summary:
+      "Steer, queue a follow-up or interrupt only the specified active turn",
+    parameters: [queryParameter("conversation")],
+    tag: "main-session",
+    requestBody: { required: true },
+  },
+  {
+    method: "get",
     path: PRODUCT_HTTP_PATH.mainSession,
     summary:
       "Read the durable main Session without creating it; initialized is false until its first message",
@@ -34,8 +50,8 @@ export const sessionsOperations: Operation[] = [
   {
     method: "post",
     path: `${PRODUCT_HTTP_PATH.mainSession}/${PRODUCT_HTTP_SEGMENT.messages}`,
-    summary:
-      "Start or resume the one durable person-facing Session and run one turn",
+    summary: "Start or resume an assistant conversation and run one turn",
+    parameters: [queryParameter("conversation"), queryParameter("requestId")],
     tag: "main-session",
     requestBody: { required: true },
     requestSchema: "MainSessionPromptRequest",
@@ -84,7 +100,8 @@ export const sessionsOperations: Operation[] = [
   {
     method: "patch",
     path: "/v1/session/{id}",
-    summary: "Update session metadata",
+    summary:
+      "Update metadata including title, pinned and archived for independent chats",
     tag: "session",
     parameters: [idParameter()],
     requestBody: { required: true },
@@ -92,7 +109,7 @@ export const sessionsOperations: Operation[] = [
   {
     method: "delete",
     path: "/v1/session/{id}",
-    summary: "Delete a session",
+    summary: "Delete an idle session except protected main and messaging chats",
     tag: "session",
     parameters: [idParameter()],
   },
@@ -277,7 +294,8 @@ export const sessionsOperations: Operation[] = [
   {
     method: "post",
     path: "/v1/session/{id}/fork",
-    summary: "Fork a session",
+    summary:
+      "Fork a session or use mode chat for a separate restricted assistant conversation",
     response: 201,
     tag: "session",
     parameters: [idParameter()],

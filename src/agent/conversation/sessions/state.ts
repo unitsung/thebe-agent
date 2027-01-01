@@ -4,6 +4,7 @@ import {
   type RuntimeSession,
 } from "../../runtime/index.ts";
 import type { AgentSessionMeta } from "../../store.ts";
+import { createChatTurns } from "../chat-turns.ts";
 import { httpError, type SessionRunStatus } from "../../types.ts";
 
 export type OpenedSession = {
@@ -142,6 +143,7 @@ export function createSessionState(input: {
 
   return {
     memory,
+    chatTurns:createChatTurns(),
     openedSessions,
     streaming,
     abortRequested,

@@ -64,6 +64,10 @@ export function sessionsSchemas() {
           description:
             "The stable id of the one main Session owned by this Core.",
         },
+        chatTurns: {
+          type: "boolean",
+          description: "Core supports guarded chat turn controls.",
+        },
         initialized: {
           type: "boolean",
           description:

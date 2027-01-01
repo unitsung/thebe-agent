@@ -130,7 +130,12 @@ describe("Agent Web on the main listener", () => {
     const { main } = splitAdminListeners(
       {
         handle: async () =>
-          new Response(null, { headers: { "X-Thebe-Chat-Threads": "1" } }),
+          new Response(null, {
+            headers: {
+              "X-Thebe-Chat-Threads": "1",
+              "X-Thebe-Chat-Management": "1",
+            },
+          }),
       },
       dir,
       [],
@@ -148,6 +153,10 @@ describe("Agent Web on the main listener", () => {
       "X-Thebe-Chat-Threads"
     );
     expect(chat.headers.get("X-Thebe-Chat-Threads")).toBe("1");
+    expect(chat.headers.get("access-control-expose-headers")).toContain(
+      "X-Thebe-Chat-Management"
+    );
+    expect(chat.headers.get("X-Thebe-Chat-Management")).toBe("1");
     expect((await read(origin + ":8790")).status).toBe(403);
   });
 

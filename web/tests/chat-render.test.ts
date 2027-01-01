@@ -13,6 +13,10 @@ vi.mock("@douyinfe/semi-ui-19", () => ({
   Button: "button",
 }));
 vi.mock("@douyinfe/semi-icons", () => ({
+  IconEyeClosed: "span",
+  IconRestore: "span",
+  IconDownload: "span",
+  IconRefresh: "span",
   IconPulse: "span",
   IconInbox: "span",
   IconHistory: "span",

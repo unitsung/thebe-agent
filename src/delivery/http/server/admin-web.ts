@@ -120,7 +120,7 @@ export function splitAdminListeners(
       if (response.headers.has("X-Thebe-Chat-Threads"))
         response.headers.append(
           "access-control-expose-headers",
-          "X-Thebe-Chat-Threads"
+          "X-Thebe-Chat-Threads, X-Thebe-Chat-Management"
         );
       response.headers.append("vary", "Origin");
       return response;

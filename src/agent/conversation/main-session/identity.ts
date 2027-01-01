@@ -1,7 +1,15 @@
 export const MAIN_SESSION_ID = "thebe-main";
 
+export function isIndependentChat(id: string): boolean {
+  return /^thebe-chat-[a-f0-9]{32}$/.test(id);
+}
+
 export function isAssistantSession(id: string): boolean {
-  return id === MAIN_SESSION_ID || /^thebe-(chat|im)-[a-f0-9]{32}$/.test(id);
+  return (
+    id === MAIN_SESSION_ID ||
+    isIndependentChat(id) ||
+    /^thebe-im-[a-f0-9]{32}$/.test(id)
+  );
 }
 
 /** A message channel has no transcript browser. App threads share only App history. */

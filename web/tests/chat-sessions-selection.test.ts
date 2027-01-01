@@ -1,5 +1,21 @@
 import { expect, it } from "vitest";
-import { chatModel, chatRows } from "../admin/pages/chat/sessions/core.ts";
+import {
+  chatModel,
+  chatRows,
+  sessionLabels,
+} from "../admin/pages/chat/sessions/core.ts";
+it("distinguishes branches with the same title in menus and search", () => {
+  const rows = chatRows(
+    ["1", "2"].map((x) => ({
+      thebeSessionId: "thebe-chat-" + x.repeat(32),
+      title: "Server",
+    }))
+  );
+  expect([...sessionLabels(rows, "Main").values()]).toEqual([
+    "Server · 11111111",
+    "Server · 22222222",
+  ]);
+});
 import { modelKey } from "../admin/pages/models/model-settings.ts";
 
 it("shows a single row for duplicate session ids, keeping the most recent status", () => {
@@ -24,6 +40,8 @@ it("shows a single row for duplicate session ids, keeping the most recent status
         id: thebeSessionId,
         title: "Updated",
         busy: true,
+        pinned: false,
+        archived: false,
         updated: "2026-05-02",
       },
     ]);

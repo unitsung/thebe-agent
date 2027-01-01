@@ -1,4 +1,8 @@
-import { isAssistantSession } from "./main-session/identity.ts";
+import {
+  isAssistantSession,
+  isIndependentChat,
+  MAIN_SESSION_ID,
+} from "./main-session/identity.ts";
 import {
   asPromptInput,
   type NormalizedEvent,
@@ -95,7 +99,7 @@ export function createPromptRunner(dependencies: PromptDependencies) {
 
   async function runPrompt(
     input: string | PromptInput,
-    promptOptions: ThebePromptOptions = {}
+    promptOptions: ThebePromptOptions & { expectedTurn?: string } = {}
   ): Promise<ThebePromptResult> {
     checkNotQuiesced();
     const mode = promptOptions.mode ?? "prompt";
@@ -126,6 +130,17 @@ export function createPromptRunner(dependencies: PromptDependencies) {
     try {
       const opened = await registry.openSession(promptOptions.thebeSessionId);
       const sid = opened.meta.thebeSessionId;
+      function verifyTarget() {
+        if (!promptOptions.expectedTurn) return;
+        const current = state.chatTurns.status(sid);
+        if (
+          current?.turnId !== promptOptions.expectedTurn ||
+          current.stopping ||
+          !state.streaming.has(sid)
+        )
+          throw httpError(409, "Conversation turn changed", "turn_changed");
+      }
+      verifyTarget();
       const queueOnly =
         (mode === "steer" || mode === "followUp") && state.streaming.has(sid);
       if (!queueOnly) {
@@ -177,6 +192,7 @@ export function createPromptRunner(dependencies: PromptDependencies) {
         return state.stamp(next);
       });
       if (queueOnly) {
+        verifyTarget();
         inspectionTurns.delete(sid);
         // A queued follow-up changes intent while this run can still dispatch tools.
         const turn = interactiveTurns.get(sid);
@@ -254,6 +270,23 @@ export function createPromptRunner(dependencies: PromptDependencies) {
       guard.armTtfb();
       const cancel = () => void interruptSession(opened).catch(() => {});
       signal?.addEventListener("abort", cancel, { once: true });
+      const finishChat =
+        !promptOptions.nonInteractive &&
+        (sid === MAIN_SESSION_ID || isIndependentChat(sid))
+          ? state.chatTurns.begin(
+              sid,
+              promptOptions.chatRequestId,
+              async (command, text) => {
+                checkNotQuiesced();
+                if (command === "interrupt") return interruptSession(opened);
+                await runPrompt(text, {
+                  thebeSessionId: sid,
+                  mode: command,
+                  expectedTurn: state.chatTurns.status(sid)!.turnId,
+                });
+              }
+            )
+          : undefined;
       interactiveTurns.set(sid, {
         signal,
         onPermissionPending,
@@ -279,9 +312,12 @@ export function createPromptRunner(dependencies: PromptDependencies) {
         const message = redactErrorMessage(error);
         if (!state.abortRequested.delete(sid))
           eventLog.appendEvent(sid, { type: "error", message });
+        else if (promptOptions.chatRequestId)
+          throw httpError(409, "Turn interrupted", "turn_interrupted");
         if (error instanceof Error && error.message === message) throw error;
         throw new Error(message);
       } finally {
+        finishChat?.();
         signal?.removeEventListener("abort", cancel);
         state.abortRequested.delete(sid);
         interactiveTurns.delete(sid);

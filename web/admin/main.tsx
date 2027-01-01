@@ -48,7 +48,11 @@ import {
   forgetSession,
 } from "./shared/session.ts";
 import { followMainSession } from "./pages/chat/stream.ts";
-import { chatRows, supportsChats, mainId } from "./pages/chat/sessions/core.ts";
+import {
+  chatRows,
+  supportsChats,
+  sessionLabels,
+} from "./pages/chat/sessions/core.ts";
 import { chatMemory } from "./pages/chat/sessions/memory.ts";
 import type { ChatSearch } from "./shell/Spotlight.tsx";
 import { Workbench } from "./shell/Workbench.tsx";
@@ -251,11 +255,11 @@ function App() {
       async load(signal) {
         if (!(await supportsChats(token, signal))) return [];
         const { sessions } = await apiCall("/v1/session/status");
-        return chatRows(sessions)
-          .map(({ id, title }) => ({
-            id,
-            title: id === mainId ? t("Main conversation") : title,
-          }))
+        const rows = chatRows(sessions);
+        const labels = sessionLabels(rows, t("Main conversation"));
+        return rows
+          .filter((row) => !row.archived)
+          .map(({ id }) => ({ id, title: labels.get(id) ?? "" }))
           .filter((row) => row.title);
       },
       select(id) {

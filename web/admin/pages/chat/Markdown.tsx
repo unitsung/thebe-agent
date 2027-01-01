@@ -1,9 +1,6 @@
 import { createElement, lazy, memo, Suspense, type ReactNode } from "react";
-import { fromMarkdown } from "mdast-util-from-markdown";
-import { gfmFromMarkdown } from "mdast-util-gfm";
-import { gfm } from "micromark-extension-gfm";
-import { math } from "micromark-extension-llm-math";
-import { mathFromMarkdown } from "mdast-util-math";
+import { parse } from "./render/markdown.ts";
+export { replyText } from "./render/markdown.ts";
 import type { Nodes } from "mdast";
 import { CopyButton } from "./CopyButton.tsx";
 import { libraryLabel } from "./library-card.ts";
@@ -28,38 +25,6 @@ function webLink(value: string) {
     if (!url.username && !url.password) return url.href;
   } catch {
     return;
-  }
-}
-
-function parse(text: string) {
-  return fromMarkdown(text, {
-    extensions: [gfm(), math({ singleDollarTextMath: true })],
-    mdastExtensions: [gfmFromMarkdown(), mathFromMarkdown()],
-  });
-}
-
-// Replace complete and partial library fences with only the same public labels
-// shown in the conversation before copying or quoting an assistant reply.
-export function replyText(text: string) {
-  if (!text.includes("thebe:library")) return text;
-  let result = "";
-  let cursor = 0;
-  function visit(node: Nodes) {
-    if ("children" in node) node.children.forEach(visit);
-    if (node.type !== "code" || node.lang !== "thebe:library") return;
-    const item = libraryLabel(node.value);
-    result += text.slice(cursor, node.position?.start.offset ?? cursor);
-    if (item)
-      result += [item.title, item.label, item.source]
-        .filter(Boolean)
-        .join(" · ");
-    cursor = node.position?.end.offset ?? text.length;
-  }
-  try {
-    visit(parse(text));
-    return (result + text.slice(cursor)).trimEnd();
-  } catch {
-    return "";
   }
 }
 

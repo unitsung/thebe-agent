@@ -1,6 +1,36 @@
 .chat-feed .chat-jump:disabled {
   display: none;
 }
+.chat-screen-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  width: min(100%, var(--chat-width));
+  margin-inline: auto;
+  gap: 4px;
+}
+.chat-screen-actions .semi-button {
+  font-size: 13px;
+}
+.chat-screen-actions [role="alert"] {
+  color: var(--semi-color-danger);
+}
+.chat-screen-cleared {
+  margin: auto;
+  text-align: center;
+  color: var(--semi-color-text-2);
+}
+@media (max-width: 560px) {
+  .chat-screen-actions .semi-button-content-right {
+    display: none;
+  }
+  .chat-screen-actions .semi-button {
+    width: 38px;
+    height: 38px;
+    padding: 0;
+  }
+}
 .chat-prompts .semi-button {
   height: auto;
   max-width: 100%;

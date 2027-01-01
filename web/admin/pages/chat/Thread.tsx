@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { memo, useMemo, useState } from "react";
 import {
   AssistantRuntimeProvider,
   ThreadPrimitive,
@@ -8,6 +8,10 @@ import {
 import { Button } from "@douyinfe/semi-ui-19";
 import {
   IconArrowDown,
+  IconDownload,
+  IconEyeClosed,
+  IconRefresh,
+  IconRestore,
   IconEdit,
   IconQuote,
   IconPulse,
@@ -20,12 +24,20 @@ import thebeIcon from "../../thebe-icon.svg?no-inline";
 import { CopyButton } from "./CopyButton.tsx";
 import { Markdown, replyText } from "./Markdown.tsx";
 import { splitSuggestions } from "./suggestions.ts";
+import {
+  clearPoints,
+  downloadConversation,
+  messagesAfterClear,
+  regeneratePrompt,
+  type ClearPoint,
+} from "./render/message-actions.ts";
 import type { Progress, ToolStep } from "./stream.ts";
 
 export type Entry = {
   id: string;
   role: "user" | "assistant";
   text: string;
+  draftText?: string;
   steps?: ToolStep[];
 };
 
@@ -68,6 +80,7 @@ const previewPrompts = [
 
 type Props = {
   messages: Entry[];
+  viewKey?: object;
   preview: boolean;
   conversationLabel?: string;
   name: string;
@@ -77,7 +90,8 @@ type Props = {
   reuse: (value: string) => void;
 };
 export function Thread({
-  messages,
+  messages: history,
+  viewKey,
   preview,
   conversationLabel,
   name,
@@ -86,7 +100,38 @@ export function Thread({
   stopped,
   reuse,
 }: Props) {
-  const { t } = useAdminLocale();
+  const { t, language } = useAdminLocale();
+  const zh = language === "zh-CN";
+  const [clearPoint, setPoint] = useState<ClearPoint | undefined>(() =>
+    viewKey && !preview ? clearPoints.get(viewKey) : undefined
+  );
+  const point =
+    preview && history.at(-1)?.id !== clearPoint?.id ? undefined : clearPoint;
+  const messages = useMemo(
+    () => messagesAfterClear(history, point),
+    [history, point]
+  );
+  const [exportFailed, setExportFailed] = useState(false);
+  const exportLabel = zh
+    ? "导出可见消息为 Markdown"
+    : "Export visible messages as Markdown";
+  const clearLabel = preview
+    ? zh
+      ? "隐藏本次试聊"
+      : "Hide this preview"
+    : zh
+      ? "清屏，保留聊天记录和上下文"
+      : "Clear screen and keep history and context";
+  const restoreLabel = zh ? "恢复显示" : "Restore messages";
+  function updateClearPoint(last?: Entry) {
+    const next = last && { id: last.id, role: last.role, text: last.text };
+    if (viewKey && !preview) {
+      if (next) clearPoints.set(viewKey, next);
+      else clearPoints.delete(viewKey);
+    }
+    setExportFailed(false);
+    setPoint(next);
+  }
   // The host composer owns submission. Runtime actions can only append a draft.
   const runtime = useExternalStoreRuntime({
     messages,
@@ -102,6 +147,58 @@ export function Thread({
   });
   return (
     <AssistantRuntimeProvider runtime={runtime}>
+      {(point || messages.length > 0) && (
+        <div className="chat-screen-actions">
+          {exportFailed && (
+            <span role="alert">
+              {zh ? "导出失败，请重试。" : "Export failed. Try again."}
+            </span>
+          )}
+          {point && (
+            <Button
+              type="tertiary"
+              theme="borderless"
+              icon={<IconRestore />}
+              title={restoreLabel}
+              aria-label={restoreLabel}
+              onClick={() => updateClearPoint()}
+            >
+              {restoreLabel}
+            </Button>
+          )}
+          {messages.length > 0 && (
+            <>
+              <Button
+                type="tertiary"
+                theme="borderless"
+                icon={<IconEyeClosed />}
+                disabled={!!progress}
+                title={clearLabel}
+                aria-label={clearLabel}
+                onClick={() => updateClearPoint(messages.at(-1))}
+              >
+                {zh ? "清屏" : "Clear screen"}
+              </Button>
+              <Button
+                type="tertiary"
+                theme="borderless"
+                icon={<IconDownload />}
+                disabled={!!progress}
+                title={exportLabel}
+                aria-label={exportLabel}
+                onClick={() => {
+                  setExportFailed(false);
+                  void downloadConversation(messages, zh).catch(() =>
+                    setExportFailed(true)
+                  );
+                }}
+              >
+                {zh ? "导出" : "Export"}
+              </Button>
+            </>
+          )}
+        </div>
+      )}
       <ThreadPrimitive.Root className="chat-feed">
         <ThreadPrimitive.Viewport
           className="chat-scroll"
@@ -113,7 +210,18 @@ export function Thread({
           }
         >
           <div className="chat-column">
-            {!messages.length && !progress && (
+            {!messages.length && !progress && point && (
+              <p role="status" className="chat-screen-cleared">
+                {preview
+                  ? zh
+                    ? "本次试聊已隐藏。"
+                    : "This preview is hidden."
+                  : zh
+                    ? "先前消息已隐藏，会话上下文仍然保留。"
+                    : "Previous messages are hidden. The conversation keeps its context."}
+              </p>
+            )}
+            {!messages.length && !progress && !point && (
               <section className="chat-welcome">
                 <img src={thebeIcon} width={58} height={58} alt="" />
                 <h2>{preview ? t("Try a model") : t("How can I help?")}</h2>
@@ -157,7 +265,7 @@ export function Thread({
                 </div>
               </article>
             )}
-            {stopped && (
+            {stopped && messages.length > 0 && (
               <div role="status" className="chat-muted">
                 {t("Reply stopped")}
               </div>
@@ -184,7 +292,11 @@ const Messages = memo(function Messages({
   name,
   reuse,
 }: Pick<Props, "messages" | "name" | "reuse">) {
-  const { t } = useAdminLocale();
+  const { t, language } = useAdminLocale();
+  const editLabel =
+    language === "zh-CN"
+      ? "编辑并重发，先将文字加入草稿"
+      : "Edit and resend — add text to draft for review";
   return (
     <ThreadPrimitive.Messages>
       {({ message }) => {
@@ -195,15 +307,17 @@ const Messages = memo(function Messages({
             <div className="chat-text">{m.text}</div>
             <div className="chat-actions">
               <CopyButton label="Copy message" text={m.text} />
-              <Button
-                theme="borderless"
-                type="tertiary"
-                icon={<IconEdit />}
-                className="chat-icon"
-                aria-label={t("Reuse message")}
-                title={t("Reuse message")}
-                onClick={() => reuse(m.text)}
-              />
+              {m.draftText !== "" && (
+                <Button
+                  theme="borderless"
+                  type="tertiary"
+                  icon={<IconEdit />}
+                  className="chat-icon"
+                  aria-label={editLabel}
+                  title={editLabel}
+                  onClick={() => reuse(m.draftText ?? m.text)}
+                />
+              )}
             </div>
           </article>
         ) : (
@@ -213,7 +327,14 @@ const Messages = memo(function Messages({
               {name}
             </header>
             <ToolSteps steps={m.steps} />
-            <Reply text={m.text} reuse={reuse} latest={message.isLast} />
+            <Reply
+              text={m.text}
+              reuse={reuse}
+              latest={message.isLast}
+              retryText={
+                message.isLast ? regeneratePrompt(messages) : undefined
+              }
+            />
           </article>
         );
       }}
@@ -266,12 +387,18 @@ function Reply({
   text,
   reuse,
   latest,
+  retryText,
 }: {
   text: string;
   reuse: Props["reuse"];
   latest: boolean;
+  retryText?: string;
 }) {
-  const { t } = useAdminLocale();
+  const { t, language } = useAdminLocale();
+  const retryLabel =
+    language === "zh-CN"
+      ? "重新生成，先将原问题文字加入草稿"
+      : "Regenerate — add the original question to the draft for review";
   const { visible, items } = splitSuggestions(text);
   const reusable = replyText(visible);
   return (
@@ -307,6 +434,16 @@ function Reply({
             icon={<IconQuote />}
             onClick={() => reuse(quoteMessage(reusable))}
           />
+          {retryText && (
+            <Button
+              type="tertiary"
+              theme="borderless"
+              icon={<IconRefresh />}
+              aria-label={retryLabel}
+              title={retryLabel}
+              onClick={() => reuse(retryText)}
+            />
+          )}
         </div>
       )}
     </>

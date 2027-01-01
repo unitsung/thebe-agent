@@ -9,7 +9,8 @@ import type {
 import { httpError, type SessionRunStatus } from "../../types.ts";
 import type { AgentSessionMeta } from "../../store.ts";
 import type { AgentContext } from "../../context.ts";
-import type { CreateSessionInput } from "../../interface.ts";
+import type { CreateSessionInput, SessionFork, SessionPatch } from "../../interface.ts";
+import { isAssistantSession, isIndependentChat, MAIN_SESSION_ID } from "../main-session/identity.ts";
 import {
   toProductPendingPermission,
   type ProductPendingPermission,
@@ -44,6 +45,85 @@ export function createSessionApi(
     string,
     Promise<{ created: boolean; meta: AgentSessionMeta }>
   >();
+  const managing = new Set<string>();
+
+  async function whileIdle<T>(
+    id: string,
+    operation: () => Promise<T>
+  ): Promise<T> {
+    if (
+      streaming.has(id) ||
+      ctx.promptLocks.has(id) ||
+      ensureFlights.has(id) ||
+      ctx.hasPendingFor(id)
+    )
+      throw httpError(
+        409,
+        "Session is busy or awaiting confirmation",
+        "session_running"
+      );
+    // Keep a prompt from entering during the asynchronous runtime write.
+    ctx.promptLocks.add(id);
+    managing.add(id);
+    try {
+      return await operation();
+    } finally {
+      managing.delete(id);
+      ctx.promptLocks.delete(id);
+    }
+  }
+
+  async function forkChat(
+    id: string,
+    atEntryId?: string
+  ): Promise<AgentSessionMeta> {
+    if (id !== MAIN_SESSION_ID && !isIndependentChat(id))
+      throw httpError(
+        400,
+        "Only main and independent chats can be copied",
+        "invalid_body"
+      );
+    return whileIdle(id, async () => {
+      const source = await lookup(id);
+      if (source.runtimeId !== options.runtime.runtimeId)
+        throw httpError(
+          409,
+          "Chat runtime unavailable",
+          "session_runtime_mismatch"
+        );
+      if (!(await ctx.readMessages(id)).length)
+        throw httpError(409, "Cannot fork an empty chat");
+      const childId = "thebe-chat-" + randomUUID().replaceAll("-", "");
+      const child = await options.runtime.forkSession(
+        source.runtimeSessionId,
+        sessionOptions(childId, { builtinTools: [] }, source.model),
+        { mode: "new_session", atEntryId }
+      );
+      if (child.runtimeSessionId === source.runtimeSessionId)
+        throw httpError(409, "Runtime did not create a separate chat");
+      const meta = stamp({
+        thebeSessionId: childId,
+        runtimeId: source.runtimeId,
+        runtimeSessionId: child.runtimeSessionId,
+        parentThebeSessionId: id,
+        title: source.title,
+        model: source.model,
+        labels: { kind: "chat" },
+        builtinTools: [],
+      });
+      try {
+        await persist(meta);
+      } catch (error) {
+        child.dispose();
+        await options.runtime
+          .deleteSession(child.runtimeSessionId)
+          .catch(() => {});
+        throw error;
+      }
+      ctx.registerSession({ meta, session: child }, false);
+      return meta;
+    });
+  }
 
   async function createSessionAt(
     thebeSessionId: string,
@@ -99,6 +179,8 @@ export function createSessionApi(
       thebeSessionId: string,
       init?: CreateSessionInput,
     ): Promise<{ created: boolean; meta: AgentSessionMeta }> {
+      if (managing.has(thebeSessionId))
+        throw httpError(409, "Session is busy", "session_running");
       const pending = ensureFlights.get(thebeSessionId);
       if (pending) return pending;
       const flight = (async () => {
@@ -164,31 +246,57 @@ export function createSessionApi(
     },
     async patchSession(
       thebeSessionId: string,
-      patch: Partial<
-        Pick<
-          AgentSessionMeta,
-          | "title"
-          | "labels"
-          | "selectedContext"
-          | "shareMetadata"
-          | "rememberedPermissions"
-        >
-      >,
+      patch: SessionPatch
     ): Promise<AgentSessionMeta> {
       checkNotQuiesced();
-      const meta = await updateMeta(thebeSessionId, (current) =>
-        touchMeta({
-          ...current,
-          title: patch.title ?? current.title,
-          labels: patch.labels ?? current.labels,
-          selectedContext: patch.selectedContext ?? current.selectedContext,
-          shareMetadata: patch.shareMetadata ?? current.shareMetadata,
-          rememberedPermissions:
-            patch.rememberedPermissions !== undefined
-              ? patch.rememberedPermissions
-              : current.rememberedPermissions,
-        })
-      );
+      const chat = isIndependentChat(thebeSessionId);
+      if (
+        !chat &&
+        (patch.pinned !== undefined ||
+          patch.archived !== undefined ||
+          (isAssistantSession(thebeSessionId) && patch.title !== undefined))
+      )
+        throw httpError(
+          400,
+          "Only independent chats can be managed",
+          "invalid_body"
+        );
+      const title = chat ? patch.title?.trim() : patch.title;
+      if (
+        chat &&
+        title !== undefined &&
+        (!title ||
+          Array.from(title).length > 80 ||
+          /[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]/u.test(title))
+      )
+        throw httpError(
+          400,
+          "Enter a single-line title of 1–80 characters",
+          "invalid_body"
+        );
+      const apply = () =>
+        updateMeta(thebeSessionId, (current) =>
+          touchMeta({
+            ...current,
+            title: title ?? current.title,
+            ...(patch.pinned !== undefined && { pinned: patch.pinned }),
+            ...(patch.archived !== undefined && { archived: patch.archived }),
+            labels: patch.labels ?? current.labels,
+            selectedContext: patch.selectedContext ?? current.selectedContext,
+            shareMetadata: patch.shareMetadata ?? current.shareMetadata,
+            rememberedPermissions:
+              patch.rememberedPermissions !== undefined
+                ? patch.rememberedPermissions
+                : current.rememberedPermissions,
+          })
+        );
+      const meta =
+        chat &&
+        (title !== undefined ||
+          patch.pinned !== undefined ||
+          patch.archived !== undefined)
+          ? await whileIdle(thebeSessionId, apply)
+          : await apply();
       if (ctx.active?.meta.thebeSessionId === thebeSessionId) {
         ctx.active.meta = meta;
       }
@@ -197,32 +305,36 @@ export function createSessionApi(
     /** Removes both the runtime transcript and the Thebe metadata mapping. */
     async deleteSession(thebeSessionId: string): Promise<void> {
       checkNotQuiesced();
-      if (streaming.has(thebeSessionId)) {
-        throw httpError(409, "cannot delete a running session or one awaiting confirmation");
-      }
-      await cancelSubagentsForParent(thebeSessionId);
-      const awaitingConfirmation = [...pendingPermissions.values()].some(
-        (pending) => pending.thebeSessionId === thebeSessionId,
-      );
-      if (awaitingConfirmation) {
-        throw httpError(409, "cannot delete a running session or one awaiting confirmation");
-      }
-      const meta = await lookup(thebeSessionId);
-      const opened = ctx.openedSessions.get(thebeSessionId);
-      if (opened) {
-        ctx.cancelAutoSummary(thebeSessionId);
-        opened.session.dispose();
-        ctx.openedSessions.delete(thebeSessionId);
-      }
-      if (ctx.active?.meta.thebeSessionId === thebeSessionId) {
-        ctx.active = undefined;
-      }
-      ctx.nonActiveSessions.delete(thebeSessionId);
-      memory.delete(thebeSessionId);
-      logs.delete(thebeSessionId);
-      ctx.listingCards.clear(thebeSessionId);
-      await options.runtime.deleteSession(meta.runtimeSessionId);
-      await store.delete(thebeSessionId);
+      if (
+        isAssistantSession(thebeSessionId) &&
+        !isIndependentChat(thebeSessionId)
+      )
+        throw httpError(409, "This conversation is protected");
+      return whileIdle(thebeSessionId, async () => {
+        const meta = await lookup(thebeSessionId);
+        if (
+          meta.inPlace &&
+          meta.parentThebeSessionId &&
+          isAssistantSession(meta.parentThebeSessionId)
+        )
+          throw httpError(409, "Cannot delete a shared chat transcript");
+        await cancelSubagentsForParent(thebeSessionId);
+        const opened = ctx.openedSessions.get(thebeSessionId);
+        if (opened) {
+          ctx.cancelAutoSummary(thebeSessionId);
+          opened.session.dispose();
+          ctx.openedSessions.delete(thebeSessionId);
+        }
+        if (ctx.active?.meta.thebeSessionId === thebeSessionId) {
+          ctx.active = undefined;
+        }
+        ctx.nonActiveSessions.delete(thebeSessionId);
+        memory.delete(thebeSessionId);
+        logs.delete(thebeSessionId);
+        ctx.listingCards.clear(thebeSessionId);
+        await options.runtime.deleteSession(meta.runtimeSessionId);
+        await store.delete(thebeSessionId);
+      });
     },
     /** Whether this host permits the session-scoped full-access preset. */
     getFullAccessSupport(): { allowed: boolean } {
@@ -263,15 +375,24 @@ export function createSessionApi(
     },
     async fork(
       thebeSessionId?: string,
-      optionsOrEntryId?:
-        | string
-        | { atEntryId?: string; mode?: ForkSessionOptions["mode"] },
+      optionsOrEntryId?: string | SessionFork
     ): Promise<AgentSessionMeta> {
       checkNotQuiesced();
+      const id = thebeSessionId ?? ctx.active?.meta.thebeSessionId;
+      if (
+        typeof optionsOrEntryId === "object" &&
+        optionsOrEntryId.mode === "chat"
+      )
+        return forkChat(id ?? "");
       const forkOpts: ForkSessionOptions =
         typeof optionsOrEntryId === "string"
           ? { atEntryId: optionsOrEntryId }
-          : optionsOrEntryId ?? {};
+          : (optionsOrEntryId ?? {});
+      if (id && isAssistantSession(id)) {
+        if (forkOpts.mode === "branch_in_place")
+          throw httpError(409, "Assistant chats require a separate transcript");
+        return forkChat(id, forkOpts.atEntryId);
+      }
       const source = thebeSessionId
         ? await lookup(thebeSessionId)
         : ctx.active?.meta;

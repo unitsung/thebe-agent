@@ -82,6 +82,16 @@ Account settings, phone pairing and connector codes open in separate dialogs.
   uncertain, check the transcript before resending. Web never retries the POST
   automatically.
 
+  Use the conversation menu to rename, pin, archive, restore or permanently
+  delete an independent chat. Fork copies an existing conversation into a
+  separate chat. Clear screen only hides messages locally. Restore them or
+  export the visible messages to Markdown. Edit and regenerate put text into
+  your draft for review. Reattach any files before sending.
+
+  During an interactive turn type a short text message and choose **Steer now**
+  or **Queue follow-up** explicitly. Another device can observe the turn or
+  interrupt it after confirmation. Core checks the turn ID before acting.
+
   The thread shows the latest 50 user and assistant text messages.
   Select a suggested question to edit it, quote a reply, or type `/` to find
   an enabled skill. Enter sends on desktop. Shift+Enter adds a line. On touch

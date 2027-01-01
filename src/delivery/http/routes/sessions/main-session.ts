@@ -1,3 +1,4 @@
+import { isIndependentChat } from "../../../../agent/conversation/main-session/identity.ts";
 import {
   agentUnavailable,
   quiescedWrite,
@@ -24,6 +25,31 @@ export async function handleMainSessionRoutes(
   const { request, agent } = context;
 
   try {
+    if (context.path === base + "/turn") {
+      const id =
+        context.url.searchParams.get("conversation") ?? agent.mainSessionId;
+      if (id !== agent.mainSessionId && !isIndependentChat(id))
+        return json({ error: "Invalid conversation" }, 400);
+      if (request.method === "GET")
+        return json({ sessionId: id, turn: agent.chatTurn(id) }, 200, {
+          "Cache-Control": "no-store",
+        });
+      if (request.method !== "POST") return methodNotAllowed();
+      const blocked = quiescedWrite(context);
+      if (blocked) return blocked;
+      const { turnId, requestId, command, text } = await readJson(request);
+      if (
+        typeof turnId !== "string" ||
+        typeof requestId !== "string" ||
+        (command !== "steer" &&
+          command !== "followUp" &&
+          command !== "interrupt") ||
+        (text !== undefined && typeof text !== "string")
+      )
+        return json({ error: "Invalid chat command" }, 400);
+      await agent.controlChatTurn(id, { turnId, requestId, command, text });
+      return json({ ok: true, turnId, requestId });
+    }
     if (context.path === `${base}/model`) {
       if (request.method === "GET")
         return json({ model: (await agent.getMainSessionModel()) ?? null });
@@ -45,11 +71,20 @@ export async function handleMainSessionRoutes(
     if (context.path === base) {
       if (request.method === "GET") {
         const session = await agent.getMainSession();
-        return json({
-          id: agent.mainSessionId,
-          initialized: Boolean(session),
-          ...(session ? { session } : {}),
-        }, 200, { "X-Thebe-Chat-Threads": "1", "Cache-Control": "no-store" });
+        return json(
+          {
+            id: agent.mainSessionId,
+            initialized: Boolean(session),
+            chatTurns: true,
+            ...(session ? { session } : {}),
+          },
+          200,
+          {
+            "X-Thebe-Chat-Threads": "1",
+            "X-Thebe-Chat-Management": "1",
+            "Cache-Control": "no-store",
+          }
+        );
       }
       return methodNotAllowed();
     }
@@ -95,14 +130,24 @@ export async function handleMainSessionRoutes(
         allowContext: true,
       });
       if (!parsed.ok) return promptBodyError(parsed);
-      const conversationId = new URL(request.url).searchParams.get("conversation");
-      if (conversationId !== null && !/^thebe-chat-[a-f0-9]{32}$/.test(conversationId))
-        return json({ error: "Invalid conversation" },400);
+      const conversationId = new URL(request.url).searchParams.get(
+        "conversation"
+      );
+      if (conversationId !== null && !isIndependentChat(conversationId))
+        return json({ error: "Invalid conversation" }, 400);
+      const chatRequestId = context.url.searchParams.get("requestId");
+      if (
+        chatRequestId !== null &&
+        (!/^[a-f0-9]{32}$/.test(chatRequestId) ||
+          (parsed.mode && parsed.mode !== "prompt"))
+      )
+        return json({ error: "Invalid chat request" }, 400);
       const result = await agent.askMainSession(
         { text: parsed.text, files: parsed.files },
         {
-          ...(conversationId ? {conversationId} : {}),
+          ...(conversationId ? { conversationId } : {}),
           mode: parsed.mode,
+          ...(chatRequestId ? { chatRequestId } : {}),
           listingCards: acceptsListingCards(request),
           context: parsed.context,
           model: parsed.model,
@@ -113,6 +158,7 @@ export async function handleMainSessionRoutes(
         text: result.text,
         tools: result.tools,
         thebeSessionId: result.thebeSessionId,
+        ...(chatRequestId ? { requestId: chatRequestId } : {}),
         ...promptListings(agent, result),
       });
     }
