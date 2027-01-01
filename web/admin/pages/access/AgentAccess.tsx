@@ -28,10 +28,12 @@ type Dialog = { kind: "account" } | { kind: "pairing"; image: string };
 export function AgentAccess({
   apiCall,
   manageAccount,
+  onPasswordChanged,
   updatedAt,
 }: {
   apiCall: AdminApi;
   manageAccount: boolean;
+  onPasswordChanged?: () => void;
   updatedAt: Date | null;
 }) {
   const { language, t } = useAdminLocale();
@@ -107,10 +109,40 @@ export function AgentAccess({
       await apiCall("/v1/access/cancel", "POST", {});
       setDialog(null);
     });
-  type Account = { username: string; password: string };
-  const save = (values: Account) =>
-    run(async () => {
-      await apiCall("/v1/access/account", "POST", values);
+  type Account = {
+    username?: string;
+    password: string;
+    current?: string;
+    confirmation: string;
+  };
+  const changing = !!onPasswordChanged && !state?.owner;
+  const save = async (values: Account) => {
+    if (values.password !== values.confirmation) {
+      setMessage(t("Passwords do not match"));
+      return;
+    }
+    if (changing && onPasswordChanged) {
+      if (busy) return;
+      setBusy(true);
+      setMessage("");
+      try {
+        await apiCall("/v1/access/password", "POST", {
+          password: values.current,
+          newPassword: values.password,
+        });
+        onPasswordChanged();
+      } catch (error) {
+        setMessage(t(errorMessage(error)));
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+    return run(async () => {
+      await apiCall("/v1/access/account", "POST", {
+        username: values.username,
+        password: values.password,
+      });
       setDialog(null);
       setMessage(
         zh
@@ -118,14 +150,17 @@ export function AgentAccess({
           : "Account saved. Use it next time you sign in."
       );
     });
+  };
   if (!state) return message ? <p role="status">{message}</p> : null;
-  const accountTitle = state.accountSet
-    ? zh
-      ? "重设网页账号"
-      : "Reset Web account"
-    : zh
-      ? "设置网页账号"
-      : "Set up Web account";
+  const accountTitle = changing
+    ? t("Change password")
+    : state.accountSet
+      ? zh
+        ? "重设网页账号"
+        : "Reset Web account"
+      : zh
+        ? "设置网页账号"
+        : "Set up Web account";
   const pairingTitle = zh ? "显示配对二维码" : "Show pairing QR";
   const closeAccount = () => {
     if (busy) return;
@@ -135,23 +170,39 @@ export function AgentAccess({
   const status = message && <p role="status">{message}</p>;
   return (
     <Card
-      title={zh ? "手机连接 Thebe Agent" : "Connect your phone to Thebe Agent"}
+      title={
+        onPasswordChanged
+          ? t("Web account")
+          : zh
+            ? "手机连接 Thebe Agent"
+            : "Connect your phone to Thebe Agent"
+      }
     >
       <div className="agent-access-row">
-        <strong>
-          {zh
-            ? `已授权手机 · ${state.devices.length}`
-            : `Authorized phones · ${state.devices.length}`}
-        </strong>
-        <Button
-          icon={<IconQrCode />}
-          theme="solid"
-          disabled={busy || local || !!dialog}
-          onClick={() => void connect()}
-        >
-          {pairingTitle}
-        </Button>
-        {manageAccount && state.owner && (
+        {onPasswordChanged ? (
+          <Typography.Text type="secondary">
+            {changing
+              ? t("Changing your password signs out all Web sessions.")
+              : t("Access key")}
+          </Typography.Text>
+        ) : (
+          <>
+            <strong>
+              {zh
+                ? `已授权手机 · ${state.devices.length}`
+                : `Authorized phones · ${state.devices.length}`}
+            </strong>
+            <Button
+              icon={<IconQrCode />}
+              theme="solid"
+              disabled={busy || local || !!dialog}
+              onClick={() => void connect()}
+            >
+              {pairingTitle}
+            </Button>
+          </>
+        )}
+        {(onPasswordChanged || (manageAccount && state.owner)) && (
           <Button
             icon={<IconLock />}
             disabled={busy || !!dialog}
@@ -164,7 +215,7 @@ export function AgentAccess({
           </Button>
         )}
       </div>
-      {local && (
+      {!onPasswordChanged && local && (
         <p>
           {zh
             ? "请用手机能访问的服务器地址打开此页。"
@@ -191,7 +242,11 @@ export function AgentAccess({
               disabled={busy}
               loading={busy}
             >
-              {zh ? "保存账号" : "Save account"}
+              {changing
+                ? t("Change password")
+                : zh
+                  ? "保存账号"
+                  : "Save account"}
             </Button>
           </Space>
         }
@@ -203,27 +258,58 @@ export function AgentAccess({
             trigger="blur"
             onSubmit={save}
           >
-            <Form.Input
-              field="username"
-              label={t("Username")}
-              autoComplete="username"
-              maxLength={64}
-              rules={requiredField(t)}
-            />
+            {changing ? (
+              <Form.Input
+                field="current"
+                label={t("Current password")}
+                mode="password"
+                autoComplete="current-password"
+                maxLength={512}
+                rules={requiredField(t)}
+              />
+            ) : (
+              <Form.Input
+                field="username"
+                label={t("Username")}
+                autoComplete="username"
+                maxLength={64}
+                rules={requiredField(t)}
+              />
+            )}
             <Form.Input
               field="password"
-              label={t("Password")}
+              label={t("New password")}
               autoComplete="new-password"
               mode="password"
               maxLength={512}
-              validate={(v) => t(newPasswordError(v))}
+              validate={(v, all) => t(newPasswordError(v, all.current))}
             />
-            {state.accountSet && (
+            <Form.Input
+              field="confirmation"
+              label={t("Confirm password")}
+              mode="password"
+              autoComplete="new-password"
+              maxLength={512}
+              validate={(v, all) =>
+                !v
+                  ? t("Required field")
+                  : v !== all.password
+                    ? t("Passwords do not match")
+                    : ""
+              }
+            />
+            {changing ? (
               <Typography.Text type="warning">
-                {zh
-                  ? "保存后其他网页登录会话将失效。"
-                  : "Saving ends existing password sessions."}
+                {t("Changing your password signs out all Web sessions.")}
               </Typography.Text>
+            ) : (
+              state.accountSet && (
+                <Typography.Text type="warning">
+                  {zh
+                    ? "保存后其他网页登录会话将失效。"
+                    : "Saving ends existing password sessions."}
+                </Typography.Text>
+              )
             )}
             {status}
           </Form>
@@ -278,43 +364,44 @@ export function AgentAccess({
           </div>
         )}
       </Modal>
-      {state.devices.map((device) => (
-        <div className="agent-access-row" key={device.name}>
-          <div>
-            <Tooltip content={device.name}>
-              <Typography.Text strong>
-                {/^phone-[0-9a-f]{12,}$/i.test(device.name)
-                  ? (zh ? "手机" : "Phone") + " · " + device.name.slice(-6)
-                  : device.name}
+      {!onPasswordChanged &&
+        state.devices.map((device) => (
+          <div className="agent-access-row" key={device.name}>
+            <div>
+              <Tooltip content={device.name}>
+                <Typography.Text strong>
+                  {/^phone-[0-9a-f]{12,}$/i.test(device.name)
+                    ? (zh ? "手机" : "Phone") + " · " + device.name.slice(-6)
+                    : device.name}
+                </Typography.Text>
+              </Tooltip>
+              <br />
+              <Typography.Text size="small" type="secondary">
+                {new Date(device.createdAt).toLocaleString(language)}
               </Typography.Text>
-            </Tooltip>
-            <br />
-            <Typography.Text size="small" type="secondary">
-              {new Date(device.createdAt).toLocaleString(language)}
-            </Typography.Text>
+            </div>
+            <Button
+              icon={<IconDelete />}
+              type="danger"
+              theme="borderless"
+              disabled={busy}
+              onClick={() =>
+                Modal.confirm({
+                  title: zh ? "撤销这台手机的访问权限？" : "Revoke this phone?",
+                  content: device.name,
+                  onOk: () =>
+                    run(async () => {
+                      await apiCall("/v1/access/revoke", "POST", {
+                        name: device.name,
+                      });
+                    }),
+                })
+              }
+            >
+              {zh ? "撤销访问" : "Revoke"}
+            </Button>
           </div>
-          <Button
-            icon={<IconDelete />}
-            type="danger"
-            theme="borderless"
-            disabled={busy}
-            onClick={() =>
-              Modal.confirm({
-                title: zh ? "撤销这台手机的访问权限？" : "Revoke this phone?",
-                content: device.name,
-                onOk: () =>
-                  run(async () => {
-                    await apiCall("/v1/access/revoke", "POST", {
-                      name: device.name,
-                    });
-                  }),
-              })
-            }
-          >
-            {zh ? "撤销访问" : "Revoke"}
-          </Button>
-        </div>
-      ))}
+        ))}
       {!dialog && status}
     </Card>
   );

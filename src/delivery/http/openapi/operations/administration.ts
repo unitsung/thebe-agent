@@ -24,6 +24,14 @@ export const administrationOperations: Operation[] = [
   },
   {
     method: "post",
+    path: "/v1/access/password",
+    tag: "system",
+    summary:
+      "Verify the current Web password, change it and revoke all Web sessions",
+    requestBody: { required: true },
+  },
+  {
+    method: "post",
     path: "/v1/access/logout",
     tag: "system",
     summary: "End a Web session",

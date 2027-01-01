@@ -14,6 +14,9 @@ Choose a different password of at least 8 characters and confirm it. Core issues
 a Web session only after the change succeeds. It saves a password verifier and
 deletes the initial password file. Restarting Core preserves existing accounts.
 
+Open **System settings → Web account → Change password** and enter your current
+password, then enter the new password twice. This signs out every Web session.
+
 If the file is missing or you forgot your password, choose **Access key** and use
 the shared owner key. In **Overview**, select **Set up Web account** or
 **Reset Web account**. Rotating the owner key invalidates the account until reset.

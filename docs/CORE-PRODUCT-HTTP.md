@@ -262,6 +262,10 @@ with those credentials and a different `newPassword` of at least 8 characters.
 Only the initial account accepts this field. After the change, the server returns
 a Web token and rejects the initial password.
 
+An active Web session can POST `password` and `newPassword` to
+`/v1/access/password`. A successful change preserves the username and revokes
+all Web sessions and pending pairing codes. Sign in again with the new password.
+
 Web and phone access use the main listener under `/v1/access`. POST JSON to
 `/login` with username and password for a temporary Web key, or `/redeem` with a
 single-use code for a full-access phone token. The owner key can set or reset

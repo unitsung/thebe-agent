@@ -89,6 +89,7 @@ const sections = [
   { key: "Providers & models", icon: <IconAIStrokedLevel1 /> },
   { key: "Usage", icon: <IconHistogram /> },
   { key: "Operations", icon: <IconSetting /> },
+  { key: "System settings", icon: <IconLock /> },
   { key: "Audit", icon: <IconHistory /> },
   { key: "Schedules", icon: <IconCalendar /> },
   { key: "Skills", icon: <IconPuzzle /> },
@@ -618,6 +619,7 @@ function App() {
                     />
                   )}
                   <div className="login-actions">
+                    {notice && <Banner type="success" description={notice} />}
                     {error && (
                       <Banner
                         type="danger"
@@ -857,14 +859,26 @@ function App() {
               onNavigate={navigate}
             />
           )}
-          {(section === "Overview" || section === "App push") && status && (
-            <AgentAccess
-              key={section}
-              apiCall={apiCall}
-              manageAccount={section === "Overview"}
-              updatedAt={lastUpdated}
-            />
-          )}
+          {(section === "Overview" ||
+            section === "App push" ||
+            section === "System settings") &&
+            status && (
+              <AgentAccess
+                key={section}
+                apiCall={apiCall}
+                onPasswordChanged={
+                  section === "System settings"
+                    ? () => {
+                        resetSession();
+                        setAccountMode(true);
+                        setNotice(t("Password changed. Sign in again."));
+                      }
+                    : undefined
+                }
+                manageAccount={section === "Overview"}
+                updatedAt={lastUpdated}
+              />
+            )}
           {section === "Needs attention" && status && (
             <PendingWork apiCall={apiCall} updated={lastUpdated ?? undefined} />
           )}

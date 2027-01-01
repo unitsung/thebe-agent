@@ -68,6 +68,38 @@ function fixture() {
   };
 }
 
+it("requires a Web session and current password and revokes all sessions on change", async () => {
+  const { owner, call, restart } = fixture();
+  await call("account", owner, credentials);
+  const login = async () =>
+    ((await (await call("login", "", credentials)).json()) as { token: string })
+      .token;
+  const first = await login();
+  const second = await login();
+  const body = {
+    password: credentials.password,
+    newPassword: "my other passphrase",
+  };
+  expect((await call("password", "", body)).status).toBe(401);
+  expect((await call("password", owner, body)).status).toBe(403);
+  expect(
+    (await call("password", first, { ...body, password: "wrong" })).status
+  ).toBe(400);
+  expect(
+    (await call("password", first, { ...body, newPassword: body.password }))
+      .status
+  ).toBe(400);
+  expect((await call("password", first, body)).status).toBe(200);
+  restart();
+  for (const token of [first, second])
+    expect((await call("password", token, body)).status).toBe(401);
+  expect((await call("login", "", credentials)).status).toBe(401);
+  expect(
+    (await call("login", "", { ...credentials, password: body.newPassword }))
+      .status
+  ).toBe(200);
+});
+
 describe("Web first sign-in", () => {
   it("requires replacement before granting access and never restores the initial password", async () => {
     const { dir, owner, call, restart } = fixture();

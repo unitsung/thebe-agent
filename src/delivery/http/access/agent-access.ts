@@ -197,12 +197,19 @@ export function createAgentAccess({
     }
     if (action !== "/login" && quiesced())
       return fail(503, "Core is quiesced for maintenance");
-    if (action === "/account" || action === "/login") {
+    const change = action === "/password";
+    if (action === "/account" || action === "/login" || change) {
       const setup = action === "/account";
       if (setup && !isOwner)
         return fail(403, "The shared owner key is required");
-      const user =
-        typeof body.username === "string" ? body.username.trim() : "";
+      if (change && !verify(credential))
+        return fail(403, "Web session required");
+      const stored = account();
+      const user = change
+        ? stored?.username
+        : typeof body.username === "string"
+          ? body.username.trim()
+          : "";
       const password = typeof body.password === "string" ? body.password : "";
       if (!user || user.length > 64 || !password || password.length > 512)
         return fail(400, "Invalid account fields");
@@ -211,7 +218,6 @@ export function createAgentAccess({
         return fail(429, "Try again in a minute");
       busy = true;
       try {
-        const stored = account();
         if (!setup) {
           attempts.push(now());
           if (!stored) return fail(401, "Invalid username or password");
@@ -222,15 +228,17 @@ export function createAgentAccess({
             !timingSafeEqual(key, Buffer.from(stored.hash, "hex")) ||
             stored.username !== user
           )
-            return fail(401, "Invalid username or password");
+            return change
+              ? fail(400, "Incorrect current password")
+              : fail(401, "Invalid username or password");
           if (stored.initial && body.newPassword === undefined) {
             attempts = [];
             return reply({ mustChangePassword: true });
           }
-          if (!stored.initial && body.newPassword !== undefined)
+          if (!change && !stored.initial && body.newPassword !== undefined)
             return fail(400, "Sign in again");
         }
-        if (setup || stored?.initial) {
+        if (setup || stored?.initial || change) {
           const next = setup ? password : body.newPassword;
           if (
             typeof next !== "string" ||
@@ -243,6 +251,7 @@ export function createAgentAccess({
             return fail(400, "Choose a different password");
           const replaceInitial = storedAccount(accountFile)?.initial;
           const updated = await createAccount(user, next, ownerId);
+          if (change && !verify(credential)) return fail(401, "Sign in again");
           if (currentOwner() !== ownerId || account()?.hash !== stored?.hash)
             return fail(401, "Sign in again");
           if (quiesced()) return fail(503, "Core is quiesced for maintenance");
@@ -252,7 +261,7 @@ export function createAgentAccess({
           attempts = [];
           pending = undefined;
           if (replaceInitial) rmSync(initialFile(dir), { force: true });
-          if (setup) return reply({ ok: true });
+          if (setup || change) return reply({ ok: true });
         }
         attempts = [];
         const token = "web_" + secret();
