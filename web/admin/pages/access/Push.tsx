@@ -6,12 +6,20 @@ import {
   Empty,
   Input,
   Modal,
+  SideSheet,
   List,
   Tag,
   Typography,
   Tooltip,
 } from "@douyinfe/semi-ui-19";
-import { IconSearch } from "@douyinfe/semi-icons";
+import {
+  IconHistory,
+  IconPlus,
+  IconDownload,
+  IconPlay,
+  IconRefresh,
+  IconSearch,
+} from "@douyinfe/semi-icons";
 import {
   isPairedForPush,
   pushDeliveryResult,
@@ -174,6 +182,7 @@ export function Push({
             )}
           {canTest && (
             <Button
+              icon={<IconPlay />}
               size="small"
               theme="light"
               type="primary"
@@ -278,18 +287,31 @@ export function Push({
                 "Sign in to Thebe in the App, then scan the code to verify the server fingerprint."
               )}
             </p>
-            <Button theme="solid" disabled={busy} onClick={() => void pair()}>
+            <Button
+              theme="solid"
+              disabled={busy}
+              icon={<IconPlus />}
+              onClick={() => void pair()}
+            >
               {t("Create five minute pairing QR")}
             </Button>
           </>
         )}
         {invitation && (
-          <div className="qr">
-            <img src={invitation.image} alt={t("App pairing QR code")} />
-            <p>
-              {t("Expires")}: {when(invitation.expiresAt, language)}
-            </p>
-          </div>
+          <Modal
+            visible
+            footer={null}
+            title={t("App pairing QR code")}
+            width="min(460px,95vw)"
+            onCancel={() => setInvitation(null)}
+          >
+            <div className="qr">
+              <img src={invitation.image} alt={t("App pairing QR code")} />
+              <p>
+                {t("Expires")}: {when(invitation.expiresAt, language)}
+              </p>
+            </div>
+          </Modal>
         )}
         {devices === null ? (
           <Banner
@@ -608,54 +630,68 @@ function DeviceHistory({
             <DeliveryStep step={lastFailure} />
           </p>
         )}
-      <details onToggle={(event) => setOpen(event.currentTarget.open)}>
-        <summary>{t("Delivery history")}</summary>
-        {unavailable ? (
-          <p>{t("Could not load delivery history.")}</p>
-        ) : !rows ? (
-          <p>{t("Loading")}</p>
-        ) : rows.length === 0 ? (
-          <p>{t("No retained records for this device.")}</p>
-        ) : (
-          rows.map((row) => <DeliveryEvent key={row.id} row={row} />)
-        )}
-        <div className="row-actions">
-          {offset > 0 && (
+      <Button size="small" icon={<IconHistory />} onClick={() => setOpen(true)}>
+        {t("Delivery history")}
+      </Button>
+      <SideSheet
+        visible={open}
+        title={t("Delivery history")}
+        onCancel={() => setOpen(false)}
+        width="min(560px,100vw)"
+      >
+        <div className="push-delivery">
+          {unavailable ? (
+            <p>{t("Could not load delivery history.")}</p>
+          ) : !rows ? (
+            <p>{t("Loading")}</p>
+          ) : rows.length === 0 ? (
+            <p>{t("No retained records for this device.")}</p>
+          ) : (
+            rows.map((row) => <DeliveryEvent key={row.id} row={row} />)
+          )}
+          <div className="row-actions">
+            {offset > 0 && (
+              <Button
+                size="small"
+                onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
+              >
+                {t("Previous")}
+              </Button>
+            )}
+            {next !== undefined && (
+              <Button size="small" onClick={() => setOffset(next)}>
+                {t("Next")}
+              </Button>
+            )}
+            <Button
+              icon={<IconRefresh />}
+              aria-label={t("Refresh data")}
+              title={t("Refresh data")}
+              size="small"
+              onClick={() => void refresh()}
+            />
             <Button
               size="small"
-              onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
+              icon={<IconDownload />}
+              loading={exportState === "pending"}
+              disabled={exportState === "pending"}
+              onClick={() => void exportHistory()}
             >
-              {t("Previous")}
+              {t("Export JSON")}
             </Button>
+          </div>
+          <Typography.Text type="tertiary">
+            {t(
+              "The export includes all retained deliveries for this device. It omits IDs, tokens and message content."
+            )}
+          </Typography.Text>
+          {exportState === "failed" && (
+            <p role="alert">
+              {t("Could not export delivery history. Try again.")}
+            </p>
           )}
-          {next !== undefined && (
-            <Button size="small" onClick={() => setOffset(next)}>
-              {t("Next")}
-            </Button>
-          )}
-          <Button size="small" onClick={() => void refresh()}>
-            {t("Refresh data")}
-          </Button>
-          <Button
-            size="small"
-            loading={exportState === "pending"}
-            disabled={exportState === "pending"}
-            onClick={() => void exportHistory()}
-          >
-            {t("Export JSON")}
-          </Button>
         </div>
-        <Typography.Text type="tertiary">
-          {t(
-            "The export includes all retained deliveries for this device. It omits IDs, tokens and message content."
-          )}
-        </Typography.Text>
-        {exportState === "failed" && (
-          <p role="alert">
-            {t("Could not export delivery history. Try again.")}
-          </p>
-        )}
-      </details>
+      </SideSheet>
       {([latestTest, latestAlert].some(
         (row) => row?.status === "accepted" || row?.status === "unknown"
       ) ||
@@ -745,12 +781,13 @@ function TestResult({
       {(next ||
         ["queued", "unknown", "unavailable", "missing"].includes(result)) && (
         <Button
+          icon={<IconRefresh />}
+          aria-label={t("Refresh data")}
+          title={t("Refresh data")}
           size="small"
           theme="borderless"
           onClick={() => setRefresh((value) => value + 1)}
-        >
-          {t("Refresh data")}
-        </Button>
+        />
       )}
     </p>
   );

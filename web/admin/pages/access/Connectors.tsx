@@ -8,7 +8,7 @@ import {
   Table,
   Tag,
 } from "@douyinfe/semi-ui-19";
-import { IconSearch } from "@douyinfe/semi-icons";
+import { IconKey, IconCopy, IconSearch } from "@douyinfe/semi-icons";
 import type {
   AdminAction,
   AdminApi,
@@ -169,6 +169,7 @@ export function Connectors({
             type="primary"
             theme="solid"
             disabled={busy}
+            icon={<IconKey />}
             onClick={() => void issueCode()}
           >
             {t("Issue pairing code")}
@@ -179,29 +180,37 @@ export function Connectors({
           </Tag>
         )}
         {pairing && (
-          <div className="pair-code-block">
-            <span className="pair-code-label">
-              {t("One time pairing code")}
-            </span>
-            <strong>{pairing.code}</strong>
-            <Button onClick={() => void copyCode(pairing.code)}>
-              {t("Copy code")}
-            </Button>
-            <span role="status">{t(copyStatus)}</span>
-            {pairing.issuer && (
+          <Modal
+            visible
+            title={t("One time pairing code")}
+            width="min(440px,95vw)"
+            footer={null}
+            onCancel={() => setPairing(null)}
+          >
+            <div className="pair-code-block">
+              <strong>{pairing.code}</strong>
+              <Button
+                icon={<IconCopy />}
+                onClick={() => void copyCode(pairing.code)}
+              >
+                {t("Copy code")}
+              </Button>
+              <span role="status">{t(copyStatus)}</span>
+              {pairing.issuer && (
+                <span>
+                  {t("Issuer")} · {pairing.issuer}
+                </span>
+              )}
+              {pairing.resource && (
+                <span>
+                  {t("Resource")} · {pairing.resource}
+                </span>
+              )}
               <span>
-                {t("Issuer")} · {pairing.issuer}
+                {t("Expires")}: {when(pairing.expiresAt, language)}
               </span>
-            )}
-            {pairing.resource && (
-              <span>
-                {t("Resource")} · {pairing.resource}
-              </span>
-            )}
-            <span>
-              {t("Expires")}: {when(pairing.expiresAt, language)}
-            </span>
-          </div>
+            </div>
+          </Modal>
         )}
       </Card>
       {enabled && connections === null && (

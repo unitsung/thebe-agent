@@ -1,5 +1,21 @@
+import {
+  IconPlus,
+  IconRefresh,
+  IconSave,
+  IconEdit,
+  IconDelete,
+} from "@douyinfe/semi-icons";
 import { useEffect, useState } from "react";
-import { Button, Card, Tag, Modal } from "@douyinfe/semi-ui-19";
+import {
+  Button,
+  Card,
+  Form,
+  Tag,
+  Modal,
+  SideSheet,
+  Space,
+} from "@douyinfe/semi-ui-19";
+import { requiredField } from "../../shared/validation.ts";
 import type { RecipeSchedule } from "../../../../src/agent/orchestration/schedules/recipe-schema.ts";
 import { useAdminLocale } from "../../shared/locale.tsx";
 import { AdminApiError } from "../../shared/api.ts";
@@ -212,15 +228,20 @@ export function Inspections({ apiCall, action, busy, updated }: Props) {
       false
     ).then((ok) => {
       if (ok) refresh();
+      else if (editing !== undefined) setProblem(t("Could not save settings."));
       return ok;
     });
   return (
     <Card
       title={t("Read-only inspections")}
       headerExtraContent={
-        <Button disabled={busy} onClick={refresh}>
-          {t("Refresh")}
-        </Button>
+        <Button
+          icon={<IconRefresh />}
+          aria-label={t("Refresh")}
+          title={t("Refresh")}
+          disabled={busy}
+          onClick={refresh}
+        />
       }
     >
       <p>
@@ -233,180 +254,210 @@ export function Inspections({ apiCall, action, busy, updated }: Props) {
               ? "Inspection list unavailable"
               : "Instance list unavailable"
           )}{" "}
-          <Button onClick={refresh}>{t("Retry")}</Button>
+          <Button icon={<IconRefresh />} onClick={refresh}>
+            {t("Retry")}
+          </Button>
         </p>
       )}
       {instances?.length === 0 && (
         <p>{t("Configure a supported instance first")}</p>
       )}
-      {editing === undefined ? (
-        <Button
-          disabled={busy || !instances?.length}
-          onClick={() => edit(null)}
-        >
-          {t("Add inspection")}
-        </Button>
-      ) : (
-        <form
-          key={editing?.id ?? "new"}
-          className="form-grid inspection-form"
-          onSubmit={async (e) => {
-            e.preventDefault();
-            if (!target) return;
-            try {
-              const input = inspectionInput(
-                target,
-                new FormData(e.currentTarget),
-                editing ?? undefined
-              );
-              if (
-                await mutate(
-                  "/v1/schedules" + (editing ? "/" + pathName(editing.id) : ""),
-                  editing ? "PUT" : "POST",
-                  input,
-                  "Inspection saved"
-                )
-              )
-                setEditing(undefined);
-            } catch (error) {
-              setProblem(
-                t(error instanceof Error ? error.message : "Invalid settings")
-              );
-            }
-          }}
-        >
-          <label>
-            {t("Title")}
-            <input
-              name="title"
-              required
-              maxLength={200}
-              defaultValue={editing?.title}
-            />
-          </label>
-          <label>
-            {t("Instance")}
-            <select
-              required
-              value={target ? selected : ""}
-              onChange={(e) => {
-                const instance = options.find(
-                  (i) => i.connectionRevision === e.target.value
-                );
-                setSelected(e.target.value);
-                // Keep draft thresholds mounted across a refresh or a binding conflict.
-                if (instance)
-                  setCapacity(inspectionTarget(instance) === "storage_space");
-              }}
+      <Button
+        icon={<IconPlus />}
+        disabled={busy || !instances?.length}
+        onClick={() => edit(null)}
+      >
+        {t("Add inspection")}
+      </Button>
+      <SideSheet
+        maskClosable={false}
+        visible={editing !== undefined}
+        title={
+          editing ? t("Edit") + " · " + editing.title : t("Add inspection")
+        }
+        width="min(510px, 100vw)"
+        onCancel={() => {
+          if (!busy) setEditing(undefined);
+        }}
+        footer={
+          <Space>
+            <Button disabled={busy} onClick={() => setEditing(undefined)}>
+              {t("Cancel")}
+            </Button>
+            <Button
+              icon={<IconSave />}
+              form="inspection-editor"
+              htmlType="submit"
+              theme="solid"
+              loading={busy}
+              disabled={busy || !target}
             >
-              <option value="">{t("Choose a configured instance")}</option>
-              {options.map((i) => (
-                <option key={i.instanceId} value={i.connectionRevision}>
-                  {i.displayName} · {i.instanceId.slice(-6)} ·{" "}
-                  {t(names[inspectionTarget(i)!])}
-                </option>
-              ))}
-            </select>
-          </label>
-          {editing && !target && (
-            <p className="field-wide">
-              {t("Refresh the connection and select it again")}
-            </p>
-          )}
-          {editing?.cron ? (
-            <span>
-              {editing.cron} · {editing.timeZone}
-            </span>
-          ) : (
-            <label>
-              {t("Interval in minutes")}
-              <input
-                name="interval"
-                type="number"
-                min="5"
-                max="525600"
-                required={!editing}
-                defaultValue={editing ? editing.intervalMinutes : 60}
+              {t("Save")}
+            </Button>
+          </Space>
+        }
+      >
+        {editing !== undefined && (
+          <Form
+            id="inspection-editor"
+            key={editing?.id ?? "new"}
+            disabled={busy}
+            trigger="blur"
+            onSubmit={async (values) => {
+              if (!target) return;
+              setProblem("");
+              try {
+                const data = new FormData();
+                for (const [key, value] of Object.entries(values)) {
+                  if (value != null) data.set(key, String(value));
+                }
+                const input = inspectionInput(
+                  target,
+                  data,
+                  editing ?? undefined
+                );
+                if (
+                  await mutate(
+                    "/v1/schedules" +
+                      (editing ? "/" + pathName(editing.id) : ""),
+                    editing ? "PUT" : "POST",
+                    input,
+                    "Inspection saved"
+                  )
+                )
+                  setEditing(undefined);
+              } catch (error) {
+                setProblem(
+                  t(error instanceof Error ? error.message : "Invalid settings")
+                );
+              }
+            }}
+          >
+            <Form.Input
+              field="title"
+              label={t("Title")}
+              rules={requiredField(t)}
+              maxLength={200}
+              initValue={editing?.title}
+            />
+            <Form.Select
+              key={selected && !target ? "stale" : "available"}
+              field="instance"
+              filter
+              searchPosition="dropdown"
+              label={t("Instance")}
+              style={{ width: "100%" }}
+              placeholder={t("Choose a configured instance")}
+              rules={requiredField(t)}
+              initValue={target?.connectionRevision}
+              onChange={(value) => {
+                const instance = options.find(
+                  (i) => i.connectionRevision === value
+                );
+                if (!instance) return;
+                setSelected(instance.connectionRevision);
+                setCapacity(inspectionTarget(instance) === "storage_space");
+              }}
+              optionList={options.map((i) => ({
+                value: i.connectionRevision,
+                label: [
+                  i.displayName,
+                  i.instanceId.slice(-6),
+                  t(names[inspectionTarget(i)!]),
+                ].join(" · "),
+              }))}
+            />
+            {selected && !target && (
+              <p role="alert">
+                {t("Refresh the connection and select it again")}
+              </p>
+            )}
+            {editing?.cron ? (
+              <span>
+                {editing.cron} · {editing.timeZone}
+              </span>
+            ) : (
+              <Form.InputNumber
+                field="interval"
+                label={t("Interval in minutes")}
+                style={{ width: "100%" }}
+                min={5}
+                max={525600}
+                precision={0}
+                rules={
+                  editing
+                    ? undefined
+                    : [{ required: true, message: t("Required field") }]
+                }
+                initValue={editing ? editing.intervalMinutes : 60}
               />
-            </label>
-          )}
-          {capacity ? (
-            <>
-              <label>
-                {t("Alert below %")}
-                <input
-                  name="alert"
-                  type="number"
-                  min="0.01"
-                  max="99.99"
-                  step="0.01"
-                  required
-                  defaultValue={
+            )}
+            {capacity ? (
+              <>
+                <Form.InputNumber
+                  field="alert"
+                  label={t("Alert below %")}
+                  style={{ width: "100%" }}
+                  min={0.01}
+                  max={99.99}
+                  step={0.01}
+                  precision={2}
+                  rules={[{ required: true, message: t("Required field") }]}
+                  initValue={
                     prior?.capability === "storage_space"
                       ? prior.alertBelowPercent
                       : 10
                   }
                 />
-              </label>
-              <label>
-                {t("Recover at %")}
-                <input
-                  name="recover"
-                  type="number"
-                  min="0.01"
-                  max="100"
-                  step="0.01"
-                  required
-                  defaultValue={
+                <Form.InputNumber
+                  field="recover"
+                  label={t("Recover at %")}
+                  style={{ width: "100%" }}
+                  min={0.01}
+                  max={100}
+                  step={0.01}
+                  precision={2}
+                  rules={[{ required: true, message: t("Required field") }]}
+                  initValue={
                     prior?.capability === "storage_space"
                       ? prior.recoverAtPercent
                       : 15
                   }
                 />
-              </label>
-              <label>
-                {t("Consecutive checks")}
-                <input
-                  name="checks"
-                  type="number"
-                  min="1"
-                  max="100"
-                  required
-                  defaultValue={
+                <Form.InputNumber
+                  field="checks"
+                  label={t("Consecutive checks")}
+                  style={{ width: "100%" }}
+                  min={1}
+                  max={100}
+                  precision={0}
+                  rules={[{ required: true, message: t("Required field") }]}
+                  initValue={
                     prior?.capability === "storage_space"
                       ? prior.consecutiveChecks
                       : 2
                   }
                 />
-              </label>
-            </>
-          ) : (
-            <label>
-              {t("Minimum checked")}
-              <input
-                name="minimum"
-                type="number"
-                min="0"
-                defaultValue={
+              </>
+            ) : (
+              <Form.InputNumber
+                field="minimum"
+                label={t("Minimum checked")}
+                style={{ width: "100%" }}
+                min={0}
+                precision={0}
+                initValue={
                   prior && prior.capability !== "storage_space"
                     ? prior.minimumChecked
                     : undefined
                 }
               />
-            </label>
-          )}
-          {problem && <p role="alert">{problem}</p>}
-          <div className="form-actions">
-            <Button htmlType="submit" theme="solid" disabled={busy || !target}>
-              {t("Save")}
-            </Button>
-            <Button htmlType="button" onClick={() => setEditing(undefined)}>
-              {t("Cancel")}
-            </Button>
-            {!editing && <span>{t("First check in five minutes")}</span>}
-          </div>
-        </form>
-      )}
+            )}
+            {problem && <p role="alert">{problem}</p>}
+            {!editing && <p>{t("First check in five minutes")}</p>}
+          </Form>
+        )}
+      </SideSheet>
       {rows === undefined ? (
         <p>{t("Loading")}</p>
       ) : rows?.length === 0 ? (
@@ -484,9 +535,13 @@ export function Inspections({ apiCall, action, busy, updated }: Props) {
               <p>{t("Run once to verify this inspection before resuming.")}</p>
             )}
             <div className="row-actions">
-              <Button disabled={blocked} onClick={() => edit(row)}>
-                {t("Edit")}
-              </Button>
+              <Button
+                icon={<IconEdit />}
+                aria-label={t("Edit")}
+                title={t("Edit")}
+                disabled={blocked}
+                onClick={() => edit(row)}
+              />
               <Button disabled={runBlocked} onClick={() => void run()}>
                 {t("Run now")}
               </Button>
@@ -508,6 +563,9 @@ export function Inspections({ apiCall, action, busy, updated }: Props) {
                 {t(row.enabled ? "Pause" : "Resume")}
               </Button>
               <Button
+                icon={<IconDelete />}
+                aria-label={t("Delete")}
+                title={t("Delete")}
                 disabled={blocked}
                 type="danger"
                 theme="borderless"
@@ -521,9 +579,7 @@ export function Inspections({ apiCall, action, busy, updated }: Props) {
                       mutate(base, "DELETE", undefined, "Schedule deleted"),
                   })
                 }
-              >
-                {t("Delete")}
-              </Button>
+              />
             </div>
           </article>
         );

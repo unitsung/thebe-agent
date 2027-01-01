@@ -1,3 +1,4 @@
+import { IconRefresh } from "@douyinfe/semi-icons";
 import { useEffect, useState, useRef } from "react";
 import { Button, Card, Tag } from "@douyinfe/semi-ui-19";
 import {
@@ -66,13 +67,14 @@ export function PendingWork({
       title={t("Needs attention")}
       headerExtraContent={
         <Button
+          icon={<IconRefresh />}
+          aria-label={t("Refresh")}
+          title={t("Refresh")}
           onClick={() => {
             setMessage("");
             refresh();
           }}
-        >
-          {t("Refresh")}
-        </Button>
+        />
       }
     >
       <p>

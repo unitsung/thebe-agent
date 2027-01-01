@@ -17,7 +17,13 @@ import {
   Table,
   Tag,
 } from "@douyinfe/semi-ui-19";
-import { IconPlus, IconSearch } from "@douyinfe/semi-icons";
+import {
+  IconEdit,
+  IconDelete,
+  IconSave,
+  IconPlus,
+  IconSearch,
+} from "@douyinfe/semi-icons";
 import {
   buildAdminScheduleInput,
   localScheduleDate,
@@ -159,13 +165,14 @@ export function Schedules({
       render: (_value: unknown, row: Schedule) => (
         <div className="row-actions">
           <Button
+            icon={<IconEdit />}
+            aria-label={t("Edit")}
+            title={t("Edit")}
             disabled={busy}
             size="small"
             theme="borderless"
             onClick={() => edit(row)}
-          >
-            {t("Edit")}
-          </Button>
+          />
           <Button
             disabled={busy}
             size="small"
@@ -198,6 +205,9 @@ export function Schedules({
             {t("Run now")}
           </Button>
           <Button
+            icon={<IconDelete />}
+            aria-label={t("Delete")}
+            title={t("Delete")}
             disabled={busy}
             size="small"
             theme="borderless"
@@ -217,9 +227,7 @@ export function Schedules({
                   ),
               })
             }
-          >
-            {t("Delete")}
-          </Button>
+          />
         </div>
       ),
     },
@@ -303,6 +311,7 @@ export function Schedules({
               {t("Cancel")}
             </Button>
             <Button
+              icon={<IconSave />}
               disabled={busy}
               loading={busy}
               form="schedule-editor"

@@ -1,3 +1,4 @@
+import { IconRefresh } from "@douyinfe/semi-icons";
 import { useEffect, useState } from "react";
 import {
   Button,
@@ -247,14 +248,15 @@ export function ChannelHistory({
           }}
         />
         <Button
+          icon={<IconRefresh />}
+          aria-label={t("Refresh data")}
+          title={t("Refresh data")}
           disabled={busy}
           onClick={() => {
             setOffset(0);
             reload();
           }}
-        >
-          {t("Refresh data")}
-        </Button>
+        />
         <Button
           disabled={busy || page === undefined}
           onClick={() => void action(download, "", false)}

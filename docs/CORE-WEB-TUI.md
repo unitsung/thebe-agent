@@ -39,10 +39,14 @@ Use HTTPS on shared networks. Plain HTTP exposes passwords, session credentials,
 pairing codes and device keys to observers. Restrict HTTP to a trusted private LAN.
 
 Open Thebe Web at `/web/` to manage a Core server.
-It uses the authenticated `/v1` API. The refresh button fetches current data.
-On Operations, confirm before replacing unsaved settings.
+It uses the authenticated `/v1` API. Choose system, light or dark appearance
+on the sign-in page or in the header. The browser remembers this choice.
+On Operations, use the pencil on a summary to edit it in a drawer.
+Cancel discards the draft. Failed saves leave the editor open for corrections.
+Account settings, phone pairing and connector codes open in separate dialogs.
 
-- **Overview** shows Core version, runtime and system status, redacted security
+- **Overview** shows seven days of token usage, the input, output and cache
+  split, Core version, runtime and system status, redacted security
   diagnostics, source and push warnings, maintenance controls and graceful restart.
   Confirm maintenance to pause writes before a backup, then end maintenance to resume.
 - **Chat** opens the main conversation shared with the App. It loads the latest
@@ -98,7 +102,10 @@ On Operations, confirm before replacing unsaved settings.
   log or configuration file up to 12 KiB. Remove secrets before sending content
   to the provider. In the main conversation this content becomes part of history.
 - **Providers & models** accepts an API key for a built-in provider or a custom
-  endpoint, API format and model IDs (one per line). Leave the key blank to keep
+  endpoint. Search the Pi catalog by name or ID. **Custom provider** opens a
+  separate draft. Select an API format, fetch models or add IDs manually.
+  Test a selected ID before saving. Same-name models show their full IDs.
+  Leave the key blank to keep
   an existing custom key. Changing the host, port or protocol requires a new key.
   **Test model** sends a short billable request outside chat. **Set as main model**
   selects the model for the shared Agent conversation without starting a turn.
@@ -107,13 +114,17 @@ On Operations, confirm before replacing unsaved settings.
   test an ID returned by that gateway. Existing aliases remain configured.
   After a timeout, check the operation's receipt before requesting another write.
 - **ACP** shows sessions created by ACP clients using this Agent's storage.
-  Enter the local workspace path to copy a stdio client configuration.
+  Copy the stdio configuration. Expand **Workspace path** to set an environment
+  fallback if the local Agent has no configured workspace. The client working
+  directory must resolve to the Agent workspace. Artifact reads use the separate
+  output root (default `.thebe/outputs`) and leave missing folders untouched.
   The client launches an installed `thebe-acp` locally.
 - **Usage** shows recorded tokens, metered runs, cache hit rate and estimated USD
   cost for today or the last 7 or 30 UTC days. Select a day in the chart to inspect
   uncached input, output, cache reads and writes. The model table covers the whole
   selected period. Compare providers with the previous period, configure
-  fallback prices per million tokens and set monthly USD alerts. Unpriced
+  fallback prices per million tokens from a model row for future runs and set
+  monthly USD alerts. Hover over K, M or B token values for exact counts. Unpriced
   runs are flagged. Budget alerts do not pause work. The terminal `/usage`
   command also shows the budget status.
 - **Operations** edits the daily background token limit (zero pauses automatic work),
@@ -152,14 +163,19 @@ On Operations, confirm before replacing unsaved settings.
   An import does not install software, configure service access or grant permissions.
   Built-in skills can be disabled. Their files stay read-only. Search skills.sh
   and confirm the source before import. Review imported instructions before enabling.
-- **Pi plugins** lists built-ins, installed packages and recommendations. Toggle
+- **Pi plugins** lists built-ins, installed packages and recommendations. Open
+  a skill or plugin name for details and GitHub links when available. Toggle
   built-ins or search npm. Confirm the source before installation because plugins
   can run code on the Agent host.
-- **MCP** adds and manages remote MCP servers, checks connections, and lists
+- **MCP** separates servers, checks, available tools and disabled tools into
+  searchable paginated tabs. Open **Add MCP server** to register a server.
+  The available tools tab lists
   tool names and permission metadata. Discover configured services and check
   latency without invoking tools. Disable individual tools or restore their
   original approval requirements.
-- **Notifications** lets you add a disabled target, send one immediate test,
+- **Notifications** opens a drawer to add or edit a target. Telegram and SMTP
+  server credentials have their own dialog and apply to the entire channel.
+  You can add a disabled target, send one immediate test,
   and enable delivery after checking receipt. On a single trusted origin,
   **Track the next test** records authorized receiver reports and signed-in
   link opens separately from manual confirmation. Select **Daily report** or

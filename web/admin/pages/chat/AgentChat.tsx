@@ -7,7 +7,11 @@ import {
   useState,
 } from "react";
 import { Banner, Button, Spin, Tag, Typography } from "@douyinfe/semi-ui-19";
-import { IconAIStrokedLevel1, IconHistory } from "@douyinfe/semi-icons";
+import {
+  IconRefresh,
+  IconAIStrokedLevel1,
+  IconHistory,
+} from "@douyinfe/semi-icons";
 import { ChatHistory, historyPage, messagesPath } from "./ChatHistory.tsx";
 import { MainApproval } from "./MainApproval.tsx";
 import type {
@@ -376,7 +380,9 @@ function Conversation({
       {historyError && (
         <div className="row-actions">
           <Typography.Text type="danger">{t(historyError)}</Typography.Text>
-          <Button onClick={() => refresh((n) => n + 1)}>{t("Retry")}</Button>
+          <Button icon={<IconRefresh />} onClick={() => refresh((n) => n + 1)}>
+            {t("Retry")}
+          </Button>
         </div>
       )}
       {!preview && (

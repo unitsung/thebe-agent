@@ -1,10 +1,18 @@
 import { newPasswordError, requiredField } from "../../shared/validation.ts";
 import { useEffect, useState } from "react";
 import {
+  IconLock,
+  IconQrCode,
+  IconRefresh,
+  IconSave,
+  IconDelete,
+} from "@douyinfe/semi-icons";
+import {
   Button,
   Card,
   Form,
   Modal,
+  Space,
   Tooltip,
   Typography,
 } from "@douyinfe/semi-ui-19";
@@ -15,6 +23,7 @@ import type { AdminApi } from "../../shared/types.ts";
 
 type Device = { name: string; createdAt: string };
 type Access = { accountSet: boolean; owner: boolean; devices: Device[] };
+type Dialog = { kind: "account" } | { kind: "pairing"; image: string };
 
 export function AgentAccess({
   apiCall,
@@ -28,8 +37,8 @@ export function AgentAccess({
   const { language, t } = useAdminLocale();
   const zh = language === "zh-CN";
   const [state, setState] = useState<Access>();
-  const [form, setForm] = useState(false);
-  const [image, setImage] = useState("");
+  const [dialog, setDialog] = useState<Dialog | null>(null);
+  const image = dialog?.kind === "pairing" ? dialog.image : "";
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const local = ["localhost", "127.0.0.1", "[::1]", "0.0.0.0"].includes(
@@ -43,7 +52,7 @@ export function AgentAccess({
         .then((info) => {
           if (active && Array.isArray(info.devices)) {
             setState(info as Access);
-            if (image && info.pairing === false) setImage("");
+            if (image && info.pairing === false) setDialog(null);
           }
         })
         .catch(() => {
@@ -62,7 +71,7 @@ export function AgentAccess({
 
   useEffect(() => {
     if (!image) return;
-    const timer = window.setTimeout(() => setImage(""), 120000);
+    const timer = window.setTimeout(() => setDialog(null), 120000);
     return () => window.clearTimeout(timer);
   }, [image]);
 
@@ -91,19 +100,18 @@ export function AgentAccess({
         })
       );
       qr.make();
-      setImage(qr.createDataURL(5));
+      setDialog({ kind: "pairing", image: qr.createDataURL(5) });
     });
   const cancel = () =>
     run(async () => {
       await apiCall("/v1/access/cancel", "POST", {});
-      setImage("");
+      setDialog(null);
     });
   type Account = { username: string; password: string };
   const save = (values: Account) =>
     run(async () => {
       await apiCall("/v1/access/account", "POST", values);
-      setForm(false);
-      setImage("");
+      setDialog(null);
       setMessage(
         zh
           ? "账号已保存，下次可用账号密码登录。"
@@ -111,6 +119,20 @@ export function AgentAccess({
       );
     });
   if (!state) return message ? <p role="status">{message}</p> : null;
+  const accountTitle = state.accountSet
+    ? zh
+      ? "重设网页账号"
+      : "Reset Web account"
+    : zh
+      ? "设置网页账号"
+      : "Set up Web account";
+  const pairingTitle = zh ? "显示配对二维码" : "Show pairing QR";
+  const closeAccount = () => {
+    if (busy) return;
+    setDialog(null);
+    setMessage("");
+  };
+  const status = message && <p role="status">{message}</p>;
   return (
     <Card
       title={zh ? "手机连接 Thebe Agent" : "Connect your phone to Thebe Agent"}
@@ -122,107 +144,140 @@ export function AgentAccess({
             : `Authorized phones · ${state.devices.length}`}
         </strong>
         <Button
+          icon={<IconQrCode />}
           theme="solid"
-          disabled={busy || local}
+          disabled={busy || local || !!dialog}
           onClick={() => void connect()}
         >
-          {image
-            ? zh
-              ? "重新生成"
-              : "New code"
-            : zh
-              ? "显示配对二维码"
-              : "Show pairing QR"}
+          {pairingTitle}
         </Button>
         {manageAccount && state.owner && (
           <Button
-            disabled={busy}
+            icon={<IconLock />}
+            disabled={busy || !!dialog}
             onClick={() => {
-              setForm(!form);
+              setDialog({ kind: "account" });
               setMessage("");
             }}
           >
-            {form
-              ? t("Cancel")
-              : state.accountSet
-                ? zh
-                  ? "重设网页账号"
-                  : "Reset Web account"
-                : zh
-                  ? "设置网页账号"
-                  : "Set up Web account"}
+            {accountTitle}
           </Button>
         )}
       </div>
-      <p>
-        {local
-          ? zh
+      {local && (
+        <p>
+          {zh
             ? "请用手机能访问的服务器地址打开此页。"
-            : "Open this page at an address reachable from your phone."
-          : zh
-            ? "手机打开「设置 → 助手 → Thebe Agent → 连接设置 → 扫码配对」。"
-            : "On your phone open Settings → Assistant → Thebe Agent → Connection settings → Scan to pair."}
-      </p>
-      {form && (
-        <Form<Account>
-          className="form-grid"
-          disabled={busy}
-          trigger="blur"
-          onSubmit={save}
-        >
-          <Form.Input
-            field="username"
-            label={t("Username")}
-            autoComplete="username"
-            maxLength={64}
-            rules={requiredField(t)}
-          />
-          <Form.Input
-            field="password"
-            label={t("Password")}
-            autoComplete="new-password"
-            mode="password"
-            maxLength={512}
-            validate={(v) => t(newPasswordError(v))}
-          />
-          <div className="form-actions">
+            : "Open this page at an address reachable from your phone."}
+        </p>
+      )}
+      <Modal
+        centered
+        visible={dialog?.kind === "account"}
+        maskClosable={false}
+        width="min(480px, 96vw)"
+        title={accountTitle}
+        onCancel={closeAccount}
+        footer={
+          <Space>
+            <Button disabled={busy} type="tertiary" onClick={closeAccount}>
+              {t("Cancel")}
+            </Button>
             <Button
+              icon={<IconSave />}
+              form="web-account"
               htmlType="submit"
-              type="primary"
               theme="solid"
               disabled={busy}
+              loading={busy}
             >
               {zh ? "保存账号" : "Save account"}
             </Button>
+          </Space>
+        }
+      >
+        {dialog?.kind === "account" && (
+          <Form<Account>
+            id="web-account"
+            disabled={busy}
+            trigger="blur"
+            onSubmit={save}
+          >
+            <Form.Input
+              field="username"
+              label={t("Username")}
+              autoComplete="username"
+              maxLength={64}
+              rules={requiredField(t)}
+            />
+            <Form.Input
+              field="password"
+              label={t("Password")}
+              autoComplete="new-password"
+              mode="password"
+              maxLength={512}
+              validate={(v) => t(newPasswordError(v))}
+            />
             {state.accountSet && (
-              <span>
+              <Typography.Text type="warning">
                 {zh
                   ? "保存后其他网页登录会话将失效。"
                   : "Saving ends existing password sessions."}
-              </span>
+              </Typography.Text>
             )}
-          </div>
-        </Form>
-      )}
-      {image && (
-        <div className="agent-code">
-          <img
-            src={image}
-            alt={zh ? "一次性手机配对二维码" : "Single-use phone QR code"}
-          />
-          <div>
-            <strong>{apiOrigin()}</strong>
-            <p>
-              {zh
-                ? "仅限本人的手机。扫码后将获得此 Agent 的完整访问权限。二维码两分钟内有效，仅能使用一次。"
-                : "Only scan with your own phone. Pairing grants full Agent access. This code works once for two minutes."}
-            </p>
-            <Button disabled={busy} onClick={() => void cancel()}>
+            {status}
+          </Form>
+        )}
+      </Modal>
+      <Modal
+        centered
+        visible={!!image}
+        width="min(620px, 96vw)"
+        title={zh ? "手机配对" : "Pair your phone"}
+        onCancel={() => void cancel()}
+        footer={
+          <Space>
+            <Button
+              disabled={busy}
+              type="tertiary"
+              onClick={() => void cancel()}
+            >
               {zh ? "取消配对" : "Cancel pairing"}
             </Button>
+            <Button
+              icon={<IconRefresh />}
+              disabled={busy}
+              theme="solid"
+              onClick={() => void connect()}
+            >
+              {zh ? "重新生成" : "New code"}
+            </Button>
+          </Space>
+        }
+      >
+        {image && (
+          <div className="agent-code">
+            <p>
+              {zh
+                ? "手机打开「设置 → 助手 → Thebe Agent → 连接设置 → 扫码配对」。"
+                : "On your phone open Settings → Assistant → Thebe Agent → Connection settings → Scan to pair."}
+            </p>
+            <img
+              src={image}
+              alt={zh ? "一次性手机配对二维码" : "Single-use phone QR code"}
+            />
+            <div>
+              <strong>{apiOrigin()}</strong>
+              <p>
+                {zh
+                  ? "仅限本人的手机。扫码后将获得此 Agent 的完整访问权限。二维码两分钟内有效，仅能使用一次。"
+                  : "Only scan with your own phone. Pairing grants full Agent access. This code works once for two minutes."}
+              </p>
+              {status}
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </Modal>
       {state.devices.map((device) => (
         <div className="agent-access-row" key={device.name}>
           <div>
@@ -239,6 +294,7 @@ export function AgentAccess({
             </Typography.Text>
           </div>
           <Button
+            icon={<IconDelete />}
             type="danger"
             theme="borderless"
             disabled={busy}
@@ -259,7 +315,7 @@ export function AgentAccess({
           </Button>
         </div>
       ))}
-      {message && <p role="status">{message}</p>}
+      {!dialog && status}
     </Card>
   );
 }

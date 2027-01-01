@@ -8,7 +8,7 @@ import {
   Spin,
   Typography,
 } from "@douyinfe/semi-ui-19";
-import { IconSearch } from "@douyinfe/semi-icons";
+import { IconRefresh, IconSearch } from "@douyinfe/semi-icons";
 import { errorMessage } from "../../shared/api.ts";
 import { useAdminLocale } from "../../shared/locale.tsx";
 import type { AdminApi } from "../../shared/types.ts";
@@ -97,9 +97,13 @@ export function ChatHistory({
               if (!value) load({ query: "" });
             }}
           />
-          <Button theme="solid" onClick={() => load({ query: draft.trim() })}>
-            {t("Search")}
-          </Button>
+          <Button
+            icon={<IconSearch />}
+            aria-label={t("Search")}
+            title={t("Search")}
+            theme="solid"
+            onClick={() => load({ query: draft.trim() })}
+          />
         </div>
         {error && (
           <Banner type="danger" description={t(error)} closeIcon={null} />
@@ -129,7 +133,10 @@ export function ChatHistory({
         {pending ? (
           <Spin />
         ) : error ? (
-          <Button onClick={() => load({ query: request.query })}>
+          <Button
+            icon={<IconRefresh />}
+            onClick={() => load({ query: request.query })}
+          >
             {t("Retry")}
           </Button>
         ) : (

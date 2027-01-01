@@ -1,3 +1,4 @@
+import { IconRefresh } from "@douyinfe/semi-icons";
 import { useEffect, useState } from "react";
 import { Button, Card } from "@douyinfe/semi-ui-19";
 import {
@@ -74,7 +75,12 @@ export function Reports({ apiCall }: { apiCall: AdminApi }) {
           <Button disabled={!offset} onClick={() => setOffset(offset - 1)}>
             {t("Next period")}
           </Button>
-          <Button onClick={() => refresh((n) => n + 1)}>{t("Refresh")}</Button>
+          <Button
+            icon={<IconRefresh />}
+            aria-label={t("Refresh")}
+            title={t("Refresh")}
+            onClick={() => refresh((n) => n + 1)}
+          />
         </div>
         {data === null ? (
           <p role="alert">{t("Operations report unavailable")}</p>

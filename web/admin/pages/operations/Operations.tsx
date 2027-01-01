@@ -1,8 +1,25 @@
+import {
+  IconSave,
+  IconEdit,
+  IconPlus,
+  IconHistogram,
+} from "@douyinfe/semi-icons";
 import { fieldError } from "../../shared/validation.ts";
 import type { PolicyRule } from "../../../../src/agent/events/eval/types.ts";
 import { summarizeComparisons } from "./comparisons.ts";
 import { useEffect, useState } from "react";
-import { Banner, Button, Card, Modal, Form } from "@douyinfe/semi-ui-19";
+import { compactTokens } from "../usage/costs.ts";
+import {
+  SideSheet,
+  Space,
+  Tag,
+  Typography,
+  Banner,
+  Button,
+  Card,
+  Modal,
+  Form,
+} from "@douyinfe/semi-ui-19";
 import { errorMessage } from "../../shared/api.ts";
 import { useAdminLocale } from "../../shared/locale.tsx";
 import type { AdminApi, AdminAction, Json } from "../../shared/types.ts";
@@ -56,6 +73,7 @@ function Panel({
   quiesced,
 }: Props & { section: Section }) {
   const { t, language } = useAdminLocale();
+  const [editing, setEditing] = useState(false);
   const [data, setData] = useState<Json>();
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
@@ -86,11 +104,15 @@ function Panel({
           body
         );
         setData(updated);
+        setEditing(false);
         setRevision((n) => n + 1);
       },
       t(section) + " · " + t("Saved"),
       false
-    );
+    ).then((ok) => {
+      if (!ok) setError(t("Could not save settings."));
+      return ok;
+    });
   }
   function submit(fields: Json) {
     if (!data || busy || quiesced) return;
@@ -121,6 +143,7 @@ function Panel({
               .map((key) => [key, Boolean(fields[key])])
           );
           if (Object.keys(patch).length) void save(patch);
+          else setEditing(false);
           break;
         }
         case "Default permissions": {
@@ -163,7 +186,10 @@ function Panel({
               />
             )}
             <p>
-              {t("Remaining tokens")} · {String(budget.remainingTokens ?? "—")}
+              {t("Remaining tokens")} ·{" "}
+              {typeof budget.remainingTokens === "number"
+                ? compactTokens(budget.remainingTokens)
+                : "—"}
               <br />
               {t("Resets")} · {when(String(budget.resetsAt), language)}
             </p>
@@ -262,24 +288,122 @@ function Panel({
         );
     }
   }
+  function summary(value: Json) {
+    switch (section) {
+      case "Background budget": {
+        const budget = value.budget as Json;
+        return (
+          <Space wrap>
+            <Typography.Text strong>
+              {compactTokens(Number(budget.dailyTokens))} tokens
+            </Typography.Text>
+            <Tag color={budget.paused ? "orange" : "blue"}>
+              {t("Remaining tokens")} ·{" "}
+              {typeof budget.remainingTokens === "number"
+                ? compactTokens(budget.remainingTokens)
+                : "—"}
+            </Tag>
+          </Space>
+        );
+      }
+      case "Agent defaults":
+        return (
+          <Space wrap>
+            {flags.map((key) => (
+              <Tag key={key} color={value[key] ? "green" : "grey"}>
+                {t(labels[key])} · {t(value[key] ? "Enabled" : "Disabled")}
+              </Tag>
+            ))}
+          </Space>
+        );
+      case "Eval policy":
+        return (
+          <Space wrap>
+            <Tag>
+              {t(
+                value.acceptMode === "auto"
+                  ? "Automatic"
+                  : value.acceptMode === "observe"
+                    ? "Observe only"
+                    : "Off"
+              )}
+            </Tag>
+            <Typography.Text>
+              {t("Rule")} ·{" "}
+              {Array.isArray(value.rules) ? value.rules.length : 0}
+            </Typography.Text>
+            <Typography.Text type="secondary">
+              {classifierName(value.classifier)}
+            </Typography.Text>
+          </Space>
+        );
+      case "Default permissions":
+        return (
+          <Tag color={value.mode === "bypassPermissions" ? "red" : "blue"}>
+            {t(permissionLabels[String(value.mode)]!)}
+          </Tag>
+        );
+    }
+  }
   const inputs = data && controls(data);
+  const close = () => {
+    if (!busy) {
+      setEditing(false);
+      setError("");
+    }
+  };
   return (
-    <Card title={t(section)}>
-      {error && <Banner type="danger" description={error} />}
-      {inputs ? (
-        <Form
-          trigger="blur"
-          key={revision}
-          onSubmit={submit}
-          disabled={busy || quiesced}
-        >
-          {inputs}
-          <div className="dialog-actions">
-            <Button theme="solid" htmlType="submit" disabled={busy || quiesced}>
-              {t("Save")}
-            </Button>
-          </div>
-        </Form>
+    <Card
+      title={t(section)}
+      headerExtraContent={
+        inputs ? (
+          <Button
+            size="small"
+            icon={<IconEdit />}
+            aria-label={t("Edit") + " · " + t(section)}
+            title={t("Edit")}
+            onClick={() => setEditing(true)}
+          />
+        ) : null
+      }
+    >
+      {error && !editing && <Banner type="danger" description={error} />}
+      {inputs && data ? (
+        <>
+          {summary(data)}
+          {editing && (
+            <SideSheet
+              visible
+              title={t(section)}
+              width="min(520px,100vw)"
+              maskClosable={false}
+              onCancel={close}
+            >
+              {error && <Banner type="danger" description={error} />}
+              <Form
+                trigger="blur"
+                key={revision}
+                onSubmit={submit}
+                disabled={busy || quiesced}
+              >
+                {inputs}
+                <div className="dialog-actions">
+                  <Button htmlType="button" disabled={busy} onClick={close}>
+                    {t("Cancel")}
+                  </Button>
+                  <Button
+                    icon={<IconSave />}
+                    theme="solid"
+                    htmlType="submit"
+                    disabled={busy || quiesced}
+                  >
+                    {t("Save")}
+                  </Button>
+                </div>
+              </Form>
+            </SideSheet>
+          )}
+        </>
       ) : (
         !error && <p>{data ? t("Unavailable") : t("Loading…")}</p>
       )}
@@ -331,7 +455,7 @@ function Comparisons({
   }
   return (
     <div>
-      <Button loading={loading} onClick={load}>
+      <Button icon={<IconHistogram />} loading={loading} onClick={load}>
         {t("Compare recent decisions")}
       </Button>
       {error && <Banner type="danger" description={error} />}
@@ -383,7 +507,11 @@ function Rules({ initial }: { initial: string[] }) {
         />
       ))}
       {count < 20 && (
-        <Button htmlType="button" onClick={() => setCount(count + 1)}>
+        <Button
+          icon={<IconPlus />}
+          htmlType="button"
+          onClick={() => setCount(count + 1)}
+        >
           {t("Add rule")}
         </Button>
       )}

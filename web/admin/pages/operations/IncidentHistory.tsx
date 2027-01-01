@@ -1,3 +1,4 @@
+import { IconRefresh } from "@douyinfe/semi-icons";
 import { useEffect, useState } from "react";
 import { Button, Modal, Tag } from "@douyinfe/semi-ui-19";
 import type { InspectionIncident } from "../../../../src/agent/orchestration/schedules/incident-schema.ts";
@@ -113,15 +114,21 @@ export function IncidentHistory({
       {items === null ? (
         <p role="alert">
           {t("Incident history unavailable")}{" "}
-          <Button onClick={refresh}>{t("Retry")}</Button>
+          <Button icon={<IconRefresh />} onClick={refresh}>
+            {t("Retry")}
+          </Button>
         </p>
       ) : !items ? (
         <p>{t("Loading")}</p>
       ) : (
         <>
-          <Button size="small" onClick={refresh}>
-            {t("Refresh history")}
-          </Button>
+          <Button
+            icon={<IconRefresh />}
+            aria-label={t("Refresh history")}
+            title={t("Refresh history")}
+            size="small"
+            onClick={refresh}
+          />
           {rechecked && (
             <p role="status">
               {t("Recheck result")} · {t("Ticket")} {rechecked.slice(0, 8)} ·{" "}

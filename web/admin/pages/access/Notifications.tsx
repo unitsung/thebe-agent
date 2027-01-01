@@ -1,5 +1,14 @@
+import {
+  IconRefresh,
+  IconKey,
+  IconPlus,
+  IconEdit,
+  IconDelete,
+  IconSave,
+} from "@douyinfe/semi-icons";
 import { useEffect, useState } from "react";
 import {
+  Form,
   Banner,
   Button,
   Card,
@@ -8,6 +17,7 @@ import {
   Input,
   Modal,
   Select,
+  SideSheet,
   Tag,
   Typography,
 } from "@douyinfe/semi-ui-19";
@@ -19,7 +29,7 @@ import type {
 } from "../../../../src/agent/communication/notifications/types.ts";
 import type { AdminApi, AdminAction, Json } from "../../shared/types.ts";
 import { when } from "../../shared/types.ts";
-import { AdminApiError, apiOrigin } from "../../shared/api.ts";
+import { AdminApiError, apiOrigin, errorMessage } from "../../shared/api.ts";
 import { testLinkOrigin } from "../../../../src/agent/communication/notifications/test-link.ts";
 import { useAdminLocale } from "../../shared/locale.tsx";
 import { ChannelHistory, DeliveryResult } from "./ChannelHistory.tsx";
@@ -69,6 +79,8 @@ export function Notifications({
   const [editing, setEditing] = useState<{
     target?: NotificationTarget;
     revision: string;
+    error?: string;
+    conflict?: boolean;
   }>();
   const [result, setResult] = useState<{ id: string; data: Json }>();
   const [trackReceipt, setTrackReceipt] = useState(false);
@@ -95,11 +107,16 @@ export function Notifications({
   function reload() {
     setRevision((value) => value + 1);
   }
-  if (failed)
+  if (failed && !editing)
     return (
       <Card>
         <p>{t("Could not load notification targets.")}</p>
-        <Button onClick={reload}>{t("Refresh data")}</Button>
+        <Button
+          icon={<IconRefresh />}
+          aria-label={t("Refresh data")}
+          title={t("Refresh data")}
+          onClick={reload}
+        />
       </Card>
     );
   if (!snapshot) return <p>{t("Loading")}</p>;
@@ -117,11 +134,12 @@ export function Notifications({
             },
           });
         } catch (error) {
-          if (
+          const conflict =
             error instanceof AdminApiError &&
-            error.code === "notification_settings_changed"
-          ) {
-            setEditing(undefined);
+            error.code === "notification_settings_changed";
+          if (editing) {
+            setEditing({ ...editing, error: errorMessage(error), conflict });
+          } else if (conflict) {
             reload();
           }
           throw error;
@@ -157,6 +175,7 @@ export function Notifications({
           <Button
             theme="solid"
             disabled={busy || !!editing}
+            icon={<IconPlus />}
             onClick={() => setEditing({ revision: settings.updatedAt })}
           >
             {t("Add target")}
@@ -253,6 +272,9 @@ export function Notifications({
                   </Button>
                   {info && (
                     <Button
+                      icon={<IconEdit />}
+                      aria-label={t("Edit")}
+                      title={t("Edit")}
                       disabled={busy || !!editing}
                       onClick={() =>
                         setEditing({
@@ -260,11 +282,12 @@ export function Notifications({
                           revision: settings.updatedAt,
                         })
                       }
-                    >
-                      {t("Edit")}
-                    </Button>
+                    />
                   )}
                   <Button
+                    icon={<IconDelete />}
+                    aria-label={t("Remove")}
+                    title={t("Remove")}
                     type="danger"
                     theme="borderless"
                     disabled={busy || !!editing}
@@ -283,9 +306,7 @@ export function Notifications({
                           ),
                       })
                     }
-                  >
-                    {t("Remove")}
-                  </Button>
+                  />
                 </div>
               </div>
               {stats && (
@@ -322,9 +343,14 @@ export function Notifications({
           reload={reload}
           key={editing.target?.id ?? "new"}
           target={editing.target}
+          error={editing.error}
+          conflict={editing.conflict}
           channels={channels}
           busy={busy}
-          cancel={() => setEditing(undefined)}
+          cancel={() => {
+            if (editing.conflict || failed) reload();
+            setEditing(undefined);
+          }}
           save={(target) =>
             save(
               !editing.target
@@ -343,6 +369,8 @@ export function Notifications({
 
 function TargetForm({
   target,
+  error,
+  conflict,
   channels,
   save,
   cancel,
@@ -355,6 +383,8 @@ function TargetForm({
   action: AdminAction;
   reload: () => void;
   target?: NotificationTarget;
+  error?: string;
+  conflict?: boolean;
   channels: NotificationChannelInfo[];
   save: (target: NotificationTarget) => Promise<boolean>;
   cancel: () => void;
@@ -365,6 +395,7 @@ function TargetForm({
     target?.channel.source ?? (language === "zh-CN" ? "wecom" : "slack")
   );
   const [label, setLabel] = useState(target?.label ?? "");
+  const [credentialsOpen, setCredentialsOpen] = useState(false);
   const [reports, setReports] = useState(target?.reports ?? []);
   const reportsAllowed =
     target?.minPriority !== "critical" &&
@@ -380,9 +411,19 @@ function TargetForm({
     (field) => field.required && !fields[field.key]?.trim()
   );
   return (
-    <Card title={t(target ? "Edit target" : "Add target")}>
-      {(source === "telegram" || source === "smtp") && (
+    <SideSheet
+      visible
+      title={t(target ? "Edit target" : "Add target")}
+      width="min(540px, 100vw)"
+      maskClosable={false}
+      closeOnEsc={!credentialsOpen && !busy}
+      onCancel={() => {
+        if (!busy && !credentialsOpen) cancel();
+      }}
+    >
+      {credentialsOpen && (source === "telegram" || source === "smtp") && (
         <Credentials
+          close={() => setCredentialsOpen(false)}
           apiCall={apiCall}
           key={source}
           source={source}
@@ -391,11 +432,10 @@ function TargetForm({
           reload={reload}
         />
       )}
-      <form
+      <Form
         className="form-grid"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (missing || !info.available || busy) return;
+        onSubmit={() => {
+          if (missing || !info.available || busy || conflict) return;
           const id =
             target?.id ??
             "target-" + crypto.getRandomValues(new Uint32Array(3)).join("-");
@@ -453,6 +493,18 @@ function TargetForm({
               type="warning"
               description={t(info.setup ?? "Unavailable")}
             />
+          </div>
+        )}
+        {(source === "telegram" || source === "smtp") && (
+          <div className="field-wide">
+            <Button
+              htmlType="button"
+              disabled={busy}
+              icon={<IconKey />}
+              onClick={() => setCredentialsOpen(true)}
+            >
+              {t("Server credentials")}
+            </Button>
           </div>
         )}
         {source === "wechat" && info.available ? (
@@ -513,24 +565,31 @@ function TargetForm({
             )}
           </p>
         )}
+        {error && (
+          <div className="field-wide">
+            <Banner type="danger" closeIcon={null} description={t(error)} />
+          </div>
+        )}
         <div className="form-actions">
           <Button
+            icon={<IconSave />}
             htmlType="submit"
             theme="solid"
-            disabled={busy || missing || !info.available}
+            disabled={busy || missing || !info.available || conflict}
           >
             {t("Save")}
           </Button>
-          <Button disabled={busy} onClick={cancel}>
+          <Button htmlType="button" disabled={busy} onClick={cancel}>
             {t("Cancel")}
           </Button>
         </div>
-      </form>
-    </Card>
+      </Form>
+    </SideSheet>
   );
 }
 
 function Credentials({
+  close,
   source,
   apiCall,
   busy,
@@ -538,6 +597,7 @@ function Credentials({
   reload,
 }: {
   source: "telegram" | "smtp";
+  close: () => void;
   apiCall: AdminApi;
   busy: boolean;
   action: AdminAction;
@@ -545,6 +605,7 @@ function Credentials({
 }) {
   const { t } = useAdminLocale();
   const [values, setValues] = useState<Record<string, string>>({});
+  const [error, setError] = useState<string>();
   const fields =
     source === "smtp"
       ? [
@@ -562,31 +623,43 @@ function Credentials({
       : [{ key: "botToken", label: "Bot token", placeholder: "123456:ABC…" }];
   const ready = fields.every((field) => values[field.key]?.trim());
   return (
-    <details className="notification-target">
-      <summary>{t("Server credentials")}</summary>
+    <Modal
+      visible
+      title={t("Server credentials")}
+      width="min(440px, calc(100vw - 32px))"
+      footer={null}
+      onCancel={() => {
+        if (!busy) close();
+      }}
+    >
       <p>
         {t(
           "These credentials apply to all targets on this channel. Saving replaces the current values."
         )}
       </p>
-      <form
+      <Form
         className="form-grid"
-        onSubmit={(event) => {
-          event.preventDefault();
+        onSubmit={() => {
           if (!ready || busy) return;
+          setError(undefined);
           void action(
             async () => {
-              const { config } = await apiCall(path + "config");
-              if (
-                !config ||
-                typeof config !== "object" ||
-                Array.isArray(config)
-              )
-                throw new Error(t("Unavailable"));
-              await apiCall(path + "config", "PUT", {
-                config: { ...config, [source]: values },
-              });
-              setValues({});
+              try {
+                const { config } = await apiCall(path + "config");
+                if (
+                  !config ||
+                  typeof config !== "object" ||
+                  Array.isArray(config)
+                )
+                  throw new Error(t("Unavailable"));
+                await apiCall(path + "config", "PUT", {
+                  config: { ...config, [source]: values },
+                });
+              } catch (reason) {
+                setError(errorMessage(reason));
+                throw reason;
+              }
+              close();
               reload();
             },
             t("Credentials saved"),
@@ -595,7 +668,7 @@ function Credentials({
         }}
       >
         {fields.map((field) => (
-          <label key={field.key}>
+          <label className="field-wide" key={field.key}>
             {t(field.label)}
             <Input
               aria-label={t(field.label)}
@@ -607,12 +680,25 @@ function Credentials({
             />
           </label>
         ))}
+        {error && (
+          <div className="field-wide">
+            <Banner type="danger" closeIcon={null} description={t(error)} />
+          </div>
+        )}
         <div className="form-actions">
-          <Button htmlType="submit" disabled={busy || !ready}>
+          <Button htmlType="button" disabled={busy} onClick={close}>
+            {t("Cancel")}
+          </Button>
+          <Button
+            theme="solid"
+            icon={<IconSave />}
+            htmlType="submit"
+            disabled={busy || !ready}
+          >
             {t("Save credentials")}
           </Button>
         </div>
-      </form>
-    </details>
+      </Form>
+    </Modal>
   );
 }

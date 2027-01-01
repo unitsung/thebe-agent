@@ -3,6 +3,7 @@ import { newPasswordError } from "./shared/validation.ts";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
+  Dropdown,
   Banner,
   Button,
   Card,
@@ -20,6 +21,13 @@ import {
   Spin,
 } from "@douyinfe/semi-ui-19";
 import {
+  IconMoon,
+  IconSun,
+  IconDesktop,
+  IconUser,
+  IconKey,
+  IconLock,
+  IconArrowRight,
   IconBell,
   IconLanguage,
   IconAlertTriangle,
@@ -33,7 +41,7 @@ import {
   IconComment,
   IconAIStrokedLevel1,
   IconTerminal,
-  IconRefresh,
+  IconExit,
   IconServer,
   IconSetting,
 } from "@douyinfe/semi-icons";
@@ -342,16 +350,73 @@ function App() {
       }
     }
   }
+  const [theme, setTheme] = useState(() => {
+    try {
+      return localStorage.getItem("thebe-appearance") || "system";
+    } catch {
+      return "system";
+    }
+  });
+  useEffect(() => {
+    const media = matchMedia("(prefers-color-scheme: dark)");
+    const sync = () => {
+      const dark = theme === "dark" || (theme !== "light" && media.matches);
+      if (dark) document.body.setAttribute("theme-mode", "dark");
+      else document.body.removeAttribute("theme-mode");
+      document.body.style.colorScheme = dark ? "dark" : "light";
+    };
+    sync();
+    try {
+      localStorage.setItem("thebe-appearance", theme);
+    } catch {
+      /* Storage may be disabled. */
+    }
+    media.addEventListener("change", sync);
+    return () => media.removeEventListener("change", sync);
+  }, [theme]);
+  const appearances = [
+    { id: "system", icon: <IconDesktop />, name: "System theme" },
+    { id: "light", icon: <IconSun />, name: "Light theme" },
+    { id: "dark", icon: <IconMoon />, name: "Dark theme" },
+  ];
+  const appearance = (
+    <Dropdown
+      trigger="click"
+      position="bottomRight"
+      render={
+        <Dropdown.Menu>
+          {appearances.map((item) => (
+            <Dropdown.Item
+              key={item.id}
+              active={theme === item.id}
+              icon={item.icon}
+              onClick={() => setTheme(item.id)}
+            >
+              {t(item.name)}
+            </Dropdown.Item>
+          ))}
+        </Dropdown.Menu>
+      }
+    >
+      <Button
+        theme="borderless"
+        type="tertiary"
+        aria-label={t("Appearance")}
+        title={t("Appearance")}
+        icon={appearances.find((a) => a.id === theme)?.icon ?? <IconDesktop />}
+      />
+    </Dropdown>
+  );
   const languageSwitch = (
     <Button
       theme="borderless"
       className="language-switch"
-      icon={connected ? undefined : <IconLanguage />}
+      icon={<IconLanguage />}
       aria-label={t("Switch language")}
       htmlType="button"
       onClick={() => setLanguage(language === "zh-CN" ? "en-US" : "zh-CN")}
     >
-      {zh ? (connected ? "EN" : "English") : "中文"}
+      {zh ? "English" : "简体中文"}
     </Button>
   );
   const navItems = sections.map(({ key, icon }) => ({
@@ -466,14 +531,14 @@ function App() {
                   style={{ display: "grid", paddingInline: 0 }}
                   addonStyle={{ justifyContent: "center", paddingInline: 4 }}
                 >
-                  {t("Account")}
+                  <IconUser /> {t("Account")}
                 </Radio>
                 <Radio
                   value="key"
                   style={{ display: "grid", paddingInline: 0 }}
                   addonStyle={{ justifyContent: "center", paddingInline: 4 }}
                 >
-                  {t("Access key")}
+                  <IconKey /> {t("Access key")}
                 </Radio>
               </RadioGroup>
             )}
@@ -494,6 +559,7 @@ function App() {
                         id="new-password"
                         label={t("New password")}
                         mode="password"
+                        prefix={<IconLock />}
                         autoComplete="new-password"
                         maxLength={512}
                         validate={(v) =>
@@ -505,6 +571,7 @@ function App() {
                         id="confirm-password"
                         label={t("Confirm password")}
                         mode="password"
+                        prefix={<IconLock />}
                         autoComplete="new-password"
                         maxLength={512}
                         validate={(v, all) =>
@@ -520,6 +587,7 @@ function App() {
                     <>
                       <Form.Input
                         field="username"
+                        prefix={<IconUser />}
                         id="agent-username"
                         label={t("Username")}
                         autoComplete="username"
@@ -532,6 +600,7 @@ function App() {
                         id="agent-password"
                         label={t("Password")}
                         mode="password"
+                        prefix={<IconLock />}
                         autoComplete="current-password"
                         maxLength={512}
                         validate={required}
@@ -544,6 +613,7 @@ function App() {
                       label={t("Access key")}
                       autoComplete="off"
                       mode="password"
+                      prefix={<IconLock />}
                       validate={required}
                     />
                   )}
@@ -560,6 +630,8 @@ function App() {
                       type="primary"
                       theme="solid"
                       htmlType="submit"
+                      icon={<IconArrowRight />}
+                      iconPosition="right"
                       loading={signingIn}
                       disabled={
                         signingIn ||
@@ -606,6 +678,7 @@ function App() {
           </Card>
           <Space className="language-switch">
             {warningIcon}
+            {appearance}
             {languageSwitch}
           </Space>
         </section>
@@ -621,51 +694,23 @@ function App() {
           <Typography.Title heading={5}>Thebe Web</Typography.Title>
         </Space>
         <Space spacing="tight">
+          {appearance}
           {languageSwitch}
-          <Tooltip
-            content={[
-              t("Refresh data"),
-              lastUpdated?.toLocaleTimeString(language),
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-          >
+          <Divider layout="vertical" />
+          <Tooltip content={t("Sign out")}>
             <Button
+              icon={<IconExit />}
+              aria-label={t("Sign out")}
               theme="borderless"
               type="tertiary"
-              icon={<IconRefresh />}
-              aria-label={t("Refresh data")}
-              loading={refreshing}
-              disabled={busy || refreshing}
               onClick={() => {
-                const reload = () => {
-                  clearMessages();
-                  void refresh();
-                };
-                if (section === "Operations")
-                  Modal.confirm({
-                    title: t("Refresh data"),
-                    content: t("Reload settings and discard unsaved edits?"),
-                    okText: t("Refresh data"),
-                    cancelText: t("Cancel"),
-                    onOk: reload,
-                  });
-                else reload();
+                void request(token, "/v1/access/logout", "POST", {}).catch(
+                  () => {}
+                );
+                resetSession();
               }}
             />
           </Tooltip>
-          <Button
-            theme="borderless"
-            type="tertiary"
-            onClick={() => {
-              void request(token, "/v1/access/logout", "POST", {}).catch(
-                () => {}
-              );
-              resetSession();
-            }}
-          >
-            {t("Sign out")}
-          </Button>
         </Space>
       </Layout.Header>
       <Divider />
@@ -792,16 +837,9 @@ function App() {
           {section === "Audit" && (
             <Audit key={lastUpdated?.getTime()} apiCall={apiCall} />
           )}
-          {(section === "Overview" || section === "App push") && status && (
-            <AgentAccess
-              key={section}
-              apiCall={apiCall}
-              manageAccount={section === "Overview"}
-              updatedAt={lastUpdated}
-            />
-          )}
           {section === "Overview" && status && (
             <Overview
+              updatedAt={lastUpdated}
               restarting={!!restartMode}
               version={status.version}
               security={status.security}
@@ -818,6 +856,14 @@ function App() {
                 devices: status.devices?.filter(isPairedForPush).length,
               }}
               onNavigate={navigate}
+            />
+          )}
+          {(section === "Overview" || section === "App push") && status && (
+            <AgentAccess
+              key={section}
+              apiCall={apiCall}
+              manageAccount={section === "Overview"}
+              updatedAt={lastUpdated}
             />
           )}
           {section === "Needs attention" && status && (
