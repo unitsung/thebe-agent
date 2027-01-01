@@ -315,7 +315,7 @@ describe("IM HTTP routes", () => {
   });
 
   it("routes an owner message through the gateway and lists the conversation", async () => {
-    const { gateway, adapters, prompts, call } = await setup();
+    const { gateway, adapters, prompts, call, handler } = await setup();
     const created = await call("/v1/im/channels", {
       method: "POST",
       body: JSON.stringify({ platform: "telegram", token: "test-token" }),
@@ -364,6 +364,12 @@ describe("IM HTTP routes", () => {
       replyTo: "5",
     });
     const conversations = await call("/v1/im/conversations");
+    const response = await handler.handle(
+      new Request("http://127.0.0.1:8787/v1/im/conversations", {
+        headers: { "X-Thebe-Token": "secret" },
+      })
+    );
+    expect(response.headers.get("X-Thebe-IM-Test-Binding")).toBe("1");
     expect(conversations.body.conversations).toEqual([
       expect.objectContaining({
         accountId: channel.id,

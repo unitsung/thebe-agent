@@ -125,7 +125,10 @@ export async function handleImRoutes(
       parts[2] === "conversations" &&
       request.method === "GET"
     ) {
-      return json({ ok: true, conversations: await im.conversations() });
+      return json({ ok: true, conversations: await im.conversations() }, 200, {
+        "X-Thebe-IM-Test-Binding": "1",
+        "Cache-Control": "no-store",
+      });
     }
     if (parts.length === 3 && parts[2] === "bind") {
       if (request.method === "POST") {

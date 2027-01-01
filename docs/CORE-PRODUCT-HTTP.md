@@ -631,6 +631,8 @@ These are **not** deferred accidentally. They are out of this slice:
   API. Later messages from that sender can reach the assistant. On WeChat, the
   channel test replies to a recent inbound text. If the reply window has closed,
   send another text first. A sent response requires a separate check on the phone.
+  Check for `X-Thebe-IM-Test-Binding: 1` on GET `/v1/im/conversations` before
+  offering multiple recipients. Legacy servers may ignore a target.
   POST `/v1/im/channels/{id}/test` accepts `{"bindingId":"…"}` for one direct
   owner of that account. Omit it only for a single owner. Multiple owners without
   a target return `binding_required`, an unknown binding returns `no_binding`.
