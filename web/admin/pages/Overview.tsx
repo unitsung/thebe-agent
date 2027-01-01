@@ -8,11 +8,21 @@ import {
   IconRefresh,
   IconArrowRight,
 } from "@douyinfe/semi-icons";
-import { compactTokens, validReport } from "./usage/costs.ts";
+import {
+  compactTokens,
+  validReport,
+  estimated,
+  dollars,
+} from "./usage/costs.ts";
+import type { AuditPage } from "./operations/Audit.tsx";
+import { when } from "../shared/types.ts";
 import type { TokenUsageReport } from "../../../src/agent/observability/usage/types.ts";
 import { healthWarnings } from "../shared/types.ts";
 import {
   Avatar,
+  List,
+  RadioGroup,
+  Radio,
   Banner,
   Empty,
   Spin,
@@ -54,13 +64,26 @@ export function Overview({
     devices: number | undefined;
   };
   onNavigate: (
-    section: "Usage" | "Schedules" | "Skills" | "MCP" | "App push"
+    section: "Usage" | "Schedules" | "Skills" | "MCP" | "App push" | "Audit"
   ) => void;
 }) {
-  const { t } = useAdminLocale();
+  const { t, language } = useAdminLocale();
+  const [audit, setAudit] = useState<AuditPage["entries"] | null>();
+  const [trend, setTrend] = useState<"cost" | "runs">();
   const [report, setReport] = useState<TokenUsageReport | null>();
+  const totals = report?.totals;
+  const budget = report?.costBudget;
+  const priced = !!totals && totals.runs > (totals.unpricedRuns ?? 0);
+  const series = priced ? (trend ?? "cost") : "runs";
   useEffect(() => {
     let active = true;
+    void apiCall("/v1/audit?limit=50")
+      .then((data) => {
+        if (active) setAudit(Array.isArray(data.entries) ? data.entries : null);
+      })
+      .catch(() => {
+        if (active) setAudit(null);
+      });
     void apiCall("/v1/usage/tokens?days=7")
       .then((data) => {
         if (active) setReport(validReport(data, 7) ? data : null);
@@ -117,28 +140,28 @@ export function Overview({
       label: "Enabled schedules",
       value: counts.schedules,
       color: "blue",
-      icon: <IconCalendar size="large" />,
+      icon: <IconCalendar size="extra-large" />,
       section: "Schedules",
     },
     {
       label: "Enabled skills",
       value: counts.skills,
       color: "purple",
-      icon: <IconPuzzle size="large" />,
+      icon: <IconPuzzle size="extra-large" />,
       section: "Skills",
     },
     {
       label: "Enabled MCP servers",
       value: counts.servers,
       color: "cyan",
-      icon: <IconServer size="large" />,
+      icon: <IconServer size="extra-large" />,
       section: "MCP",
     },
     {
       label: "Paired push devices",
       value: counts.devices,
       color: "orange",
-      icon: <IconBell size="large" />,
+      icon: <IconBell size="extra-large" />,
       section: "App push",
     },
   ] as const;
@@ -154,7 +177,7 @@ export function Overview({
               onClick={() => onNavigate(m.section)}
             >
               <Avatar
-                size="small"
+                size="default"
                 shape="circle"
                 alt=""
                 style={{
@@ -173,6 +196,156 @@ export function Overview({
         </div>
       </Card>
       <div className="overview-grid">
+        <Card
+          title={t("Spending and runs") + " · " + t("Last 7 days")}
+          headerExtraContent={
+            <Button
+              theme="borderless"
+              icon={<IconArrowRight />}
+              title={t("Usage")}
+              aria-label={t("Usage")}
+              onClick={() => onNavigate("Usage")}
+            />
+          }
+        >
+          {report && totals && budget ? (
+            <>
+              <div className="spend-summary">
+                {[
+                  [t("Estimated cost"), estimated(totals, language, t)],
+                  [
+                    t("Month to date") + " · UTC",
+                    budget.unpricedRuns && !budget.estimatedUsd
+                      ? t("Price unknown")
+                      : dollars(budget.estimatedUsd, language) +
+                        (budget.unpricedRuns ? " · " + t("Partial") : ""),
+                  ],
+                  [t("Metered runs"), totals.runs.toLocaleString(language)],
+                ].map(([label, value]) => (
+                  <Space vertical align="start" spacing={2} key={label}>
+                    <Typography.Text size="small" type="secondary">
+                      {label}
+                    </Typography.Text>
+                    <Typography.Title heading={5}>{value}</Typography.Title>
+                  </Space>
+                ))}
+              </div>
+              <Space wrap>
+                <RadioGroup
+                  type="button"
+                  name="overview-trend"
+                  aria-label={t("Spending and runs")}
+                  value={series}
+                  onChange={({ target }) =>
+                    setTrend(target.value === "cost" ? "cost" : "runs")
+                  }
+                >
+                  <Radio value="cost" disabled={!priced}>
+                    {t("Estimated cost")}
+                  </Radio>
+                  <Radio value="runs">{t("Metered runs")}</Radio>
+                </RadioGroup>
+                {!!totals.unpricedRuns && (
+                  <Button
+                    size="small"
+                    theme="borderless"
+                    icon={<IconArrowRight />}
+                    onClick={() => onNavigate("Usage")}
+                  >
+                    {t("Runs without verified prices")} · {totals.unpricedRuns}
+                  </Button>
+                )}
+              </Space>
+              {totals.runs ? (
+                <Suspense fallback={<Spin />}>
+                  <TokenChart report={report} trend={series} />
+                </Suspense>
+              ) : (
+                <Empty description={t("No usage recorded in this period.")} />
+              )}
+            </>
+          ) : report === undefined ? (
+            <Spin />
+          ) : (
+            <Empty description={t("Usage data is unavailable.")} />
+          )}
+        </Card>
+        <Card
+          title={t("Recent audit")}
+          headerExtraContent={
+            <Button
+              theme="borderless"
+              icon={<IconArrowRight />}
+              title={t("Audit")}
+              aria-label={t("Audit")}
+              onClick={() => onNavigate("Audit")}
+            />
+          }
+        >
+          {audit === undefined ? (
+            <Spin />
+          ) : !audit?.length ? (
+            <Empty
+              description={t(audit ? "No retained audit data" : "Unavailable")}
+            />
+          ) : (
+            <>
+              <Space wrap spacing="tight">
+                <Typography.Text type="secondary" size="small">
+                  {t("Latest records")} · {audit.length}
+                </Typography.Text>
+                {(["ok", "error", "denied"] as const).map((result) => (
+                  <Tag
+                    key={result}
+                    color={
+                      result === "ok"
+                        ? "green"
+                        : result === "error"
+                          ? "red"
+                          : "orange"
+                    }
+                  >
+                    {t(result)}{" "}
+                    {audit.filter((a) => a.result === result).length}
+                  </Tag>
+                ))}
+              </Space>
+              <List
+                className="overview-events"
+                size="small"
+                dataSource={audit.slice(0, 5)}
+                renderItem={(item: AuditPage["entries"][number]) => (
+                  <List.Item key={item.id}>
+                    <div className="event-text">
+                      <Typography.Text strong ellipsis={{ showTooltip: true }}>
+                        {item.method}
+                      </Typography.Text>
+                      <Typography.Text size="small" type="secondary">
+                        {when(item.timestamp, language)}
+                        {item.durationMs != null &&
+                          " · " + item.durationMs + " ms"}
+                      </Typography.Text>
+                    </div>
+                    {item.result && (
+                      <Typography.Text
+                        size="small"
+                        type={
+                          item.result === "ok"
+                            ? "success"
+                            : item.result === "error"
+                              ? "danger"
+                              : "warning"
+                        }
+                      >
+                        {t(item.result)}
+                      </Typography.Text>
+                    )}
+                  </List.Item>
+                )}
+              />
+            </>
+          )}
+        </Card>
         <Card
           title={t("Daily usage") + " · " + t("Last 7 days")}
           headerExtraContent={

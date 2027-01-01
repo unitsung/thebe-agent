@@ -48,7 +48,10 @@ On Operations, use the pencil on a summary to edit it in a drawer.
 Cancel discards the draft. Failed saves leave the editor open for corrections.
 Account settings, phone pairing and connector codes open in separate dialogs.
 
-- **Overview** shows seven days of token usage, the input, output and cache
+- **Overview** shows seven days of estimated spending and metered runs, the
+  month-to-date estimate in UTC and the five latest audit events with outcomes
+  across the last 50 retained records. Switch the line chart between cost and runs.
+  Days with only unpriced runs leave gaps in the cost line. It also shows the token
   split, Core version, runtime and system status, redacted security
   diagnostics, source and push warnings, maintenance controls and graceful restart.
   Confirm maintenance to pause writes before a backup, then end maintenance to resume.

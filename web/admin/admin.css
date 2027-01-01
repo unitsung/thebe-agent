@@ -177,6 +177,27 @@ body {
 }
 .metric-grid .semi-avatar {
   flex-shrink: 0;
+  width: 46px;
+  height: 46px;
+}
+.spend-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 24px;
+  margin-bottom: 16px;
+}
+.spend-summary > * {
+  flex: 1 0 auto;
+}
+.overview-events .semi-list-item {
+  padding: 9px 0;
+  gap: 8px;
+}
+.event-text {
+  min-width: 0;
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
 }
 .metric-grid .metric-label {
   display: grid;
@@ -194,6 +215,10 @@ body {
   font-variant-numeric: tabular-nums;
 }
 @media (max-width: 600px) {
+  .metric-grid .semi-avatar {
+    width: 38px;
+    height: 38px;
+  }
   .metric-grid .semi-button {
     padding: 9px 5px;
   }

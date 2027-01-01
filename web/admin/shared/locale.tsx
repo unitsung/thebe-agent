@@ -157,6 +157,9 @@ const chinese: Record<string, string> = {
   Passed: "通过",
   "Review required": "需要复核",
   "Recent audit": "最近审计记录",
+  "Latest records": "最近记录",
+  "Month to date": "本月预估",
+  "Spending and runs": "费用与调用趋势",
   "No recent entries": "暂无近期记录",
   "Refresh the connection and select it again": "请刷新连接并重新选择实例",
   "Inspection conflict. Refresh and review the plan.":

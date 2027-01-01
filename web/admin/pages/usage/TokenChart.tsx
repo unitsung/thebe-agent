@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { init, use } from "echarts/core";
-import { BarChart, PieChart } from "echarts/charts";
+import { BarChart, LineChart, PieChart } from "echarts/charts";
 import {
   GridComponent,
   LegendComponent,
@@ -9,10 +9,11 @@ import {
 import { SVGRenderer } from "echarts/renderers";
 import type { TokenUsageReport } from "../../../../src/agent/observability/usage/types.ts";
 import { useAdminLocale } from "../../shared/locale.tsx";
-import { categories, compactTokens } from "./costs.ts";
+import { categories, compactTokens, dollars, estimated } from "./costs.ts";
 
 use([
   BarChart,
+  LineChart,
   PieChart,
   GridComponent,
   LegendComponent,
@@ -23,10 +24,12 @@ use([
 export default function TokenChart({
   report,
   mix = false,
+  trend,
   select,
 }: {
   report: TokenUsageReport;
   mix?: boolean;
+  trend?: "runs" | "cost";
   select?: (index: number) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -78,7 +81,13 @@ export default function TokenChart({
             }
           : {
               ...base,
-              grid: { top: 16, left: 49, bottom: 60, right: 12 },
+              legend: trend ? { show: false } : base.legend,
+              grid: {
+                top: 16,
+                left: trend === "cost" ? 76 : 49,
+                bottom: trend ? 30 : 60,
+                right: 12,
+              },
               xAxis: {
                 type: "category",
                 axisLabel: { color },
@@ -88,30 +97,66 @@ export default function TokenChart({
               },
               yAxis: {
                 type: "value",
-                axisLabel: { color, formatter: compactTokens },
+                minInterval: trend === "runs" ? 1 : undefined,
+                axisLabel: {
+                  color,
+                  formatter:
+                    trend === "cost"
+                      ? (n: number) => dollars(n, language)
+                      : compactTokens,
+                },
                 splitNumber: 4,
                 splitLine: {
                   lineStyle: { color: border, type: "dashed", opacity: 0.65 },
                 },
               },
-              series: categories.map(([key, name], index) => ({
-                type: "bar",
-                name: t(name),
-                stack: "tokens",
-                barMaxWidth: 36,
-                data: report.history.map((day) => {
-                  // Only the last nonempty segment forms the top of the stack.
-                  if (
-                    !day[key] ||
-                    categories.slice(index + 1).some(([next]) => day[next] > 0)
-                  )
-                    return day[key];
-                  return {
-                    value: day[key],
-                    itemStyle: { borderRadius: [9, 9, 0, 0] },
-                  };
-                }),
-              })),
+              series: trend
+                ? [
+                    {
+                      type: "line",
+                      name: t(
+                        trend === "cost" ? "Estimated cost" : "Metered runs"
+                      ),
+                      showSymbol: true,
+                      symbolSize: 7,
+                      lineStyle: { width: 3 },
+                      areaStyle: { opacity: 0.09 },
+                      tooltip: {
+                        valueFormatter: (value: number, index: number) =>
+                          trend === "cost"
+                            ? estimated(report.history[index]!, language, t)
+                            : value.toLocaleString(language),
+                      },
+                      data: report.history.map((day) =>
+                        trend === "cost" &&
+                        day.unpricedRuns &&
+                        day.unpricedRuns === day.runs &&
+                        !day.cost
+                          ? null
+                          : day[trend]
+                      ),
+                    },
+                  ]
+                : categories.map(([key, name], index) => ({
+                    type: "bar",
+                    name: t(name),
+                    stack: "tokens",
+                    barMaxWidth: 36,
+                    data: report.history.map((day) => {
+                      // Only the last nonempty segment forms the top of the stack.
+                      if (
+                        !day[key] ||
+                        categories
+                          .slice(index + 1)
+                          .some(([next]) => day[next] > 0)
+                      )
+                        return day[key];
+                      return {
+                        value: day[key],
+                        itemStyle: { borderRadius: [9, 9, 0, 0] },
+                      };
+                    }),
+                  })),
             }
       );
     };
@@ -132,19 +177,30 @@ export default function TokenChart({
       observer.disconnect();
       chart.dispose();
     };
-  }, [language, t, report, mix, select]);
+  }, [language, t, report, mix, trend, select]);
   return (
     <div
       ref={ref}
       role="img"
       aria-label={
-        t(mix ? "Token mix" : "Daily usage") +
-        " · " +
-        categories
-          .map(([key, label]) => t(label) + " " + report.totals[key])
-          .join(", ")
+        trend
+          ? report.history
+              .map(
+                (day) =>
+                  day.day +
+                  " · " +
+                  (trend === "runs"
+                    ? t("Metered runs") + " " + day.runs
+                    : estimated(day, language, t))
+              )
+              .join(", ")
+          : t(mix ? "Token mix" : "Daily usage") +
+            " · " +
+            categories
+              .map(([key, label]) => t(label) + " " + report.totals[key])
+              .join(", ")
       }
-      style={{ height: 248, width: "100%" }}
+      style={{ height: trend ? 192 : 248, width: "100%" }}
     />
   );
 }

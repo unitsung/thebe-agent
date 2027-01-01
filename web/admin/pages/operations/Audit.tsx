@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Banner, Button, Card, Form, Table, Empty } from "@douyinfe/semi-ui-19";
-type AuditPage = {
+export type AuditPage = {
   entries: Array<{
     id: string;
     timestamp: string;
@@ -8,6 +8,7 @@ type AuditPage = {
     method: string;
     result?: string;
     summary?: string;
+    durationMs?: number;
   }>;
   nextCursor?: string;
 };
