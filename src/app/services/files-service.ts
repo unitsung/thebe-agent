@@ -1,4 +1,12 @@
-import { mkdir, readdir, readFile, realpath, rm, stat } from "node:fs/promises";
+import {
+  lstat,
+  mkdir,
+  readdir,
+  readFile,
+  realpath,
+  rm,
+  stat,
+} from "node:fs/promises";
 import { extname, join, posix, resolve } from "node:path";
 import { folderSummary } from "../../agent/capabilities/inspections/files.ts";
 import { inspectionRead } from "./inspection-read.ts";
@@ -136,10 +144,8 @@ function previewMetadataForName(name: string): {
 
 async function resolveInsideRoot(
   rootDir: string,
-  subpath: string,
-  opts?: { mustExist?: boolean }
+  subpath: string
 ): Promise<{ rootReal: string; target: string; cleanPath: string }> {
-  await mkdir(rootDir, { recursive: true });
   const rootReal = await realpath(rootDir);
   const cleanPath = normalizePosixSubpath(subpath);
   const rel = cleanPath === "/" ? "" : cleanPath.slice(1);
@@ -147,19 +153,12 @@ async function resolveInsideRoot(
   if (candidate !== rootReal && !candidate.startsWith(`${rootReal}/`)) {
     throw new Error("Path escapes the allowed directory root");
   }
-  if (opts?.mustExist) {
-    const candidateReal = await realpath(candidate);
-    if (
-      candidateReal !== rootReal &&
-      !candidateReal.startsWith(`${rootReal}/`)
-    ) {
-      throw new Error(
-        "Symbolic link target escapes the allowed directory root"
-      );
-    }
-    return { rootReal, target: candidateReal, cleanPath };
+
+  const candidateReal = await realpath(candidate);
+  if (candidateReal !== rootReal && !candidateReal.startsWith(`${rootReal}/`)) {
+    throw new Error("Symbolic link target escapes the allowed directory root");
   }
-  return { rootReal, target: candidate, cleanPath };
+  return { rootReal, target: candidateReal, cleanPath };
 }
 
 export function createFilesService(options: {
@@ -238,11 +237,16 @@ export function createFilesService(options: {
       const backend = input.backend?.trim() || "outputs";
       const cleanPath = normalizePosixSubpath(input.path);
       if (backend === "outputs") {
-        const { target } = await resolveInsideRoot(
+        const directory = await resolveInsideRoot(
           options.outputDirectory,
-          cleanPath,
-          { mustExist: true }
-        );
+          cleanPath
+        ).catch((error: NodeJS.ErrnoException) => {
+          if (cleanPath === "/" && error.code === "ENOENT") return null;
+          throw error;
+        });
+        if (!directory)
+          return { backend, path: cleanPath, entries: [], total: 0 };
+        const { target } = directory;
         const dirEntries = await readdir(target, { withFileTypes: true });
         const mapped = await Promise.all(
           dirEntries.map(async (entry): Promise<FileListItem> => {
@@ -250,7 +254,7 @@ export function createFilesService(options: {
             let size = 0;
             let modifiedAt: string | undefined;
             try {
-              const info = await stat(full);
+              const info = await lstat(full);
               size = info.isDirectory() ? 0 : info.size;
               modifiedAt = info.mtime.toISOString();
             } catch {
@@ -313,8 +317,7 @@ export function createFilesService(options: {
       }
       const { target, cleanPath } = await resolveInsideRoot(
         options.outputDirectory,
-        input.path,
-        { mustExist: true }
+        input.path
       );
       const info = await stat(target);
       if (info.isDirectory()) {
@@ -350,8 +353,7 @@ export function createFilesService(options: {
       }
       const { target, cleanPath } = await resolveInsideRoot(
         options.outputDirectory,
-        input.path,
-        { mustExist: true }
+        input.path
       );
       const info = await stat(target);
       if (info.isDirectory()) {
@@ -374,11 +376,19 @@ export function createFilesService(options: {
         throw new Error("Cannot create root directory");
       }
       if (backend === "outputs") {
-        const { target } = await resolveInsideRoot(
-          options.outputDirectory,
-          cleanPath
-        );
-        await mkdir(target, { recursive: true });
+        await mkdir(options.outputDirectory, { recursive: true });
+        let parent = await realpath(options.outputDirectory);
+        for (const segment of cleanPath.slice(1).split("/")) {
+          const next = resolve(parent, segment);
+          if (next !== join(parent, segment))
+            throw new Error("Invalid output directory");
+          await mkdir(next).catch((error: NodeJS.ErrnoException) => {
+            if (error.code !== "EEXIST") throw error;
+          });
+          if (!(await lstat(next)).isDirectory())
+            throw new Error("Expected an output directory");
+          parent = next;
+        }
         return;
       }
       const provider = findStorageProvider(backend);
@@ -406,8 +416,7 @@ export function createFilesService(options: {
       if (backend === "outputs") {
         const { rootReal, target: dirTarget } = await resolveInsideRoot(
           options.outputDirectory,
-          cleanDir,
-          { mustExist: true }
+          cleanDir
         );
         for (const name of names) {
           const itemPath = resolve(dirTarget, name);

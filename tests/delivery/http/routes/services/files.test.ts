@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile, rm, stat, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -26,6 +26,28 @@ function stubContainerProvider(): ContainerInfoProvider {
 }
 
 describe("Files HTTP & Artifact Preview", () => {
+  it("keeps empty listings read-only and creates folders only under the output root", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thebe-output-"));
+    try {
+      const outputDirectory = join(dir, "outputs");
+      const files = createFilesService({ outputDirectory });
+      expect((await files.list({})).entries).toEqual([]);
+      await expect(stat(outputDirectory)).rejects.toMatchObject({
+        code: "ENOENT",
+      });
+      await files.mkdir({ path: "reports/2027" });
+      await symlink(dir, join(outputDirectory, "outside"), "junction");
+      await expect(files.mkdir({ path: "outside/unwanted" })).rejects.toThrow();
+      await expect(stat(join(dir, "unwanted"))).rejects.toMatchObject({
+        code: "ENOENT",
+      });
+      expect((await files.list({ path: "reports" })).entries[0]?.name).toBe(
+        "2027"
+      );
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
   it("inspects configured roots independently without exposing paths, identifiers or file bodies", async () => {
     const dir = await mkdtemp(join(tmpdir(), "thebe-roots-"));
     const root = join(dir, "share");
