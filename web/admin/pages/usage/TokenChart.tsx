@@ -1,0 +1,136 @@
+import { useEffect, useRef } from "react";
+import { init, use } from "echarts/core";
+import { BarChart, PieChart } from "echarts/charts";
+import {
+  GridComponent,
+  LegendComponent,
+  TooltipComponent,
+} from "echarts/components";
+import { SVGRenderer } from "echarts/renderers";
+import type { TokenUsageReport } from "../../../../src/agent/observability/usage/types.ts";
+import { useAdminLocale } from "../../shared/locale.tsx";
+import { categories, compactTokens } from "./costs.ts";
+
+use([
+  BarChart,
+  PieChart,
+  GridComponent,
+  LegendComponent,
+  TooltipComponent,
+  SVGRenderer,
+]);
+
+export default function TokenChart({
+  report,
+  mix = false,
+  select,
+}: {
+  report: TokenUsageReport;
+  mix?: boolean;
+  select?: (index: number) => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const { t, language } = useAdminLocale();
+  useEffect(() => {
+    const el = ref.current!;
+    const chart = init(el, undefined, { renderer: "svg" });
+    const draw = () => {
+      const css = getComputedStyle(el);
+      const color = css.getPropertyValue("--semi-color-text-1").trim();
+      const border = css.getPropertyValue("--semi-color-border").trim();
+      const base = {
+        animation: false,
+        color: ["#4688fa", "#926ce6", "#20b59e", "#f6ab48"],
+        legend: {
+          bottom: 0,
+          itemWidth: 10,
+          itemHeight: 10,
+          icon: "roundRect",
+          textStyle: { color },
+          selectedMode: false,
+        },
+        tooltip: {
+          confine: true,
+          renderMode: "richText",
+          trigger: mix ? "item" : "axis",
+          valueFormatter: (n: number) => n.toLocaleString(language),
+        },
+      };
+      chart.setOption(
+        mix
+          ? {
+              ...base,
+              series: [
+                {
+                  type: "pie",
+                  radius: ["45%", "66%"],
+                  center: ["50%", "41%"],
+                  label: { show: false },
+                  padAngle: 2,
+                  stillShowZeroSum: false,
+                  data: categories.map(([key, name]) => ({
+                    name: t(name),
+                    value: report.totals[key],
+                  })),
+                },
+              ],
+            }
+          : {
+              ...base,
+              grid: { top: 16, left: 49, bottom: 60, right: 12 },
+              xAxis: {
+                type: "category",
+                axisLabel: { color },
+                axisTick: { show: false },
+                axisLine: { show: false },
+                data: report.history.map((h) => h.day.slice(5)),
+              },
+              yAxis: {
+                type: "value",
+                axisLabel: { color, formatter: compactTokens },
+                splitNumber: 4,
+                splitLine: { lineStyle: { color: border } },
+              },
+              series: categories.map(([key, name]) => ({
+                type: "bar",
+                name: t(name),
+                stack: "tokens",
+                barMaxWidth: 36,
+                data: report.history.map((h) => h[key]),
+              })),
+            }
+      );
+    };
+    draw();
+    if (select) {
+      chart.on("click", (p) => select(p.dataIndex));
+      chart.on("mouseover", (p) => select(p.dataIndex));
+    }
+    const resize = new ResizeObserver(() => chart.resize());
+    resize.observe(el);
+    const observer = new MutationObserver(draw);
+    observer.observe(document.body, {
+      attributes: true,
+      attributeFilter: ["theme-mode"],
+    });
+    return () => {
+      resize.disconnect();
+      observer.disconnect();
+      chart.dispose();
+    };
+  }, [language, t, report, mix, select]);
+  return (
+    <div
+      ref={ref}
+      role="img"
+      aria-label={
+        t(mix ? "Token mix" : "Daily usage") +
+        " · " +
+        categories
+          .map(([key, label]) => t(label) + " " + report.totals[key])
+          .join(", ")
+      }
+      style={{ height: 248, width: "100%" }}
+    />
+  );
+}

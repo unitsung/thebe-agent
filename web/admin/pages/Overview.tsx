@@ -1,6 +1,20 @@
+import { lazy, Suspense, useState, useEffect } from "react";
+import {
+  IconBell,
+  IconCalendar,
+  IconPuzzle,
+  IconServer,
+  IconSetting,
+  IconRefresh,
+  IconArrowRight,
+} from "@douyinfe/semi-icons";
+import { compactTokens, validReport } from "./usage/costs.ts";
+import type { TokenUsageReport } from "../../../src/agent/observability/usage/types.ts";
 import { healthWarnings } from "../shared/types.ts";
 import {
   Banner,
+  Empty,
+  Spin,
   Button,
   Card,
   Modal,
@@ -14,7 +28,9 @@ import {
 import type { AdminAction, AdminApi, Json } from "../shared/types.ts";
 import { useAdminLocale } from "../shared/locale.tsx";
 
+const TokenChart = lazy(() => import("./usage/TokenChart.tsx"));
 export function Overview({
+  updatedAt,
   version,
   restarting,
   security,
@@ -24,6 +40,7 @@ export function Overview({
   counts,
   onNavigate,
 }: {
+  updatedAt: Date | null;
   version: Json | null;
   restarting: boolean;
   security: Json | null;
@@ -36,9 +53,25 @@ export function Overview({
     servers: number | undefined;
     devices: number | undefined;
   };
-  onNavigate: (section: "Schedules" | "Skills" | "MCP" | "App push") => void;
+  onNavigate: (
+    section: "Usage" | "Schedules" | "Skills" | "MCP" | "App push"
+  ) => void;
 }) {
   const { t } = useAdminLocale();
+  const [report, setReport] = useState<TokenUsageReport | null>();
+  useEffect(() => {
+    let active = true;
+    void apiCall("/v1/usage/tokens?days=7")
+      .then((data) => {
+        if (active) setReport(validReport(data, 7) ? data : null);
+      })
+      .catch(() => {
+        if (active) setReport(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [apiCall, updatedAt]);
   const oauthEnabled = Boolean(
     version?.capabilities &&
     Array.isArray(version.capabilities) &&
@@ -80,106 +113,161 @@ export function Overview({
   };
 
   const metrics = [
-    { label: t("Enabled schedules"), value: counts.schedules },
-    { label: t("Enabled skills"), value: counts.skills },
-    { label: t("Enabled MCP servers"), value: counts.servers },
-    { label: t("Paired push devices"), value: counts.devices },
-  ];
-  const shortcuts = [
-    { title: t("View schedules"), section: "Schedules" as const },
-    { title: t("Manage skills"), section: "Skills" as const },
-    { title: t("Check MCP services"), section: "MCP" as const },
     {
-      title: t("Pair an App device"),
-      section: "App push" as const,
+      label: "Enabled schedules",
+      value: counts.schedules,
+      icon: <IconCalendar />,
+      section: "Schedules",
     },
-  ];
-
+    {
+      label: "Enabled skills",
+      value: counts.skills,
+      icon: <IconPuzzle />,
+      section: "Skills",
+    },
+    {
+      label: "Enabled MCP servers",
+      value: counts.servers,
+      icon: <IconServer />,
+      section: "MCP",
+    },
+    {
+      label: "Paired push devices",
+      value: counts.devices,
+      icon: <IconBell />,
+      section: "App push",
+    },
+  ] as const;
   return (
     <>
       <div className="metric-grid">
-        {metrics.map(({ label, value }) => (
-          <Card key={label}>
-            <Typography.Text type="secondary">{label}</Typography.Text>
-            <Typography.Title heading={3}>
-              {value ?? t("Unavailable")}
+        {metrics.map((m) => (
+          <Card key={m.section} bodyStyle={{ padding: 14 }}>
+            <Button
+              type="tertiary"
+              theme="borderless"
+              size="small"
+              icon={m.icon}
+              onClick={() => onNavigate(m.section)}
+            >
+              {t(m.label)}
+            </Button>
+            <Typography.Title heading={3} style={{ paddingInline: 8 }}>
+              {m.value ?? "—"}
             </Typography.Title>
           </Card>
         ))}
       </div>
-
       <div className="overview-grid">
-        <Card title={t("Runtime")}>
-          <Space wrap>
-            <Typography.Text strong>
-              {t("Thebe version")} {String(version?.version ?? "—")}
-            </Typography.Text>
-            <Tag
-              color={
-                !version
-                  ? "grey"
-                  : restarting || version.quiesced
-                    ? "orange"
-                    : "green"
-              }
-            >
-              {!version
-                ? t("Unavailable")
-                : restarting
-                  ? t("Restarting")
-                  : version.quiesced
-                    ? t("Quiesced")
-                    : t("Active")}
-            </Tag>
-          </Space>
-          <Descriptions
-            data={[
-              {
-                key: t("Runtime"),
-                value: String(version?.runtimeId ?? t("Unavailable")),
-              },
-              {
-                key: t("OAuth connector"),
-                value: (
-                  <Tag color={oauthEnabled ? "green" : "grey"}>
-                    {oauthEnabled ? t("Enabled") : t("Unavailable")}
-                  </Tag>
-                ),
-              },
-            ]}
-          />
-          <Space wrap>
+        <Card
+          title={t("Daily usage") + " · " + t("Last 7 days")}
+          headerExtraContent={
             <Button
-              theme="light"
-              disabled={busy || restarting}
-              onClick={toggleMaintenance}
-            >
-              {t(paused ? "End maintenance" : "Start maintenance")}
-            </Button>
-            <Button
-              type="danger"
-              theme="light"
-              disabled={busy || restarting}
-              onClick={restart}
-            >
-              {t("Restart Thebe")}
-            </Button>
-          </Space>
+              theme="borderless"
+              icon={<IconArrowRight />}
+              title={t("Usage")}
+              aria-label={t("Usage")}
+              onClick={() => onNavigate("Usage")}
+            />
+          }
+        >
+          {report === undefined ? (
+            <Spin />
+          ) : !report ? (
+            <Empty description={t("Usage data is unavailable.")} />
+          ) : !report.totals.runs ? (
+            <Empty description={t("No usage recorded in this period.")} />
+          ) : (
+            <>
+              <Typography.Title heading={4} title={String(report.totals.total)}>
+                {compactTokens(report.totals.total)} tokens
+              </Typography.Title>
+              <Suspense fallback={<Spin />}>
+                <TokenChart report={report} />
+              </Suspense>
+            </>
+          )}
         </Card>
-        <Card title={t("Quick actions")}>
-          <div className="quick-links">
-            {shortcuts.map((shortcut) => (
-              <Button
-                theme="light"
-                key={shortcut.section}
-                onClick={() => onNavigate(shortcut.section)}
-              >
-                {shortcut.title}
-              </Button>
-            ))}
-          </div>
+        <Card title={t("Token mix")}>
+          {report?.totals.total ? (
+            <>
+              <Typography.Text type="secondary">
+                {t("Metered runs")} · {report.totals.runs}
+              </Typography.Text>
+              <Suspense fallback={<Spin />}>
+                <TokenChart report={report} mix />
+              </Suspense>
+            </>
+          ) : report === undefined ? (
+            <Spin />
+          ) : (
+            <Empty
+              description={t(
+                report ? "No usage recorded in this period." : "Unavailable"
+              )}
+            />
+          )}
         </Card>
       </div>
+      <Card title={t("Runtime")}>
+        <Space wrap>
+          <Typography.Text strong>
+            {t("Thebe version")} {String(version?.version ?? "—")}
+          </Typography.Text>
+          <Tag
+            color={
+              !version
+                ? "grey"
+                : restarting || version.quiesced
+                  ? "orange"
+                  : "green"
+            }
+          >
+            {!version
+              ? t("Unavailable")
+              : restarting
+                ? t("Restarting")
+                : version.quiesced
+                  ? t("Quiesced")
+                  : t("Active")}
+          </Tag>
+        </Space>
+        <Descriptions
+          data={[
+            {
+              key: t("Runtime"),
+              value: String(version?.runtimeId ?? t("Unavailable")),
+            },
+            {
+              key: t("OAuth connector"),
+              value: (
+                <Tag color={oauthEnabled ? "green" : "grey"}>
+                  {oauthEnabled ? t("Enabled") : t("Unavailable")}
+                </Tag>
+              ),
+            },
+          ]}
+        />
+        <Space wrap>
+          <Button
+            theme="light"
+            disabled={busy || restarting}
+            icon={<IconSetting />}
+            onClick={toggleMaintenance}
+          >
+            {t(paused ? "End maintenance" : "Start maintenance")}
+          </Button>
+          <Button
+            type="danger"
+            theme="light"
+            disabled={busy || restarting}
+            icon={<IconRefresh />}
+            onClick={restart}
+          >
+            {t("Restart Thebe")}
+          </Button>
+        </Space>
+      </Card>
 
       {warnings.length > 0 && (
         <Banner

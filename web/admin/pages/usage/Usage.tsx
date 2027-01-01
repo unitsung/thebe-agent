@@ -1,5 +1,14 @@
-import { useEffect, useState } from "react";
 import {
+  IconRefresh,
+  IconSetting,
+  IconEdit,
+  IconCalendar,
+} from "@douyinfe/semi-icons";
+import { lazy, Suspense, useEffect, useState } from "react";
+import {
+  Progress,
+  Select,
+  Spin,
   Banner,
   Button,
   Card,
@@ -16,9 +25,12 @@ import type {
 import type { AdminApi } from "../../shared/types.ts";
 import { useAdminLocale } from "../../shared/locale.tsx";
 import { CostSettings } from "./CostSettings.tsx";
-import { categories, estimated, validReport } from "./costs.ts";
+import { categories, compactTokens, estimated, validReport } from "./costs.ts";
+import { modelKey } from "../models/model-settings.ts";
+import { ProviderIcon } from "../models/ModelSelect.tsx";
 import "./usage.css";
 
+const TokenChart = lazy(() => import("./TokenChart.tsx"));
 const ranges = [
   [1, "Today"],
   [7, "Last 7 days"],
@@ -34,6 +46,12 @@ export function Usage({
 }) {
   const { t } = useAdminLocale();
   const [days, setDays] = useState(7);
+  const [panel, open] = useState<"budget" | "prices">();
+  const [priceKey, selectPrice] = useState("");
+  function price(key = "") {
+    selectPrice(key);
+    open("prices");
+  }
   const [report, setReport] = useState<TokenUsageReport>();
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -55,23 +73,42 @@ export function Usage({
   }, [apiCall, updatedAt, days, attempt]);
   return (
     <section className="usage">
-      <RadioGroup
-        type="button"
-        name="usage-range"
-        aria-label={t("Date range")}
-        value={days}
-        onChange={({ target }) => {
-          if (Number(target.value) === days) return;
-          setReport(undefined);
-          setDays(Number(target.value));
-        }}
-      >
-        {ranges.map(([value, label]) => (
-          <Radio key={value} value={value}>
-            {t(label)}
-          </Radio>
-        ))}
-      </RadioGroup>
+      <div className="usage-toolbar">
+        <RadioGroup
+          type="button"
+          name="usage-range"
+          aria-label={t("Date range")}
+          value={days}
+          onChange={({ target }) => {
+            if (Number(target.value) === days) return;
+            setReport(undefined);
+            setDays(Number(target.value));
+          }}
+        >
+          {ranges.map(([value, label]) => (
+            <Radio key={value} value={value}>
+              {t(label)}
+            </Radio>
+          ))}
+        </RadioGroup>
+        <div className="row-actions">
+          <Button
+            icon={<IconCalendar />}
+            disabled={!report}
+            onClick={() => open("budget")}
+          >
+            {t("Monthly model budget")}
+          </Button>
+          <Button
+            icon={<IconSetting />}
+            theme="solid"
+            disabled={!report}
+            onClick={() => price()}
+          >
+            {t("Model prices")}
+          </Button>
+        </div>
+      </div>
       {failed ? (
         <Banner
           type="warning"
@@ -80,7 +117,10 @@ export function Usage({
           description={
             <>
               {t("Usage data is unavailable.")}{" "}
-              <Button onClick={() => setAttempt((v) => v + 1)}>
+              <Button
+                icon={<IconRefresh />}
+                onClick={() => setAttempt((v) => v + 1)}
+              >
                 {t("Retry")}
               </Button>
             </>
@@ -89,11 +129,15 @@ export function Usage({
       ) : report ? (
         <>
           <CostSettings
+            panel={panel}
+            close={() => open(undefined)}
+            selected={priceKey}
+            setSelected={selectPrice}
             report={report}
             apiCall={apiCall}
             reload={() => setAttempt((v) => v + 1)}
           />
-          <Report report={report} />
+          <Report report={report} price={price} />
         </>
       ) : (
         <p role="status">{t("Loading…")}</p>
@@ -102,17 +146,28 @@ export function Usage({
   );
 }
 
-function Report({ report }: { report: TokenUsageReport }) {
+function Report({
+  report,
+  price,
+}: {
+  report: TokenUsageReport;
+  price: (key: string) => void;
+}) {
   const { language, t } = useAdminLocale();
   const { totals, history, models, providers, previous } = report;
   const [selected, setSelected] = useState(history.length - 1);
   const day = history[selected]!;
   const number = (n: number) => n.toLocaleString(language);
+  const tokens = (n: number) => (
+    <span title={number(n)} aria-label={number(n)}>
+      {compactTokens(n)}
+    </span>
+  );
+  const delta = totals.total - (previous?.totals.total ?? 0);
   const money = (row: TokenTotals) => estimated(row, language, t);
   const prompt = totals.input + totals.cacheRead + totals.cacheWrite;
-  const peak = Math.max(...history.map((row) => row.total), 1);
   const metrics = [
-    ["Total tokens", number(totals.total)],
+    ["Total tokens", tokens(totals.total)],
     ["Metered runs", number(totals.runs)],
     [
       "Cache hit rate",
@@ -127,12 +182,12 @@ function Report({ report }: { report: TokenUsageReport }) {
   ] as const;
   return (
     <>
-      <div className="metric-grid">
+      <div className="usage-metrics">
         {metrics.map(([label, value]) => (
-          <Card key={label}>
+          <div key={label}>
             <Typography.Text type="secondary">{t(label)}</Typography.Text>
-            <Typography.Title heading={4}>{value}</Typography.Title>
-          </Card>
+            <strong>{value}</strong>
+          </div>
         ))}
       </div>
       {previous && (
@@ -141,11 +196,9 @@ function Report({ report }: { report: TokenUsageReport }) {
             {t("Previous period")} · {previous.from} – {previous.to} UTC
           </strong>
           <span>
-            {t("Total tokens")} · {number(previous.totals.total)} (
-            {(totals.total - previous.totals.total).toLocaleString(language, {
-              signDisplay: "exceptZero",
-            })}
-            )
+            {t("Total tokens")} · {tokens(previous.totals.total)} (
+            {delta > 0 ? "+" : ""}
+            {tokens(delta)})
           </span>
           <span>
             {t("Metered runs")} · {number(previous.totals.runs)}
@@ -168,74 +221,62 @@ function Report({ report }: { report: TokenUsageReport }) {
         </Card>
       ) : (
         <>
-          <Card title={t("Daily usage")}>
-            <div>
-              <strong>{day.day}</strong> · {number(day.total)} tokens ·{" "}
-              {money(day)}
-            </div>
-            {history.length > 1 && (
-              <div
-                className="usage-chart"
-                role="group"
-                aria-label={t("Daily usage")}
-              >
-                {history.map((row, index) => (
-                  <div className="usage-column" key={row.day}>
-                    <Button
-                      theme="borderless"
-                      className="usage-target"
-                      htmlType="button"
-                      aria-label={
-                        row.day + " · " + number(row.total) + " tokens"
-                      }
-                      aria-pressed={index === selected}
-                      onClick={() => setSelected(index)}
-                      onFocus={() => setSelected(index)}
-                      onMouseEnter={() => setSelected(index)}
-                    />
-                    <span className="usage-stack">
-                      {categories.map(([key]) => (
-                        <span
-                          key={key}
-                          className={"usage-" + key}
-                          style={{ height: (100 * row[key]) / peak + "%" }}
-                        />
-                      ))}
-                    </span>
-                    <span className="usage-date">
-                      {history.length <= 7 || index % 7 === 0
-                        ? row.day.slice(5).replace("-", "/")
-                        : ""}
-                    </span>
-                  </div>
+          <div className="usage-insights">
+            <Card title={t("Daily usage")}>
+              <div>
+                <strong>{day.day}</strong> · {tokens(day.total)} tokens ·{" "}
+                {money(day)}
+              </div>
+              {history.length > 1 && (
+                <>
+                  <Suspense fallback={<Spin />}>
+                    <TokenChart report={report} select={setSelected} />
+                  </Suspense>
+                  <Select
+                    aria-label={t("Daily usage")}
+                    size="small"
+                    value={selected}
+                    optionList={history.map((row, value) => ({
+                      value,
+                      label: row.day,
+                    }))}
+                    onChange={(v) => setSelected(Number(v))}
+                  />
+                </>
+              )}
+              <div className="usage-breakdown">
+                {categories.map(([key, label]) => (
+                  <span key={key}>
+                    {t(label)} <strong>{tokens(day[key])}</strong>
+                  </span>
                 ))}
               </div>
-            )}
-            <div className="usage-breakdown">
-              {categories.map(([key, label]) => (
-                <span key={key}>
-                  <i className={"usage-" + key} />
-                  {t(label)} <strong>{number(day[key])}</strong>
-                </span>
+            </Card>
+            <Card title={t("Usage by provider")}>
+              {providers.map((row) => (
+                <div className="usage-provider" key={row.providerId}>
+                  <strong>
+                    <ProviderIcon id={row.providerId} />
+                    {row.providerId}
+                  </strong>
+                  <Progress
+                    style={{ width: "100%" }}
+                    percent={(100 * row.total) / Math.max(totals.total, 1)}
+                    showInfo={false}
+                  />
+                  <span>
+                    {t("Total tokens")} · {tokens(row.total)}
+                  </span>
+                  <span>
+                    {t("Metered runs")} · {number(row.runs)}
+                  </span>
+                  <span>
+                    {t("Estimated cost")} · {money(row)}
+                  </span>
+                </div>
               ))}
-            </div>
-          </Card>
-          <Card title={t("Usage by provider")}>
-            {providers.map((row) => (
-              <div className="usage-provider" key={row.providerId}>
-                <strong>{row.providerId}</strong>
-                <span>
-                  {t("Total tokens")} · {number(row.total)}
-                </span>
-                <span>
-                  {t("Metered runs")} · {number(row.runs)}
-                </span>
-                <span>
-                  {t("Estimated cost")} · {money(row)}
-                </span>
-              </div>
-            ))}
-          </Card>
+            </Card>
+          </div>
           <Card title={t("Usage by model")}>
             <div className="table-wrap">
               <Table
@@ -251,6 +292,7 @@ function Report({ report }: { report: TokenUsageReport }) {
                     dataIndex: "modelId",
                     render: (model: string, row: (typeof models)[number]) => (
                       <>
+                        <ProviderIcon id={row.providerId} model={model} />
                         {model}
                         <br />
                         <Typography.Text type="secondary">
@@ -262,13 +304,13 @@ function Report({ report }: { report: TokenUsageReport }) {
                   {
                     title: t("Total tokens"),
                     dataIndex: "total",
-                    render: number,
+                    render: tokens,
                     align: "right",
                   },
                   ...categories.map(([key, label]) => ({
                     title: t(label),
                     dataIndex: key,
-                    render: number,
+                    render: tokens,
                     align: "right" as const,
                   })),
                   {
@@ -277,6 +319,28 @@ function Report({ report }: { report: TokenUsageReport }) {
                     render: (_: number, row: (typeof models)[number]) =>
                       money(row),
                     align: "right",
+                  },
+                  {
+                    title: t("Model prices"),
+                    dataIndex: "prices",
+                    width: 116,
+                    align: "right",
+                    render: (_: unknown, row: (typeof models)[number]) => (
+                      <Button
+                        icon={<IconEdit />}
+                        size="small"
+                        theme="borderless"
+                        onClick={() => price(modelKey(row))}
+                      >
+                        {t(
+                          report.modelPrices.some(
+                            (p) => modelKey(p) === modelKey(row)
+                          )
+                            ? "Edit prices"
+                            : "Set prices"
+                        )}
+                      </Button>
+                    ),
                   },
                 ]}
               />

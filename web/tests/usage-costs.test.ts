@@ -1,5 +1,19 @@
 import { expect, it } from "vitest";
-import { estimated, validReport } from "../admin/pages/usage/costs.ts";
+import {
+  compactTokens,
+  estimated,
+  validReport,
+} from "../admin/pages/usage/costs.ts";
+
+it("scales token counts and period changes with consistent units", () => {
+  expect([999, 1000, 1025040, 2300000000, -12300].map(compactTokens)).toEqual([
+    "999",
+    "1K",
+    "1.03M",
+    "2.3B",
+    "-12.3K",
+  ]);
+});
 
 const totals = {
   runs: 1,

@@ -10,6 +10,13 @@ export const categories = [
   ["cacheWrite", "Cache write"],
 ] as const;
 
+export function compactTokens(n: number) {
+  return new Intl.NumberFormat("en-US", {
+    notation: "compact",
+    maximumFractionDigits: 2,
+  }).format(n);
+}
+
 export function dollars(n: number, language: string) {
   if (n > 0 && n < 0.0001) return "<$0.0001";
   return (
