@@ -153,6 +153,12 @@ export type HomelabCapability = {
 export type McpToolInfo = HomelabCapability;
 
 export type McpServerInfo = {
+  /** Last product-side tools/list, never evidence of an actual runtime call. */
+  discovery?: {
+    checkedAt: number;
+    state: "failed" | "empty" | "all_disabled" | "discovered";
+    toolCount: number;
+  };
   exposure?: McpServerRegistration["exposure"];
   removable?: boolean;
   name: string;
@@ -167,6 +173,13 @@ export type McpServerInfo = {
   /** Deny overrides use the server's original names, before Pi qualification. */
   disabledTools?: string[];
 };
+
+/** Interactive main turns require explicit opt-in, including for legacy registrations. */
+export function mainChatMcpExposure(
+  exposure: McpServerRegistration["exposure"]
+) {
+  return exposure === "codemode";
+}
 
 export type McpServerState = {
   name: string;

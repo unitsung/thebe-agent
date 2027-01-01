@@ -204,7 +204,17 @@ export function createExtensionApi(
       return server;
     },
     async listSkills(): Promise<SkillInfo[]> {
-      return discover();
+      const skills = await discover();
+      // Some runtime loaders return only frontmatter. Hash the full file without
+      // copying its instructions into the inventory or failing unrelated entries.
+      for (const skill of skills) {
+        if (!skill.contentHash && skill.editable) {
+          skill.contentHash = await readSkillDetails(skill.filePath)
+            .then(skillContentHash)
+            .catch(() => undefined);
+        }
+      }
+      return skills;
     },
     async getSkill(name: string): Promise<SkillInfo | undefined> {
       const skills = await discover();

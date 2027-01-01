@@ -135,27 +135,8 @@ export async function handleSkillRoutes(
       const skill = await agent.getSkill(name);
       if (!skill?.content) return notFound("skill content not found");
       return json({
-        name: skill.name,
-        description: skill.description,
+        ...toProductSkill(skill),
         content: skill.content,
-        contentHash: skill.contentHash,
-        ...(skill.scope === "project" &&
-        skill.filePath.endsWith("/.thebe/skills/" + skill.name + "/SKILL.md") &&
-        [
-          "container-triage",
-          "download-monitor",
-          "library-lookup",
-          "media-acquire",
-          "navidrome-recommend",
-          "photo-find",
-        ].includes(skill.name)
-          ? {
-              sourceUrl:
-                "https://github.com/unitsung/thebe-agent/blob/main/.thebe/skills/" +
-                skill.name +
-                "/SKILL.md",
-            }
-          : {}),
       });
     }
     if (request.method === "GET" && parts.length === 3) {

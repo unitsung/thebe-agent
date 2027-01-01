@@ -102,6 +102,7 @@ async function collectSkillsFromDir(
             scope,
             enabled: false,
             content: parsed.body,
+            contentHash: skillContentHash(content),
           });
         } catch {}
       } else if (entry.isFile() && entry.name.endsWith(".md")) {
@@ -117,6 +118,7 @@ async function collectSkillsFromDir(
             scope,
             enabled: false,
             content: parsed.body,
+            contentHash: skillContentHash(content),
           });
         } catch {}
       }

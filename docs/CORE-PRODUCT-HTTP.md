@@ -659,6 +659,21 @@ Missing prices remain visible. See [ADR 0011](adr/0011-usage-costs.md).
 
 ## Configured MCP tools
 
+Server entries include `availability.state` and `availability.reason`. A successful
+tool listing within 60 seconds with at least one enabled tool can indicate
+`chat` (Code Mode) or `background` (other visible exposure). A missing, failed
+or stale listing means `needs_connection`. Hidden, disabled or empty servers
+are `unavailable`. Optional `discovery` includes `checkedAt` (Unix milliseconds),
+`toolCount` and `state`. This describes discovery only. Confirm availability in
+the active session and apply the usual approval checks on every invocation.
+
+Skill listings and content responses expose the content hash and a
+`sha256:<digest>` version when readable. The optional `sourceUrl` points to
+upstream documentation. `clientSync.ios` is `preview` for project copies of
+library-lookup, navidrome-recommend and photo-find, otherwise `unsupported`.
+`releaseVerification: "unverified"` means the hash from this server is not
+independent proof of origin. Preview changes before installation.
+
 Read `GET /v1/extensions/mcp/tools` for original names. The machine check
 returns elapsed milliseconds and available capability count. Use
 `PATCH /v1/extensions/mcp/servers/{name}` with

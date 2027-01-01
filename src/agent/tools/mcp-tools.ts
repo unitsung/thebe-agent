@@ -1,7 +1,7 @@
 import { hashParameters } from "../security/audit-log.ts";
 import type { createAuditLog } from "../security/audit-log.ts";
 import type { createPolicyEngine } from "../security/policy-engine.ts";
-import type { McpRegistry } from "../extensions/mcp.ts";
+import { mainChatMcpExposure, type McpRegistry } from "../extensions/mcp.ts";
 import type {
   NormalizedEvent,
   RuntimeMcpOptions,
@@ -32,7 +32,8 @@ export function createRuntimeMcpOptions(
   if (!registry.runtimeServers) return undefined;
   const configured = registry.runtimeServers.bind(registry);
   const runtimeServers = options.mainTurn
-    ? () => configured().filter((s) => s.enabled && s.exposure === "codemode")
+    ? () =>
+        configured().filter((s) => s.enabled && mainChatMcpExposure(s.exposure))
     : configured;
   if (options.mainTurn && !runtimeServers().length) return undefined;
   const owns = (toolName: string) =>

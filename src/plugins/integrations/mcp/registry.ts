@@ -36,11 +36,13 @@ function registerExitCleanup(cleanup: () => void): () => void {
 export type McpServerStatus = "disabled" | "configured";
 
 export type McpServerView = McpServerConfig & {
+  discovery?: McpServerInfo["discovery"];
   status: McpServerStatus;
   disabledTools?: string[];
 };
 
 type ServerState = {
+  lastCheck?: { checkedAt: number; failed: boolean };
   config: McpServerConfig;
   configKey: string;
   connection: McpConnection;
@@ -175,8 +177,28 @@ export function createMcpClientRegistry(
     unregisterExitCleanup?.();
     unregisterExitCleanup = undefined;
   };
+  function discovery(state: ServerState): McpServerInfo["discovery"] {
+    if (!state.lastCheck || serverDisabled(state.config, serverOverrides))
+      return;
+    const { checkedAt, failed } = state.lastCheck;
+    if (failed) return { checkedAt, state: "failed", toolCount: 0 };
+    const disabled = disabledTools.get(state.config.name);
+    const toolCount = state.tools.filter(
+      (tool) => !disabled?.has(tool.originalName ?? "")
+    ).length;
+    return {
+      checkedAt,
+      toolCount,
+      state: toolCount
+        ? "discovered"
+        : state.tools.length
+          ? "all_disabled"
+          : "empty",
+    };
+  }
   const serverView = (state: ServerState): McpServerView => ({
     ...state.config,
+    discovery: discovery(state),
     ...toolPolicy(state.config.name),
     disabled: serverDisabled(state.config, serverOverrides),
     status: serverDisabled(state.config, serverOverrides)
@@ -189,7 +211,15 @@ export function createMcpClientRegistry(
     if (!state.config.command && !state.config.url)
       throw new Error("MCP server must define command or url");
     const connection = state.connection;
-    const raw = await connection.listTools();
+    const raw = await connection.listTools().catch((error: unknown) => {
+      if (
+        state.connection === connection &&
+        states.get(state.config.name) === state
+      ) {
+        state.lastCheck = { checkedAt: Date.now(), failed: true };
+      }
+      throw error;
+    });
     // A reconfiguration swaps the connection while this list is in flight.
     if (
       state.connection !== connection ||
@@ -224,6 +254,7 @@ export function createMcpClientRegistry(
         }),
       };
     });
+    state.lastCheck = { checkedAt: Date.now(), failed: false };
     const disabled = disabledTools.get(state.config.name);
     return state.tools.filter(
       (tool) => !disabled?.has(tool.originalName ?? "")
@@ -241,6 +272,7 @@ export function createMcpClientRegistry(
       await operation;
       return {
         name: input.name,
+        exposure: input.exposure,
         command: input.command,
         url: input.url,
         status: "disabled",
@@ -321,6 +353,7 @@ export function createMcpClientRegistry(
       state.connection.close();
       state.connection = createConnection(state.config);
       state.tools = [];
+      delete state.lastCheck;
       return serverView(state);
     },
     async setToolEnabled(

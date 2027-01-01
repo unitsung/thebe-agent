@@ -300,6 +300,7 @@ describe("skills / MCP / resources / permission-mode product HTTP", () => {
       name: "notes",
       status: "disabled",
       disabled: true,
+      availability: { state: "unavailable", reason: "disabled" },
     });
     expect(JSON.stringify(result)).not.toContain("fixture-secret");
     expect(
@@ -417,6 +418,50 @@ describe("skills / MCP / resources / permission-mode product HTTP", () => {
     expect((await remove("keep")).status).toBe(503);
     app.agent.closeMcp();
   });
+  it("exposes the same unverified, preview-only revision for shared skills without leaking content in lists", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thebe-shared-skills-"));
+    const folder = join(dir, ".thebe", "skills", "library-lookup");
+    await mkdir(folder, { recursive: true });
+    const file = join(folder, "SKILL.md");
+    const body =
+      "---\nname: library-lookup\ndescription: Search\n---\ncustom instructions\n";
+    await writeFile(file, body);
+    const app = createThebeApp({
+      runtime: createFakeRuntime().runtime,
+      provider: provider(),
+      workspacePath: dir,
+    });
+    const get = (suffix: string) =>
+      app.handler
+        .handle(new Request("http://127.0.0.1:8787/v1/skills" + suffix))
+        .then(json);
+    try {
+      const list = await get("");
+      const skill = await get("/library-lookup/content");
+      expect(skill).toMatchObject({
+        scope: "project",
+        version: "sha256:" + skill.contentHash,
+        clientSync: { ios: "preview", releaseVerification: "unverified" },
+      });
+      expect(list.skills).toContainEqual(
+        expect.objectContaining({
+          name: "library-lookup",
+          version: skill.version,
+          contentHash: skill.contentHash,
+          sourceUrl: skill.sourceUrl,
+          clientSync: skill.clientSync,
+        })
+      );
+      expect(JSON.stringify(list)).not.toContain("custom instructions");
+      await writeFile(file, body + "edited\n");
+      expect((await get("/library-lookup/content")).version).not.toEqual(
+        skill.version
+      );
+    } finally {
+      app.agent.closeMcp();
+    }
+  });
+
   it("lists, gets, and patches skills without exposing file editing", async () => {
     const dir = await mkdtemp(join(tmpdir(), "thebe-skills-http-"));
     await mkdir(join(dir, ".thebe", "skills", "demo-skill"), {
@@ -462,6 +507,7 @@ describe("skills / MCP / resources / permission-mode product HTTP", () => {
     expect(content).toMatchObject({
       name: "demo-skill",
       content: expect.stringContaining("secret skill body"),
+      clientSync: { ios: "unsupported", releaseVerification: "unverified" },
     });
     expect(content.contentHash).toMatch(/^[a-f0-9]{64}$/);
     expect(content).not.toHaveProperty("filePath");
@@ -540,6 +586,7 @@ describe("skills / MCP / resources / permission-mode product HTTP", () => {
         command: "notes-mcp",
         configSource: "env",
         exposure: "codemode",
+        availability: { state: "needs_connection", reason: "not_checked" },
       }),
     ]);
     const tools = await json(
@@ -1025,7 +1072,14 @@ describe("skills / MCP / resources / permission-mode product HTTP", () => {
     );
     const body = await response.text();
     expect(JSON.parse(body)).toEqual({
-      servers: [{ name: "notes", command: "notes-mcp", status: "configured" }],
+      servers: [
+        {
+          name: "notes",
+          command: "notes-mcp",
+          status: "configured",
+          availability: { state: "needs_connection", reason: "not_checked" },
+        },
+      ],
     });
     expect(body).not.toContain("must-not-leak");
     const check = await handler.handle(

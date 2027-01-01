@@ -1,4 +1,28 @@
 export function extensionsSchemas() {
+  const skillRevision = {
+    scope: { type: "string", enum: ["project", "global", "builtin"] },
+    sourceUrl: {
+      type: "string",
+      description: "Upstream reference only. Local edits are possible.",
+    },
+    contentHash: { type: "string", pattern: "^[a-f0-9]{64}$" },
+    version: {
+      type: "string",
+      description: "Content revision (sha256:<digest>), not a signed release.",
+    },
+    clientSync: {
+      type: "object",
+      properties: {
+        ios: {
+          type: "string",
+          enum: ["preview", "unsupported"],
+          description:
+            "Preview candidates still require client-side validation and user approval.",
+        },
+        releaseVerification: { type: "string", enum: ["unverified"] },
+      },
+    },
+  };
   return {
     Skill: {
       type: "object",
@@ -7,7 +31,7 @@ export function extensionsSchemas() {
         editable: { type: "boolean" },
         name: { type: "string" },
         description: { type: "string" },
-        scope: { type: "string", enum: ["project", "global", "builtin"] },
+        ...skillRevision,
         enabled: { type: "boolean" },
       },
     },
@@ -18,7 +42,7 @@ export function extensionsSchemas() {
         name: { type: "string" },
         description: { type: "string" },
         content: { type: "string" },
-        contentHash: { type: "string", pattern: "^[a-f0-9]{64}$" },
+        ...skillRevision,
       },
     },
     SkillList: {
@@ -72,7 +96,7 @@ export function extensionsSchemas() {
           type: "string",
           enum: ["codemode", "deferred", "direct", "hidden"],
           description:
-            "How the model reaches the tools. Default codemode; deferred makes them loadable by tool_search.",
+            "Only explicit codemode opts into interactive main chat. Omission preserves the non-chat default for that route.",
         },
       },
       description:
@@ -82,6 +106,45 @@ export function extensionsSchemas() {
       type: "object",
       required: ["name"],
       properties: {
+        exposure: {
+          type: "string",
+          enum: ["codemode", "deferred", "direct", "hidden"],
+        },
+        availability: {
+          type: "object",
+          description:
+            "Eligible route after tool discovery within 60s. Not proof of session connectivity, permission or successful execution. Listing servers does not connect.",
+          properties: {
+            state: {
+              type: "string",
+              enum: ["chat", "background", "needs_connection", "unavailable"],
+            },
+            reason: {
+              type: "string",
+              enum: [
+                "disabled",
+                "hidden",
+                "not_checked",
+                "stale",
+                "discovery_failed",
+                "empty",
+                "all_disabled",
+                "discovered",
+              ],
+            },
+          },
+        },
+        discovery: {
+          type: "object",
+          properties: {
+            checkedAt: { type: "integer", description: "Unix milliseconds" },
+            state: {
+              type: "string",
+              enum: ["failed", "empty", "all_disabled", "discovered"],
+            },
+            toolCount: { type: "integer" },
+          },
+        },
         name: { type: "string" },
         configSource: { type: "string", enum: ["config", "env"] },
         removable: {

@@ -5,8 +5,63 @@ import { join } from "node:path";
 import { McpConnection } from "../../../../src/plugins/integrations/mcp/connection.ts";
 import { describe, expect, it, vi } from "vitest";
 import { createMcpClientRegistry } from "../../../../src/plugins/integrations/mcp/index.ts";
+import { toProductMcpServer } from "../../../../src/agent/extensions/product.ts";
 
 describe("external MCP client registry", () => {
+  it("reports route eligibility only for recently discovered tools and invalidates failures", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "thebe-discovery-"));
+    await writeFile(
+      join(cwd, ".mcp.json"),
+      JSON.stringify({
+        mcpServers: { notes: { command: "notes", exposure: "codemode" } },
+      })
+    );
+    const registry = createMcpClientRegistry({ cwd, homeDir: cwd, env: {} });
+    const probe = vi
+      .spyOn(McpConnection.prototype, "listTools")
+      .mockResolvedValue([{ name: "lookup", inputSchema: { type: "object" } }]);
+    const current = async () => (await registry.listServers())[0]!;
+    try {
+      expect(toProductMcpServer(await current()).availability.reason).toBe(
+        "not_checked"
+      );
+      expect(probe).not.toHaveBeenCalled();
+      await registry.listTools();
+      const server = await current();
+      expect(toProductMcpServer(server).availability.state).toBe("chat");
+      for (const exposure of ["direct", "deferred", undefined] as const)
+        expect(
+          toProductMcpServer({ ...server, exposure }).availability.state
+        ).toBe("background");
+      expect(
+        toProductMcpServer({ ...server, exposure: "hidden" }).availability
+          .reason
+      ).toBe("hidden");
+      expect(
+        toProductMcpServer({
+          ...server,
+          discovery: { ...server.discovery!, checkedAt: 0 },
+        }).availability.reason
+      ).toBe("stale");
+      await registry.setToolEnabled("notes", "lookup", false);
+      expect(toProductMcpServer(await current()).availability.reason).toBe(
+        "all_disabled"
+      );
+      probe.mockRejectedValueOnce(new Error("offline"));
+      await registry.listTools();
+      expect(toProductMcpServer(await current()).availability.reason).toBe(
+        "discovery_failed"
+      );
+      await registry.setServerEnabled("notes", false);
+      await registry.setServerEnabled("notes", true);
+      expect(toProductMcpServer(await current()).availability.reason).toBe(
+        "not_checked"
+      );
+    } finally {
+      probe.mockRestore();
+      registry.close();
+    }
+  });
   it("starts discovery on other servers before a stalled one settles", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "thebe-parallel-"));
     await writeFile(
