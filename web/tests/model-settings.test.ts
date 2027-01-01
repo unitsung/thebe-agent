@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import {
   modelKey,
+  modelChoices,
   providerPayload,
 } from "../admin/pages/models/model-settings.ts";
 
@@ -24,7 +25,7 @@ const draft = {
   baseUrl: previous.baseUrl,
   api: previous.api,
   apiKey: " ",
-  modelIds: " group/a\n\n b ",
+  modelIds: [" group/a", " b "],
 };
 
 it("retains model capabilities and omits an unchanged key when editing the catalog", () => {
@@ -37,11 +38,27 @@ it("retains model capabilities and omits an unchanged key when editing the catal
 });
 it("rejects duplicate IDs and prevents redirecting stored credentials to another host", () => {
   expect(() =>
-    providerPayload({ ...draft, modelIds: "a\n a " }, previous)
+    providerPayload({ ...draft, modelIds: ["a", " a "] }, previous)
   ).toThrow(/unique/);
   const changed = { ...draft, baseUrl: "https://other.example/v1" };
   expect(() => providerPayload(changed, previous)).toThrow(/new API key/);
   expect(
     providerPayload({ ...changed, apiKey: " replacement " }, previous).apiKey
   ).toBe("replacement");
+});
+it("shows each provider/model pair once and distinguishes routes with the same display name", () => {
+  const model = {
+    providerId: "magpie",
+    modelId: "auto/flash",
+    displayName: "Flash",
+  };
+  const choices = modelChoices([
+    model,
+    model,
+    { ...model, modelId: "other/flash" },
+    { ...model, providerId: "other" },
+  ]);
+  expect(choices).toHaveLength(3);
+  expect(new Set(choices.map((c) => c.label)).size).toBe(3);
+  expect(choices[1]?.label).toContain("other/flash");
 });

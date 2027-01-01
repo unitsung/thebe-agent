@@ -1,16 +1,25 @@
 import { fieldError, httpUrl } from "../../shared/validation.ts";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import {
   Banner,
   Button,
   Card,
   Form,
   Select,
+  SideSheet,
   Spin,
   Tag,
   Typography,
 } from "@douyinfe/semi-ui-19";
-import { IconPlus } from "@douyinfe/semi-icons";
+import {
+  IconRefresh,
+  IconPlus,
+  IconSave,
+  IconPlay,
+} from "@douyinfe/semi-icons";
+import { matchesOption, option } from "../../shared/options.tsx";
+import { ModelSelect, ProviderIcon } from "./ModelSelect.tsx";
+import { ProviderModels } from "./ProviderModels.tsx";
 import type {
   RuntimeModel,
   RuntimeModelRef,
@@ -26,7 +35,7 @@ import {
 } from "../../shared/types.ts";
 import {
   modelKey,
-  providerModelIds,
+  distinctBy,
   providerUrl,
   providerPayload,
   type ProviderDraft,
@@ -54,6 +63,7 @@ export function Models({
   const [error, setError] = useState("");
   const [revision, reload] = useState(0);
   const [providerId, selectProvider] = useState<string>();
+  const [adding, setAdding] = useState(false);
   const [draft, selectModel] = useState<string>();
   const [latency, setLatency] = useState<number>();
 
@@ -69,7 +79,10 @@ export function Models({
     ])
       .then(([providers, models, selection]) => {
         if (!active) return;
-        const rows = providers.providers as RuntimeProvider[];
+        const rows = distinctBy(
+          providers.providers as RuntimeProvider[],
+          (p) => p.id
+        );
         rows.sort(
           (a, b) =>
             Number(b.authStatus === "connected") -
@@ -78,7 +91,7 @@ export function Models({
         );
         setCatalog({
           providers: rows,
-          models: models.models as RuntimeModel[],
+          models: distinctBy(models.models as RuntimeModel[], modelKey),
           current: selection.model as RuntimeModelRef | null,
         });
       })
@@ -99,7 +112,9 @@ export function Models({
         fullMode={false}
         icon={null}
       >
-        <Button onClick={() => reload(revision + 1)}>{t("Retry")}</Button>
+        <Button icon={<IconRefresh />} onClick={() => reload(revision + 1)}>
+          {t("Retry")}
+        </Button>
       </Banner>
     );
   if (!catalog) return <Spin />;
@@ -111,7 +126,6 @@ export function Models({
   const provider =
     providers.find((p) => p.id === (providerId ?? current?.providerId)) ??
     providers[0];
-  const adding = providerId === "" || !provider;
   const label = (model: RuntimeModel) => {
     const owner = providers.find((p) => p.id === model.providerId);
     return (
@@ -180,21 +194,21 @@ export function Models({
           {selected ? (
             <>
               <div className="toolbar-controls">
-                <Select
-                  filter
-                  aria-label={t("Model")}
+                <ModelSelect
+                  models={models}
+                  providers={providers}
                   disabled={busy}
                   value={modelKey(selected)}
-                  optionList={models.map((model) => ({
-                    value: modelKey(model),
-                    label: label(model),
-                  }))}
                   onChange={(key) => {
-                    selectModel(String(key));
+                    selectModel(key);
                     setLatency(undefined);
                   }}
                 />
-                <Button disabled={busy} onClick={() => void test(selected)}>
+                <Button
+                  icon={<IconPlay />}
+                  disabled={busy}
+                  onClick={() => void test(selected)}
+                >
                   {t("Test model")}
                 </Button>
                 {modelKey(selected) === currentKey ? (
@@ -228,24 +242,40 @@ export function Models({
           )}
         </div>
       </Card>
-      <Card title={t("Provider")}>
+      <Card title={t("Provider") + " · " + providers.length}>
         <div className="toolbar-controls">
           <Select
-            filter
+            filter={matchesOption}
+            searchPosition="dropdown"
+            searchPlaceholder={t("Search providers by name or ID")}
             aria-label={t("Provider")}
             disabled={busy}
             placeholder={t("Select provider")}
-            value={adding ? undefined : provider.id}
-            optionList={providers.map((p) => ({
-              value: p.id,
-              label:
-                providerName(p) === p.id
-                  ? p.id
-                  : providerName(p) + " · " + p.id,
-            }))}
-            onChange={(id) => selectProvider(String(id))}
+            value={provider?.id}
+            optionList={[
+              option(
+                "+",
+                t("Custom provider"),
+                <span className="catalog-icon">
+                  <IconPlus />
+                </span>,
+                "custom"
+              ),
+              ...providers.map((p) =>
+                option(
+                  p.id,
+                  providerName(p) === p.id
+                    ? p.id
+                    : providerName(p) + " · " + p.id,
+                  <ProviderIcon id={p.id} />
+                )
+              ),
+            ]}
+            onChange={(id) =>
+              id === "+" ? setAdding(true) : selectProvider(String(id))
+            }
           />
-          {!adding && (
+          {provider && (
             <Tag color={provider.authStatus === "connected" ? "green" : "grey"}>
               {t(
                 provider.authStatus === "connected"
@@ -256,38 +286,56 @@ export function Models({
               )}
             </Tag>
           )}
-          {adding ? (
-            <Button
-              disabled={busy || !providers.length}
-              onClick={() => selectProvider(undefined)}
-            >
-              {t("Cancel")}
-            </Button>
-          ) : (
-            <Button
-              icon={<IconPlus />}
-              disabled={busy}
-              onClick={() => selectProvider("")}
-            >
-              {t("Add provider")}
-            </Button>
-          )}
+          <Button
+            icon={<IconPlus />}
+            disabled={busy}
+            onClick={() => setAdding(true)}
+          >
+            {t("Custom provider")}
+          </Button>
         </div>
-        <ProviderEditor
-          key={adding ? "" : provider.id}
-          apiCall={apiCall}
-          action={action}
-          busy={busy}
-          provider={adding ? undefined : provider}
-          providers={providers}
-          current={current}
-          saved={(id) => {
-            selectProvider(id);
-            selectModel(undefined);
-            reload(revision + 1);
-          }}
-        />
+        {provider && (
+          <ProviderEditor
+            key={provider.id}
+            apiCall={apiCall}
+            action={action}
+            busy={busy}
+            provider={provider}
+            providers={providers}
+            current={current}
+            saved={(id) => {
+              selectProvider(id);
+              selectModel(undefined);
+              reload(revision + 1);
+            }}
+          />
+        )}
       </Card>
+      <SideSheet
+        title={t("Add custom provider")}
+        visible={adding}
+        width="min(600px, 100vw)"
+        maskClosable={false}
+        onCancel={() => {
+          if (!busy) setAdding(false);
+        }}
+      >
+        {adding && (
+          <ProviderEditor
+            apiCall={apiCall}
+            action={action}
+            busy={busy}
+            providers={providers}
+            current={current}
+            cancel={() => setAdding(false)}
+            saved={(id) => {
+              setAdding(false);
+              selectProvider(id);
+              reload(revision + 1);
+            }}
+          />
+        )}
+      </SideSheet>
     </>
   );
 }
@@ -300,16 +348,22 @@ function ProviderEditor({
   providers,
   current,
   saved,
+  cancel,
 }: Props & {
   provider?: RuntimeProvider;
   providers: RuntimeProvider[];
   current: RuntimeModelRef | null;
   saved: (id: string) => void;
+  cancel?: () => void;
 }) {
   const { t } = useAdminLocale();
   const [config, setConfig] = useState<RuntimeProviderConfiguration | null>();
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
+  const [discovered, setDiscovered] = useState<RuntimeModel[]>([]);
+  const submitting = useRef(false);
+  const duplicate = (id: string) =>
+    providers.some((p) => p.id.toLowerCase() === id.toLowerCase());
   useEffect(() => {
     if (!provider) return;
     let active = true;
@@ -332,46 +386,52 @@ function ProviderEditor({
     return (
       <div className="row-actions">
         {error}
-        <Button onClick={() => setRetry(retry + 1)}>{t("Retry")}</Button>
+        <Button icon={<IconRefresh />} onClick={() => setRetry(retry + 1)}>
+          {t("Retry")}
+        </Button>
       </div>
     );
   if (provider && config === undefined) return <Spin />;
   const custom = !provider || !!config;
-  if (!custom && !provider?.authMethods?.includes("apiKey"))
-    return (
-      <Typography.Paragraph>
-        {t("Sign in to this provider from the App.")}
-      </Typography.Paragraph>
-    );
+  const canSave = custom || provider?.authMethods?.includes("apiKey");
   async function submit(values: ProviderDraft) {
-    const id = provider?.id ?? values.providerId?.trim() ?? "";
-    if (
-      await action(
-        async () => {
-          if (!provider && providers.some((p) => p.id === id))
-            throw new Error(t("Provider ID already exists."));
-          if (!custom)
-            return apiCall(providerPath(id) + "/api-key", "POST", {
-              apiKey: values.apiKey?.trim(),
+    if (!canSave || submitting.current) return;
+    submitting.current = true;
+    try {
+      const id = provider?.id ?? values.providerId?.trim() ?? "";
+      if (
+        await action(
+          async () => {
+            if (!provider && duplicate(id))
+              throw new Error(t("Provider ID already exists."));
+            if (!custom)
+              return apiCall(providerPath(id) + "/api-key", "POST", {
+                apiKey: values.apiKey?.trim(),
+              });
+            let body;
+            try {
+              body = providerPayload(values, config ?? undefined, discovered);
+            } catch (reason) {
+              throw new Error(t(errorMessage(reason)), { cause: reason });
+            }
+            if (
+              current?.providerId === id &&
+              !body.models.some((m) => m.id === current.modelId)
+            )
+              throw new Error(t("Switch the main model before removing it."));
+            return apiCall(providerPath(id) + "/config", "PUT", {
+              ...body,
+              ...(!provider ? { createOnly: true } : {}),
             });
-          let body;
-          try {
-            body = providerPayload(values, config ?? undefined);
-          } catch (reason) {
-            throw new Error(t(errorMessage(reason)), { cause: reason });
-          }
-          if (
-            current?.providerId === id &&
-            !body.models.some((m) => m.id === current.modelId)
-          )
-            throw new Error(t("Switch the main model before removing it."));
-          return apiCall(providerPath(id) + "/config", "PUT", body);
-        },
-        t("Provider saved."),
-        false
+          },
+          t("Provider saved."),
+          false
+        )
       )
-    )
-      saved(id);
+        saved(id);
+    } finally {
+      submitting.current = false;
+    }
   }
   return (
     <Form<ProviderDraft>
@@ -383,7 +443,11 @@ function ProviderEditor({
         name: config?.name,
         api: config?.api ?? "openai-completions",
         baseUrl: config?.baseUrl ?? "",
-        modelIds: config?.models.map((model) => model.id).join("\n") ?? "",
+        modelIds: [
+          ...new Set(
+            config?.models.map((model) => model.id.trim()).filter(Boolean)
+          ),
+        ],
       }}
     >
       {!provider && (
@@ -396,7 +460,7 @@ function ProviderEditor({
               ? t("Required field")
               : !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(v.trim())
                 ? t("Invalid provider ID.")
-                : providers.some((p) => p.id === v.trim())
+                : duplicate(v.trim())
                   ? t("Provider ID already exists.")
                   : ""
           }
@@ -429,54 +493,64 @@ function ProviderEditor({
           />
         </>
       )}
-      <Form.Input
-        field="apiKey"
-        fieldClassName={!provider || !custom ? "field-wide" : undefined}
-        mode="password"
-        autoComplete="new-password"
-        label={t("API key")}
-        validate={(key, fields) => {
-          if (key?.trim()) return "";
-          if (!custom) return t("Required field");
-          const url = httpUrl(fields.baseUrl);
-          return config && url && new URL(config.baseUrl).origin !== url.origin
-            ? t("Enter a new API key when changing hosts.")
-            : "";
-        }}
-        placeholder={
-          config ? t("Leave blank to keep the saved key") : undefined
-        }
-      />
-      {custom && (
-        <Form.TextArea
-          field="modelIds"
-          fieldClassName="field-wide"
-          rows={3}
-          label={t("Model IDs, one per line")}
-          validate={(v, fields) =>
-            fieldError(t, () => {
-              const ids = providerModelIds(v);
-              if (
-                current &&
-                current.providerId ===
-                  (provider?.id ?? fields.providerId?.trim()) &&
-                !ids.includes(current.modelId)
-              )
-                throw new Error("Switch the main model before removing it.");
-            })
+      {canSave ? (
+        <Form.Input
+          field="apiKey"
+          fieldClassName={!provider || !custom ? "field-wide" : undefined}
+          mode="password"
+          autoComplete="new-password"
+          label={t("API key")}
+          validate={(key, fields) => {
+            if (key?.trim()) return "";
+            if (!custom) return t("Required field");
+            const url = httpUrl(fields.baseUrl);
+            return config &&
+              url &&
+              new URL(config.baseUrl).origin !== url.origin
+              ? t("Enter a new API key when changing hosts.")
+              : "";
+          }}
+          placeholder={
+            config ? t("Leave blank to keep the saved key") : undefined
           }
         />
+      ) : (
+        <Typography.Paragraph>
+          {t("Sign in to this provider from the App.")}
+        </Typography.Paragraph>
       )}
-      <div className="form-actions">
-        <Button theme="solid" htmlType="submit" disabled={busy}>
-          {t("Save provider")}
-        </Button>
-        {location.protocol === "http:" && (
-          <Typography.Text type="tertiary">
-            {t("Only enter keys over HTTP on a trusted network.")}
-          </Typography.Text>
-        )}
-      </div>
+      <ProviderModels
+        provider={provider}
+        api={apiCall}
+        busy={busy}
+        custom={custom}
+        config={config}
+        discovered={discovered}
+        setDiscovered={setDiscovered}
+        current={current}
+      />
+      {canSave && (
+        <div className="form-actions">
+          <Button
+            icon={<IconSave />}
+            theme="solid"
+            htmlType="submit"
+            disabled={busy}
+          >
+            {t("Save provider")}
+          </Button>
+          {cancel && (
+            <Button htmlType="button" disabled={busy} onClick={cancel}>
+              {t("Cancel")}
+            </Button>
+          )}
+          {location.protocol === "http:" && (
+            <Typography.Text type="tertiary">
+              {t("Only enter keys over HTTP on a trusted network.")}
+            </Typography.Text>
+          )}
+        </div>
+      )}
     </Form>
   );
 }

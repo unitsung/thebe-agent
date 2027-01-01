@@ -1,11 +1,6 @@
-import {
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type RefObject,
-} from "react";
-import { Select, Tag, Typography } from "@douyinfe/semi-ui-19";
+import { useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { Tag, Typography } from "@douyinfe/semi-ui-19";
+import { ModelSelect } from "../models/ModelSelect.tsx";
 import { IconArrowUp, IconPaperclip, IconStop } from "@douyinfe/semi-icons";
 import type { RuntimeModel } from "../../../../src/agent/runtime/interface.ts";
 import { useAdminLocale } from "../../shared/locale.tsx";
@@ -67,14 +62,6 @@ export function Composer({
           )
           .slice(0, 8)
       : [];
-  const options = useMemo(
-    () =>
-      models.map((m) => ({
-        value: modelKey(m),
-        label: m.providerId + " / " + (m.displayName || m.modelId),
-      })),
-    [models]
-  );
   const canSend = !pending && !reading && !disabled && !!text.trim();
   useLayoutEffect(() => {
     const area = input.current!;
@@ -193,14 +180,12 @@ export function Composer({
         >
           <IconPaperclip size="large" />
         </button>
-        <Select
+        <ModelSelect
           className="chat-model"
-          aria-label={t("Model")}
-          filter
+          models={models}
           disabled={disabled || pending}
           value={modelKey(model)}
-          optionList={options}
-          onChange={(v) => switchModel(String(v))}
+          onChange={switchModel}
         />
         {pending && !preview ? (
           <button

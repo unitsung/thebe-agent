@@ -7,6 +7,12 @@ import enUS from "@douyinfe/semi-ui-19/lib/es/locale/source/en_US";
 export type AdminLanguage = "zh-CN" | "en-US";
 
 const chinese: Record<string, string> = {
+  "Server already exists.": "服务名称已存在",
+  Appearance: "外观",
+  "Light theme": "浅色模式",
+  "Dark theme": "深色模式",
+  "System theme": "跟随系统",
+  "Token mix": "Token 构成",
   "Needs attention": "待我处理",
   "Operations reports": "运维报表",
   "Send operation totals at 00:00 UTC daily or on Mondays. Quiet hours apply.":
@@ -221,6 +227,7 @@ const chinese: Record<string, string> = {
   "Writes resumed.": "已恢复写入。",
   "Maintenance started.": "已开启维护模式。",
   "Background budget": "后台 Token 预算",
+  "Could not save settings.": "未能保存设置，请检查输入后重试。",
   "Eval policy": "事件评估策略",
   "Agent defaults": "Agent 默认设置",
   "Default permissions": "默认权限",
@@ -504,6 +511,9 @@ const chinese: Record<string, string> = {
   "WeChat ClawBot": "微信 ClawBot",
   "WeChat channel ID": "微信通道 ID",
   "Search channels": "搜索通知渠道",
+  Details: "详情",
+  "No GitHub source recorded.": "未记录 GitHub 来源。",
+  "Could not load details.": "无法加载详情。",
   "Scan with WeChat": "微信扫码登录",
   "PIN shown in WeChat": "微信显示的验证码",
   Verify: "验证",
@@ -656,6 +666,27 @@ const chinese: Record<string, string> = {
   "Model replied.": "模型已响应",
   "Main session model saved.": "主会话模型已保存。",
   "Test model": "测试模型",
+  "Search models by name or ID": "搜索模型名称或 ID",
+  "Search providers by name or ID": "搜索服务商名称或 ID",
+  "Custom provider": "自定义服务商",
+  "Add custom provider": "添加自定义服务商",
+  "Pi model catalog": "Pi 模型目录",
+  "Select models": "选择要保存的模型",
+  "Model IDs": "已选模型",
+  "Model to test": "待测试模型",
+  "Fetch models": "获取模型",
+  "Could not fetch models.":
+    "获取模型失败，请检查服务地址、密钥和模型列表接口。",
+  "No models returned.": "服务商没有返回模型。",
+  "Models found": "已获取模型",
+  "Model already added.": "已添加这个模型 ID。",
+  "Enter a model ID": "手动输入模型 ID",
+  "Add model": "添加模型",
+  "Save the API key before testing this provider.":
+    "请先保存内置服务商的 API 密钥。",
+  "Set prices": "配置单价",
+  "Model prices": "模型单价",
+  "Edit prices": "编辑单价",
   "Set as main model": "设为主会话模型",
   "Configure a provider below to make models available.":
     "暂无可用模型。请先在下方配置服务商。",
