@@ -1,3 +1,4 @@
+import { handleMaintenance } from "./routes/system/maintenance.ts";
 import { handleReportRoutes } from "./routes/operations/reports.ts";
 import { createDeviceRegistry } from "./access/devices.ts";
 import {
@@ -80,6 +81,7 @@ export function createThebeHttpRouter(options: ThebeHttpRouterOptions) {
     handleHealthEventsCompatibility,
     (context) => handleOAuthRoutes(context, options.oauth),
     handleSystemRoutes,
+    handleMaintenance,
     handleMetricsRoutes,
     handleUsageRoutes,
     handleDiagnosisRoutes,

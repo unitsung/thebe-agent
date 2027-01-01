@@ -3,6 +3,28 @@ import { type Operation, idParameter, queryParameter } from "../operation.ts";
 export const administrationOperations: Operation[] = [
   {
     method: "get",
+    path: "/v1/system/maintenance",
+    tag: "system",
+    summary:
+      "Read process identity, restart support and active owner directories",
+  },
+  {
+    method: "post",
+    path: "/v1/system/migration/preview",
+    tag: "system",
+    summary: "Preview an offline workspace or output move without writing",
+    requestBody: { required: true },
+  },
+  {
+    method: "get",
+    path: "/v1/system/migration/{id}",
+    parameters: [idParameter()],
+    tag: "system",
+    summary:
+      "Verify a migration receipt against active directories after restart",
+  },
+  {
+    method: "get",
     path: "/v1/access/directories",
     tag: "system",
     summary:

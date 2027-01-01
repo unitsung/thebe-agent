@@ -37,7 +37,9 @@ export async function request(
     method,
     cache: "no-store",
     redirect: "error",
-    ...(method === "GET" ? { signal: AbortSignal.timeout(20000) } : {}),
+    ...(method === "GET" || path === "/v1/system/restart"
+      ? { signal: AbortSignal.timeout(20000) }
+      : {}),
     headers: {
       "X-Thebe-Token": token,
       ...(body === undefined ? {} : { "content-type": "application/json" }),

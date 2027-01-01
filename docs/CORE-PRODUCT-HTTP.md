@@ -1581,3 +1581,14 @@ produces an `unknown` result. Inspect the queue before any further action.
   Exposes Docker/Arcane container lifecycle (`start`, `stop`, `restart`, stats, logs, dangling image prune) and configured infrastructure telemetry/actions for Proxmox VE, Portainer, Beszel, UniFi Network, Pi-hole, and AdGuard Home.
 - **Background Event Watchers & Eval Cap (`GET/PUT /v1/settings/sources`)**:
   Persists `sources` (`containerHealth`, `downloadCompleted`, `intervalMs`) and `evalMaxPerHour` in `config.json` (reporting `envOverridden` when `THEBE_SOURCES`, `THEBE_SOURCE_INTERVAL_MS`, or `THEBE_EVAL_MAX_PER_HOUR` are set). Mutations refuse while quiesced (`503`) and note `restartRequired: true`.
+
+### Owner maintenance
+
+The shared owner key and authenticated Web owner sessions may read
+`GET /v1/system/maintenance` for the process instance ID, restart support and
+mode, container status and effective directory permissions, devices and free space.
+`POST /v1/system/migration/preview` accepts `root` (workspace or output), absolute
+`target` and optional `mode` (copy, empty or mount). Inspect `ready` and `issues`
+even on HTTP 200. Use `GET /v1/system/migration/{id}` after startup to check
+the receipt against the effective paths. These routes never switch paths.
+Device keys cannot access them. See [offline migration](DIRECTORY-MIGRATION.md).

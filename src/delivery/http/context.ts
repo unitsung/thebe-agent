@@ -60,6 +60,11 @@ export type ThebeHttpContext = {
   mcpOAuth?: boolean;
   /** The authorization boundary, used by the isolation report. */
   workspacePath?: string;
+  ownerDirectories?: (
+    request: Request
+  ) =>
+    | { configDir: string; workspacePath: string; outputDirectory: string }
+    | undefined;
   /** Host allowlist configured on this Core listener. */
   allowedHosts?: string[];
   /** Whether token authentication is configured on this Core listener. */
@@ -112,6 +117,7 @@ export function createThebeHttpContext(
     im: options.im,
     mcpOAuth: options.mcpOAuth,
     workspacePath: options.workspacePath,
+    ownerDirectories: options.ownerDirectories,
     allowedHosts: options.allowedHosts,
     tokenConfigured: options.tokenConfigured,
     runtimeSettings: options.runtimeSettings,

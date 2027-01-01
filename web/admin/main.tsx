@@ -93,6 +93,10 @@ import {
 } from "./shared/status.ts";
 import type { AdminApi } from "./shared/types.ts";
 
+import { restartCore, checkRestart } from "./shared/restart.ts";
+const Maintenance = lazy(async () => ({
+  default: (await import("./pages/maintenance/Maintenance.tsx")).Maintenance,
+}));
 const Supervisor = lazy(async () => ({
   default: (await import("./pages/supervisor/Supervisor.tsx")).Supervisor,
 }));
@@ -141,7 +145,11 @@ function App() {
   );
   const [firstLogin, setFirstLogin] = useState(false);
   const chatScope = useMemo(() => ({}), [token]);
-  const [restartMode, setRestartMode] = useState<string | null>(null);
+  const [restart, setRestart] = useState<Awaited<
+    ReturnType<typeof restartCore>
+  > | null>(null);
+  const restartMode = restart?.mode ?? null;
+  const [timedOut, setTimedOut] = useState(false);
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
@@ -152,7 +160,7 @@ function App() {
   const loginLock = useRef(false);
   const [warning, setWarning] = useState("");
   const session = generation.current;
-  const maintenance = t("Maintenance mode. Writes are paused.");
+  const maintenance = t("Maintenance mode. Some writes are paused.");
   const expired = t("Session expired. Sign in again.");
   const resetSession = useCallback((message = "") => {
     setTicketId(undefined);
@@ -161,7 +169,8 @@ function App() {
     setPendingSession(null);
     actionLock.current = false;
     Modal.destroyAll();
-    setRestartMode(null);
+    setRestart(null);
+    setTimedOut(false);
     setToken("");
     setChallenge(null);
     setCore(null);
@@ -227,9 +236,66 @@ function App() {
     };
   }, [pendingSession, retry, connect, resetSession, expired]);
 
+  useEffect(() => {
+    if (!restart || timedOut) return;
+    let disposed = false;
+    let next: ReturnType<typeof setTimeout>;
+    const current = () => !disposed && session === generation.current;
+    const deadline = setTimeout(() => {
+      if (current()) {
+        disposed = true;
+        clearTimeout(next);
+        setTimedOut(true);
+      }
+    }, 60000);
+    async function poll(before: string) {
+      try {
+        const snapshot = await checkRestart(
+          (path) => request(token, path),
+          before
+        );
+        if (current() && snapshot) {
+          clearTimeout(deadline);
+          refreshSequence.current++;
+          setRefreshing(false);
+          setCore(snapshot);
+          setStatus(snapshot);
+          setRestart(null);
+          setLastUpdated(new Date());
+          setNotice(t("Restart verified."));
+          return;
+        }
+      } catch (reason) {
+        if (
+          current() &&
+          reason instanceof AdminApiError &&
+          reason.status === 401
+        ) {
+          resetSession(expired);
+          return;
+        }
+      }
+      if (current()) next = setTimeout(() => void poll(before), 1500);
+    }
+    void poll(restart.before);
+    return () => {
+      disposed = true;
+      clearTimeout(next);
+      clearTimeout(deadline);
+    };
+  }, [restart, timedOut, session, token, expired, resetSession, t]);
+
   const apiCall: AdminApi = useCallback(
     async (path, method, body) => {
       try {
+        if (path === "/v1/system/restart" && method === "POST") {
+          const pending = await restartCore(
+            (route, verb, input) => request(token, route, verb, input),
+            () => session === generation.current
+          );
+          if (session === generation.current) setRestart(pending);
+          return pending.result;
+        }
         const result = await request(token, path, method, body);
         if (
           session === generation.current &&
@@ -244,8 +310,6 @@ function App() {
               }
           );
         }
-        if (session === generation.current && path === "/v1/system/restart")
-          setRestartMode(result.mode === "exit" ? "exit" : "respawn");
         return result;
       } catch (reason) {
         if (session === generation.current && reason instanceof AdminApiError) {
@@ -379,7 +443,6 @@ function App() {
     try {
       const snapshot = await loadAdminStatus(apiCall);
       if (!current()) return false;
-      setRestartMode(null);
       setStatus(snapshot);
       setLastUpdated(new Date());
       if (afterWrite && snapshot.errors.length) {
@@ -807,11 +870,22 @@ function App() {
         {restartMode && (
           <Banner
             type="warning"
-            description={t(
-              restartMode === "exit"
-                ? "Waiting for the host to restart Thebe. Refresh to reconnect."
-                : "Thebe is restarting. Refresh to reconnect."
-            )}
+            description={
+              timedOut ? (
+                <>
+                  <span>{t("Unable to verify the restart.")}</span>
+                  <Button onClick={() => setTimedOut(false)}>
+                    {t("Check again")}
+                  </Button>
+                </>
+              ) : (
+                t(
+                  restartMode === "exit"
+                    ? "Waiting for the host to restart Thebe."
+                    : "Verifying restart…"
+                )
+              )
+            }
           />
         )}
         {(status ?? core)?.version.quiesced === true && (
@@ -911,9 +985,7 @@ function App() {
             restarting={!!restartMode}
             version={status.version}
             security={status.security}
-            busy={busy}
             apiCall={apiCall}
-            action={action}
             counts={{
               schedules: status.schedules?.filter(
                 (schedule) => schedule.enabled
@@ -926,9 +998,7 @@ function App() {
             onNavigate={navigate}
           />
         )}
-        {(section === "Overview" ||
-          section === "App push" ||
-          section === "System settings") &&
+        {(section === "App push" || section === "System settings") &&
           status && (
             <AgentAccess
               key={section}
@@ -942,7 +1012,7 @@ function App() {
                     }
                   : undefined
               }
-              manageAccount={section === "Overview"}
+              manageAccount={section === "System settings"}
               updatedAt={lastUpdated}
             />
           )}
@@ -965,6 +1035,18 @@ function App() {
         )}
         {status && (
           <Suspense fallback={<Spin />}>
+            {section === "Maintenance & backup" && (
+              <Maintenance
+                apiCall={apiCall}
+                action={action}
+                version={status.version}
+                security={status.security}
+                busy={busy}
+                restartMode={restartMode}
+                updatedAt={lastUpdated}
+                onNavigate={navigate}
+              />
+            )}
             {section === "My Agent" && (
               <Supervisor
                 apiCall={apiCall}

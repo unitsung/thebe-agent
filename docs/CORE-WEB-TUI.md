@@ -28,7 +28,7 @@ Open **System settings → Web account → Change password** and enter your curr
 password, then enter the new password twice. This signs out every Web session.
 
 If the file is missing or you forgot your password, choose **Access key** and use
-the shared owner key. In **Overview**, select **Set up Web account** or
+the shared owner key. In **System settings**, select **Set up Web account** or
 **Reset Web account**. Rotating the owner key invalidates the account until reset.
 The account session lasts up to eight hours. Refreshing the tab restores the
 current section after Core verifies the session. The tab keeps its short-lived
@@ -39,12 +39,12 @@ session token digest and expiry with the account verifier. Restarting Core
 preserves the remaining lifetime. Signing out, resetting the account or
 rotating the owner key invalidates the corresponding session.
 
-Open the page at an address the phone can reach. In **Overview** or **App push**,
+Open the page at an address the phone can reach. In **App push**,
 select **Show pairing QR** to connect the phone to Thebe Agent.
 On iOS go to **Settings → Assistant → Thebe Agent → Connection settings →
 Scan to pair**. Check the address and confirm. Each code works once, expires
 after two minutes and replaces the previous code. The phone gets its own
-full-access device key. Revoke it on Overview if the phone is lost. Signing out
+full-access device key. Revoke it under App push if the phone is lost. Signing out
 of Thebe Web or disconnecting the phone locally does not revoke a paired device.
 Notification pairing is separate.
 
@@ -70,8 +70,15 @@ Account settings, phone pairing and connector codes open in separate dialogs.
   across the last 50 retained records. Switch the line chart between cost and runs.
   Days with only unpriced runs leave gaps in the cost line. It also shows the token
   split, Core version, runtime and system status, redacted security
-  diagnostics, source and push warnings, maintenance controls and graceful restart.
-  Confirm maintenance to pause writes before a backup, then end maintenance to resume.
+  diagnostics and a link to **Maintenance & backup**.
+- **Maintenance & backup** checks Core health, storage and isolation. Confirm pause,
+  resume, idle session cleanup or restart separately. Pausing limits some business
+  writes. Background jobs can still write. Stop all writers for a [Compose backup
+  or restore](DEPLOYMENT.md) or [directory migration](DIRECTORY-MIGRATION.md).
+  Web previews the move and generates host commands. After restarting, verify the
+  active paths with the migration receipt. The restart monitor requires a changed
+  instance ID and a successful health and system status read. If it times out,
+  check the host supervisor and retry the checks. This never repeats the restart.
 - **Chat** pins the main conversation shared with the App. Use **New chat** to
   start a separate conversation with its own model, approval requests and
   history. Search titles in the conversation sidebar or open it as a drawer on

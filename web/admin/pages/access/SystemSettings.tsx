@@ -19,6 +19,8 @@ import {
 } from "@douyinfe/semi-ui-19";
 import { useAdminLocale } from "../../shared/locale.tsx";
 import type { AdminApi, Json } from "../../shared/types.ts";
+import { storageSummary } from "../maintenance/status.ts";
+import { field } from "../tasks/catalog.ts";
 
 type Destination =
   | "Operations"
@@ -26,6 +28,7 @@ type Destination =
   | "Providers & models"
   | "Notifications"
   | "App push"
+  | "Maintenance & backup"
   | "Audit";
 export function SystemSettings({
   apiCall,
@@ -41,8 +44,17 @@ export function SystemSettings({
   const { language, t } = useAdminLocale();
   const text = (zh: string, en: string) => (language === "zh-CN" ? zh : en);
   const [paths, setPaths] = useState<Json | null>();
+  const [storage, setStorage] = useState<Json | null>();
+  const [retry, refresh] = useState(0);
   useEffect(() => {
     let current = true;
+    void apiCall("/v1/system/maintenance")
+      .then((data) => {
+        if (current) setStorage(data.paths ? field(data.paths) : null);
+      })
+      .catch(() => {
+        if (current) setStorage(null);
+      });
     void apiCall("/v1/access/directories")
       .then((data) => {
         if (current) setPaths(typeof data.config === "string" ? data : null);
@@ -53,7 +65,7 @@ export function SystemSettings({
     return () => {
       current = false;
     };
-  }, [apiCall, updatedAt]);
+  }, [apiCall, updatedAt, retry]);
   const isolation = security?.isolation as Json | undefined;
   const workspace = isolation?.workspace as Json | undefined;
   const sandbox = isolation?.sandbox as Json | undefined;
@@ -138,6 +150,10 @@ export function SystemSettings({
     ],
   ] as const;
   const links: [Destination, string][] = [
+    [
+      "Maintenance & backup",
+      text("诊断、目录迁移和恢复", "Diagnostics, migration and restore"),
+    ],
     [
       "Operations",
       text("默认权限与后台预算", "Permissions and background budget"),
@@ -306,10 +322,21 @@ export function SystemSettings({
           </Space>
         }
       >
+        <Space wrap>
+          <Button
+            icon={<IconArrowRight />}
+            onClick={() => onNavigate("Maintenance & backup")}
+          >
+            {text("预览目录迁移", "Preview directory migration")}
+          </Button>
+          <Button theme="borderless" onClick={() => refresh((n) => n + 1)}>
+            {text("刷新目录", "Refresh directories")}
+          </Button>
+        </Space>
         <Typography.Paragraph type="secondary">
           {text(
-            "显示服务启动时的路径。容器内路径对应宿主机挂载。工作区和输出目录优先读取 config.json，再读取环境变量。相对路径以配置目录为基准。改动后需重启，原文件不会自动迁移。",
-            "Paths are resolved at startup inside the server or container. Workspace and output paths in config.json override environment variables and resolve relative to the configuration directory. Restart after changes. Files are not moved automatically."
+            "路径和权限以 Core 进程为准。容器内路径对应宿主机挂载。工作区和生成文件目录优先读取 config.json，再读取环境变量。相对路径以配置目录为基准。手动改动后需重启，原文件不会自动迁移。",
+            "Paths and access reflect the Core process, including container mounts. Workspace and output paths in config.json override environment variables and resolve relative to the configuration directory. Manual path changes take effect after restart and do not move files."
           )}
         </Typography.Paragraph>
         {paths === undefined ? (
@@ -323,11 +350,23 @@ export function SystemSettings({
             )}
           />
         ) : null}
+        {storage === null && (
+          <Typography.Paragraph type="secondary">
+            {text(
+              "目录权限和空间不可用，请核对 Core 版本和所有者权限。",
+              "Storage details unavailable. Check Core version and owner privileges."
+            )}
+          </Typography.Paragraph>
+        )}
         <List
           className="directory-list"
           dataSource={[...dirs]}
           renderItem={([key, title, source, description]) => {
+            const details = field(
+              storage?.[key === "outputs" ? "output" : key]
+            );
             const path =
+              details.path ??
               paths?.[key] ??
               (key === "workspace" ? workspace?.path : undefined);
             return (
@@ -351,6 +390,12 @@ export function SystemSettings({
                       </Typography.Text>
                     )}
                     <Typography.Paragraph type="secondary">
+                      {typeof details.path === "string" && (
+                        <>
+                          <strong>{storageSummary(details, text)}</strong>
+                          <br />
+                        </>
+                      )}
                       {description}
                     </Typography.Paragraph>
                   </div>

@@ -31,6 +31,12 @@ export const pages = [
     "System",
     "密码 安全 目录 workspace password security",
   ],
+  [
+    "Maintenance & backup",
+    "maintenance",
+    "System",
+    "维护 备份 诊断 迁移 重启 migration restore restart doctor",
+  ],
   ["Operations", "operations", "System", "运维 权限 策略 permissions policy"],
   ["App push", "devices", "System", "设备 配对 推送 ios pairing"],
   ["Connectors", "connectors", "System", "连接器 密钥 oauth"],

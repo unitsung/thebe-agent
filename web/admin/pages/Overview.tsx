@@ -5,7 +5,6 @@ import {
   IconPuzzle,
   IconServer,
   IconSetting,
-  IconRefresh,
   IconArrowRight,
 } from "@douyinfe/semi-icons";
 import {
@@ -28,14 +27,13 @@ import {
   Spin,
   Button,
   Card,
-  Modal,
   Tag,
   Typography,
   Space,
   Collapse,
   JsonViewer,
 } from "@douyinfe/semi-ui-19";
-import type { AdminAction, AdminApi, Json } from "../shared/types.ts";
+import type { AdminApi, Json } from "../shared/types.ts";
 import { useAdminLocale } from "../shared/locale.tsx";
 
 const TokenChart = lazy(() => import("./usage/TokenChart.tsx"));
@@ -44,9 +42,7 @@ export function Overview({
   version,
   restarting,
   security,
-  busy,
   apiCall,
-  action,
   counts,
   onNavigate,
 }: {
@@ -54,9 +50,7 @@ export function Overview({
   version: Json | null;
   restarting: boolean;
   security: Json | null;
-  busy: boolean;
   apiCall: AdminApi;
-  action: AdminAction;
   counts: {
     schedules: number | undefined;
     skills: number | undefined;
@@ -64,7 +58,14 @@ export function Overview({
     devices: number | undefined;
   };
   onNavigate: (
-    section: "Usage" | "Schedules" | "Skills" | "MCP" | "App push" | "Audit"
+    section:
+      | "Usage"
+      | "Schedules"
+      | "Skills"
+      | "MCP"
+      | "App push"
+      | "Audit"
+      | "Maintenance & backup"
   ) => void;
 }) {
   const { t, language } = useAdminLocale();
@@ -101,40 +102,6 @@ export function Overview({
     version.capabilities.includes("mcp-oauth")
   );
   const warnings = healthWarnings(version, security, t);
-  const paused = version?.quiesced === true;
-  const toggleMaintenance = () => {
-    const title = t(paused ? "End maintenance" : "Start maintenance");
-    Modal.confirm({
-      title,
-      content: t(
-        paused ? "Resume writes?" : "Pause writes before maintenance?"
-      ),
-      okText: title,
-      cancelText: t("Cancel"),
-      onOk: () =>
-        action(
-          () =>
-            apiCall(
-              paused ? "/v1/system/unquiesce" : "/v1/system/quiesce",
-              "POST",
-              {}
-            ),
-          t(paused ? "Writes resumed." : "Maintenance started.")
-        ),
-    });
-  };
-  const restart = () => {
-    Modal.confirm({
-      title: t("Restart Thebe"),
-      content: t("Restart Thebe now? Active requests will drain first."),
-      okText: t("Restart Thebe"),
-      cancelText: t("Cancel"),
-      okType: "danger",
-      onOk: () =>
-        action(() => apiCall("/v1/system/restart", "POST", {}), "", false),
-    });
-  };
-
   const metrics = [
     {
       label: "Enabled schedules",
@@ -431,25 +398,13 @@ export function Overview({
               </Typography.Text>
             </Space>
           </Space>
-          <Space wrap>
-            <Button
-              theme="light"
-              disabled={busy || restarting}
-              icon={<IconSetting />}
-              onClick={toggleMaintenance}
-            >
-              {t(paused ? "End maintenance" : "Start maintenance")}
-            </Button>
-            <Button
-              type="danger"
-              theme="light"
-              disabled={busy || restarting}
-              icon={<IconRefresh />}
-              onClick={restart}
-            >
-              {t("Restart Thebe")}
-            </Button>
-          </Space>
+          <Button
+            theme="light"
+            icon={<IconSetting />}
+            onClick={() => onNavigate("Maintenance & backup")}
+          >
+            {t("Maintenance & backup")}
+          </Button>
         </div>
       </Card>
 

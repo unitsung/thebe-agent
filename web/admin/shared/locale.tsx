@@ -267,6 +267,12 @@ const chinese: Record<string, string> = {
   "Try again in a minute": "尝试过于频繁，请稍后再试。",
   "Use at least 8 characters": "密码至少需要 8 个字符。",
   Operations: "运维设置",
+  "Maintenance & backup": "维护与备份",
+  "Restart verified.": "已确认新进程就绪。",
+  "Unable to verify the restart.": "暂时无法确认新进程就绪。",
+  "Check again": "重新检查",
+  "Waiting for the host to restart Thebe.": "等待宿主机重新启动 Thebe。",
+  "Verifying restart…": "正在确认新进程就绪…",
   "System settings": "系统设置",
   "Web account": "网页账号",
   "Change password": "修改密码",
@@ -387,7 +393,8 @@ const chinese: Record<string, string> = {
   "Thebe is restarting. Refresh to reconnect.":
     "Thebe 正在重启，请刷新以重新连接。",
   "Session expired. Sign in again.": "会话已失效，请重新登录。",
-  "Maintenance mode. Writes are paused.": "维护模式已开启，写入已暂停。",
+  "Maintenance mode. Some writes are paused.":
+    "维护中，部分写入已暂停，后台仍可能写入。",
   "Saved, but some data could not be refreshed.":
     "已保存，但部分数据未能刷新。",
   "HTTP sends your token without encryption. Use HTTPS on shared networks.":

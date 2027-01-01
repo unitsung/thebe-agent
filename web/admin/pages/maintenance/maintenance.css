@@ -1,0 +1,94 @@
+.maintenance,
+.maintenance-stack,
+.maintenance-receipt,
+.maintenance-grid,
+.maintenance-directory {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  min-width: 0;
+  gap: 20px;
+  overflow-wrap: anywhere;
+}
+.maintenance-stack,
+.maintenance-receipt {
+  gap: 14px;
+}
+.maintenance-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+}
+.maintenance .semi-card,
+.maintenance .semi-tabs,
+.maintenance .semi-tabs-content {
+  min-width: 0;
+}
+.maintenance-pane {
+  padding-top: 18px;
+}
+.maintenance p,
+.maintenance ul,
+.maintenance dl,
+.maintenance dd {
+  margin: 0;
+}
+.maintenance ul {
+  padding-inline-start: 20px;
+}
+.maintenance p,
+.maintenance li,
+.maintenance-stack p {
+  line-height: 1.65;
+}
+.maintenance small {
+  color: var(--semi-color-text-2);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.maintenance label[for] {
+  display: block;
+  font-weight: 500;
+  margin-bottom: 8px;
+}
+.maintenance-checks > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-block: 5px;
+}
+.maintenance-directory,
+.maintenance-command {
+  padding: 12px 14px;
+  background: var(--semi-color-fill-0);
+  border-radius: 8px;
+  gap: 6px;
+}
+.maintenance-command {
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+}
+.maintenance-command code {
+  white-space: pre-wrap;
+  unicode-bidi: isolate;
+  font-size: 13px;
+  line-height: 1.65;
+}
+.maintenance-action {
+  justify-self: start;
+}
+.maintenance-receipt {
+  padding-top: 18px;
+  border-top: 1px solid var(--semi-color-border);
+}
+.maintenance-receipt label[for] {
+  margin-bottom: -8px;
+}
+@media (max-width: 500px) {
+  .maintenance .semi-radioGroup {
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+  .maintenance .semi-tabs-tab {
+    margin-right: 12px;
+  }
+}

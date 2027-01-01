@@ -24,7 +24,7 @@ export { validateRequestSecurity } from "./access/security.ts";
 
 export type ThebeHttpHandlerOptions = Omit<
   ThebeHttpRouterOptions,
-  "tokenConfigured"
+  "tokenConfigured" | "ownerDirectories"
 > & {
   access?: AccessOptions;
   /** A fixed token, or a source asked on every request so rotation needs no restart. */
@@ -76,6 +76,22 @@ export function createThebeHttpHandler({
   const router = createThebeHttpRouter({
     ...options,
     tokenConfigured: Boolean(token),
+    ownerDirectories(request) {
+      if (!accessOptions || !access) return;
+      const credential = receivedToken(request);
+      const key = accessOptions.owner();
+      if (
+        !credential ||
+        !(access.verify(credential) || (key && tokensEqual(credential, key)))
+      )
+        return;
+      return {
+        configDir: accessOptions.dir,
+        workspacePath:
+          accessOptions.directories?.workspace ?? options.workspacePath ?? "",
+        outputDirectory: accessOptions.directories?.outputs ?? "",
+      };
+    },
   });
 
   return {
