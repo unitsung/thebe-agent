@@ -1,7 +1,15 @@
-import { memo, useLayoutEffect, useRef, useState } from "react";
+import { memo } from "react";
+import {
+  AssistantRuntimeProvider,
+  ThreadPrimitive,
+  useExternalStoreRuntime,
+  type ThreadMessageLike,
+} from "@assistant-ui/react";
+import { Button } from "@douyinfe/semi-ui-19";
 import {
   IconArrowDown,
   IconEdit,
+  IconQuote,
   IconPulse,
   IconInbox,
   IconHistory,
@@ -10,11 +18,24 @@ import {
 import { useAdminLocale } from "../../shared/locale.tsx";
 import thebeIcon from "../../thebe-icon.svg?no-inline";
 import { CopyButton } from "./CopyButton.tsx";
-import { Markdown } from "./Markdown.tsx";
+import { Markdown, replyText } from "./Markdown.tsx";
 import { splitSuggestions } from "./suggestions.ts";
-import type { Progress } from "./stream.ts";
+import type { Progress, ToolStep } from "./stream.ts";
 
-export type Entry = { id: string; role: "user" | "assistant"; text: string };
+export type Entry = {
+  id: string;
+  role: "user" | "assistant";
+  text: string;
+  steps?: ToolStep[];
+};
+
+function toThreadMessage({ id, role, text }: Entry): ThreadMessageLike {
+  return { id, role, content: [{ type: "text", text }] };
+}
+
+export function quoteMessage(text: string) {
+  return "> " + text.trim().split(/\r?\n/).join("\n> ") + "\n\n";
+}
 const prompts = [
   {
     icon: IconPulse,
@@ -48,6 +69,7 @@ const previewPrompts = [
 type Props = {
   messages: Entry[];
   preview: boolean;
+  conversationLabel?: string;
   name: string;
   progress?: Progress;
   stopping: boolean;
@@ -57,6 +79,7 @@ type Props = {
 export function Thread({
   messages,
   preview,
+  conversationLabel,
   name,
   progress,
   stopping,
@@ -64,107 +87,95 @@ export function Thread({
   reuse,
 }: Props) {
   const { t } = useAdminLocale();
-  const viewport = useRef<HTMLDivElement>(null);
-  const following = useRef(true);
-  const [away, setAway] = useState(false);
-  const last = messages.at(-1);
-  function jump() {
-    following.current = true;
-    setAway(false);
-    const el = viewport.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }
-  useLayoutEffect(() => {
-    if (last?.role === "user") jump();
-  }, [last?.id, last?.role]);
-  useLayoutEffect(() => {
-    const el = viewport.current!;
-    const resize = new ResizeObserver(() => {
-      if (following.current) jump();
-    });
-    resize.observe(el);
-    resize.observe(el.firstElementChild!);
-    return () => resize.disconnect();
-  }, []);
-  useLayoutEffect(() => {
-    if (following.current) jump();
-  }, [messages, progress]);
+  // The host composer owns submission. Runtime actions can only append a draft.
+  const runtime = useExternalStoreRuntime({
+    messages,
+    isRunning: !!progress,
+    isSendDisabled: true,
+    convertMessage: toThreadMessage,
+    onNew: async ({ content }) => {
+      const text = content
+        .map((part) => (part.type === "text" ? part.text : ""))
+        .join("");
+      if (text) reuse(text);
+    },
+  });
   return (
-    <div className="chat-feed">
-      <div
-        className="chat-scroll"
-        ref={viewport}
-        onScroll={(e) => {
-          const el = e.currentTarget;
-          following.current =
-            el.scrollHeight - el.scrollTop - el.clientHeight < 48;
-          setAway(!following.current);
-        }}
-      >
-        <div
-          className="chat-column"
+    <AssistantRuntimeProvider runtime={runtime}>
+      <ThreadPrimitive.Root className="chat-feed">
+        <ThreadPrimitive.Viewport
+          className="chat-scroll"
+          autoScroll
           role="log"
-          aria-label={t(preview ? "Model preview" : "Main conversation")}
+          aria-label={
+            conversationLabel ||
+            t(preview ? "Model preview" : "Main conversation")
+          }
         >
-          {!messages.length && (
-            <section className="chat-welcome">
-              <img src={thebeIcon} width={58} height={58} alt="" />
-              <h2>{preview ? t("Try a model") : t("How can I help?")}</h2>
-              <div className="chat-prompts">
-                {(preview ? previewPrompts : prompts).map(
-                  ({ title, text, icon: Icon }) => (
-                    <button
-                      key={title}
-                      aria-label={t(title)}
-                      onClick={() => reuse(t(text))}
-                    >
-                      <Icon />
-                      {t(title)}
-                    </button>
-                  )
+          <div className="chat-column">
+            {!messages.length && !progress && (
+              <section className="chat-welcome">
+                <img src={thebeIcon} width={58} height={58} alt="" />
+                <h2>{preview ? t("Try a model") : t("How can I help?")}</h2>
+                <div className="chat-prompts">
+                  {(preview ? previewPrompts : prompts).map(
+                    ({ title, text, icon: Icon }) => (
+                      <Button
+                        type="tertiary"
+                        theme="borderless"
+                        icon={<Icon />}
+                        key={title}
+                        aria-label={t(title)}
+                        onClick={() => reuse(t(text))}
+                      >
+                        {t(title)}
+                      </Button>
+                    )
+                  )}
+                </div>
+              </section>
+            )}
+            <Messages messages={messages} name={name} reuse={reuse} />
+            {progress && (
+              <article className="chat-reply">
+                <header>
+                  <img src={thebeIcon} width={26} height={26} alt="" />
+                  {name}
+                </header>
+                <ToolSteps steps={progress.steps} live />
+                {progress.text && (
+                  <Markdown text={splitSuggestions(progress.text).visible} />
                 )}
+                <div role="status" className="chat-progress">
+                  {stopping
+                    ? t("Stopping…")
+                    : progress.waiting
+                      ? t("Waiting for approval")
+                      : progress.tool
+                        ? t("Running tool") + " · " + progress.tool
+                        : t("Generating…")}
+                </div>
+              </article>
+            )}
+            {stopped && (
+              <div role="status" className="chat-muted">
+                {t("Reply stopped")}
               </div>
-            </section>
-          )}
-          <Messages messages={messages} name={name} reuse={reuse} />
-          {progress && (
-            <article className="chat-reply">
-              <header>
-                <img src={thebeIcon} width={26} height={26} alt="" />
-                {name}
-              </header>
-              {progress.text && (
-                <Markdown text={splitSuggestions(progress.text).visible} />
-              )}
-              <div role="status" className="chat-progress">
-                {stopping
-                  ? t("Stopping…")
-                  : progress.waiting
-                    ? t("Waiting for approval")
-                    : progress.tool
-                      ? t("Running tool") + " · " + progress.tool
-                      : t("Generating…")}
-              </div>
-            </article>
-          )}
-          {stopped && (
-            <div role="status" className="chat-muted">
-              {t("Reply stopped")}
-            </div>
-          )}
-        </div>
-      </div>
-      {away && (
-        <button
-          className="chat-icon chat-jump"
-          aria-label={t("Jump to latest")}
-          title={t("Jump to latest")}
-          onClick={jump}
-        >
-          <IconArrowDown />
-        </button>
-      )}
-    </div>
+            )}
+          </div>
+          <ThreadPrimitive.ScrollToBottom asChild>
+            <Button
+              type="tertiary"
+              theme="borderless"
+              className="chat-icon chat-jump"
+              aria-label={t("Jump to latest")}
+              title={t("Jump to latest")}
+              icon={<IconArrowDown />}
+            />
+          </ThreadPrimitive.ScrollToBottom>
+        </ThreadPrimitive.Viewport>
+      </ThreadPrimitive.Root>
+    </AssistantRuntimeProvider>
   );
 }
 
@@ -175,21 +186,24 @@ const Messages = memo(function Messages({
 }: Pick<Props, "messages" | "name" | "reuse">) {
   const { t } = useAdminLocale();
   return (
-    <>
-      {messages.map((m) =>
-        m.role === "user" ? (
+    <ThreadPrimitive.Messages>
+      {({ message }) => {
+        const m = messages[message.index];
+        if (!m || message.id !== m.id) return null;
+        return m.role === "user" ? (
           <article className="chat-user" key={m.id} aria-label={t("You")}>
             <div className="chat-text">{m.text}</div>
             <div className="chat-actions">
               <CopyButton label="Copy message" text={m.text} />
-              <button
+              <Button
+                theme="borderless"
+                type="tertiary"
+                icon={<IconEdit />}
                 className="chat-icon"
                 aria-label={t("Reuse message")}
                 title={t("Reuse message")}
                 onClick={() => reuse(m.text)}
-              >
-                <IconEdit />
-              </button>
+              />
             </div>
           </article>
         ) : (
@@ -198,44 +212,101 @@ const Messages = memo(function Messages({
               <img src={thebeIcon} width={26} height={26} alt="" />
               {name}
             </header>
-            <Reply
-              text={m.text}
-              reuse={m === messages.at(-1) ? reuse : undefined}
-            />
+            <ToolSteps steps={m.steps} />
+            <Reply text={m.text} reuse={reuse} latest={message.isLast} />
           </article>
-        )
-      )}
-    </>
+        );
+      }}
+    </ThreadPrimitive.Messages>
   );
 });
 
-function Reply({ text, reuse }: { text: string; reuse?: Props["reuse"] }) {
+function ToolSteps({
+  steps,
+  live = false,
+}: {
+  steps?: ToolStep[];
+  live?: boolean;
+}) {
+  const { t } = useAdminLocale();
+  if (!steps?.length) return null;
+  return (
+    <details className="chat-steps">
+      <summary>
+        {t("Tool steps")} · {steps.length}
+      </summary>
+      <ol>
+        {steps.map(({ id, name, status, durationMs }) => (
+          <li key={id}>
+            <code>{name}</code>
+            <span data-state={status}>
+              {t(
+                status === "completed"
+                  ? "Completed"
+                  : status === "failed"
+                    ? "Failed"
+                    : live
+                      ? "Running"
+                      : "Unknown"
+              )}
+            </span>
+            {durationMs !== undefined && (
+              <span title={t("Time observed in this browser")}>
+                {durationMs} ms
+              </span>
+            )}
+          </li>
+        ))}
+      </ol>
+    </details>
+  );
+}
+
+function Reply({
+  text,
+  reuse,
+  latest,
+}: {
+  text: string;
+  reuse: Props["reuse"];
+  latest: boolean;
+}) {
   const { t } = useAdminLocale();
   const { visible, items } = splitSuggestions(text);
+  const reusable = replyText(visible);
   return (
     <>
       <Markdown text={visible} />
-      {reuse && items.length > 0 && (
+      {latest && items.length > 0 && (
         <div
           className="chat-prompts chat-suggestions"
           role="group"
           aria-label={t("Suggested replies")}
         >
           {items.map((item) => (
-            <button
+            <Button
               key={item}
-              type="button"
+              type="tertiary"
+              theme="borderless"
               title={t("Reuse message")}
               onClick={() => reuse(item)}
             >
               {item}
-            </button>
+            </Button>
           ))}
         </div>
       )}
-      {visible && (
+      {reusable && (
         <div className="chat-actions">
-          <CopyButton label="Copy message" text={visible} />
+          <CopyButton label="Copy message" text={reusable} />
+          <Button
+            theme="borderless"
+            type="tertiary"
+            aria-label={t("Quote message")}
+            title={t("Quote message")}
+            icon={<IconQuote />}
+            onClick={() => reuse(quoteMessage(reusable))}
+          />
         </div>
       )}
     </>

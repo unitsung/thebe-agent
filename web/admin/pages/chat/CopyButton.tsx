@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { Button } from "@douyinfe/semi-ui-19";
 import { IconCopy, IconTick } from "@douyinfe/semi-icons";
 import { useAdminLocale } from "../../shared/locale.tsx";
 
@@ -41,21 +42,20 @@ export function CopyButton({ text, label }: { text: string; label: string }) {
     return () => clearTimeout(timer);
   }, [status]);
   return (
-    <button
+    <Button
+      type="tertiary"
+      theme="borderless"
       className="chat-icon"
+      icon={
+        status === "Copied" ? <IconTick /> : status ? undefined : <IconCopy />
+      }
       title={t(status || label)}
       aria-label={t(status || label)}
       onClick={async () =>
         setStatus((await copyText(text)) ? "Copied" : "Copy manually")
       }
     >
-      {status === "Copied" ? (
-        <IconTick />
-      ) : status ? (
-        <span>{t(status)}</span>
-      ) : (
-        <IconCopy />
-      )}
-    </button>
+      {status === "Copy manually" ? t(status) : null}
+    </Button>
   );
 }

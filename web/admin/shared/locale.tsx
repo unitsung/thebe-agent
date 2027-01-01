@@ -7,6 +7,47 @@ import enUS from "@douyinfe/semi-ui-19/lib/es/locale/source/en_US";
 export type AdminLanguage = "zh-CN" | "en-US";
 
 const chinese: Record<string, string> = {
+  Workbench: "工作台",
+  Agent: "智能体",
+  Extensions: "能力扩展",
+  Automation: "自动化",
+  Analytics: "数据分析",
+  System: "系统",
+  "Setup guide": "使用引导",
+  "Start setup": "开始设置",
+  "Skip guide": "跳过引导",
+  "Show shortcuts": "查看快捷操作",
+  Finish: "完成",
+  Continue: "继续",
+  "Welcome to Thebe": "欢迎使用 Thebe",
+  "Set up your workbench": "设置工作台",
+  "Use the settings pages directly. Continue when ready or return later.":
+    "接下来将在实际设置页面中操作。每步完成后点继续，也可以稍后从顶栏重新打开引导。",
+  "Check your server paths, connect a model and pair devices. You can reopen this guide from the header.":
+    "核对服务器目录、连接模型、配对手机。可随时从顶栏重新打开引导。",
+  "Confirm that the workspace and output paths point to your server storage.":
+    "请在服务器目录中核对工作区和生成文件的存储路径。",
+  "Choose a provider, save its configuration and test a model. The test may incur charges.":
+    "选择服务商，保存配置并测试模型。测试可能产生费用。",
+  "Optionally pair your phone or skip this step.":
+    "按需配对手机，也可以跳过这一步。",
+  "Search workbench": "搜索工作台",
+  "Conversation search unavailable": "暂时无法搜索会话",
+  "Search pages, settings and chats": "搜索页面、设置和会话",
+  "Add favorite": "收藏页面",
+  "Remove favorite": "取消收藏",
+  "Expand navigation": "展开导航",
+  "Collapse navigation": "收起导航",
+  "Open navigation": "打开导航",
+  "Press Ctrl K or ⌘ K to find a page from anywhere.":
+    "按 Ctrl K 或 ⌘ K，随时搜索并打开页面。",
+  "Star a page to move it to the top of search.":
+    "收藏常用页面后，它会排在搜索结果顶部。",
+  "Quote message": "引用消息",
+  "Tool steps": "工具步骤",
+  Running: "执行中",
+  Completed: "已完成",
+  "Time observed in this browser": "此浏览器观测到的耗时",
   "Server already exists.": "服务名称已存在",
   Appearance: "外观",
   "Light theme": "浅色模式",

@@ -1,5 +1,9 @@
-import { it, expect } from "vitest";
-import { readProgress, type Progress } from "../admin/pages/chat/stream.ts";
+import { it, expect, vi } from "vitest";
+import {
+  followMainSession,
+  readProgress,
+  type Progress,
+} from "../admin/pages/chat/stream.ts";
 
 async function collect(events: unknown[]) {
   const bytes = new TextEncoder().encode(
@@ -17,6 +21,61 @@ async function collect(events: unknown[]) {
   await readProgress(stream, (value) => results.push(value));
   return results;
 }
+it("tracks concurrent calls by id without recording arguments or output", async () => {
+  const events = await collect([
+    {
+      type: "tool_start",
+      toolName: "inspect",
+      toolCallId: "a",
+      args: { token: "private" },
+    },
+    { type: "tool_start", toolName: "inspect", toolCallId: "b" },
+    { type: "permission_requested", toolCallId: "a" },
+    { type: "tool_end", toolCallId: "b", isError: true, text: "private" },
+    { type: "text_delta", text: "Hi" },
+    { type: "tool_end", toolCallId: "a", isError: false, details: "private" },
+  ]);
+  expect(events[4]).toMatchObject({ tool: "inspect", waiting: true });
+  expect(events.at(-1)).toEqual({
+    text: "Hi",
+    steps: [
+      {
+        id: "a",
+        name: "inspect",
+        status: "completed",
+        durationMs: expect.any(Number),
+      },
+      {
+        id: "b",
+        name: "inspect",
+        status: "failed",
+        durationMs: expect.any(Number),
+      },
+    ],
+  });
+  expect(JSON.stringify(events)).not.toContain("private");
+});
+it("follows only the selected session from its current cursor", async () => {
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ next: 7 }))
+    .mockResolvedValueOnce(new Response(null));
+  vi.stubGlobal("fetch", fetch);
+  try {
+    await followMainSession(
+      "token",
+      new AbortController().signal,
+      vi.fn(),
+      "a/b"
+    );
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+      "/v1/session/a%2Fb/log?after=" + Number.MAX_SAFE_INTEGER,
+      "/v1/session/a%2Fb/log?follow=true&after=7",
+    ]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
 it("joins split UTF-8 deltas and stops before a later turn", async () => {
   expect(
     await collect([

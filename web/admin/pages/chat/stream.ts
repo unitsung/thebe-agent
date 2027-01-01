@@ -1,7 +1,19 @@
 import { apiOrigin } from "../../shared/api.ts";
 import type { Json } from "../../shared/types.ts";
 
-export type Progress = { text: string; tool?: string; waiting?: boolean };
+export type ToolStep = {
+  id: string;
+  name: string;
+  status: "running" | "completed" | "failed";
+  durationMs?: number;
+};
+
+export type Progress = {
+  text: string;
+  tool?: string;
+  waiting?: boolean;
+  steps?: ToolStep[];
+};
 
 // Adapted from ThebeWeb Next's session log reader. Core writes a single JSON
 // data line per event. Keep partial UTF-8 sequences and lines between reads.
@@ -13,6 +25,9 @@ export async function readProgress(
   const decoder = new TextDecoder();
   let buffer = "";
   let progress: Progress = { text: "" };
+  const started = new Map<string, number>();
+  const steps = new Map<string, ToolStep>();
+  const approvals = new Set<string>();
   try {
     for (;;) {
       const { done, value } = await reader.read();
@@ -30,21 +45,56 @@ export async function readProgress(
           continue;
         }
         if (!event || typeof event !== "object") continue;
+        const id = typeof event.toolCallId === "string" ? event.toolCallId : "";
         switch (event.type) {
           case "text_delta":
             if (typeof event.text !== "string") continue;
-            progress = { text: progress.text + event.text };
+            progress = { ...progress, text: progress.text + event.text };
             break;
           case "tool_start":
             if (typeof event.toolName !== "string") continue;
-            progress = { text: progress.text, tool: event.toolName };
+            if (id && steps.has(id)) continue;
+            approvals.delete(id);
+            if (id) {
+              started.set(id, performance.now());
+              steps.set(id, { id, name: event.toolName, status: "running" });
+              progress = { ...progress, steps: [...steps.values()] };
+            }
+            progress = {
+              text: progress.text,
+              tool: event.toolName,
+              ...(progress.steps && { steps: progress.steps }),
+              ...(approvals.size && { waiting: true }),
+            };
             break;
           case "permission_requested":
+            approvals.add(id);
             progress = { ...progress, waiting: true };
             break;
-          case "tool_end":
-            progress = { text: progress.text };
+          case "tool_end": {
+            approvals.delete(id);
+            const step = steps.get(id);
+            const start = started.get(id);
+            if (step && start !== undefined) {
+              started.delete(id);
+              steps.set(id, {
+                ...step,
+                status: event.isError ? "failed" : "completed",
+                durationMs: Math.round(performance.now() - start),
+              });
+            }
+            const active = [...steps.values()];
+            const running = active.findLast(
+              (step) => step.status === "running"
+            );
+            progress = {
+              text: progress.text,
+              ...(active.length && { steps: active }),
+              ...(running && { tool: running.name }),
+              ...(approvals.size && { waiting: true }),
+            };
             break;
+          }
           case "session_end":
           case "interrupted":
           case "error":
@@ -63,9 +113,11 @@ export async function readProgress(
 export async function followMainSession(
   token: string,
   signal: AbortSignal,
-  update: (value: Progress) => void
+  update: (value: Progress) => void,
+  sessionId = "thebe-main"
 ) {
-  const url = apiOrigin() + "/v1/session/thebe-main/log";
+  const url =
+    apiOrigin() + "/v1/session/" + encodeURIComponent(sessionId) + "/log";
   const options = {
     headers: { "X-Thebe-Token": token },
     cache: "no-store",
