@@ -176,6 +176,47 @@ describe("media checks", () => {
     ]);
   });
 
+  it("keeps translated titles as same-year candidates without probing or ordering", async () => {
+    const movie = {
+      id: "42",
+      title: "康斯坦汀：驅魔神探",
+      year: 2005,
+      type: "Movie",
+    };
+    const read = vi.fn(async (_tool: string, args: Record<string, unknown>) =>
+      args.query === "康斯坦丁"
+        ? { items: [], total: 0 }
+        : { items: [movie, { ...movie, id: "43", year: 2020 }], total: 2 }
+    );
+    const report = await checkMedia(
+      {
+        intent: "library",
+        provider: "emby",
+        type: "movie",
+        query: "康斯坦丁",
+        year: 2005,
+      },
+      new Set(mediaReads),
+      read
+    );
+    expect(report.status).toBe("review_existing");
+    expect(report).toHaveProperty("results.candidateCards", [
+      {
+        provider: "emby",
+        kind: "movie",
+        item_id: "42",
+        title: movie.title,
+        year: 2005,
+      },
+    ]);
+    expect(report).not.toHaveProperty("results.libraryCard");
+    expect(read.mock.calls).toHaveLength(2);
+    expect(read.mock.calls[1]).toEqual([
+      "emby_search",
+      { query: "康斯坦", year: 2005, limit: 5, itemTypes: ["Movie", "Video"] },
+    ]);
+  });
+
   it("offers a library entry when only the server probe is inconclusive", async () => {
     const entry = { id: "42", title: "Sample", type: "Movie", year: 1902 };
     for (const stream of ["timeout", "redirect", "no_range"]) {

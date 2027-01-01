@@ -35,6 +35,47 @@ function choose(options: object, versions = [failed, playable]) {
   });
 }
 
+it("keeps the exact series across fresh episode lookups even if a probe times out", async () => {
+  for (const episode of [1, 3]) {
+    const result = await checkMedia(
+      { ...request, query: "龙珠", episode },
+      available,
+      async (tool, args) => {
+        if (tool === "emby_search")
+          return {
+            items: [
+              { id: "gt", title: "龙珠GT", type: "Series" },
+              { id: "original", title: "龙珠", type: "Series" },
+            ],
+          };
+        expect(args).toMatchObject({ id: "original", season: 1, episode });
+        return {
+          season: 1,
+          episode,
+          listed: true,
+          partial: false,
+          numberingGaps: [],
+          versionCount: 1,
+          versions: [
+            { ...playable, itemId: String(episode), stream: "timeout" },
+          ],
+          playback: "unverified",
+        };
+      }
+    );
+    expect(result).toMatchObject({
+      status: "episode_indexed",
+      results: {
+        libraryCard: {
+          item_id: String(episode),
+          episode: { series: "龙珠", season: 1, number: episode },
+        },
+      },
+    });
+    expect(result).not.toHaveProperty("results.libraryCard.source_id");
+  }
+});
+
 it("pins the verified version and its own subtitles across reordering", async () => {
   for (const options of [
     { sourceId: "new" },

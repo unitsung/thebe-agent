@@ -1044,15 +1044,19 @@ async function checkEpisode(
   )
     return "partial";
   if (!page.items.length) return "empty";
-  const series = page.items[0]!;
+  const exact = page.items.filter(
+    (item) =>
+      item.type === "Series" &&
+      item.title.trim().toLowerCase() === q.query!.toLowerCase() &&
+      (!q.year || item.year === q.year) &&
+      (!q.tmdbId ||
+        (item.providerIds?.Tmdb ?? item.providerIds?.tmdb) === String(q.tmdbId))
+  );
+  const series = exact[0];
   if (
-    page.items.length !== 1 ||
-    series.type !== "Series" ||
-    series.title.trim().toLowerCase() !== q.query.toLowerCase() ||
-    (q.year && series.year !== q.year) ||
-    (q.tmdbId &&
-      (series.providerIds?.Tmdb ?? series.providerIds?.tmdb) !==
-        String(q.tmdbId))
+    !series ||
+    exact.length !== 1 ||
+    (q.intent !== "library" && page.items.length !== 1)
   )
     return "review_existing";
 
@@ -1328,7 +1332,17 @@ async function checkEpisode(
     results.libraryCard = { ...card, source_id: selected.sourceId };
     return "episode_found";
   }
-  if (!readable.length) return "stream_unconfirmed";
+  if (!readable.length) {
+    if (
+      q.intent === "library" &&
+      ids.length === 1 &&
+      inconclusiveStream.has(first.stream ?? "")
+    ) {
+      results.libraryCard = card;
+      return "episode_indexed";
+    }
+    return "stream_unconfirmed";
+  }
   if (readable.length === 1)
     results.selectedSubtitles = subtitleEvidence(readable[0]!);
   if (ids.length > 1) {
@@ -1481,6 +1495,22 @@ const receipts = {
   cue: z.object({ ref, status: label, files: n, verified: z.boolean() }),
 };
 
+const inconclusiveStream = new Set([
+  "timeout",
+  "redirect",
+  "no_range",
+  "invalid_range",
+  "unknown_header",
+  "unavailable",
+]);
+
+// Translation variants often share the beginning of a Chinese title. A
+// shortened query can only suggest candidates, never verify an identity.
+function alternateTitle(query: string | undefined) {
+  if (!query || !/^\p{Script=Han}{4,24}$/u.test(query)) return;
+  return Array.from(query).slice(0, -1).join("");
+}
+
 async function checkMovie(
   q: Check,
   response: unknown,
@@ -1491,8 +1521,44 @@ async function checkMovie(
   results.emby = page.items.map((item) => title.parse(item));
   if (page.total !== undefined && page.total !== page.items.length)
     return "partial";
-  const [match] = page.items;
-  if (!match || page.items.length !== 1 || !q.query) return "review_existing";
+  if (page.total === undefined && page.items.length === 5) return "partial";
+  const candidates = page.items.filter(
+    (item) =>
+      (item.type === "Movie" || item.type === "Video") &&
+      (!q.year || item.year == null || item.year === q.year) &&
+      (!q.tmdbId ||
+        (item.providerIds?.Tmdb ?? item.providerIds?.tmdb) === String(q.tmdbId))
+  );
+  const exact = candidates.filter(
+    (item) => item.title.toLowerCase() === q.query?.toLowerCase()
+  );
+  const [match] = exact;
+  if (
+    !match ||
+    exact.length !== 1 ||
+    !q.query ||
+    (q.intent !== "library" && page.items.length !== 1)
+  ) {
+    if (
+      q.intent === "library" &&
+      candidates.length &&
+      new Set(candidates.map((item) => item.id)).size === candidates.length
+    ) {
+      const cards = candidates
+        .filter(
+          (item) => item.type === "Movie" && (!q.year || item.year === q.year)
+        )
+        .map((item) => ({
+          provider: "emby",
+          kind: "movie",
+          item_id: item.id,
+          title: item.title,
+          year: item.year,
+        }));
+      if (cards.length) results.candidateCards = cards;
+    }
+    return "review_existing";
+  }
   const identity = (item: typeof match) =>
     item.providerIds?.Tmdb ?? item.providerIds?.tmdb;
   const tmdb = identity(match);
@@ -1521,15 +1587,7 @@ async function checkMovie(
   // probe its stream. Publication receipts require the full verification.
   if (
     !verified &&
-    (q.intent !== "library" ||
-      ![
-        "timeout",
-        "redirect",
-        "no_range",
-        "invalid_range",
-        "unknown_header",
-        "unavailable",
-      ].includes(item.stream))
+    (q.intent !== "library" || !inconclusiveStream.has(item.stream))
   )
     return "stream_unconfirmed";
   results.emby = [title.parse(item)];
@@ -1537,7 +1595,13 @@ async function checkMovie(
     stream: verified ? "video_header_only" : "unconfirmed",
     ...(tmdb && /^[1-9]\d*$/.test(tmdb) ? { tmdbId: tmdb } : {}),
   };
-  results.libraryCard = { provider: "emby", kind: "movie", item_id: item.id };
+  results.libraryCard = {
+    provider: "emby",
+    kind: "movie",
+    item_id: item.id,
+    title: item.title,
+    year: item.year,
+  };
   return verified ? "movie_found" : "movie_indexed";
 }
 
@@ -1923,14 +1987,34 @@ export async function checkMedia(
           // A movie STRM with an NFO in a home-video library is a Video,
           // and Emby can index its TMDB ID without a production year.
           const movie = provider === "emby" && q.type === "movie";
-          const response = await call(tool, {
+          const search = {
             query: q.query,
             limit: 5,
             ...(q.year && !movie ? { year: q.year } : {}),
             ...(q.type
               ? { itemTypes: movie ? ["Movie", "Video"] : [type] }
               : {}),
-          });
+          };
+          let response = await call(tool, search);
+          const prefix =
+            movie && q.intent === "library"
+              ? alternateTitle(q.query)
+              : undefined;
+          const firstPage = prefix
+            ? catalog.safeParse(response).data
+            : undefined;
+          if (
+            prefix &&
+            firstPage &&
+            !firstPage.items.length &&
+            !firstPage.total
+          ) {
+            response = await call(tool, {
+              ...search,
+              query: prefix,
+              ...(q.year ? { year: q.year } : {}),
+            });
+          }
           if (disconnected.safeParse(response).success) {
             results.recovery = {
               failed: tool,

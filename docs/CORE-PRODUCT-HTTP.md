@@ -1386,6 +1386,13 @@ The main Session can call `container_list` directly. A configured downloader add
 short-lived download references. The read-only `diagnostics` expert can inspect
 containers and downloads for deeper investigations using its own references.
 Configured Emby and Jellyfin library reads support Code Mode media checks from Web and the App.
+For an Emby movie lookup with an empty result, Core can retry once with the last
+character removed from a 4–24 character Chinese title. `candidateCards` are
+manual choices only. Episode lookup prefers a unique exact series name and keeps
+year and TMDB constraints. `movie_indexed` and `episode_indexed` can carry a
+catalog card when the probe is inconclusive. Even a verified stream header does
+not confirm playback. Workers and publication checks still require their original
+verification evidence.
 On an interactive, authorized source lookup, a configured Prowlarr can supply up to six
 movie or series candidates without Mediary. Main returns title, quality, size and seed
 count when available. It omits download and details URLs and cannot start a job through

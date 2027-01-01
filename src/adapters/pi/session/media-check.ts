@@ -36,20 +36,30 @@ function openStrmText(payload: unknown): unknown {
 }
 
 const verifiedMovie = z.object({
-  status: z.literal("movie_found"),
+  status: z.enum(["movie_found", "movie_indexed"]),
   results: z.object({
-    movie: z.object({ stream: z.literal("video_header_only") }),
+    movie: z.object({ stream: z.enum(["video_header_only", "unconfirmed"]) }),
     libraryCard: z
       .object({
         provider: z.literal("emby"),
         kind: z.literal("movie"),
         item_id: z.string().regex(/^[\w.:-]{1,256}$/),
+        title: z
+          .string()
+          .max(128)
+          .regex(/^[^\p{Cc}`/\\]+$/u),
+        year: z.int().nonnegative().nullish(),
       })
       .strict(),
   }),
 });
 
 function requestedMovie(prompt: string) {
+  const direct =
+    /^(?:请\s*)?(?:(?:帮我|给我)?播放(?:电影)?|(?:please\s+)?play\s+(?:movie\s+)?)\s*(?:《([^《》]+)》|([^《》，。！？?\n]+))[。！!]?$/iu.exec(
+      prompt.trim()
+    );
+  if (direct) return (direct[1] ?? direct[2])?.trim();
   const title = /^[^《》]*《([^《》]+)》[^《》]*$/u.exec(prompt)?.[1]?.trim();
   if (
     !title ||
@@ -93,7 +103,12 @@ function preserveMovieCard(pi: Pick<ExtensionAPI, "on">) {
     )
       return;
     const result = verifiedMovie.safeParse(event.structuredContent);
-    if (result.success)
+    if (
+      result.success &&
+      result.data.results.libraryCard.title.toLowerCase() ===
+        requested.toLowerCase() &&
+      (result.data.status === "movie_found" || event.input.intent === "library")
+    )
       verified = {
         parent: event.parentToolCallId,
         card: JSON.stringify(result.data.results.libraryCard),
@@ -108,19 +123,34 @@ function preserveMovieCard(pi: Pick<ExtensionAPI, "on">) {
       return;
     const { card } = verified;
     verified = undefined;
-    if (
-      message.content.some(
-        (p) => p.type === "text" && p.text.includes("thebe:library")
-      )
-    )
-      return;
+    const fence = "\n\n```thebe:library\n" + card + "\n```";
+    const text = message.content
+      .filter((p) => p.type === "text")
+      .map((p) => p.text)
+      .join("");
+    if (text.includes("thebe:library")) {
+      // Canonicalize a single model-written card against this exact tool
+      // result, including an interrupted closing fence. Keep choices intact.
+      if (text.split("thebe:library").length !== 2) return;
+      const canonical = text.replace(
+        /^```thebe:library[ \t]*\r?\n[\s\S]*?(?:\r?\n```[ \t]*(?=\r?\n|$)|(?![\s\S]))/m,
+        () => fence.trim()
+      );
+      if (canonical === text) return;
+      return {
+        message: {
+          ...message,
+          content: [
+            ...message.content.filter((p) => p.type !== "text"),
+            { type: "text", text: canonical },
+          ],
+        },
+      };
+    }
     return {
       message: {
         ...message,
-        content: [
-          ...message.content,
-          { type: "text", text: "\n\n```thebe:library\n" + card + "\n```" },
-        ],
+        content: [...message.content, { type: "text", text: fence }],
       },
     };
   });
@@ -215,7 +245,7 @@ export function mediaCheckExtension(
     name: "media_check",
     label: "Check media",
     description:
-      "Read-only. Use library with query (title alone), type movie and known year/tmdbId or season and episode. For existing episode versions use one of sourceId, videoWidth, switchFrom or anyVerified, optionally requireExternalSubtitles. Only use returned libraryCard unchanged. movie_indexed is a detail link with unconfirmed playback. Use missing for gaps, subtitles for tracks, sources for requested authorized searches, repair or alternate for explicit single-episode previews. Use progress with the original jobId, ref or runId, receipt or subtitle_receipt for a submitted work, resume with optional provider when the reference is missing. No writes or repeated submissions.",
+      "Read-only. Use library with query (title alone), type movie and known year/tmdbId or season and episode. For existing episode versions use one of sourceId, videoWidth, switchFrom or anyVerified, optionally requireExternalSubtitles. Copy libraryCard unchanged. Indexed means catalog only. Offer candidateCards for manual selection. Use missing for gaps, subtitles for tracks, sources for requested authorized searches, repair or alternate for explicit single-episode previews. Use progress with the original jobId, ref or runId, receipt or subtitle_receipt for a submitted work, resume with optional provider when the reference is missing. No writes or repeated submissions.",
     parameters: mediaCheckParameters,
     outputSchema: {
       type: "object",

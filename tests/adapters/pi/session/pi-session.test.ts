@@ -426,7 +426,7 @@ describe("PiCodingAgentRuntime sessions", () => {
     const code =
       'await tools.media_check({intent:"library",type:"movie",query:"Sample"}); text("ok")';
     const card =
-      '```thebe:library\n{"provider":"emby","kind":"movie","item_id":"42"}\n```';
+      '```thebe:library\n{"provider":"emby","kind":"movie","item_id":"42","title":"Sample","year":1902}\n```';
     async function turn(prompt: string, program: string, reply = "done") {
       faux.setResponses([
         fauxAssistantMessage([fauxToolCall("codemode", { code: program })]),
@@ -440,6 +440,9 @@ describe("PiCodingAgentRuntime sessions", () => {
     }
     try {
       expect(await turn(request, code)).toBe("done\n\n" + card);
+      expect(
+        await turn("播放Sample", code, '```thebe:library\n{"item_id":42}')
+      ).toBe(card);
       expect(await turn(request, 'text("movie_found")')).toBe("done");
       expect(await turn(request, code + ';throw Error("interrupted")')).toBe(
         "done"
