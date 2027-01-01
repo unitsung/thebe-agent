@@ -197,6 +197,36 @@ export function usageSchemas() {
         },
       },
     },
+    TokenAttribution: {
+      type: "object",
+      description:
+        "Independent breakdown of current UTC totals for one dimension. At most 1,024 distinct IDs are retained per day for 365 days. Never add totals across dimensions.",
+      required: ["rows", "other", "truncated"],
+      properties: {
+        rows: {
+          type: "array",
+          maxItems: 50,
+          description:
+            "Largest known amounts by estimated cost, then tokens. IDs are stable pseudonyms except for the main session and built-in expert names.",
+          items: {
+            allOf: [
+              { $ref: "#/components/schemas/TokenTotals" },
+              {
+                type: "object",
+                required: ["id"],
+                properties: { id: { type: "string" } },
+              },
+            ],
+          },
+        },
+        other: {
+          description:
+            "All remaining totals including legacy, unknown, ambiguous and overflow records.",
+          allOf: [{ $ref: "#/components/schemas/TokenTotals" }],
+        },
+        truncated: { type: "boolean" },
+      },
+    },
     TokenUsageReport: {
       type: "object",
       required: [
@@ -211,6 +241,16 @@ export function usageSchemas() {
       properties: {
         generatedAt: { type: "string", format: "date-time" },
         totals: { $ref: "#/components/schemas/TokenTotals" },
+        attribution: {
+          type: "object",
+          required: ["session", "task", "expert", "rule"],
+          properties: {
+            session: { $ref: "#/components/schemas/TokenAttribution" },
+            task: { $ref: "#/components/schemas/TokenAttribution" },
+            expert: { $ref: "#/components/schemas/TokenAttribution" },
+            rule: { $ref: "#/components/schemas/TokenAttribution" },
+          },
+        },
         costBudget: { $ref: "#/components/schemas/CostBudget" },
         modelPrices: {
           type: "array",

@@ -334,7 +334,8 @@ export function createPromptRunner(dependencies: PromptDependencies) {
         guard.dispose();
         policy.endRun(sid);
         eventLog.sessionLog(sid).listeners.delete(captureRunEvent);
-        if (before) await tokenUsage.record(opened.session, before);
+        if (before)
+          await tokenUsage.record(opened.session, before, { sessionId: sid });
       }
     } finally {
       if (markedNonInteractiveId) {

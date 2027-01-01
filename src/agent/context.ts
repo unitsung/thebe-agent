@@ -9,6 +9,7 @@ import {
 } from "./conversation/system-prompt.ts";
 import { createHomelabTools } from "./tools/homelab-tools.ts";
 import { createTokenUsage } from "./observability/usage/tokens.ts";
+import type { LookupUsageTicket } from "./observability/usage/attribution.ts";
 import { createAuditLog } from "./security/audit-log.ts";
 import { createPolicyEngine } from "./security/policy-engine.ts";
 import {
@@ -91,14 +92,18 @@ import {
   loadAgentSettings,
 } from "./settings/service.ts";
 
-export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
+export function createAgentContext(
+  inputOptions: CreateThebeAgentOptions,
+  lookupUsageTicket: LookupUsageTicket
+) {
   const loaded = loadAgentSettings(inputOptions);
   const { options, workspacePath, outputDirectory } = loaded;
   const now = options.now ?? (() => new Date());
   const tokenUsage = createTokenUsage(
     options.agentStoreDir,
     now,
-    options.onCostAlert
+    options.onCostAlert,
+    lookupUsageTicket
   );
   const callerId = options.callerId ?? "default";
   const policy = createPolicyEngine({

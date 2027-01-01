@@ -163,7 +163,9 @@ export function createAutoSummary(input: {
       void error;
     } finally {
       if (summarySession) {
-        await input.tokenUsage.record(summarySession);
+        await input.tokenUsage.record(summarySession, undefined, {
+          sessionId: thebeSessionId,
+        });
         summarySession.dispose();
       }
       runs.delete(thebeSessionId);

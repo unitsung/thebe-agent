@@ -23,6 +23,28 @@ zero counters. Historical rows retain their recorded cost but count as
 unverified because the old format did not record pricing coverage. Show
 partial estimates and distinguish unknown prices from known zero charges.
 
+## Attribution
+
+Record daily session, task, expert and rule totals in the same transaction
+as each newly metered batch. Derive attribution from the Thebe session,
+the worker's parent and profile, and the Ticket linked to the Goal. Use
+the worker run when no Ticket is available. Charge a rule only when the
+Ticket's mandate identifies one matched rule. An evaluation's own cost
+cannot be assigned to a rule before the outcome is known.
+
+Store dimension-specific digests of attribution IDs. Render fixed aliases
+for the main session and built-in experts. Other IDs remain pseudonymous,
+so repeated labels can be correlated across days. A digest of a predictable
+name can still be guessed. Keep these reports private. Never copy task
+descriptions, prompts, titles or rule text into the ledger.
+
+Retain up to 1,024 distinct labels per dimension per UTC day, pruning
+days outside the 365-day window on subsequent writes. Show the 50 largest
+recorded groups in each dimension, ordered by cost then tokens. Subtract
+their totals from the same snapshot of the ledger to include legacy rows,
+overflow and uncertain attribution in the remainder. A dimension accounts
+for the full ledger independently of the others. No backfill is attempted.
+
 ## Budget and delivery
 
 The monthly USD budget starts disabled and defaults to an 80% warning.

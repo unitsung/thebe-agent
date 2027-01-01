@@ -102,7 +102,7 @@ export function estimateCost(
         1_000_000;
     }
   }
-  if (cost === undefined) return 0;
+  if (cost === undefined) return { cost: 0, unpricedRuns: 1, fallbackRuns: 0 };
   db.prepare(`INSERT INTO usage_coverage VALUES (?, ?, ?, 1, ?)
     ON CONFLICT(day,providerId,modelId) DO UPDATE SET pricedRuns=pricedRuns+1, fallbackRuns=fallbackRuns+excluded.fallbackRuns`).run(
     day,
@@ -110,7 +110,7 @@ export function estimateCost(
     modelId,
     fallback
   );
-  return cost;
+  return { cost, unpricedRuns: 0, fallbackRuns: fallback };
 }
 
 export function saveBudget(db: DatabaseSync, input: unknown) {

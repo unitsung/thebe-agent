@@ -73,7 +73,19 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
         : undefined,
       now: options.now ?? (() => new Date()),
     });
-  const ctx = createAgentContext({ ...options, artifactStore });
+  let checkTicketActive:
+    | ((ticket: Ticket) => Promise<boolean> | boolean)
+    | undefined;
+  const ticketStore = createTicketStore({
+    dir: options.agentStoreDir
+      ? join(options.agentStoreDir, "tickets")
+      : undefined,
+    isActive: (ticket) => checkTicketActive?.(ticket) ?? false,
+  });
+  const ctx = createAgentContext(
+    { ...options, artifactStore },
+    ticketStore.getByGoal
+  );
   const backgroundBudget = createBackgroundBudgetService({
     dir: options.agentStoreDir
       ? join(options.agentStoreDir, "usage")
@@ -94,17 +106,8 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
     reportInbox,
     backgroundBudget
   );
-  let checkTicketActive:
-    | ((ticket: Ticket) => Promise<boolean> | boolean)
-    | undefined;
   let syncGoalTicket: ((run: GoalRun) => Promise<void>) | undefined;
   let recordScheduledGoal: ((run: GoalRun) => Promise<void>) | undefined;
-  const ticketStore = createTicketStore({
-    dir: options.agentStoreDir
-      ? join(options.agentStoreDir, "tickets")
-      : undefined,
-    isActive: (ticket) => checkTicketActive?.(ticket) ?? false,
-  });
   const channelNotifier = createTicketChannelNotifier({
     tickets: ticketStore,
     adapters: options.channelAdapters ?? [],

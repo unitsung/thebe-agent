@@ -303,11 +303,67 @@ describe("token usage reports", () => {
       16, 0, 32,
     ]);
     expect(body.models).toMatchObject([{ runs: 3, total: 48 }]);
+    expect(body.attribution.session).toMatchObject({
+      rows: [
+        { id: expect.stringMatching(/^session-[a-f0-9]{16}$/), ...body.totals },
+      ],
+      other: { runs: 0, total: 0, cost: 0 },
+      truncated: false,
+    });
+    expect(body.attribution.task.other).toEqual(body.totals);
+    expect(JSON.stringify(body)).not.toContain(thebeSessionId);
+    expect(JSON.stringify(body)).not.toContain(runtimeSessionId);
     expect(JSON.stringify(body)).not.toContain("private");
     expect((await call(app, "/v1/usage/tokens?days=1")).body.totals.total).toBe(
       32
     );
     expect((await call(app, "/v1/usage/summary")).body.usage.counted).toBe(0);
+  });
+
+  it("attributes one worker to its parent, task and profile without leaking its prompt", async () => {
+    const fake = createFakeRuntime();
+    fake.queueTurns([{ kind: "text", text: "private result" }]);
+    const app = createThebeApp({
+      provider: provider(),
+      runtime: {
+        ...fake.runtime,
+        async createSession(options) {
+          const session = await fake.runtime.createSession(options);
+          if (options.inMemory)
+            session.usage = {
+              cursor: () => 0,
+              since: () => [
+                {
+                  ...model,
+                  entryId: "private entry",
+                  tokens: { input: 1, output: 2, cacheRead: 3, cacheWrite: 4 },
+                  cost: 0.125,
+                },
+              ],
+            };
+          return session;
+        },
+      },
+    });
+    const parent = await app.agent.createSession();
+    const run = await app.agent.spawnSubagent({
+      profileName: "diagnostics",
+      taskPrompt: "private prompt",
+      parentSessionId: parent.thebeSessionId,
+    });
+    expect((await app.agent.waitSubagent(run.runId)).status).toBe("completed");
+    const { body } = await call(app, "/v1/usage/tokens?days=1");
+    const measured = { total: 10, cost: 0.125, runs: 1 };
+    expect(body.totals).toMatchObject(measured);
+    expect(body.attribution).toMatchObject({
+      session: {
+        rows: [{ ...measured, id: expect.stringMatching(/^session-/) }],
+      },
+      task: { rows: [{ ...measured, id: expect.stringMatching(/^task-/) }] },
+      expert: { rows: [{ ...measured, id: "diagnostics" }] },
+      rule: { rows: [], other: measured },
+    });
+    expect(JSON.stringify(body)).not.toContain("private");
   });
 
   it("rejects writes and invalid windows, and returns empty days before the first run", async () => {

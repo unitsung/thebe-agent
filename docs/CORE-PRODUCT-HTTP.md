@@ -269,6 +269,23 @@ It stores no transcript or raw session identifiers.
 Deleting a session leaves the aggregate intact. Older conversations are not
 backfilled. The separate `GET /v1/usage/summary` remains background-only.
 
+When present, `attribution` provides independent `session`, `task`, `expert`
+and `rule` breakdowns of the selected UTC window. Each contains `rows`
+(up to 50 sets of totals with an `id`, ordered by estimated cost then tokens),
+`truncated` (more recorded groups exist) and `other` (the remaining totals,
+including unknown, ambiguous, legacy and overflow usage). Each breakdown
+reconciles with `totals` separately. Adding dimensions would count the same
+usage multiple times. Check `unpricedRuns` for incomplete estimates and
+`fallbackRuns` for configured rates.
+
+IDs are stable pseudonyms such as `session-0123456789abcdef`. Only
+`thebe-main` and built-in expert names have readable aliases. Treat
+pseudonyms as report labels, never as resource IDs. Workers count toward
+their parent session and expert. Task groups use the linked Ticket or,
+for unlinked workers, the worker run. Rule groups include only Tickets
+with one matched rule. Core keeps up to 1,024 groups per dimension per
+UTC day. See [ADR 0011](adr/0011-usage-costs.md).
+
 ## Web accounts and phone pairing
 
 For initial `admin` sign-in, `POST /v1/access/login` with `username` and `password`

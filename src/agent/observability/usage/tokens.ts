@@ -20,6 +20,14 @@ import {
   setPrice,
 } from "./costs.ts";
 import type { TokenTotals, TokenUsageReport } from "./types.ts";
+import {
+  attributionKeys,
+  initAttribution,
+  readAttribution,
+  saveAttribution,
+  type LookupUsageTicket,
+  type UsageOrigin,
+} from "./attribution.ts";
 
 const empty = (): TokenTotals => ({
   runs: 0,
@@ -119,7 +127,8 @@ function groupUsage(
 export function createTokenUsage(
   storeDir: string | undefined,
   now: () => Date,
-  onCostAlert?: (notice: Notification) => void | Promise<void>
+  onCostAlert?: (notice: Notification) => void | Promise<void>,
+  lookupTicket?: LookupUsageTicket
 ) {
   const dir = storeDir && join(storeDir, "usage");
   let memory: DatabaseSync | undefined;
@@ -139,6 +148,7 @@ export function createTokenUsage(
       ) STRICT;
       CREATE INDEX IF NOT EXISTS metered_day ON metered_entries(day)`);
       initCosts(db);
+      initAttribution(db);
       db.exec(write ? "BEGIN IMMEDIATE" : "BEGIN");
       try {
         const result = fn(db);
@@ -224,11 +234,16 @@ export function createTokenUsage(
     return undefined;
   }
 
-  async function record(session: RuntimeSession, before?: Baseline) {
+  async function record(
+    session: RuntimeSession,
+    before?: Baseline,
+    origin?: UsageOrigin
+  ) {
     try {
       await recordEntries(
         session.runtimeSessionId,
-        await readUsage(session, before)
+        await readUsage(session, before),
+        origin
       );
     } catch {
       // A runtime may no longer have session statistics after an interruption.
@@ -237,12 +252,14 @@ export function createTokenUsage(
 
   async function recordEntries(
     scope: string,
-    entries: (Usage | RuntimeUsageEntry)[]
+    entries: (Usage | RuntimeUsageEntry)[],
+    origin?: UsageOrigin
   ) {
     try {
       if (!entries.length) return;
       const at = now().toISOString();
       const day = at.slice(0, 10);
+      const keys = await attributionKeys(origin, lookupTicket);
       const alert = withDatabase((db) => {
         const groups = groupUsage(db, day, scope, entries);
         if (!groups.size) return;
@@ -252,11 +269,25 @@ export function createTokenUsage(
           runs=runs+1, input=input+excluded.input, output=output+excluded.output,
           cacheRead=cacheRead+excluded.cacheRead, cacheWrite=cacheWrite+excluded.cacheWrite,
           cost=cost+excluded.cost`);
+        const measured = empty();
         for (const group of groups.values()) {
           const { providerId, modelId, tokens, cost, unpriced } = group;
-          const estimate = unpriced
-            ? cost + estimateCost(db, day, providerId, modelId, unpriced, 0)
-            : estimateCost(db, day, providerId, modelId, tokens, cost);
+          const price = estimateCost(
+            db,
+            day,
+            providerId,
+            modelId,
+            unpriced ?? tokens,
+            unpriced ? 0 : cost
+          );
+          const estimate = price.cost + (unpriced ? cost : 0);
+          add(measured, {
+            ...tokens,
+            ...price,
+            runs: 1,
+            total: 0,
+            cost: estimate,
+          });
           save.run(
             day,
             providerId,
@@ -268,6 +299,7 @@ export function createTokenUsage(
             estimate
           );
         }
+        saveAttribution(db, day, keys, measured);
         db.prepare(
           "DELETE FROM metered_entries WHERE day < date(?, '-364 days')"
         ).run(day);
@@ -309,46 +341,53 @@ export function createTokenUsage(
       2 * days <= 365
         ? { from: ago(2 * days - 1), to: ago(days), totals: empty() }
         : undefined;
-    const { rows, costBudget, modelPrices } = withDatabase((db) => ({
-      rows: db
+    const { costBudget, modelPrices, attribution } = withDatabase((db) => {
+      const rows = db
         .prepare(
           "SELECT * FROM usage LEFT JOIN usage_coverage USING(day,providerId,modelId) WHERE day BETWEEN ? AND ? ORDER BY day,providerId,modelId"
         )
-        .all(previous?.from ?? history[0]!.day, ago(0)),
-      costBudget: readBudget(db, ago(0)),
-      modelPrices: listPrices(db),
-    }));
-    for (const row of rows) {
-      const usage = {
-        runs: Number(row.runs),
-        unpricedRuns: Number(row.runs) - Number(row.pricedRuns ?? 0),
-        fallbackRuns: Number(row.fallbackRuns ?? 0),
-        input: Number(row.input),
-        output: Number(row.output),
-        cacheRead: Number(row.cacheRead),
-        cacheWrite: Number(row.cacheWrite),
-        cost: Number(row.cost),
-        total: 0,
-      };
-      const day = byDay.get(String(row.day));
-      if (!day) {
-        if (previous) add(previous.totals, usage);
-        continue;
+        .all(previous?.from ?? history[0]!.day, ago(0));
+      for (const row of rows) {
+        const usage = {
+          runs: Number(row.runs),
+          unpricedRuns: Number(row.runs) - Number(row.pricedRuns ?? 0),
+          fallbackRuns: Number(row.fallbackRuns ?? 0),
+          input: Number(row.input),
+          output: Number(row.output),
+          cacheRead: Number(row.cacheRead),
+          cacheWrite: Number(row.cacheWrite),
+          cost: Number(row.cost),
+          total: 0,
+        };
+        const day = byDay.get(String(row.day));
+        if (!day) {
+          if (previous) add(previous.totals, usage);
+          continue;
+        }
+        const providerId = String(row.providerId),
+          modelId = String(row.modelId);
+        const key = JSON.stringify([providerId, modelId]);
+        const model = models.get(key) ?? { providerId, modelId, ...empty() };
+        models.set(key, model);
+        const provider = providers.get(providerId) ?? {
+          providerId,
+          ...empty(),
+        };
+        providers.set(providerId, provider);
+        add(provider, usage);
+        add(day, usage);
+        add(model, usage);
+        add(totals, usage);
       }
-      const providerId = String(row.providerId),
-        modelId = String(row.modelId);
-      const key = JSON.stringify([providerId, modelId]);
-      const model = models.get(key) ?? { providerId, modelId, ...empty() };
-      models.set(key, model);
-      const provider = providers.get(providerId) ?? { providerId, ...empty() };
-      providers.set(providerId, provider);
-      add(provider, usage);
-      add(day, usage);
-      add(model, usage);
-      add(totals, usage);
-    }
+      return {
+        costBudget: readBudget(db, ago(0)),
+        modelPrices: listPrices(db),
+        attribution: readAttribution(db, history[0]!.day, ago(0), totals),
+      };
+    });
     return {
       generatedAt: date.toISOString(),
+      attribution,
       totals,
       history,
       models: [...models.values()].sort((a, b) => b.total - a.total),

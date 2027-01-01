@@ -237,7 +237,11 @@ export function createSubagentApi(
     rejectPendingPermission,
     onSnapshot: persistSubagentSnapshot,
     captureUsage: async (run, session) => {
-      await ctx.tokenUsage.record(session);
+      await ctx.tokenUsage.record(session, undefined, {
+        sessionId: run.parentSessionId,
+        workerId: run.runId,
+        expert: run.profileName,
+      });
       if (!run.background || !backgroundBudget) return;
       const context = await session.getContextUsage();
       await backgroundBudget.recordSession({

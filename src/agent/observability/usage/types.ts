@@ -38,8 +38,18 @@ export type TokenTotals = ThebeSessionStats["tokens"] & {
   fallbackRuns?: number;
 };
 
+export type UsageAttribution = Record<
+  "session" | "task" | "expert" | "rule",
+  {
+    rows: (TokenTotals & { id: string })[];
+    other: TokenTotals;
+    truncated: boolean;
+  }
+>;
+
 export type TokenUsageReport = {
   generatedAt: string;
+  attribution?: UsageAttribution;
   totals: TokenTotals;
   history: (TokenTotals & { day: string })[];
   models: (TokenTotals & RuntimeModelRef)[];
