@@ -54,6 +54,16 @@ const verifiedMovie = z.object({
   }),
 });
 
+const movieChoices = z.object({
+  status: z.literal("review_existing"),
+  results: z.object({
+    candidateCards: z
+      .array(verifiedMovie.shape.results.shape.libraryCard)
+      .min(2)
+      .max(5),
+  }),
+});
+
 function requestedMovie(prompt: string) {
   const direct =
     /^(?:请\s*)?(?:(?:帮我|给我)?播放(?:电影)?|(?:please\s+)?play\s+(?:movie\s+)?)\s*(?:《([^《》]+)》|([^《》，。！？?\n]+))[。！!]?$/iu.exec(
@@ -78,7 +88,7 @@ function preserveMovieCard(pi: Pick<ExtensionAPI, "on">) {
   // Only a nested tool result can supply the card. Script output and model
   // prose can contain arbitrary JSON, including a fabricated success.
   let requested: string | undefined;
-  let verified: { parent: string; card: string } | undefined;
+  let verified: { parent: string; cards: string[] } | undefined;
   pi.on("before_agent_start", (event) => {
     requested =
       event.messageType === "user" ? requestedMovie(event.prompt) : undefined;
@@ -111,8 +121,18 @@ function preserveMovieCard(pi: Pick<ExtensionAPI, "on">) {
     )
       verified = {
         parent: event.parentToolCallId,
-        card: JSON.stringify(result.data.results.libraryCard),
+        cards: [JSON.stringify(result.data.results.libraryCard)],
       };
+    else if (event.input.intent === "library") {
+      const choices = movieChoices.safeParse(event.structuredContent);
+      if (choices.success)
+        verified = {
+          parent: event.parentToolCallId,
+          cards: choices.data.results.candidateCards.map((card) =>
+            JSON.stringify(card)
+          ),
+        };
+    }
   });
   pi.on("message_end", ({ message }) => {
     if (
@@ -121,9 +141,11 @@ function preserveMovieCard(pi: Pick<ExtensionAPI, "on">) {
       message.stopReason !== "stop"
     )
       return;
-    const { card } = verified;
+    const { cards } = verified;
     verified = undefined;
-    const fence = "\n\n```thebe:library\n" + card + "\n```";
+    const fence = cards
+      .map((card) => "\n\n```thebe:library\n" + card + "\n```")
+      .join("");
     const text = message.content
       .filter((p) => p.type === "text")
       .map((p) => p.text)
@@ -131,7 +153,8 @@ function preserveMovieCard(pi: Pick<ExtensionAPI, "on">) {
     if (text.includes("thebe:library")) {
       // Canonicalize a single model-written card against this exact tool
       // result, including an interrupted closing fence. Keep choices intact.
-      if (text.split("thebe:library").length !== 2) return;
+      if (cards.length !== 1 || text.split("thebe:library").length !== 2)
+        return;
       const canonical = text.replace(
         /^```thebe:library[ \t]*\r?\n[\s\S]*?(?:\r?\n```[ \t]*(?=\r?\n|$)|(?![\s\S]))/m,
         () => fence.trim()

@@ -614,7 +614,19 @@ export function createImGateway(options: ImGatewayOptions) {
       await reply(inbound, "Thebe could not handle that message right now.");
       return "done";
     }
-    const body = result.text.trim();
+    // Card recovery can append App-only blocks after the model finishes.
+    const body =
+      inbound.platform === "wechat"
+        ? result.text
+            .replace(
+              /^```thebe:(?:library|suggest)\b[^\n]*\n[\s\S]*?(?:^```[ \t]*\r?$|(?![\s\S]))/gm,
+              ""
+            )
+            .trim() ||
+          (result.text.trim()
+            ? "微信无法显示这张卡片。可以让我用文字介绍。"
+            : "")
+        : result.text.trim();
     if (body) await reply(inbound, body);
     return "done";
   }

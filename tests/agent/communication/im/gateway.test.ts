@@ -417,7 +417,8 @@ describe("IM gateway", () => {
       platform: "wechat",
       ask: async (text, options) => {
         threads.push(options?.conversationId);
-        return { text: "echo: " + text };
+        const card = '\n\n```thebe:library\n{"item_id":"42"}\n```';
+        return { text: threads.length === 1 ? "echo: " + text + card : card };
       },
     });
     try {
@@ -444,6 +445,10 @@ describe("IM gateway", () => {
       expect(threads[0]).toMatch(/^thebe-im-[a-f0-9]{32}$/);
       expect(threads[1]).toBe(threads[0]);
       expect(adapter.sent.map((a) => a.replyTo)).toEqual(["2", "3"]);
+      expect(adapter.sent.map((a) => a.text)).toEqual([
+        "echo: 你好",
+        "微信无法显示这张卡片。可以让我用文字介绍。",
+      ]);
     } finally {
       await gateway.stop();
     }

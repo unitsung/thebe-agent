@@ -239,6 +239,8 @@ describe("media checks", () => {
           : { items: [film, spinOff], total: 2 }
     );
     expect(report).toHaveProperty("results.candidateCards.0.item_id", "2");
+    expect(report).toHaveProperty("results.candidateCards.1.item_id", "1");
+    expect(report).not.toHaveProperty("results.emby");
     expect(report).not.toHaveProperty("results.libraryCard");
   });
   it("offers a library entry when only the server probe is inconclusive", async () => {

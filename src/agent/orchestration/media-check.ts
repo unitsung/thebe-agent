@@ -1192,6 +1192,19 @@ async function checkEpisode(
       if (!selected && q.switchFrom) return "no_other_verified_version";
     }
     if (selected?.stream !== "header_verified") return "stream_unconfirmed";
+    if (q.anyVerified) {
+      results.episode = {
+        season: data.season,
+        episode: data.episode,
+        versionCount: data.versionCount,
+        playback: data.playback,
+        selected: {
+          width: selected.width,
+          height: selected.height,
+          container: selected.container,
+        },
+      };
+    }
     results.verification = "video_header_only";
     results.selectedSubtitles = subtitleEvidence(selected);
     results.libraryCard = { ...card, source_id: selected.sourceId };
@@ -1555,7 +1568,10 @@ async function checkMovie(
           title: item.title,
           year: item.year,
         }));
-      if (cards.length) results.candidateCards = cards;
+      if (cards.length) {
+        results.candidateCards = cards;
+        if (cards.length === page.items.length) delete results.emby;
+      }
     }
     return "review_existing";
   }

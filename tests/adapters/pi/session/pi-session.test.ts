@@ -409,6 +409,7 @@ describe("PiCodingAgentRuntime sessions", () => {
   it("preserves a requested verified movie card when the final text omits it", async () => {
     const { faux, runtime } = await piWithFaux();
     const movie = { id: "42", type: "Movie", title: "Sample", year: 1902 };
+    let items = [movie];
     const agent = createThebeAgent({
       runtime,
       provider: emptyProvider(),
@@ -417,7 +418,7 @@ describe("PiCodingAgentRuntime sessions", () => {
         listRecent: async () => [],
         listSessions: async () => [],
         getItem: async () => movie,
-        searchItems: async () => ({ items: [movie], total: 1 }),
+        searchItems: async () => ({ items, total: items.length }),
         inspectMovie: async () => ({ ...movie, stream: "header_verified" }),
       },
     });
@@ -454,6 +455,14 @@ describe("PiCodingAgentRuntime sessions", () => {
       expect(await turn("打开电影《Another》，发我播放卡片。", code)).toBe(
         "done"
       );
+      items = [{ ...movie, title: "Sample II" }];
+      expect(await turn(request, code)).toBe("done");
+      items.push({ ...movie, id: "43", title: "Sample III" });
+      const choices = await turn(request, code, "Which one?");
+      expect(choices?.match(/thebe:library/g)).toHaveLength(2);
+      expect(choices).toContain('"item_id":"43"');
+      expect(await turn(request, code, card)).toBe(card);
+      expect(await turn("介绍一下 Sample", code)).toBe("done");
     } finally {
       await agent.deleteSession(thebeSessionId);
     }

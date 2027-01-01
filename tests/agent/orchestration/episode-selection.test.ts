@@ -87,6 +87,12 @@ it("pins the verified version and its own subtitles across reordering", async ()
       [playable, failed],
     ]) {
       const reply = await choose(options, versions);
+      if (options.anyVerified) {
+        expect(reply).toHaveProperty("results.episode.versionCount", 2);
+        expect(reply).not.toHaveProperty("results.episode.versions");
+      } else {
+        expect(reply).toHaveProperty("results.episode.versions");
+      }
       expect(reply).toMatchObject({
         status: "episode_found",
         checked: ["emby_search", "emby_item"],
