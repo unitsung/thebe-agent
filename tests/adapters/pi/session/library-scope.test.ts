@@ -1,5 +1,16 @@
 import { expect, it } from "vitest";
-import { exclusiveLibrary } from "../../../../src/adapters/pi/session/media-check.ts";
+import {
+  exclusiveLibrary,
+  namedRecovery,
+} from "../../../../src/adapters/pi/session/media-check.ts";
+
+it("pins a named service when a resume call omits its provider", () => {
+  expect(namedRecovery("继续查上次那个 OpenList 文件")).toBe("openlist");
+  expect(namedRecovery("恢复巡影的转存任务")).toBe("mediary");
+  expect(namedRecovery("继续上次 OpenStrm 同步")).toBe("openstrm");
+  expect(namedRecovery("重启后继续之前补集的回执核对")).toBe("episodes");
+  expect(namedRecovery("分别检查巡影和 OpenList")).toBeUndefined();
+});
 
 it("recognizes an explicit single-library instruction outside the media title", () => {
   expect(

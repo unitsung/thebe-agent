@@ -527,7 +527,14 @@ export async function openPiSession(
             (s) =>
               s.enabled &&
               s.exposure !== "hidden" &&
-              ["cue", "mediary", "jellyfin", "openstrm"].includes(s.name)
+              [
+                "cue",
+                "mediary",
+                "jellyfin",
+                "openstrm",
+                "openlist",
+                "episodes",
+              ].includes(s.name)
           );
       if (hasMedia && !tools.includes("media_check")) {
         permissionExtension.push(
@@ -535,7 +542,8 @@ export async function openPiSession(
             (pi: ExtensionAPI) =>
               mediaCheckExtension(
                 pi,
-                (title) => episodeTitle?.hide(title) ?? title
+                (title) => episodeTitle?.hide(title) ?? title,
+                create.mediaJournal
               ),
             create.cwd ?? cwd,
             sdk.createEventBus(),

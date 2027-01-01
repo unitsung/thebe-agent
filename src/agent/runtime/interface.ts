@@ -389,6 +389,9 @@ export type RuntimeMcpOptions = {
 };
 
 export type CreateRuntimeSessionOptions = {
+  mediaJournal?: () =>
+    | import("../orchestration/media-resume-contract.ts").MediaResume
+    | undefined;
   customTools: CustomToolDefinition[];
   requestFinalCorrection?: (answer: string) => Promise<string | undefined>;
   /** Seed discovery per prompt. Hints change visibility only, never permissions. */

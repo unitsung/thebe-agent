@@ -126,6 +126,23 @@ share links, signed playback URLs, secrets and subtitle bodies out of chat.
   Patrol covers the entire host and may trigger transfers. Never call it
   as a health check. Keep all mutating tools behind approval.
 
+## Resume a previous task
+
+For an earlier transfer, file check, sync or episode receipt, including after
+a restart or a new chat, use `media_check({intent:"resume"})` in Code Mode.
+If the person names a service, include only its provider (mediary, openlist,
+openstrm, episodes, pipeline or cue). Do not substitute the latest sync or
+scan other sessions. Stop on no_checkpoint, checkpoint_unavailable,
+configuration_changed or target_changed. Ask for the original reference.
+Never replay a write, approval, sync, cleanup or publication to check progress.
+
+For an initial check use intent progress. For OpenStrm pass provider openstrm
+and executionId, omitting the ID only to inspect the latest sync. For OpenList
+pass provider openlist and the exact file path supplied by the user. Report
+size and presence only. For Mediary use runId for transfer evidence or
+provider mediary and tmdbId for a movie order. An indexed order is not a
+playback check. Keep identifiers, credentials and paths out of replies.
+
 ## Check first
 
 Route music to the music workflow. Never send songs to the video organizer.

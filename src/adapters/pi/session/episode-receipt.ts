@@ -67,7 +67,8 @@ export function receiptAfterRead(
   input: Record<string, unknown>,
   report: unknown
 ) {
-  if (input.intent === "receipt") return pair.safeParse(report).data;
+  if (input.intent === "receipt" || input.intent === "resume")
+    return pair.safeParse(report).data;
   if (input.intent === "library" && input.requireExternalSubtitles === true) {
     const choice = subtitledVersion.safeParse(report).data;
     if (!choice) return;

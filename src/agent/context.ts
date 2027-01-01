@@ -46,6 +46,7 @@ import {
   type McpRegistration,
 } from "./extensions/mcp-connect.ts";
 import { createAgentStore } from "./store.ts";
+import { mediaResume } from "./orchestration/media-resume.ts";
 import { httpError } from "./types.ts";
 import { wrapCustomTools } from "./tools/wrapped-tool.ts";
 import { createResearchBudget } from "./tools/research-budget.ts";
@@ -111,6 +112,16 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
     : undefined;
   const store = createAgentStore(options.agentStoreDir);
   const mcp = options.mcp ?? createEmptyMcpRegistry();
+  const mediaJournal = mediaResume(
+    options.agentStoreDir,
+    { callerId, workspacePath },
+    (name) => {
+      const server = mcp.runtimeServers?.().find((s) => s.name === name);
+      if (!server) return { name };
+      const { command, args, env, url, headers } = server;
+      return { name, command, args, env, url, headers };
+    }
+  );
   let mcpRegistration: McpRegistration | undefined;
   const enabledResources: EnabledResource[] = [
     ...(options.enabledResources ?? []),
@@ -572,6 +583,16 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
       });
     return {
       model: sessionModel ?? options.model,
+      mediaJournal: () =>
+        !isChatOnly &&
+        !session?.acpWorkspaceId &&
+        explicitSessionId === permissionSessionId &&
+        sessionCallerId === callerId &&
+        (!decoration || decoration.interactiveTurn?.()) &&
+        turns.interactiveTurns.has(explicitSessionId) &&
+        !permissions.nonInteractiveRuns.has(explicitSessionId)
+          ? mediaJournal
+          : undefined,
       ...(!isChatOnly &&
       (!usesIsolatedTools ||
         (decoration.directInspections && decoration.interactiveTurn))

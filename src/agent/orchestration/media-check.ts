@@ -9,25 +9,27 @@ import {
 import type { CustomToolDefinition } from "../runtime/interface.ts";
 import type { createPolicyEngine } from "../security/policy-engine.ts";
 import { textResult } from "../tools/tool-args.ts";
+import {
+  mediaRef as ref,
+  mediaTitle as titleQuery,
+  mountedFile,
+  resumeService,
+  type MediaResume,
+} from "./media-resume-contract.ts";
+import {
+  movieState,
+  progressTools,
+  serviceProgress,
+} from "./media-progress.ts";
 
 const positive = z.int().positive();
-const ref = z
-  .string()
-  .trim()
-  .min(1)
-  .max(256)
-  .regex(/^[\w.:-]+$/);
-const titleQuery = z
-  .string()
-  .trim()
-  .min(1)
-  .refine((s) => !/(?:\w+:\/\/|magnet:|cookie:|bearer\s|\p{Cc})/iu.test(s));
 const input = z.strictObject({
   intent: z.enum([
     "library",
     "missing",
     "sources",
     "progress",
+    "resume",
     "repair",
     "receipt",
     "subtitles",
@@ -36,7 +38,7 @@ const input = z.strictObject({
   ]),
   query: titleQuery.max(128).optional(),
   provider: z
-    .enum(["emby", "jellyfin", "mediary", "cue", "indexer", "pipeline"])
+    .enum(["emby", "jellyfin", "indexer", ...resumeService.options])
     .optional(),
   channel: z
     .enum(["115", "quark", "uc", "guangya", "123", "tianyi", "magnet"])
@@ -59,6 +61,8 @@ const input = z.strictObject({
   jobId: ref.optional(),
   runId: ref.optional(),
   ref: ref.optional(),
+  executionId: ref.optional(),
+  path: mountedFile.optional(),
 });
 
 export const mediaCheckParameters = z.toJSONSchema(input, { io: "input" });
@@ -88,6 +92,7 @@ const progress = {
   ref: ["cue", "mcp__cue__status"],
 } as const;
 export const mediaReads = [
+  ...progressTools,
   ...Object.values(libraries),
   "emby_item",
   episodePreview,
@@ -1567,18 +1572,7 @@ async function identifyMovie(
 }
 
 const movieReceipt = z.object({
-  status: z.enum([
-    "transferring",
-    "publishing",
-    "indexed",
-    "review_source",
-    "review_entry",
-    "review_required",
-    "transfer_pending",
-    "index_pending",
-    "submission_unconfirmed",
-    "resume_required",
-  ]),
+  status: movieState,
   query: label,
   year: positive,
   tmdbId: positive,
@@ -1653,11 +1647,36 @@ export async function checkMedia(
   args: unknown,
   available: ReadonlySet<string>,
   read: Read,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  journal?: MediaResume
 ) {
   const parsed = input.safeParse(args);
   if (!parsed.success) return { status: "invalid_request" };
   let q = parsed.data;
+  let restored:
+    | Extract<ReturnType<MediaResume["find"]>, { status: "ready" }>
+    | undefined;
+  if (q.intent === "resume") {
+    if (
+      Object.keys(q).some((k) => k !== "intent" && k !== "provider") ||
+      (q.provider && !resumeService.safeParse(q.provider).success)
+    )
+      return { status: "invalid_request" };
+    if (!journal) return { status: "checkpoint_unavailable" };
+    const prior = journal.find(q.provider);
+    if (prior.status !== "ready") return { status: prior.status };
+    restored = prior;
+    q = restored.request;
+  }
+  if (
+    q.provider === "episodes" ||
+    (q.intent !== "progress" &&
+      (q.executionId ||
+        q.path ||
+        q.provider === "openlist" ||
+        q.provider === "openstrm"))
+  )
+    return { status: "invalid_request" };
   const choices = [
     q.sourceId,
     q.videoWidth,
@@ -1691,7 +1710,24 @@ export async function checkMedia(
     return { status: "invalid_request" };
   const checked: string[] = [];
   const results: Record<string, unknown> = {};
+  if (restored) results.resumed = restored.name;
+  function remember(task: unknown) {
+    if (!restored && journal && !signal?.aborted && !journal.save(task))
+      results.checkpoint = "unavailable";
+  }
   const report = (status: string) => {
+    if (
+      (q.intent === "receipt" || q.intent === "subtitle_receipt") &&
+      (results.receipt ||
+        results.recovery ||
+        (results.repair && status !== "no_receipt") ||
+        (q.intent === "subtitle_receipt" &&
+          (status === "subtitle_saved" || status === "episode_found")))
+    ) {
+      // A resumed read must never prepare another subtitle installation.
+      const { prepareSubtitle: _, ...readOnly } = q;
+      remember(readOnly);
+    }
     if (
       ["receipt", "subtitle_receipt", "progress"].includes(q.intent) &&
       ["incomplete", "unavailable", "repair_unavailable"].includes(status)
@@ -1758,6 +1794,23 @@ export async function checkMedia(
     )
       return report("invalid_request");
     if (q.intent === "progress") {
+      if (
+        q.path ||
+        q.executionId ||
+        q.provider === "openlist" ||
+        q.provider === "openstrm" ||
+        (q.provider === "mediary" && q.tmdbId)
+      )
+        return report(
+          await serviceProgress(
+            q,
+            available,
+            call,
+            results,
+            restored ? undefined : journal,
+            restored?.identity
+          )
+        );
       const route = progressRead(q);
       if (!route) return report("need_one_matching_reference");
       if (!available.has(route.tool)) return report("unavailable");
@@ -1775,6 +1828,7 @@ export async function checkMedia(
       )
         return report("unknown_task");
       results[route.provider] = data;
+      remember({ intent: "progress", provider: route.provider, ...route.args });
       return report("observed");
     }
     if (
