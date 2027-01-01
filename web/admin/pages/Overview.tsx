@@ -22,7 +22,6 @@ import {
   Tag,
   Typography,
   Space,
-  Descriptions,
   Collapse,
   JsonViewer,
 } from "@douyinfe/semi-ui-19";
@@ -145,10 +144,11 @@ export function Overview({
   ] as const;
   return (
     <>
-      <div className="metric-grid">
-        {metrics.map((m) => (
-          <Card key={m.section} bodyStyle={{ padding: 0 }}>
+      <Card bodyStyle={{ padding: 8 }}>
+        <div className="metric-grid">
+          {metrics.map((m) => (
             <Button
+              key={m.section}
               type="tertiary"
               theme="borderless"
               onClick={() => onNavigate(m.section)}
@@ -169,9 +169,9 @@ export function Overview({
                 <strong>{m.value ?? "—"}</strong>
               </span>
             </Button>
-          </Card>
-        ))}
-      </div>
+          ))}
+        </div>
+      </Card>
       <div className="overview-grid">
         <Card
           title={t("Daily usage") + " · " + t("Last 7 days")}
@@ -223,64 +223,63 @@ export function Overview({
           )}
         </Card>
       </div>
-      <Card title={t("Runtime")}>
-        <Space wrap>
-          <Typography.Text strong>
-            {t("Thebe version")} {String(version?.version ?? "—")}
-          </Typography.Text>
-          <Tag
-            color={
-              !version
-                ? "grey"
-                : restarting || version.quiesced
-                  ? "orange"
-                  : "green"
-            }
-          >
-            {!version
-              ? t("Unavailable")
-              : restarting
-                ? t("Restarting")
-                : version.quiesced
-                  ? t("Quiesced")
-                  : t("Active")}
-          </Tag>
-        </Space>
-        <Descriptions
-          data={[
-            {
-              key: t("Runtime"),
-              value: String(version?.runtimeId ?? t("Unavailable")),
-            },
-            {
-              key: t("OAuth connector"),
-              value: (
-                <Tag color={oauthEnabled ? "green" : "grey"}>
-                  {oauthEnabled ? t("Enabled") : t("Unavailable")}
-                </Tag>
-              ),
-            },
-          ]}
-        />
-        <Space wrap>
-          <Button
-            theme="light"
-            disabled={busy || restarting}
-            icon={<IconSetting />}
-            onClick={toggleMaintenance}
-          >
-            {t(paused ? "End maintenance" : "Start maintenance")}
-          </Button>
-          <Button
-            type="danger"
-            theme="light"
-            disabled={busy || restarting}
-            icon={<IconRefresh />}
-            onClick={restart}
-          >
-            {t("Restart Thebe")}
-          </Button>
-        </Space>
+      <Card>
+        <div className="runtime-summary">
+          <Space vertical align="start" spacing="tight">
+            <Space wrap>
+              <Typography.Text strong>
+                {t("Thebe version")} {String(version?.version ?? "—")}
+              </Typography.Text>
+              <Tag
+                color={
+                  !version
+                    ? "grey"
+                    : restarting || version.quiesced
+                      ? "orange"
+                      : "green"
+                }
+              >
+                {!version
+                  ? t("Unavailable")
+                  : restarting
+                    ? t("Restarting")
+                    : version.quiesced
+                      ? t("Quiesced")
+                      : t("Active")}
+              </Tag>
+            </Space>
+            <Space wrap spacing="tight">
+              <Typography.Text type="secondary">
+                {t("Runtime")} ·{" "}
+                {String(version?.runtimeId ?? t("Unavailable"))}
+              </Typography.Text>
+              <Typography.Text type="tertiary">·</Typography.Text>
+              <Typography.Text type="secondary">
+                {t("OAuth connector")} ·{" "}
+                {oauthEnabled ? t("Enabled") : t("Unavailable")}
+              </Typography.Text>
+            </Space>
+          </Space>
+          <Space wrap>
+            <Button
+              theme="light"
+              disabled={busy || restarting}
+              icon={<IconSetting />}
+              onClick={toggleMaintenance}
+            >
+              {t(paused ? "End maintenance" : "Start maintenance")}
+            </Button>
+            <Button
+              type="danger"
+              theme="light"
+              disabled={busy || restarting}
+              icon={<IconRefresh />}
+              onClick={restart}
+            >
+              {t("Restart Thebe")}
+            </Button>
+          </Space>
+        </div>
       </Card>
 
       {warnings.length > 0 && (

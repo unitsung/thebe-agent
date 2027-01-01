@@ -713,7 +713,6 @@ function App() {
           </Tooltip>
         </Space>
       </Layout.Header>
-      <Divider />
       <Layout className="admin-body">
         <Layout.Sider className="admin-sider">
           <Nav

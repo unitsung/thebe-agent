@@ -40,12 +40,12 @@ export default function TokenChart({
       const border = css.getPropertyValue("--semi-color-border").trim();
       const base = {
         animation: false,
-        color: ["#4688fa", "#926ce6", "#20b59e", "#f6ab48"],
+        color: ["#7264df", "#ed91ab", "#43b6a5", "#edb05f"],
         legend: {
           bottom: 0,
-          itemWidth: 10,
-          itemHeight: 10,
-          icon: "roundRect",
+          itemWidth: 8,
+          itemHeight: 8,
+          icon: "circle",
           textStyle: { color },
           selectedMode: false,
         },
@@ -90,7 +90,9 @@ export default function TokenChart({
                 type: "value",
                 axisLabel: { color, formatter: compactTokens },
                 splitNumber: 4,
-                splitLine: { lineStyle: { color: border } },
+                splitLine: {
+                  lineStyle: { color: border, type: "dashed", opacity: 0.65 },
+                },
               },
               series: categories.map(([key, name], index) => ({
                 type: "bar",
@@ -106,7 +108,7 @@ export default function TokenChart({
                     return day[key];
                   return {
                     value: day[key],
-                    itemStyle: { borderRadius: [5, 5, 0, 0] },
+                    itemStyle: { borderRadius: [9, 9, 0, 0] },
                   };
                 }),
               })),
