@@ -359,3 +359,22 @@ only from the current QR session and never publish a pairing PIN.
 - **Media lookup** checks connections and searches configured libraries. Open
   an iOS category using a local QR code or app link. Copy the title for exact
   search. The link carries no credentials, host or item identifier.
+
+### Usage and activity
+
+Usage reports use UTC dates. Select tokens, runs or estimated spend for the daily
+trend. A spike marks at least twice the median of the previous seven days with
+usage in the selected range, with at least three active days for comparison.
+A fully unpriced day leaves a gap in the cost line. The CSV exports exact counts,
+known USD, missing and fallback price coverage. Filter to one dimension before
+adding rows. A run can count under a session, a task, an expert and a rule.
+
+Core groups by pseudonymous identifiers. The main conversation and built-in
+expert aliases are recognizable. Each dimension shows the first 50 groups by
+cost then tokens. Other includes historical, ambiguous and overflow records.
+Attribution cannot recover individual IDs for historical usage.
+
+In **Audit**, filter by method, identity, session and outcome. Switch to
+**Operation receipts** for retained results and verification. The view uses the
+most recent 100 matching receipts. Each export covers the displayed page of
+metadata only and omits raw payloads. Review identifiers before sharing.

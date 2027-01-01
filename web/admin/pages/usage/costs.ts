@@ -75,6 +75,19 @@ export function validReport(
     (budget.monthlyUsd === null || amount(budget.monthlyUsd)) &&
     amount(budget.warningPercent) &&
     validTotals(data.totals) &&
+    (!data.attribution ||
+      (["session", "task", "expert", "rule"] as const).every((key) => {
+        const group = data.attribution?.[key];
+        return (
+          !!group &&
+          typeof group.truncated === "boolean" &&
+          validTotals(group.other) &&
+          Array.isArray(group.rows) &&
+          group.rows.every(
+            (row) => validTotals(row) && typeof row.id === "string"
+          )
+        );
+      })) &&
     (!data.previous ||
       (typeof data.previous.from === "string" &&
         typeof data.previous.to === "string" &&

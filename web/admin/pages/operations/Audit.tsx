@@ -1,9 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Banner,
   Button,
-  Card,
-  Form,
+  Input,
+  Select,
+  RadioGroup,
+  Radio,
+  Spin,
+  Space,
   Table,
   Empty,
   SideSheet,
@@ -13,30 +17,30 @@ import {
 } from "@douyinfe/semi-ui-19";
 import {
   IconSearch,
+  IconClose,
+  IconRefresh,
+  IconDownload,
   IconChevronLeft,
   IconChevronRight,
 } from "@douyinfe/semi-icons";
-export type AuditPage = {
-  entries: Array<{
-    id: string;
-    timestamp: string;
-    identity?: string;
-    method: string;
-    result?: string;
-    summary?: string;
-    durationMs?: number;
-    source?: string;
-    sessionId?: string;
-    responseBytes?: number;
-    redactionFired?: boolean;
-  }>;
-  nextCursor?: string;
-};
+import type { AuditPage } from "./audit-export.ts";
+import type { AgentArtifact } from "../../../../src/agent/activity/artifacts/types.ts";
+import { PageActions, PageAction } from "../../shell/PageActions.tsx";
+import { saveBlob } from "../../shared/download.ts";
 import type { AdminApi } from "../../shared/types.ts";
 import { when } from "../../shared/types.ts";
 import { useAdminLocale } from "../../shared/locale.tsx";
-import { errorMessage } from "../../shared/api.ts";
-import { auditPath } from "./operations-input.ts";
+import { AdminApiError } from "../../shared/api.ts";
+import {
+  auditRecords,
+  auditCsv,
+  blankFilters,
+  logPath,
+  operationRecords,
+  receiptCsv,
+} from "./audit-export.ts";
+import { ReceiptDetails } from "./ReceiptDetails.tsx";
+export type { AuditPage };
 
 export function AuditDetails({
   entry,
@@ -94,6 +98,24 @@ export function AuditDetails({
               },
               { key: t("Session ID"), value: entry.sessionId ?? "—" },
               {
+                key: language === "zh-CN" ? "对象 ID" : "Subject ID",
+                value: entry.subjectId ?? "—",
+              },
+              {
+                key: language === "zh-CN" ? "参数哈希" : "Parameter hash",
+                value: entry.parameterHash ? (
+                  <Typography.Text copyable code>
+                    {entry.parameterHash}
+                  </Typography.Text>
+                ) : (
+                  "—"
+                ),
+              },
+              {
+                key: language === "zh-CN" ? "消耗额度" : "Budget consumed",
+                value: entry.budgetConsumed ?? "—",
+              },
+              {
                 key: t("Event ID"),
                 value: <Typography.Text copyable>{entry.id}</Typography.Text>,
               },
@@ -109,153 +131,344 @@ export function AuditDetails({
 
 export function Audit({ apiCall }: { apiCall: AdminApi }) {
   const { language, t } = useAdminLocale();
-  const [filters, setFilters] = useState({
-    identity: "",
-    method: "",
-    result: "",
-  });
+  const [receipts, setReceipts] = useState(false);
+  return (
+    <>
+      <RadioGroup
+        type="button"
+        name="audit-view"
+        aria-label={t("Audit")}
+        value={receipts ? "receipts" : "audit"}
+        onChange={({ target }) => setReceipts(target.value === "receipts")}
+      >
+        <Radio value="audit">
+          {language === "zh-CN" ? "审计记录" : "Audit events"}
+        </Radio>
+        <Radio value="receipts">
+          {language === "zh-CN" ? "操作回执" : "Operation receipts"}
+        </Radio>
+      </RadioGroup>
+      <LogView key={String(receipts)} apiCall={apiCall} receipts={receipts} />
+    </>
+  );
+}
+
+function LogView({
+  apiCall,
+  receipts,
+}: {
+  apiCall: AdminApi;
+  receipts: boolean;
+}) {
+  const { language, t } = useAdminLocale();
+  const zh = language === "zh-CN";
+  const [draft, edit] = useState(blankFilters);
+  const [filters, apply] = useState(blankFilters);
   const [cursors, setCursors] = useState<string[]>([]);
-  const [page, setPage] = useState<AuditPage>();
-  const [error, setError] = useState("");
+  const [offset, setOffset] = useState(0);
+  const query = useMemo(
+    () => ({ apiCall, filters, cursors, receipts }),
+    [apiCall, filters, cursors, receipts]
+  );
+  const [response, setResponse] = useState<{
+    query: typeof query;
+    page?: AuditPage;
+    artifacts?: AgentArtifact[];
+    error?: "permission" | "failed";
+  }>();
   useEffect(() => {
     let current = true;
-    setPage(undefined);
-    setError("");
-    void apiCall(auditPath(filters, cursors.at(-1)))
-      .then((result) => {
+    void apiCall(logPath(filters, receipts, cursors.at(-1)))
+      .then((data) => {
         if (!current) return;
-        if (!Array.isArray(result.entries)) throw new Error(t("Unavailable"));
-        setPage({
-          entries: result.entries,
-          nextCursor:
-            typeof result.nextCursor === "string"
-              ? result.nextCursor
-              : undefined,
-        });
+        setResponse(
+          receipts
+            ? { query, artifacts: operationRecords(data, filters) }
+            : { query, page: auditRecords(data, cursors, filters) }
+        );
       })
-      .catch((reason) => {
-        if (current) setError(errorMessage(reason));
+      .catch((error) => {
+        if (current)
+          setResponse({
+            query,
+            error:
+              error instanceof AdminApiError &&
+              [401, 403].includes(error.status)
+                ? "permission"
+                : "failed",
+          });
       });
     return () => {
       current = false;
     };
-  }, [apiCall, filters, cursors, t]);
+  }, [query, apiCall, cursors, receipts, filters]);
+  const result = response?.query === query ? response : undefined;
+  const page = result?.page;
+  const start = offset * 25;
+  const rows = result?.artifacts?.slice(start, start + 25);
+  const count = rows?.length ?? page?.entries.length ?? 0;
+  const index = receipts ? offset : cursors.length;
+  const next = receipts
+    ? (result?.artifacts?.length ?? 0) > start + 25
+    : !!page?.nextCursor;
+  const dirty = Object.keys(blankFilters).some(
+    (key) =>
+      draft[key as keyof typeof draft] !== filters[key as keyof typeof draft]
+  );
+  function load(values: typeof draft) {
+    apply(values);
+    setCursors([]);
+    setOffset(0);
+  }
+  function download() {
+    if (!count || dirty) return;
+    const value = rows ? receiptCsv(rows) : auditCsv(page!.entries);
+    const name =
+      (receipts ? "operation-receipts" : "audit") +
+      "-" +
+      new Date().toISOString().slice(0, 10) +
+      "-" +
+      (index + 1) +
+      ".csv";
+    saveBlob(name, new Blob([value], { type: "text/csv;charset=utf-8" }));
+  }
+  const field = (
+    key: "identity" | "method" | "sessionId" | "runId",
+    label: string
+  ) => (
+    <Input
+      style={{ flex: "1 1 140px", minWidth: 0 }}
+      value={draft[key]}
+      aria-label={label}
+      placeholder={label}
+      showClear
+      onChange={(value) => edit({ ...draft, [key]: value })}
+    />
+  );
+  const reset = zh ? "清空筛选" : "Reset filters";
+  const csvLabel = zh ? "导出本页元数据 CSV" : "Export page metadata as CSV";
+  const time = (value: string) => when(value, language);
   return (
     <>
-      <Card>
-        <Form<typeof filters>
-          className="audit-filters"
-          initValues={filters}
-          onSubmit={(values) => {
-            setCursors([]);
-            setFilters({
-              identity: values.identity ?? "",
-              method: values.method ?? "",
-              result: values.result ?? "",
-            });
-          }}
-        >
-          <Form.Input field="identity" label={t("Identity")} />
-          <Form.Input field="method" label={t("Method")} />
-          <Form.Select
-            field="result"
-            label={t("Result")}
+      <PageActions>
+        <PageAction
+          id="audit-refresh"
+          label={t("Refresh")}
+          icon={<IconRefresh />}
+          loading={!result}
+          onClick={() => load(filters)}
+        />
+        <PageAction
+          id="audit-export"
+          label={csvLabel}
+          icon={<IconDownload />}
+          disabled={!count || dirty}
+          onClick={download}
+        />
+      </PageActions>
+      <form
+        className="row-actions"
+        onSubmit={(event) => {
+          event.preventDefault();
+          load(draft);
+        }}
+      >
+        {!receipts && (
+          <Select
+            style={{ minWidth: 120 }}
+            value={draft.result}
+            aria-label={t("Result")}
+            onChange={(value) => edit({ ...draft, result: String(value) })}
             optionList={[
               { label: t("All statuses"), value: "" },
-              ...["ok", "denied", "error"].map((value) => ({
+              ...["ok", "error", "denied"].map((value) => ({
                 label: t(value),
                 value,
               })),
             ]}
           />
-          <Button htmlType="submit" theme="solid" icon={<IconSearch />}>
-            {t("Filter")}
-          </Button>
-        </Form>
-      </Card>
-      {error ? (
-        <Banner type="danger" description={error} />
-      ) : !page ? (
-        <p>{t("Loading…")}</p>
+        )}
+        {!receipts && field("method", t("Method"))}
+        {!receipts && field("identity", t("Identity"))}
+        {field("sessionId", t("Session ID"))}
+        {receipts && field("runId", zh ? "运行 ID" : "Run ID")}
+        <Space spacing={4}>
+          <Button
+            htmlType="submit"
+            id="audit-apply"
+            theme="solid"
+            aria-label={t("Filter")}
+            title={t("Filter")}
+            icon={<IconSearch />}
+          />
+          <Button
+            htmlType="button"
+            theme="borderless"
+            aria-label={reset}
+            title={reset}
+            icon={<IconClose />}
+            onClick={() => {
+              edit(blankFilters);
+              load(blankFilters);
+            }}
+          />
+        </Space>
+      </form>
+      <Typography.Text size="small" type="secondary">
+        {dirty
+          ? zh
+            ? "应用筛选后可导出本页。"
+            : "Apply filters before exporting this page."
+          : receipts
+            ? zh
+              ? "按 ID 精确匹配，最多显示最近 100 份已保存的回执。"
+              : "Exact IDs. Up to the latest 100 stored receipts."
+            : zh
+              ? "精确匹配。时间按本地时区显示，CSV 使用 UTC。"
+              : "Exact matches. Times are local. CSV uses UTC."}
+      </Typography.Text>
+      {!result ? (
+        <Spin />
+      ) : result.error ? (
+        <Banner
+          type="danger"
+          closeIcon={null}
+          description={
+            result.error === "permission"
+              ? zh
+                ? "没有读取这些记录的权限。"
+                : "Permission to read these records is required."
+              : zh
+                ? "未能读取记录，请刷新重试。"
+                : "Records unavailable. Refresh to try again."
+          }
+        />
       ) : (
         <>
-          <div className="table-wrap">
-            <Table
-              showHeader={page.entries.length > 0}
-              scroll={
-                page.entries.length ? { x: "max(100%, 680px)" } : undefined
-              }
-              rowKey="id"
-              dataSource={page.entries}
-              pagination={false}
-              empty={<Empty description={t("No matching items")} />}
-              columns={[
-                {
-                  title: t("Time"),
-                  dataIndex: "timestamp",
-                  render: (value: string) => when(value, language),
-                },
-                {
-                  title: t("Identity"),
-                  dataIndex: "identity",
-                  render: (value?: string) => value ?? "—",
-                },
-                {
-                  title: t("Method"),
-                  dataIndex: "method",
-                  render: (_, entry) => <AuditDetails entry={entry} />,
-                },
-                {
-                  title: t("Duration"),
-                  dataIndex: "durationMs",
-                  render: (ms?: number) => (ms == null ? "—" : ms + " ms"),
-                },
-                {
-                  title: t("Result"),
-                  dataIndex: "result",
-                  render: (value?: string) =>
-                    value ? (
-                      <Tag
-                        color={
-                          value === "ok"
-                            ? "green"
-                            : value === "error"
-                              ? "red"
-                              : "orange"
-                        }
-                      >
-                        {t(value)}
-                      </Tag>
-                    ) : (
-                      "—"
-                    ),
-                },
-                {
-                  title: t("Summary"),
-                  dataIndex: "summary",
-                  render: (value?: string) => value ?? "—",
-                },
-              ]}
-            />
-          </div>
-          <div className="row-actions">
-            <Button
-              icon={<IconChevronLeft />}
-              disabled={!cursors.length}
-              onClick={() => setCursors(cursors.slice(0, -1))}
-            >
-              {t("Previous")}
-            </Button>
-            <Button
-              icon={<IconChevronRight />}
-              disabled={!page.nextCursor}
-              onClick={() => {
-                if (page.nextCursor) setCursors([...cursors, page.nextCursor]);
-              }}
-            >
-              {t("Next")}
-            </Button>
-          </div>
+          {!count ? (
+            <Empty description={t("No matching items")} />
+          ) : (
+            <div className="table-wrap">
+              {rows ? (
+                <Table
+                  rowKey="artifactId"
+                  size="small"
+                  pagination={false}
+                  dataSource={rows}
+                  scroll={{ x: "max(100%, 680px)" }}
+                  columns={[
+                    { title: t("Time"), dataIndex: "createdAt", render: time },
+                    {
+                      title: zh ? "操作" : "Operation",
+                      dataIndex: "title",
+                      render: (_, entry) => (
+                        <ReceiptDetails entry={entry} apiCall={apiCall} />
+                      ),
+                    },
+                    {
+                      title: zh ? "资源" : "Resource",
+                      render: (_, entry) => entry.resource?.kind ?? "—",
+                    },
+                    {
+                      title: t("Session ID"),
+                      dataIndex: "sessionId",
+                      render: (value?: string) => value ?? "—",
+                    },
+                    {
+                      title: zh ? "运行 ID" : "Run ID",
+                      dataIndex: "runId",
+                      render: (value?: string) => value ?? "—",
+                    },
+                  ]}
+                />
+              ) : (
+                <Table
+                  rowKey="id"
+                  size="small"
+                  pagination={false}
+                  dataSource={page?.entries}
+                  scroll={{ x: "max(100%, 680px)" }}
+                  columns={[
+                    { title: t("Time"), dataIndex: "timestamp", render: time },
+                    {
+                      title: t("Method"),
+                      dataIndex: "method",
+                      render: (_, entry) => <AuditDetails entry={entry} />,
+                    },
+                    {
+                      title: t("Result"),
+                      dataIndex: "result",
+                      render: (value?: string) =>
+                        value ? (
+                          <Tag
+                            color={
+                              value === "ok"
+                                ? "green"
+                                : value === "error"
+                                  ? "red"
+                                  : "orange"
+                            }
+                          >
+                            {t(value)}
+                          </Tag>
+                        ) : (
+                          "—"
+                        ),
+                    },
+                    {
+                      title: t("Identity"),
+                      dataIndex: "identity",
+                      render: (value?: string) => value ?? "—",
+                    },
+                    {
+                      title: t("Event source"),
+                      dataIndex: "source",
+                      render: (value?: string) => value ?? "—",
+                    },
+                    {
+                      title: t("Duration"),
+                      dataIndex: "durationMs",
+                      render: (value?: number) =>
+                        value == null ? "—" : value + " ms",
+                    },
+                  ]}
+                />
+              )}
+            </div>
+          )}
+          {(!!index || !!count) && (
+            <Space>
+              <Button
+                theme="borderless"
+                icon={<IconChevronLeft />}
+                title={t("Previous")}
+                aria-label={t("Previous")}
+                disabled={!index || dirty}
+                onClick={() =>
+                  receipts
+                    ? setOffset(offset - 1)
+                    : setCursors(cursors.slice(0, -1))
+                }
+              />
+              <Typography.Text type="secondary" size="small">
+                {zh
+                  ? "第 " + (index + 1) + " 页 · " + count + " 条"
+                  : "Page " + (index + 1) + " · " + count + " records"}
+              </Typography.Text>
+              <Button
+                theme="borderless"
+                icon={<IconChevronRight />}
+                title={t("Next")}
+                aria-label={t("Next")}
+                disabled={!next || dirty}
+                onClick={() => {
+                  if (receipts) setOffset(offset + 1);
+                  else if (page?.nextCursor)
+                    setCursors([...cursors, page.nextCursor]);
+                }}
+              />
+            </Space>
+          )}
         </>
       )}
     </>

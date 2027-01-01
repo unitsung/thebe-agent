@@ -1,6 +1,10 @@
+import { saveBlob } from "../../shared/download.ts";
+import { exportUsage, spikes } from "./analytics.ts";
+import { Breakdown } from "./Breakdown.tsx";
 import { PageAction, PageActions } from "../../shell/PageActions.tsx";
 import {
   IconRefresh,
+  IconDownload,
   IconSetting,
   IconEdit,
   IconCalendar,
@@ -45,7 +49,7 @@ export function Usage({
   apiCall: AdminApi;
   updatedAt: Date | null;
 }) {
-  const { t } = useAdminLocale();
+  const { t, language } = useAdminLocale();
   const [days, setDays] = useState(7);
   const [panel, open] = useState<"budget" | "prices">();
   const [priceKey, selectPrice] = useState("");
@@ -94,15 +98,33 @@ export function Usage({
         </RadioGroup>
         <PageActions>
           <PageAction
+            icon={<IconDownload />}
+            label={language === "zh-CN" ? "导出用量 CSV" : "Export usage CSV"}
+            disabled={failed || !report?.totals.runs}
+            onClick={() => {
+              if (report)
+                saveBlob(
+                  "usage-" +
+                    report.history[0]!.day +
+                    "-" +
+                    report.history.at(-1)!.day +
+                    ".csv",
+                  new Blob([exportUsage(report)], {
+                    type: "text/csv;charset=utf-8",
+                  })
+                );
+            }}
+          />
+          <PageAction
             icon={<IconCalendar />}
             label={t("Monthly model budget")}
-            disabled={!report}
+            disabled={failed || !report}
             onClick={() => open("budget")}
           />
           <PageAction
             icon={<IconSetting />}
             label={t("Model prices")}
-            disabled={!report}
+            disabled={failed || !report}
             onClick={() => price()}
           />
         </PageActions>
@@ -154,7 +176,10 @@ function Report({
   const { language, t } = useAdminLocale();
   const { totals, history, models, providers, previous } = report;
   const [selected, setSelected] = useState(history.length - 1);
-  const day = history[selected]!;
+  const day = history[selected] ?? history.at(-1)!;
+  const zh = language === "zh-CN";
+  const changes = spikes(history);
+  const [trend, setTrend] = useState<"cost" | "runs">();
   const number = (n: number) => n.toLocaleString(language);
   const tokens = (n: number) => (
     <span title={number(n)} aria-label={number(n)}>
@@ -219,8 +244,43 @@ function Report({
         </Card>
       ) : (
         <>
+          {changes.length > 0 && (
+            <Banner
+              type="warning"
+              closeIcon={false}
+              description={
+                <>
+                  {zh
+                    ? "Token 用量达到此前 7 天活跃日中位数的两倍以上（至少 3 个活跃日）"
+                    : "Token use reached 2× the median of active days in the prior week (at least 3 active days)"}{" "}
+                  ·{" "}
+                  {changes
+                    .map((c) => c.day + " ×" + c.ratio.toFixed(1))
+                    .join(" · ")}
+                </>
+              }
+            />
+          )}
           <div className="usage-insights">
-            <Card title={t("Daily usage")}>
+            <Card title={t("Daily usage") + " · UTC"}>
+              {history.length > 1 && (
+                <Select
+                  aria-label={zh ? "趋势指标" : "Trend metric"}
+                  size="small"
+                  style={{ marginBottom: 12 }}
+                  value={trend ?? "tokens"}
+                  optionList={[
+                    { value: "tokens", label: t("Total tokens") },
+                    { value: "cost", label: t("Estimated cost") },
+                    { value: "runs", label: t("Metered runs") },
+                  ]}
+                  onChange={(value) =>
+                    setTrend(
+                      value === "runs" || value === "cost" ? value : undefined
+                    )
+                  }
+                />
+              )}
               <div>
                 <strong>{day.day}</strong> · {tokens(day.total)} tokens ·{" "}
                 {money(day)}
@@ -228,7 +288,11 @@ function Report({
               {history.length > 1 && (
                 <>
                   <Suspense fallback={<Spin />}>
-                    <TokenChart report={report} select={setSelected} />
+                    <TokenChart
+                      report={report}
+                      trend={trend}
+                      select={setSelected}
+                    />
                   </Suspense>
                   <Select
                     aria-label={t("Daily usage")}
@@ -275,12 +339,13 @@ function Report({
               ))}
             </Card>
           </div>
+          {report.attribution && <Breakdown data={report.attribution} />}
           <Card title={t("Usage by model")}>
             <div className="table-wrap">
               <Table
                 scroll={models.length ? { x: "max(100%, 890px)" } : undefined}
                 dataSource={models}
-                pagination={false}
+                pagination={models.length > 10 ? { pageSize: 10 } : false}
                 rowKey={(row) =>
                   JSON.stringify([row?.providerId, row?.modelId])
                 }
