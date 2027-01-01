@@ -125,6 +125,32 @@ describe("Agent Web on the main listener", () => {
     expect(other.headers.has("access-control-allow-origin")).toBe(false);
   });
 
+  it("exposes thread capability only to the configured Web listener", async () => {
+    const web = origin + ":8789";
+    const { main } = splitAdminListeners(
+      {
+        handle: async () =>
+          new Response(null, { headers: { "X-Thebe-Chat-Threads": "1" } }),
+      },
+      dir,
+      [],
+      web,
+      8787
+    );
+    const read = (originHeader: string) =>
+      main.handle(
+        new Request(origin + ":8787/v1/main-session", {
+          headers: { origin: originHeader },
+        })
+      );
+    const chat = await read(web);
+    expect(chat.headers.get("access-control-expose-headers")).toContain(
+      "X-Thebe-Chat-Threads"
+    );
+    expect(chat.headers.get("X-Thebe-Chat-Threads")).toBe("1");
+    expect((await read(origin + ":8790")).status).toBe(403);
+  });
+
   it("serves the shell at /web without a token and moves old /admin links", async () => {
     const redirect = await handle(new Request(`${origin}/web`));
     expect(redirect.status).toBe(308);

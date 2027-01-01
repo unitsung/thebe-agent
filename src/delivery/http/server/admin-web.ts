@@ -117,6 +117,11 @@ export function splitAdminListeners(
             })
           : await api.handle(request);
       response.headers.set("access-control-allow-origin", webOrigin);
+      if (response.headers.has("X-Thebe-Chat-Threads"))
+        response.headers.append(
+          "access-control-expose-headers",
+          "X-Thebe-Chat-Threads"
+        );
       response.headers.append("vary", "Origin");
       return response;
     },
