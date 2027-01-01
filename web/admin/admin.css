@@ -40,20 +40,6 @@ body[theme-mode="dark"]
   .semi-button-primary.semi-button-solid:not(.semi-button-disabled) {
   color: var(--semi-color-bg-0);
 }
-.admin-shell .admin-nav {
-  border-right: 0;
-  padding-inline: 14px;
-}
-.admin-nav .semi-navigation-item {
-  border-radius: var(--semi-border-radius-small);
-  padding-inline: 16px;
-  margin-bottom: 5px;
-  color: var(--semi-color-text-1);
-}
-.admin-nav .semi-navigation-item-selected {
-  color: var(--semi-color-primary);
-  font-weight: 600;
-}
 .page-content .semi-table-thead th,
 .page-content .semi-table-tbody td,
 .page-content .semi-list-item {
@@ -394,15 +380,6 @@ body {
 .operations-grid > * {
   min-width: 0;
 }
-.admin-nav {
-  position: sticky;
-  top: 0;
-  height: calc(100dvh - 64px);
-  overflow-y: auto;
-}
-.admin-sider .mobile-nav {
-  display: none;
-}
 .page-content {
   box-sizing: border-box;
   width: 100%;
@@ -711,19 +688,6 @@ body {
 @media (max-width: 820px) {
   .admin-shell .admin-body {
     flex-direction: column;
-  }
-  .admin-sider {
-    background: var(--admin-canvas);
-    flex: none;
-    padding: 16px 16px 0;
-  }
-  .page-title,
-  .admin-nav {
-    display: none;
-  }
-  .admin-sider .mobile-nav {
-    display: inline-flex;
-    width: 100%;
   }
   .topbar {
     padding: 8px 16px;

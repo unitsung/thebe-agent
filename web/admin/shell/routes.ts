@@ -1,0 +1,59 @@
+export const pages = [
+  ["Overview", "overview", "Workbench", "首页 仪表盘 dashboard home"],
+  ["Chat", "chat", "Workbench", "对话 消息 会话 conversations assistant"],
+  ["Needs attention", "pending", "Workbench", "审批 收件箱 inbox approvals"],
+  ["Providers & models", "models", "Agent", "模型 服务商 keys provider api"],
+  ["Skills", "skills", "Extensions", "技能 skills.sh"],
+  ["Pi plugins", "plugins", "Extensions", "插件 npm extensions"],
+  ["MCP", "mcp", "Extensions", "工具 tools"],
+  ["ACP", "acp", "Extensions", "编辑器 editor"],
+  ["Schedules", "schedules", "Automation", "巡检 定时 任务 报表 cron reports"],
+  [
+    "Notifications",
+    "notifications",
+    "Automation",
+    "渠道 通知 微信 telegram wechat clawbot",
+  ],
+  ["Usage", "usage", "Analytics", "统计 单价 预算 费用 tokens cost pricing"],
+  ["Audit", "audit", "Analytics", "日志 记录 logs events"],
+  [
+    "System settings",
+    "settings",
+    "System",
+    "密码 安全 目录 workspace password security",
+  ],
+  ["Operations", "operations", "System", "运维 权限 策略 permissions policy"],
+  ["App push", "devices", "System", "设备 配对 推送 ios pairing"],
+  ["Connectors", "connectors", "System", "连接器 密钥 oauth"],
+] as const;
+
+export type AdminSection = (typeof pages)[number][0];
+export const groups = [...new Set(pages.map((page) => page[2]))];
+export const sectionKey = (value: unknown) =>
+  pages.find(([key]) => value === key)?.[0];
+export const fromHash = (hash: string) =>
+  pages.find(([, slug]) => hash === "#/" + slug)?.[0];
+export const toHash = (key: AdminSection) =>
+  "#/" + pages.find(([name]) => key === name)![1];
+
+export function validPages(data: unknown): AdminSection[] {
+  if (!Array.isArray(data)) return [];
+  return [...new Set(data.filter((v): v is AdminSection => !!sectionKey(v)))];
+}
+
+export function searchPages(
+  query: string,
+  t: (label: string) => string,
+  priority: AdminSection[]
+) {
+  const terms = query.toLowerCase().trim().split(/\s+/);
+  const matches = pages.filter(([key, slug, group, hints]) => {
+    const index = [t(key), key, slug, t(group), group, hints]
+      .join(" ")
+      .toLowerCase();
+    return terms.every((term) => index.includes(term));
+  });
+  const rank = (k: AdminSection) =>
+    priority.includes(k) ? priority.indexOf(k) : priority.length;
+  return matches.sort((a, b) => rank(a[0]) - rank(b[0]));
+}

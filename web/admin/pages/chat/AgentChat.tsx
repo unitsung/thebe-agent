@@ -1,7 +1,6 @@
 import {
   useCallback,
-  type Dispatch,
-  type SetStateAction,
+  useSyncExternalStore,
   useEffect,
   useRef,
   useState,
@@ -11,94 +10,126 @@ import {
   IconRefresh,
   IconAIStrokedLevel1,
   IconHistory,
+  IconSidebar,
 } from "@douyinfe/semi-icons";
-import { ChatHistory, historyPage, messagesPath } from "./ChatHistory.tsx";
+import { ChatHistory } from "./ChatHistory.tsx";
+import {
+  chatModel,
+  historyPage,
+  inspectChat,
+  isChat,
+  previewId,
+  sendPath,
+  sessionPath,
+} from "./sessions/core.ts";
+import { chatMemory, type Turn } from "./sessions/memory.ts";
+import { useSessionList } from "./sessions/SessionList.tsx";
 import { MainApproval } from "./MainApproval.tsx";
 import type {
   RuntimeModel,
   RuntimeModelRef,
 } from "../../../../src/agent/runtime/interface.ts";
-import { errorMessage } from "../../shared/api.ts";
+import { errorMessage, AdminApiError } from "../../shared/api.ts";
 import type { AdminApi, Skill } from "../../shared/types.ts";
 import { useAdminLocale } from "../../shared/locale.tsx";
 import { modelKey } from "../models/model-settings.ts";
-import { promptText } from "./chat-input.ts";
-import { Composer, type Draft } from "./Composer.tsx";
+import { ModelSelect } from "../models/ModelSelect.tsx";
+import {
+  draftLabel,
+  draftPrompt,
+  hasContent,
+  type Draft,
+} from "./chat-input.ts";
+import { Composer } from "./Composer.tsx";
 import { Thread, type Entry } from "./Thread.tsx";
 import type { Progress } from "./stream.ts";
 import "./chat.css";
 
 type Props = {
   skills: Skill[];
+  token: string;
+  draftScope: object;
   apiCall: AdminApi;
   updatedAt: Date | null;
   paused: boolean;
   openModels: () => void;
   follow: (
     signal: AbortSignal,
-    update: (value: Progress) => void
+    update: (value: Progress) => void,
+    sessionId: string
   ) => Promise<void>;
 };
 export function AgentChat(props: Props) {
   const { t } = useAdminLocale();
-  const [preview, setPreview] = useState(false);
-  const [history, showHistory] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [mainDraft, changeMain] = useState<Draft>({ text: "" });
-  const [testDraft, changeTest] = useState<Draft>({ text: "" });
+  const book = chatMemory(props.draftScope);
+  useSyncExternalStore(book.subscribe, book.snapshot);
+  const list = useSessionList(
+    props.apiCall,
+    props.token,
+    book,
+    props.updatedAt
+  );
+  const [history, showHistory] = useState<string>();
+  const id = book.selected;
+  const chat = book.forId(id);
+  const canRead = id !== previewId && !chat.local;
   return (
     <>
       <div className="chat-bar">
-        <div className="chat-modes">
-          {[false, true].map((test) => (
-            <button
-              key={String(test)}
-              aria-pressed={preview === test}
-              disabled={busy}
-              onClick={() => {
-                setPreview(test);
-                showHistory(false);
-              }}
-            >
-              {t(test ? "Model preview" : "Main conversation")}
-            </button>
-          ))}
-        </div>
-        <button
+        <Button
+          theme="borderless"
+          icon={<IconSidebar />}
+          title={list.label}
+          aria-label={list.label}
+          aria-expanded={list.open}
+          onClick={() => list.show(!list.open)}
+        />
+        <strong className="chat-session-title" title={list.title}>
+          {list.title}
+        </strong>
+        <Button
+          theme="borderless"
+          type="tertiary"
           className="chat-icon"
           aria-label={t("Providers & models")}
           title={t("Providers & models")}
           onClick={props.openModels}
         >
           <IconAIStrokedLevel1 />
-          <span>{t("Providers & models")}</span>
-        </button>
-        <button
-          className="chat-icon"
-          aria-label={t("Chat history")}
-          aria-pressed={history}
-          title={t("Chat history")}
-          onClick={() => showHistory(!history)}
-        >
-          <IconHistory />
-          <span>{t("Chat history")}</span>
-        </button>
+          <span className="chat-bar-label">{t("Providers & models")}</span>
+        </Button>
+        {canRead && (
+          <Button
+            theme="borderless"
+            type="tertiary"
+            className="chat-icon"
+            aria-label={t("Chat history")}
+            aria-pressed={history === id}
+            title={t("Chat history")}
+            onClick={() => showHistory(history === id ? undefined : id)}
+          >
+            <IconHistory />
+            <span className="chat-bar-label">{t("Chat history")}</span>
+          </Button>
+        )}
       </div>
       <div className="chat-workspace">
+        {list.panel}
         <div className="main-chat">
           <Conversation
-            key={preview ? "test" : "main"}
+            key={id}
             {...props}
-            preview={preview}
-            setBusy={setBusy}
-            draft={preview ? testDraft : mainDraft}
-            change={preview ? changeTest : changeMain}
+            sessionId={id}
+            label={list.title}
+            supported={list.available}
           />
         </div>
-        {history && (
+        {canRead && history === id && (
           <ChatHistory
+            key={id}
             apiCall={props.apiCall}
-            close={() => showHistory(false)}
+            sessionId={id}
+            close={() => showHistory(undefined)}
           />
         )}
       </div>
@@ -111,73 +142,125 @@ function Conversation({
   apiCall,
   updatedAt,
   paused,
-  preview,
-  setBusy,
   follow,
-  draft,
-  change,
+  token,
+  draftScope,
+  sessionId,
+  label,
+  supported,
 }: Props & {
-  preview: boolean;
-  setBusy: (busy: boolean) => void;
-  draft: Draft;
-  change: Dispatch<SetStateAction<Draft>>;
+  sessionId: string;
+  label: string;
+  supported?: boolean;
 }) {
+  const book = chatMemory(draftScope);
+  const chat = book.forId(sessionId);
+  const preview = sessionId === previewId;
+  const independent = isChat(sessionId);
+  const draft = chat.draft;
+  const change = useCallback(
+    (value: Draft) => {
+      chat.draft = value;
+      book.update();
+    },
+    [book, chat]
+  );
   const input = useRef<HTMLTextAreaElement>(null);
-  const [progress, setProgress] = useState<Progress>();
+  const progress = chat.turn?.progress;
   const [stopped, setStopped] = useState(false);
   const [stopping, setStopping] = useState(false);
-
-  const [failed, setFailed] = useState<Draft>();
-  const activeTurn = useRef<{
-    controller: AbortController;
-    posted: boolean;
-    stopping: boolean;
-  } | null>(null);
-  useEffect(() => () => activeTurn.current?.controller.abort(), []);
-  const pending = !!progress;
-  const { t } = useAdminLocale();
+  const [observing, setObserving] = useState(false);
+  const pending = !!chat.turn;
+  const { t, language } = useAdminLocale();
+  const zh = language === "zh-CN";
+  const failed = chat.failed;
+  useEffect(
+    () => () => {
+      // A navigation can cancel preparation, never a POST accepted by Core.
+      if (chat.turn && !chat.turn.posted) chat.turn.controller.abort();
+    },
+    [chat]
+  );
   const [switching, setSwitching] = useState(false);
   const [historyError, setHistoryError] = useState("");
   const [loading, setLoading] = useState(!preview);
   const [retry, refresh] = useState(0);
   const turn = useRef(0);
+  const justReplied = useRef(false);
   const [models, setModels] = useState<RuntimeModel[]>();
-  const [selection, select] = useState("");
+  const [selection, select] = useState(chat.model ?? "");
   const [messages, setMessages] = useState<Entry[]>([]);
   const [error, setError] = useState("");
   const [latency, setLatency] = useState<number>();
 
-  const model =
-    models?.find((item) => modelKey(item) === selection) ?? models?.[0];
+  const model = chatModel(models, selection, !independent || !!chat.local);
   useEffect(() => {
-    if (preview || activeTurn.current) return;
+    if (preview || pending) {
+      setLoading(false);
+      return;
+    }
+    // The POST already provided this answer and its live tool steps. A
+    // remount, manual refresh or interrupted request still reads from Core.
+    if (justReplied.current) {
+      justReplied.current = false;
+      return;
+    }
     let active = true;
-    setStopped(false);
-    setHistoryError("");
-    setLoading(true);
-    void historyPage(apiCall)
-      .then((page) => {
-        if (active) setMessages(page.messages);
-      })
-      .catch((reason) => {
-        if (active) setHistoryError(errorMessage(reason));
-      })
-      .finally(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    async function read() {
+      try {
+        const state = await inspectChat(apiCall, sessionId, !!chat.local);
+        if (!active || chat.turn) return;
+        if (!state.empty) chat.local = false;
+        const page = state.empty
+          ? { messages: [] }
+          : await historyPage(apiCall, sessionId);
+        if (!active || chat.turn) return;
+        setMessages(page.messages);
+        setObserving(state.busy);
+        setHistoryError("");
+        if (independent && !chat.model)
+          select(state.model ? modelKey(state.model) : "");
+        if (state.busy) timer = setTimeout(read, 3000);
+      } catch (reason) {
+        if (active && !chat.turn) setHistoryError(errorMessage(reason));
+      } finally {
         if (active) setLoading(false);
-      });
+      }
+    }
+    void read();
     return () => {
       active = false;
+      clearTimeout(timer);
     };
-  }, [apiCall, updatedAt, preview, retry]);
+  }, [
+    apiCall,
+    updatedAt,
+    preview,
+    retry,
+    pending,
+    sessionId,
+    independent,
+    chat,
+  ]);
   useEffect(() => {
     let active = true;
-    if (activeTurn.current) return;
-    setError("");
-    void Promise.all([apiCall("/v1/model"), apiCall("/v1/main-session/model")])
+
+    void Promise.all([
+      apiCall("/v1/model"),
+      independent
+        ? Promise.resolve({ model: null })
+        : apiCall("/v1/main-session/model"),
+    ])
       .then(([res, main]) => {
         if (!active) return;
-        const models = res.models as RuntimeModel[];
+        if (!Array.isArray(res.models))
+          throw new Error("Incompatible response");
+        const models = (res.models as RuntimeModel[]).filter(
+          (item) => item.available !== false
+        );
         setModels(models);
+        if (independent) return;
         const current = main.model as RuntimeModelRef | null;
         select((old) =>
           preview && models.some((m) => modelKey(m) === old)
@@ -196,19 +279,20 @@ function Conversation({
     return () => {
       active = false;
     };
-  }, [apiCall, updatedAt, preview]);
+  }, [apiCall, updatedAt, preview, independent, retry]);
   async function switchModel(key: string) {
-    if (preview) {
+    const next = models?.find((item) => modelKey(item) === key);
+    if (!next || paused || switching || chat.turn || observing) return;
+    if (independent || preview) {
+      chat.model = key;
       select(key);
+      if (independent) return;
       setMessages([]);
       setLatency(undefined);
       setStopped(false);
       return;
     }
-    const next = models?.find((item) => modelKey(item) === key);
-    if (!next || paused || switching || activeTurn.current) return;
     setSwitching(true);
-    setBusy(true);
     setError("");
     try {
       await apiCall("/v1/main-session/model", "PUT", {
@@ -220,13 +304,12 @@ function Conversation({
       setError(errorMessage(reason));
     } finally {
       setSwitching(false);
-      setBusy(false);
     }
   }
 
   async function stop() {
-    const turn = activeTurn.current;
-    if (!turn || preview || stopping) return;
+    const turn = chat.turn;
+    if (!turn || preview || stopping || turn.stopping) return;
     if (!turn.posted) {
       turn.controller.abort();
       return;
@@ -234,7 +317,9 @@ function Conversation({
     turn.stopping = true;
     setStopping(true);
     try {
-      await apiCall("/v1/main-session/interrupt", "POST", {});
+      const path = independent ? sessionPath(sessionId) : "/v1/main-session";
+      const result = await apiCall(path + "/interrupt", "POST", {});
+      if (result.ok !== true) throw new Error("Unavailable");
       turn.controller.abort();
     } catch (e) {
       turn.stopping = false;
@@ -243,87 +328,87 @@ function Conversation({
       setStopping(false);
     }
   }
-  function restoreDraft() {
-    if (!input.current) return;
-    if (!input.current.value) change(draft);
-    else setFailed(draft);
-  }
+  const blocked =
+    paused ||
+    loading ||
+    switching ||
+    stopping ||
+    observing ||
+    !!historyError ||
+    (independent && !supported);
   async function send() {
-    if (
-      !draft.text.trim() ||
-      paused ||
-      loading ||
-      switching ||
-      stopping ||
-      activeTurn.current ||
-      !model
-    )
-      return;
-    const text = promptText(draft.text, preview ? [] : skills, draft.file);
-    if (preview && new TextEncoder().encode(text).length > 24576) {
-      setError("Preview is limited to 24 KB.");
-      return;
-    }
+    if (!hasContent(draft) || blocked || chat.turn || !model) return;
     setError("");
     setLatency(undefined);
     setStopped(false);
     const controller = new AbortController();
-    const request = { controller, posted: false, stopping: false };
-    activeTurn.current = request;
     const { signal } = controller;
-    change({ text: "" });
-    input.current?.focus();
-    setBusy(true);
-    setProgress({ text: "" });
     const id = "web-" + ++turn.current;
     const user: Entry = {
       id: id + "-user",
       role: "user",
-      text: draft.text + (draft.file ? "\n📎 " + draft.file.name : ""),
+      text: draftLabel(draft),
     };
     const start = preview ? [] : messages;
-    setMessages([...start, user]);
+    const request: Turn = {
+      controller,
+      posted: false,
+      stopping: false,
+      messages: [...start, user],
+      progress: { text: "" },
+    };
+    chat.turn = request;
+    chat.uncertain = false;
+    change({ text: "", thinking: draft.thinking });
+    input.current?.focus();
     let frame = 0;
-    let partial: Progress;
+    let partial: Progress = { text: "" };
     function queueProgress(value: Progress) {
       if (signal.aborted) return;
       partial = value;
       if (!frame)
         frame = requestAnimationFrame(() => {
           frame = 0;
-          if (!signal.aborted) setProgress(partial);
+          if (!signal.aborted && request === chat.turn) {
+            request.progress = partial;
+            if (book.selected === sessionId) book.update();
+          }
         });
     }
     try {
       const { providerId, modelId } = model;
+      const body = draftPrompt(draft, skills, preview);
+      const path = preview
+        ? "/v1/model/preview"
+        : await sendPath(apiCall, token, sessionId, !!chat.local, signal);
       if (!preview)
-        await follow(signal, queueProgress).catch(() => {
+        await follow(signal, queueProgress, sessionId).catch(() => {
           /* Live updates are optional. */
         });
-      if (signal.aborted) {
-        setMessages(start);
-        restoreDraft();
-        return;
-      }
+      signal.throwIfAborted();
       request.posted = true;
-      const reply = preview
-        ? await apiCall("/v1/model/preview", "POST", {
-            providerId,
-            modelId,
-            text,
-          })
-        : await apiCall(messagesPath, "POST", {
-            text,
-            ...(selection !== modelKey(model)
-              ? { model: { providerId, modelId } }
-              : {}),
-          });
+      const reply = await apiCall(
+        path,
+        "POST",
+        preview
+          ? { providerId, modelId, ...body }
+          : {
+              ...body,
+              ...(independent || selection !== modelKey(model)
+                ? { model: { providerId, modelId } }
+                : {}),
+            }
+      );
+      if (!preview && reply.thebeSessionId !== sessionId)
+        throw new Error("Incompatible response");
+      chat.local = false;
       if (typeof reply.text !== "string" || !reply.text.trim())
         throw new Error("No reply received.");
+      justReplied.current = !preview && !request.stopping;
       setMessages([
         ...start,
         user,
-        { id, role: "assistant", text: reply.text },
+        { id, role: "assistant", text: reply.text, steps: partial.steps },
       ]);
       if (request.stopping) setStopped(true);
       if (typeof reply.latencyMs === "number") setLatency(reply.latencyMs);
@@ -333,45 +418,90 @@ function Conversation({
         setStopped(true);
       } else {
         setMessages(start);
-        setError(errorMessage(e));
-        restoreDraft();
+        if (!signal.aborted) setError(errorMessage(e));
+        chat.uncertain =
+          !preview &&
+          request.posted &&
+          !(e instanceof AdminApiError && e.status < 500);
+        if (chat.uncertain || hasContent(chat.draft)) chat.failed = draft;
+        else chat.draft = draft;
       }
     } finally {
       cancelAnimationFrame(frame);
       controller.abort();
-      activeTurn.current = null;
-      setProgress(undefined);
-      setBusy(false);
+      chat.turn = undefined;
+      if (preview) book.update();
+      else book.reloadList();
     }
   }
   const reuse = useCallback(
     (value: string) => {
-      change((draft) => ({
+      const draft = chat.draft;
+      change({
         ...draft,
         text: draft.text ? draft.text + "\n" + value : value,
-      }));
+      });
       input.current?.focus();
     },
-    [change]
+    [change, chat]
   );
   return (
     <>
       {error && (
         <Banner
           type="danger"
-          description={t(error)}
+          description={
+            zh && error === "Session busy"
+              ? "会话正在运行，请稍后再试。"
+              : t(error)
+          }
           onClose={() => setError("")}
+        />
+      )}
+      {chat.uncertain && (
+        <Banner
+          type="warning"
+          closeIcon={null}
+          description={
+            zh
+              ? "发送结果未知。请先核对聊天记录，再决定是否重发。"
+              : "Delivery unknown. Check history before sending again."
+          }
+        />
+      )}
+      {observing && (
+        <Banner
+          type="info"
+          closeIcon={null}
+          description={
+            zh
+              ? "会话正在运行，完成后可继续发送。"
+              : "This chat is running. Wait until it finishes to send."
+          }
+        />
+      )}
+      {independent && supported === false && (
+        <Banner
+          type="warning"
+          closeIcon={null}
+          description={
+            zh
+              ? "无法确认独立会话支持，已暂停发送。请刷新会话列表。"
+              : "Cannot verify chat support. Refresh the conversation list to enable sending."
+          }
         />
       )}
       {failed && (
         <Button
-          disabled={!!draft.file && !!failed.file}
+          disabled={!!draft.files?.length && !!failed.files?.length}
           onClick={() => {
+            chat.failed = undefined;
+            chat.uncertain = false;
             change({
-              file: failed.file ?? draft.file,
+              ...draft,
+              files: failed.files ?? draft.files,
               text: [failed.text, draft.text].filter(Boolean).join("\n"),
             });
-            setFailed(undefined);
           }}
         >
           {t("Restore failed message")}
@@ -388,57 +518,97 @@ function Conversation({
       {!preview && (
         <MainApproval
           api={apiCall}
+          sessionId={sessionId}
           updatedAt={updatedAt}
-          running={pending}
+          running={pending || observing}
           waiting={!!progress?.waiting}
         />
       )}
       {!models || loading ? (
         <Spin />
-      ) : !model ? (
-        <Banner
-          type="info"
-          description={t("Configure a provider to test a model.")}
-          closeIcon={null}
-        />
       ) : (
         <>
           <Thread
-            messages={messages}
+            messages={chat.turn?.messages ?? messages}
+            conversationLabel={independent ? label : undefined}
             progress={progress}
             preview={preview}
             stopped={stopped}
             stopping={stopping}
-            name={preview ? model.displayName || model.modelId : "Thebe Agent"}
+            name={
+              preview && model
+                ? model.displayName || model.modelId
+                : "Thebe Agent"
+            }
             reuse={reuse}
           />
-          <Composer
-            input={input}
-            draft={draft}
-            change={change}
-            preview={preview}
-            skills={skills}
-            model={model}
-            models={models}
-            pending={pending}
-            stopping={stopping}
-            disabled={paused || switching || stopping}
-            switchModel={switchModel}
-            send={send}
-            stop={stop}
-            onError={setError}
-          />
-          <div className="chat-foot chat-muted">
-            <span>
-              {t(
-                preview
-                  ? "Tests run independently, without tools or history."
-                  : "Main conversation shared with the App"
+          {!model ? (
+            <div className="chat-model-recovery">
+              {pending && !preview ? (
+                <Button disabled={stopping} onClick={stop}>
+                  {t("Stop generating")}
+                </Button>
+              ) : !models.length ? (
+                <Banner
+                  type="info"
+                  description={t("Configure a provider to test a model.")}
+                  closeIcon={null}
+                />
+              ) : (
+                <>
+                  <Typography.Text type="warning">
+                    {zh
+                      ? "当前会话的模型不可用，请重新选择模型。"
+                      : "The chat model is unavailable. Choose a model to continue."}
+                  </Typography.Text>
+                  <ModelSelect
+                    models={models}
+                    value=""
+                    disabled={blocked}
+                    onChange={(key) => {
+                      if (draft.thinking)
+                        change({ ...draft, thinking: undefined });
+                      void switchModel(key);
+                    }}
+                  />
+                </>
               )}
-            </span>
-            {latency !== undefined && <Tag color="green">{latency} ms</Tag>}
-            <span>{t("Enter to send · Shift + Enter for a new line")}</span>
-          </div>
+            </div>
+          ) : (
+            <>
+              <Composer
+                input={input}
+                draft={draft}
+                change={change}
+                preview={preview}
+                skills={skills}
+                model={model}
+                models={models}
+                pending={pending}
+                stopping={stopping}
+                disabled={blocked}
+                switchModel={switchModel}
+                send={send}
+                stop={stop}
+                onError={setError}
+              />
+              <div className="chat-foot chat-muted">
+                <span>
+                  {independent
+                    ? zh
+                      ? "独立会话"
+                      : "Independent chat"
+                    : t(
+                        preview
+                          ? "Tests run independently, without tools or history."
+                          : "Main conversation shared with the App"
+                      )}
+                </span>
+                {latency !== undefined && <Tag color="green">{latency} ms</Tag>}
+                <span>{t("Enter to send · Shift + Enter for a new line")}</span>
+              </div>
+            </>
+          )}
         </>
       )}
     </>

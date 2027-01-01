@@ -1,13 +1,15 @@
 import type { AdminApi } from "../../shared/types.ts";
+import { isChat, mainId, sessionPath } from "./sessions/core.ts";
 
 function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
-export function mainApproval(value: unknown) {
+export function mainApproval(value: unknown, sessionId = mainId) {
   if (
     !record(value) ||
-    value.sessionId !== "thebe-main" ||
+    (sessionId !== mainId && !isChat(sessionId)) ||
+    value.sessionId !== sessionId ||
     typeof value.id !== "string" ||
     !/^[\w-]+$/.test(value.id) ||
     typeof value.toolName !== "string" ||
@@ -15,7 +17,12 @@ export function mainApproval(value: unknown) {
   )
     return;
   const { id, toolName, input } = value;
-  const base = { id, toolName, highRisk: value.risk === "high" };
+  const base = {
+    id,
+    toolName,
+    highRisk: value.risk === "high",
+    ...(sessionId !== mainId ? { sessionId } : {}),
+  };
   if (toolName === "mcp_connect") {
     if (
       !record(input) ||
@@ -134,14 +141,17 @@ export function decisionFor(
   pending: unknown,
   response: "allow" | "deny"
 ) {
-  const current = mainApproval(pending);
+  const current = mainApproval(pending, shown.sessionId);
   if (!current || JSON.stringify(current) !== JSON.stringify(shown)) {
     throw new Error(
       "The request changed or expired. Review the current request."
     );
   }
   return {
-    path: "/v1/session/thebe-main/permission/" + encodeURIComponent(current.id),
+    path:
+      sessionPath(current.sessionId ?? mainId) +
+      "/permission/" +
+      encodeURIComponent(current.id),
     body: { response, remember: false, rememberScope: "request" },
   };
 }

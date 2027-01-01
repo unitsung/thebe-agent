@@ -1,0 +1,103 @@
+.chat-composer[data-dragging="true"] {
+  outline: 2px dashed var(--semi-color-primary);
+  background: var(--semi-color-primary-light-default);
+}
+.chat-composer .chat-tools {
+  gap: 4px;
+}
+.chat-composer .semi-input-textarea-wrapper.semi-input-textarea-borderless {
+  display: block;
+  background: transparent;
+  border: 0;
+}
+.chat-composer .chat-model {
+  flex: 0 1 auto;
+}
+.chat-composer .chat-thinking {
+  flex: none;
+  background: none;
+  border-radius: 7px;
+}
+.chat-composer .chat-skills {
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+.chat-composer .chat-skills button {
+  height: auto;
+  white-space: normal;
+  line-height: 1.5;
+}
+.chat-skills .semi-button-content {
+  display: block;
+}
+.compose-file .chat-icon {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+}
+.compose-files {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: thin;
+}
+.compose-file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  max-width: min(90%, 240px);
+  padding: 5px 2px 5px 8px;
+  border: 1px solid var(--chat-border);
+  border-radius: 12px;
+  background: var(--semi-color-fill-0);
+}
+.compose-file img {
+  width: 40px;
+  height: 40px;
+  object-fit: cover;
+  border-radius: 7px;
+}
+.compose-file > div {
+  min-width: 0;
+}
+.compose-file > div > span {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 13px;
+  font-weight: 500;
+}
+.compose-file small {
+  font-size: 12px;
+  color: var(--chat-muted);
+}
+.compose-notice {
+  margin: 6px 4px 10px;
+  line-height: 1.4;
+}
+.compose-error {
+  color: var(--semi-color-danger);
+  font-size: 13px;
+}
+@media (max-width: 540px) {
+  .chat-composer .chat-thinking .semi-select-selection {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+  }
+  .chat-composer .chat-tools .chat-icon,
+  .chat-composer .chat-thinking {
+    min-height: 40px;
+    min-width: 40px;
+  }
+  .chat-composer .chat-thinking .semi-select-prefix {
+    margin-inline: 4px 0;
+  }
+  .chat-composer .chat-tools {
+    gap: 2px;
+  }
+}

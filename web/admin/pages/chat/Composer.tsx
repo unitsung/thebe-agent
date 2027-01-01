@@ -1,18 +1,43 @@
-import { useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { Tag, Typography } from "@douyinfe/semi-ui-19";
+import {
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
+import { Button, TextArea } from "@douyinfe/semi-ui-19";
 import { ModelSelect } from "../models/ModelSelect.tsx";
-import { IconArrowUp, IconPaperclip, IconStop } from "@douyinfe/semi-icons";
-import type { RuntimeModel } from "../../../../src/agent/runtime/interface.ts";
+import {
+  IconArrowUp,
+  IconPaperclip,
+  IconPuzzle,
+  IconStop,
+} from "@douyinfe/semi-icons";
+import {
+  MAX_PROMPT_FILES,
+  type RuntimeModel,
+} from "../../../../src/agent/runtime/interface.ts";
 import { useAdminLocale } from "../../shared/locale.tsx";
 import type { Skill } from "../../shared/types.ts";
 import { modelKey } from "../models/model-settings.ts";
-import { fileAccept, readDiagnosticFile } from "./chat-input.ts";
-import { errorMessage } from "../../shared/api.ts";
+import {
+  type Draft,
+  draftIssue,
+  fileAccept,
+  hasContent,
+  inputIssues,
+  matchingSkills,
+  readAttachment,
+  uploadAccept,
+} from "./chat-input.ts";
+import {
+  Attachments,
+  ThinkingSelect,
+  useInputMessage,
+} from "./compose/Controls.tsx";
+import "./compose/compose.css";
 
-export type Draft = {
-  text: string;
-  file?: Awaited<ReturnType<typeof readDiagnosticFile>>;
-};
+export type { Draft };
 type Props = {
   input: RefObject<HTMLTextAreaElement | null>;
   draft: Draft;
@@ -46,87 +71,173 @@ export function Composer({
   stop,
   onError,
 }: Props) {
-  const { t } = useAdminLocale();
-  const { text, file } = draft;
+  const { t, language } = useAdminLocale();
+  const zh = language === "zh-CN";
+  const message = useInputMessage();
+  const { text, files = [] } = draft;
+  const latest = useRef(draft);
+  useLayoutEffect(() => {
+    latest.current = draft;
+  }, [draft]);
   const picker = useRef<HTMLInputElement>(null);
+  const listId = useId();
   const [reading, setReading] = useState(false);
+  const [dragging, setDragging] = useState(false);
   const [active, setActive] = useState(0);
   const [dismissed, dismiss] = useState(false);
+  const [browsing, browse] = useState(false);
+  const slash = /^\/\S*$/.test(text);
   const matches =
-    !preview && !dismissed && /^\/\S*$/.test(text)
-      ? skills
-          .filter(
-            (s) =>
-              s.enabled &&
-              s.name.toLowerCase().includes(text.slice(1).toLowerCase())
-          )
-          .slice(0, 8)
+    !preview && !dismissed && (browsing || slash)
+      ? matchingSkills(skills, slash ? text.slice(1) : "")
       : [];
-  const canSend = !pending && !reading && !disabled && !!text.trim();
-  useLayoutEffect(() => {
-    const area = input.current!;
-    area.style.height = "auto";
-    area.style.height = area.scrollHeight + "px";
-  }, [text, input]);
+  const issue = draftIssue(draft, skills, preview, model);
+  const busy = pending || reading || disabled;
+  const canSend = !busy && !issue && hasContent(draft);
   function choose(skill: Skill) {
-    change({ ...draft, text: "/" + skill.name + " " });
+    change({ ...draft, text: "/" + skill.name + " " + (slash ? "" : text) });
+    browse(false);
     input.current?.focus();
   }
-  async function attach(chosen: File) {
+  async function attach(chosen: File[]) {
+    const area = input.current;
+    if (busy || !chosen.length || !area) return;
+    if (chosen.length + files.length > MAX_PROMPT_FILES) {
+      onError(message(inputIssues.count));
+      return;
+    }
     setReading(true);
     onError("");
     try {
-      const file = await readDiagnosticFile(chosen);
-      change({ text: input.current?.value ?? text, file });
+      const added = await Promise.all(
+        chosen.map((file) => readAttachment(file, preview))
+      );
+      if (input.current !== area) return;
+      const current = latest.current;
+      const next = [...(current.files ?? []), ...added];
+      if (next.length > MAX_PROMPT_FILES) throw new Error(inputIssues.count);
+      change({ ...current, files: next });
     } catch (e) {
-      onError(errorMessage(e));
+      if (input.current === area)
+        onError(
+          message(
+            e instanceof Error && !(e instanceof DOMException)
+              ? e.message
+              : inputIssues.read
+          )
+        );
     } finally {
-      setReading(false);
+      if (input.current === area) setReading(false);
     }
   }
+  const attachLabel = preview
+    ? zh
+      ? "附加文本文件"
+      : "Attach text files"
+    : zh
+      ? "附加图片或文本文件"
+      : "Attach images or text files";
   const placeholder = t(
     preview ? "Enter a test prompt" : "Message Thebe Agent"
   );
   return (
-    <div className="chat-composer">
+    <div
+      className="chat-composer"
+      data-dragging={dragging}
+      onDragOver={(e) => {
+        if (!e.dataTransfer.types.includes("Files")) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = busy ? "none" : "copy";
+        setDragging(!busy);
+      }}
+      onDragLeave={(e) => {
+        if (!(
+          e.relatedTarget instanceof Node &&
+          e.currentTarget.contains(e.relatedTarget)
+        ))
+          setDragging(false);
+      }}
+      onDrop={(e) => {
+        setDragging(false);
+        if (!e.dataTransfer.files.length) return;
+        e.preventDefault();
+        void attach(Array.from(e.dataTransfer.files));
+      }}
+    >
       {!!matches.length && (
-        <div className="chat-skills" role="listbox" aria-label={t("Skills")}>
+        <div
+          className="chat-skills"
+          id={listId}
+          role="listbox"
+          aria-label={t("Skills")}
+        >
           {matches.map((s, i) => (
-            <button
+            <Button
               key={s.name}
-              type="button"
+              id={listId + "-" + i}
+              type="tertiary"
+              theme="borderless"
               role="option"
+              tabIndex={-1}
               aria-selected={i === active}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => choose(s)}
             >
               <strong>/{s.name}</strong> {s.description}
-            </button>
+            </Button>
           ))}
         </div>
       )}
-      {file && (
-        <div className="chat-attachment">
-          <Tag closable={!reading} onClose={() => change({ text })}>
-            {file.name}
-          </Tag>
-          <Typography.Text type="warning">
-            {t(
-              "Sending shares this file with the model provider. Remove secrets first."
-            )}
-          </Typography.Text>
+      {!!files.length && (
+        <Attachments
+          files={files}
+          remove={(i) =>
+            change({
+              ...draft,
+              files:
+                files.length === 1
+                  ? undefined
+                  : files.filter((_, j) => j !== i),
+            })
+          }
+        />
+      )}
+      {issue && (
+        <div className="compose-notice compose-error" role="alert">
+          {message(issue)}
         </div>
       )}
-      <textarea
+      {reading && (
+        <div className="compose-notice chat-muted" role="status">
+          {zh ? "正在读取附件…" : "Reading attachments…"}
+        </div>
+      )}
+      <TextArea
+        borderless
+        autosize={{ minRows: 1, maxRows: 7 }}
         aria-label={placeholder}
+        aria-controls={matches.length ? listId : undefined}
+        aria-activedescendant={
+          matches.length ? listId + "-" + active : undefined
+        }
+        aria-autocomplete="list"
         placeholder={placeholder}
         rows={1}
-        onBlur={() => dismiss(true)}
+        onBlur={() => {
+          dismiss(true);
+          browse(false);
+        }}
+        onPaste={(e) => {
+          if (!e.clipboardData.files.length) return;
+          e.preventDefault();
+          void attach(Array.from(e.clipboardData.files));
+        }}
         ref={input}
         value={text}
-        onChange={(e) => {
-          change({ ...draft, text: e.target.value });
+        onChange={(value) => {
+          change({ ...draft, text: value });
           setActive(0);
+          browse(false);
           dismiss(false);
         }}
         onKeyDown={(e) => {
@@ -134,6 +245,7 @@ export function Composer({
           if (matches.length) {
             if (e.key === "Escape") {
               dismiss(true);
+              browse(false);
               return;
             }
             if (e.key === "ArrowUp" || e.key === "ArrowDown") {
@@ -142,18 +254,28 @@ export function Composer({
                 (active + (e.key === "ArrowDown" ? 1 : -1) + matches.length) %
                 matches.length;
               setActive(next);
-              e.currentTarget.parentElement
-                ?.querySelectorAll('[role="option"]')
-                [next]?.scrollIntoView({ block: "nearest" });
+              document
+                .getElementById(listId + "-" + next)
+                ?.scrollIntoView({ block: "nearest" });
               return;
             }
-            if (e.key === "Enter" && !e.shiftKey && matches[active]) {
+            if (
+              (e.key === "Enter" || e.key === "Tab") &&
+              !e.shiftKey &&
+              matches[active]
+            ) {
               e.preventDefault();
               choose(matches[active]);
               return;
             }
           }
           if (e.key === "Enter" && !e.shiftKey) {
+            if (
+              !e.ctrlKey &&
+              !e.metaKey &&
+              window.matchMedia("(pointer: coarse)").matches
+            )
+              return;
             e.preventDefault();
             if (canSend) send();
           }
@@ -164,49 +286,81 @@ export function Composer({
           ref={picker}
           hidden
           type="file"
-          accept={fileAccept}
+          multiple
+          accept={preview ? fileAccept : uploadAccept}
           onChange={(e) => {
-            const file = e.target.files?.[0];
+            const chosen = Array.from(e.target.files ?? []);
             e.target.value = "";
-            if (file) void attach(file);
+            void attach(chosen);
           }}
         />
-        <button
+        <Button
+          theme="borderless"
+          type="tertiary"
+          icon={<IconPaperclip size="large" />}
           className="chat-icon"
-          title={t("Attach log")}
-          aria-label={t("Attach log")}
-          disabled={disabled || pending || reading}
+          title={attachLabel}
+          aria-label={attachLabel}
+          disabled={busy || files.length >= MAX_PROMPT_FILES}
           onClick={() => picker.current?.click()}
-        >
-          <IconPaperclip size="large" />
-        </button>
+        />
+        {!preview && skills.some((skill) => skill.enabled) && (
+          <Button
+            theme="borderless"
+            type="tertiary"
+            icon={<IconPuzzle size="large" />}
+            className="chat-icon"
+            aria-label={t("Skills")}
+            title={t("Skills") + " (/)"}
+            aria-expanded={!!matches.length}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              setActive(0);
+              dismiss(!!matches.length);
+              browse(!matches.length);
+              input.current?.focus();
+            }}
+          />
+        )}
         <ModelSelect
           className="chat-model"
           models={models}
-          disabled={disabled || pending}
+          disabled={busy}
           value={modelKey(model)}
-          onChange={switchModel}
+          onChange={(key) => {
+            if (draft.thinking && key !== modelKey(model))
+              change({ ...draft, thinking: undefined });
+            switchModel(key);
+          }}
         />
+        {!preview && (model.supportsThinking || draft.thinking) && (
+          <ThinkingSelect
+            draft={draft}
+            change={change}
+            disabled={busy}
+            supportsThinking={!!model.supportsThinking}
+          />
+        )}
         {pending && !preview ? (
-          <button
+          <Button
+            theme="solid"
+            icon={<IconStop size="large" />}
             className="chat-icon chat-submit"
             disabled={stopping}
             aria-label={t("Stop generating")}
             title={t("Stop generating")}
             onClick={stop}
-          >
-            <IconStop size="large" />
-          </button>
+          />
         ) : (
-          <button
+          <Button
+            theme="solid"
+            icon={<IconArrowUp size="large" />}
             className="chat-icon chat-submit"
             disabled={!canSend}
             aria-label={t("Send")}
             title={t("Send")}
             onClick={send}
-          >
-            <IconArrowUp size="large" />
-          </button>
+          />
         )}
       </div>
     </div>

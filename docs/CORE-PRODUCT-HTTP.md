@@ -1256,7 +1256,10 @@ Core recreation keep the same identity and runtime transcript.
 
 A server returning `X-Thebe-Chat-Threads: 1` on `GET /v1/main-session` accepts
 `?conversation=thebe-chat-<32 lowercase hex digits>` on message POSTs. Retain that id
-for follow-ups and log reads. Unsupported servers use the original main Session.
+for follow-ups and log reads. Split-port installs expose this response header to
+the configured Web origin. Check support before each independent send and verify
+the returned `thebeSessionId`. An older server can ignore the parameter and write
+to the main Session. Disable independent sends when support is absent.
 App threads search App threads only. WeChat owner bindings use a separate internal
 conversation with no transcript search or paired App controls. The owner API can still
 administer all sessions. Interactive assistant turns refresh saved facts before generation.

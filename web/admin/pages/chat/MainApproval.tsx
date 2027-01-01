@@ -6,11 +6,13 @@ import { decideOnce, mainApproval, type Approval } from "./approval.ts";
 
 export function MainApproval({
   api,
+  sessionId,
   updatedAt,
   running,
   waiting,
 }: {
   api: AdminApi;
+  sessionId: string;
   updatedAt: Date | null;
   running: boolean;
   waiting: boolean;
@@ -34,7 +36,7 @@ export function MainApproval({
         if (!Array.isArray(permissions))
           throw new Error("Invalid permission list");
         const pending = permissions
-          .map(mainApproval)
+          .map((permission) => mainApproval(permission, sessionId))
           .filter((p): p is Approval => !!p);
         // Do not replace the request under the pointer when another task queues.
         setRequest(pending.find((p) => p.id === id) ?? pending[0]);
@@ -51,7 +53,7 @@ export function MainApproval({
       stopped = true;
       clearTimeout(timer);
     };
-  }, [api, running, waiting, updatedAt, id, deciding]);
+  }, [api, sessionId, running, waiting, updatedAt, id, deciding]);
 
   async function decide(response: "allow" | "deny") {
     if (!request || submitting.current || offline) return;

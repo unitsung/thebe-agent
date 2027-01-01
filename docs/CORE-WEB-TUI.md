@@ -14,6 +14,11 @@ Choose a different password of at least 8 characters and confirm it. Core issues
 a Web session only after the change succeeds. It saves a password verifier and
 deletes the initial password file. Restarting Core preserves existing accounts.
 
+After this change, the setup guide opens automatically. Check storage in **System
+settings**, connect and test a model under **Providers & models**, then optionally
+pair a phone. A model test may incur charges. Skip the guide or reopen it from
+the question mark in the header. Setup stores the step number, never form data.
+
 **System settings** also shows effective server directories, connection security
 and access key guidance. Container paths refer to the container filesystem.
 Review mounted volumes before moving files. Changing startup paths requires a
@@ -49,6 +54,13 @@ pairing codes and device keys to observers. Restrict HTTP to a trusted private L
 Open Thebe Web at `/web/` to manage a Core server.
 It uses the authenticated `/v1` API. Choose system, light or dark appearance
 on the sign-in page or in the header. The browser remembers this choice.
+Use the grouped sidebar on desktop or the menu on mobile. Open a page directly
+with a fragment such as `/web/#/chat`. Back and forward switch pages.
+Press Ctrl+K or ⌘K to find a page in Chinese or English or search conversation
+titles. Use the arrow keys and Enter to open a result. Starred pages and recent
+visits appear first. Conversation titles stay out of browser storage.
+After Core verifies access, navigation and chat can open while the server
+finishes loading optional device and extension lists.
 On Operations, use the pencil on a summary to edit it in a drawer.
 Cancel discards the draft. Failed saves leave the editor open for corrections.
 Account settings, phone pairing and connector codes open in separate dialogs.
@@ -60,12 +72,25 @@ Account settings, phone pairing and connector codes open in separate dialogs.
   split, Core version, runtime and system status, redacted security
   diagnostics, source and push warnings, maintenance controls and graceful restart.
   Confirm maintenance to pause writes before a backup, then end maintenance to resume.
-- **Chat** opens the main conversation shared with the App. It loads the latest
-  50 user and assistant text messages. Select a suggested question to edit it,
-  or type `/` to choose an enabled skill. Enter sends and Shift+Enter adds a line.
+- **Chat** pins the main conversation shared with the App. Use **New chat** to
+  start a separate conversation with its own model, approval requests and
+  history. Search titles in the conversation sidebar or open it as a drawer on
+  smaller screens. Independent chats require the Core chat threads capability.
+  If this disappears, Web blocks sending to that chat. If its model becomes
+  unavailable, select another explicitly. Drafts and files survive navigation
+  in the current login. Reloading or signing out clears them. If delivery is
+  uncertain, check the transcript before resending. Web never retries the POST
+  automatically.
+
+  The thread shows the latest 50 user and assistant text messages.
+  Select a suggested question to edit it, quote a reply, or type `/` to find
+  an enabled skill. Enter sends on desktop. Shift+Enter adds a line. On touch
+  devices Enter inserts a newline. Ctrl+Enter or ⌘Enter sends.
   The main conversation shows live text and tool activity when the session log
   is available. Scroll up to pause automatic scrolling and use the down arrow
-  to return to the latest message. Stop interrupts the shared turn. Copy a full
+  to return to the latest message. Stop interrupts your active turn in that
+  conversation. Open tool steps to see observed activity and timing. Messages
+  support tables, math and highlighted code. Copy a full
   reply or a single code block using its copy button. **Chat history** searches that conversation
   and loads earlier messages.
   When Core requests approval, check the tool name and redacted argument summary.
@@ -109,9 +134,15 @@ Account settings, phone pairing and connector codes open in separate dialogs.
   Changing the model in **Main conversation** updates
   the shared selection. **Model preview** uses an independent selection and a
   fresh in-memory session without tools, installed packages or Agent memory.
-  Its replies stay out of the shared conversation. Both modes accept one UTF-8
-  log or configuration file up to 12 KiB. Remove secrets before sending content
-  to the provider. In the main conversation this content becomes part of history.
+  Its replies stay out of the shared conversation. Preview accepts UTF-8 text
+  files up to 12 KiB each, with a 24 KiB limit for the combined prompt.
+  In regular chats, attach, paste or drop up to eight files. UTF-8 text, code
+  and JSON are supported. PNG, JPEG, GIF and WebP require an image-capable
+  model. Keep each file below 2 MB and the encoded request within 10 MiB.
+  Models with thinking controls also offer a thinking level. Core validates
+  the selected level. Remove secrets before sending files to the provider.
+  Regular chat content may be retained in conversation history.
+
 - **Providers & models** accepts an API key for a built-in provider or a custom
   endpoint. Search the Pi catalog by name or ID. **Custom provider** opens a
   separate draft. Select an API format, fetch models or add IDs manually.

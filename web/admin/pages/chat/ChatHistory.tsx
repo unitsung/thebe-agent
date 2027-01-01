@@ -13,31 +13,18 @@ import { errorMessage } from "../../shared/api.ts";
 import { useAdminLocale } from "../../shared/locale.tsx";
 import type { AdminApi } from "../../shared/types.ts";
 
-import type { Entry } from "./Thread.tsx";
 import { Markdown } from "./Markdown.tsx";
 import { splitSuggestions } from "./suggestions.ts";
 
-export const messagesPath = "/v1/main-session/messages";
-type Page = { messages: Entry[]; before?: string };
-
-export async function historyPage(
-  apiCall: AdminApi,
-  query = "",
-  before?: string
-) {
-  const params = new URLSearchParams();
-  if (query) params.set("q", query);
-  if (before) params.set("before", before);
-  const data = await apiCall(messagesPath + (params.size ? "?" + params : ""));
-  if (!Array.isArray(data.messages)) throw new Error("Unavailable");
-  return data as Page;
-}
+import { historyPage, type Page } from "./sessions/core.ts";
 
 export function ChatHistory({
   apiCall,
+  sessionId,
   close,
 }: {
   apiCall: AdminApi;
+  sessionId: string;
   close: () => void;
 }) {
   const { t } = useAdminLocale();
@@ -53,7 +40,7 @@ export function ChatHistory({
     setPending(true);
     setError("");
     if (!request.before) setPage(undefined);
-    void historyPage(apiCall, request.query, request.before)
+    void historyPage(apiCall, sessionId, request.query, request.before)
       .then((next) => {
         if (!active) return;
         setPage((previous) => ({
@@ -73,7 +60,7 @@ export function ChatHistory({
     return () => {
       active = false;
     };
-  }, [apiCall, request]);
+  }, [apiCall, sessionId, request]);
   return (
     <Sidebar.Container
       visible

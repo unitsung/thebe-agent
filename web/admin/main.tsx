@@ -1,6 +1,14 @@
 import "@douyinfe/semi-ui-19/react19-adapter";
 import { newPasswordError } from "./shared/validation.ts";
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, {
+  lazy,
+  Suspense,
+  useMemo,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { createRoot } from "react-dom/client";
 import {
   Dropdown,
@@ -12,8 +20,6 @@ import {
   RadioGroup,
   Layout,
   Modal,
-  Nav,
-  Select,
   Divider,
   Space,
   Typography,
@@ -28,22 +34,9 @@ import {
   IconKey,
   IconLock,
   IconArrowRight,
-  IconBell,
   IconLanguage,
   IconAlertTriangle,
-  IconLink,
-  IconHistogram,
-  IconCalendar,
-  IconHome,
-  IconHistory,
-  IconPuzzle,
-  IconApps,
-  IconComment,
-  IconAIStrokedLevel1,
-  IconTerminal,
   IconExit,
-  IconServer,
-  IconSetting,
 } from "@douyinfe/semi-icons";
 import "@douyinfe/semi-ui-19/dist/css/semi.css";
 import "./admin.css";
@@ -55,7 +48,16 @@ import {
   forgetSession,
 } from "./shared/session.ts";
 import { followMainSession } from "./pages/chat/stream.ts";
-import { AgentChat } from "./pages/chat/AgentChat.tsx";
+import { chatRows, supportsChats, mainId } from "./pages/chat/sessions/core.ts";
+import { chatMemory } from "./pages/chat/sessions/memory.ts";
+import type { ChatSearch } from "./shell/Spotlight.tsx";
+import { Workbench } from "./shell/Workbench.tsx";
+import {
+  fromHash,
+  toHash,
+  sectionKey,
+  type AdminSection,
+} from "./shell/routes.ts";
 import { Models } from "./pages/models/Models.tsx";
 import { ExtensionDirectory } from "./pages/extensions/ExtensionDirectory.tsx";
 import { Acp } from "./pages/extensions/Acp.tsx";
@@ -79,34 +81,15 @@ import { AdminLocaleProvider, useAdminLocale } from "./shared/locale.tsx";
 import {
   isPairedForPush,
   loadAdminStatus,
+  loadCoreStatus,
+  type CoreStatus,
   type AdminStatus,
 } from "./shared/status.ts";
 import type { AdminApi } from "./shared/types.ts";
 
-const sections = [
-  { key: "Overview", icon: <IconHome /> },
-  { key: "Needs attention", icon: <IconBell /> },
-  { key: "Chat", icon: <IconComment /> },
-  { key: "Providers & models", icon: <IconAIStrokedLevel1 /> },
-  { key: "Usage", icon: <IconHistogram /> },
-  { key: "Operations", icon: <IconSetting /> },
-  { key: "System settings", icon: <IconLock /> },
-  { key: "Audit", icon: <IconHistory /> },
-  { key: "Schedules", icon: <IconCalendar /> },
-  { key: "Skills", icon: <IconPuzzle /> },
-  { key: "Pi plugins", icon: <IconApps /> },
-  { key: "MCP", icon: <IconServer /> },
-  { key: "ACP", icon: <IconTerminal /> },
-  { key: "App push", icon: <IconBell /> },
-  { key: "Notifications", icon: <IconBell /> },
-  { key: "Connectors", icon: <IconLink /> },
-] as const;
-
-type AdminSection = (typeof sections)[number]["key"];
-
-function sectionKey(value: unknown) {
-  return sections.find(({ key }) => key === value)?.key;
-}
+const AgentChat = lazy(async () => ({
+  default: (await import("./pages/chat/AgentChat.tsx")).AgentChat,
+}));
 
 type LoginFields = {
   username: string;
@@ -128,11 +111,16 @@ function App() {
   > | null>(null);
   const changingPassword = !!challenge;
   const zh = language === "zh-CN";
-  const [connected, setConnected] = useState(false);
+  const [core, setCore] = useState<CoreStatus | null>(null);
+  const connected = core !== null;
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [status, setStatus] = useState<AdminStatus | null>(null);
-  const [section, setSection] = useState<AdminSection>("Overview");
+  const [section, setSection] = useState<AdminSection>(
+    () => fromHash(location.hash) ?? "Overview"
+  );
+  const [firstLogin, setFirstLogin] = useState(false);
+  const chatScope = useMemo(() => ({}), [token]);
   const [restartMode, setRestartMode] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -155,29 +143,55 @@ function App() {
     setRestartMode(null);
     setToken("");
     setChallenge(null);
-    setConnected(false);
+    setCore(null);
+    setFirstLogin(false);
     setStatus(null);
     setBusy(false);
     setRefreshing(false);
     setLastUpdated(null);
+    if (fromHash(location.hash))
+      history.replaceState(null, "", location.pathname + location.search);
     setSection("Overview");
     setError(message);
     setNotice("");
     setWarning("");
   }, []);
-  const connect = useCallback((value: string, snapshot: AdminStatus) => {
+  const connect = useCallback((value: string, snapshot: CoreStatus) => {
     setToken(value);
-    setStatus(snapshot);
+    setCore(snapshot);
     setLastUpdated(new Date());
-    setConnected(true);
   }, []);
+  // Do not gate chat and navigation on optional device and extension inventories.
+  useEffect(() => {
+    if (!core || status) return;
+    let active = true;
+    loadAdminStatus((path) => request(token, path), core)
+      .then((details) => {
+        if (active) setStatus(details);
+      })
+      .catch((reason) => {
+        if (active)
+          resetSession(
+            reason instanceof AdminApiError && reason.status === 401
+              ? expired
+              : errorMessage(reason)
+          );
+      });
+    return () => {
+      active = false;
+    };
+  }, [core, token, resetSession, expired, status]);
   useEffect(() => {
     if (!pendingSession) return;
     let active = true;
-    loadAdminStatus((path) => request(pendingSession.token, path))
+    loadCoreStatus((path) => request(pendingSession.token, path))
       .then((snapshot) => {
         if (!active) return;
-        setSection(sectionKey(pendingSession.section) ?? "Overview");
+        setSection(
+          fromHash(location.hash) ??
+            sectionKey(pendingSession.section) ??
+            "Overview"
+        );
         connect(pendingSession.token, snapshot);
         setPendingSession(null);
       })
@@ -232,9 +246,31 @@ function App() {
     [token, session, resetSession, maintenance, expired]
   );
 
+  const chats = useMemo<ChatSearch>(
+    () => ({
+      async load(signal) {
+        if (!(await supportsChats(token, signal))) return [];
+        const { sessions } = await apiCall("/v1/session/status");
+        return chatRows(sessions)
+          .map(({ id, title }) => ({
+            id,
+            title: id === mainId ? t("Main conversation") : title,
+          }))
+          .filter((row) => row.title);
+      },
+      select(id) {
+        const book = chatMemory(chatScope);
+        book.selected = id;
+        book.query = "";
+        book.update();
+      },
+    }),
+    [apiCall, chatScope, t, token]
+  );
   const reportTestLink = useCallback(
     (success: boolean) => {
       if (session !== generation.current) return;
+      history.replaceState(null, "", toHash("Notifications"));
       setSection("Notifications");
       setLastUpdated(new Date());
       if (success)
@@ -258,6 +294,8 @@ function App() {
   function navigate(next: AdminSection) {
     clearMessages();
     if (accountMode) rememberSession(token, next);
+    if (location.hash !== toHash(next))
+      history.pushState(null, "", toHash(next));
     setSection(next);
   }
   async function login(fields: LoginFields) {
@@ -283,13 +321,14 @@ function App() {
         value = result.token;
         setChallenge(null);
       }
-      const snapshot = await loadAdminStatus((path, method, body) =>
+      const snapshot = await loadCoreStatus((path, method, body) =>
         request(value, path, method, body)
       );
       if (accountMode && !rememberSession(value, section))
         setWarning(
           t("Tab storage is blocked. Refreshing will require signing in again.")
         );
+      setFirstLogin(changingPassword);
       connect(value, snapshot);
     } catch (reason) {
       resetSession(t(errorMessage(reason)));
@@ -421,15 +460,19 @@ function App() {
       {zh ? "English" : "简体中文"}
     </Button>
   );
-  const navItems = sections.map(({ key, icon }) => ({
-    itemKey: key,
-    text: t(key),
-    icon,
-  }));
-  function selectSection(value: unknown) {
-    const next = sectionKey(value);
-    if (next) navigate(next);
-  }
+  useEffect(() => {
+    if (!connected) return;
+    if (!location.hash) history.replaceState(null, "", toHash(section));
+    function syncPage() {
+      const next = fromHash(location.hash);
+      if (!next) return;
+      clearMessages();
+      if (accountMode) rememberSession(token, next);
+      setSection(next);
+    }
+    window.addEventListener("hashchange", syncPage);
+    return () => window.removeEventListener("hashchange", syncPage);
+  }, [connected, accountMode, section, token]);
 
   if (pendingSession) {
     return (
@@ -690,13 +733,13 @@ function App() {
   }
 
   return (
-    <Layout className="admin-shell">
-      <Layout.Header className="topbar">
-        <Space>
-          <img width="32" height="32" src={thebeIcon} alt="" />
-          <Typography.Title heading={5}>Thebe Web</Typography.Title>
-        </Space>
-        <Space spacing="tight">
+    <Workbench
+      section={section}
+      navigate={navigate}
+      firstLogin={firstLogin}
+      chats={chats}
+      actions={
+        <>
           {appearance}
           {languageSwitch}
           <Divider layout="vertical" />
@@ -714,280 +757,266 @@ function App() {
               }}
             />
           </Tooltip>
-        </Space>
-      </Layout.Header>
-      <Layout className="admin-body">
-        <Layout.Sider className="admin-sider">
-          <Nav
-            className="admin-nav"
-            selectedKeys={[section]}
-            onSelect={({ itemKey }) => selectSection(itemKey)}
-            items={navItems}
+        </>
+      }
+    >
+      <Layout.Content className="page-content">
+        {section !== "Chat" && (
+          <div className="toolbar">
+            <Typography.Title className="page-title" heading={4}>
+              {t(section)}
+            </Typography.Title>
+          </div>
+        )}
+        {restartMode && (
+          <Banner
+            type="warning"
+            description={t(
+              restartMode === "exit"
+                ? "Waiting for the host to restart Thebe. Refresh to reconnect."
+                : "Thebe is restarting. Refresh to reconnect."
+            )}
           />
-          <Select
-            className="mobile-nav"
-            aria-label="Thebe Web"
-            value={section}
-            optionList={navItems.map((item) => ({
-              value: item.itemKey,
-              label: item.text,
-            }))}
-            onChange={selectSection}
+        )}
+        {(status ?? core)?.version.quiesced === true && (
+          <Banner type="warning" description={maintenance} />
+        )}
+        {warning && (
+          <Banner
+            type="warning"
+            description={[warning, ...(status?.errors ?? [])].join(" ")}
+            onClose={() => setWarning("")}
           />
-        </Layout.Sider>
-        <Layout.Content className="page-content">
-          {section !== "Chat" && (
-            <div className="toolbar">
-              <Typography.Title className="page-title" heading={4}>
-                {t(section)}
-              </Typography.Title>
-            </div>
-          )}
-          {restartMode && (
-            <Banner
-              type="warning"
-              description={t(
-                restartMode === "exit"
-                  ? "Waiting for the host to restart Thebe. Refresh to reconnect."
-                  : "Thebe is restarting. Refresh to reconnect."
-              )}
-            />
-          )}
-          {status?.version.quiesced === true && (
-            <Banner type="warning" description={maintenance} />
-          )}
-          {warning && (
-            <Banner
-              type="warning"
-              description={[warning, ...(status?.errors ?? [])].join(" ")}
-              onClose={() => setWarning("")}
-            />
-          )}
-          {error && (
-            <Banner
-              fullMode={false}
-              type="danger"
-              title={t("Request failed")}
-              description={error}
-              onClose={() => setError("")}
-            />
-          )}
-          {notice && (
-            <Banner
-              fullMode={false}
-              type="success"
-              title={t("Operation complete")}
-              description={notice}
-              onClose={() => setNotice("")}
-            />
-          )}
-          {!warning && status && status.errors.length > 0 && (
-            <Banner
-              fullMode={false}
-              type="warning"
-              title={t("Some data could not be loaded")}
-              description={
-                <ul>
-                  {status.errors.map((message) => (
-                    <li key={message}>{message}</li>
-                  ))}
-                </ul>
-              }
-            />
-          )}
-          {!status && refreshing && <p>{t("Loading…")}</p>}
-          {section === "Chat" && (
+        )}
+        {error && (
+          <Banner
+            fullMode={false}
+            type="danger"
+            title={t("Request failed")}
+            description={error}
+            onClose={() => setError("")}
+          />
+        )}
+        {notice && (
+          <Banner
+            fullMode={false}
+            type="success"
+            title={t("Operation complete")}
+            description={notice}
+            onClose={() => setNotice("")}
+          />
+        )}
+        {!warning && status && status.errors.length > 0 && (
+          <Banner
+            fullMode={false}
+            type="warning"
+            title={t("Some data could not be loaded")}
+            description={
+              <ul>
+                {status.errors.map((message) => (
+                  <li key={message}>{message}</li>
+                ))}
+              </ul>
+            }
+          />
+        )}
+
+        {section === "Chat" && (
+          <Suspense fallback={<Spin />}>
             <AgentChat
+              token={token}
+              draftScope={chatScope}
               openModels={() => navigate("Providers & models")}
-              follow={(signal, update) =>
-                followMainSession(token, signal, update)
+              follow={(signal, update, sessionId) =>
+                followMainSession(token, signal, update, sessionId)
               }
               skills={status?.skills ?? []}
               apiCall={apiCall}
               updatedAt={lastUpdated}
-              paused={status?.version.quiesced === true || !!restartMode}
+              paused={
+                (status ?? core)?.version.quiesced === true || !!restartMode
+              }
+            />
+          </Suspense>
+        )}
+        {!status && section !== "Chat" && <Spin tip={t("Loading…")} />}
+        {section === "Providers & models" && status && (
+          <Models
+            apiCall={apiCall}
+            updatedAt={lastUpdated}
+            action={action}
+            busy={
+              busy ||
+              refreshing ||
+              status?.version.quiesced === true ||
+              !!restartMode
+            }
+          />
+        )}
+        {section === "ACP" && status && (
+          <Acp apiCall={apiCall} updatedAt={lastUpdated} />
+        )}
+        {section === "Operations" && status && (
+          <Operations
+            key={lastUpdated?.getTime()}
+            apiCall={apiCall}
+            busy={busy || refreshing}
+            action={action}
+            quiesced={status?.version.quiesced === true}
+          />
+        )}
+        {section === "Usage" && status && (
+          <Usage apiCall={apiCall} updatedAt={lastUpdated} />
+        )}
+        {section === "Audit" && status && (
+          <Audit key={lastUpdated?.getTime()} apiCall={apiCall} />
+        )}
+        {section === "Overview" && status && (
+          <Overview
+            updatedAt={lastUpdated}
+            restarting={!!restartMode}
+            version={status.version}
+            security={status.security}
+            busy={busy}
+            apiCall={apiCall}
+            action={action}
+            counts={{
+              schedules: status.schedules?.filter(
+                (schedule) => schedule.enabled
+              ).length,
+              skills: status.skills?.filter((skill) => skill.enabled).length,
+              servers: status.servers?.filter((server) => !server.disabled)
+                .length,
+              devices: status.devices?.filter(isPairedForPush).length,
+            }}
+            onNavigate={navigate}
+          />
+        )}
+        {(section === "Overview" ||
+          section === "App push" ||
+          section === "System settings") &&
+          status && (
+            <AgentAccess
+              key={section}
+              apiCall={apiCall}
+              onPasswordChanged={
+                section === "System settings"
+                  ? () => {
+                      resetSession();
+                      setAccountMode(true);
+                      setNotice(t("Password changed. Sign in again."));
+                    }
+                  : undefined
+              }
+              manageAccount={section === "Overview"}
+              updatedAt={lastUpdated}
             />
           )}
-          {section === "Providers & models" && (
-            <Models
-              apiCall={apiCall}
-              updatedAt={lastUpdated}
+        {section === "System settings" && status && (
+          <SystemSettings
+            apiCall={apiCall}
+            security={status.security}
+            onNavigate={navigate}
+            updatedAt={lastUpdated}
+          />
+        )}
+        {section === "Needs attention" && status && (
+          <PendingWork apiCall={apiCall} updated={lastUpdated ?? undefined} />
+        )}
+        {section === "Schedules" && status && <Reports apiCall={apiCall} />}
+        {section === "Schedules" && status && (
+          <Inspections
+            apiCall={apiCall}
+            action={action}
+            busy={busy}
+            updated={lastUpdated ?? undefined}
+          />
+        )}
+        {section === "Schedules" && status?.schedules === null && (
+          <Button onClick={() => void refresh()}>{t("Retry schedules")}</Button>
+        )}
+        {section === "Schedules" && status?.schedules && (
+          <Schedules
+            schedules={status.schedules}
+            apiCall={apiCall}
+            action={action}
+            busy={busy}
+          />
+        )}
+        {section === "Pi plugins" && status && (
+          <Card className="directory-card">
+            <ExtensionDirectory
+              panel="Pi plugins"
               action={action}
-              busy={
+              key={lastUpdated?.getTime()}
+              apiCall={apiCall}
+              disabled={
                 busy ||
                 refreshing ||
                 status?.version.quiesced === true ||
                 !!restartMode
               }
             />
-          )}
-          {section === "ACP" && (
-            <Acp apiCall={apiCall} updatedAt={lastUpdated} />
-          )}
-          {section === "Operations" && (
-            <Operations
-              key={lastUpdated?.getTime()}
-              apiCall={apiCall}
-              busy={busy || refreshing}
-              action={action}
-              quiesced={status?.version.quiesced === true}
-            />
-          )}
-          {section === "Usage" && (
-            <Usage apiCall={apiCall} updatedAt={lastUpdated} />
-          )}
-          {section === "Audit" && (
-            <Audit key={lastUpdated?.getTime()} apiCall={apiCall} />
-          )}
-          {section === "Overview" && status && (
-            <Overview
-              updatedAt={lastUpdated}
-              restarting={!!restartMode}
-              version={status.version}
-              security={status.security}
-              busy={busy}
-              apiCall={apiCall}
-              action={action}
-              counts={{
-                schedules: status.schedules?.filter(
-                  (schedule) => schedule.enabled
-                ).length,
-                skills: status.skills?.filter((skill) => skill.enabled).length,
-                servers: status.servers?.filter((server) => !server.disabled)
-                  .length,
-                devices: status.devices?.filter(isPairedForPush).length,
-              }}
-              onNavigate={navigate}
-            />
-          )}
-          {(section === "Overview" ||
-            section === "App push" ||
-            section === "System settings") &&
-            status && (
-              <AgentAccess
-                key={section}
-                apiCall={apiCall}
-                onPasswordChanged={
-                  section === "System settings"
-                    ? () => {
-                        resetSession();
-                        setAccountMode(true);
-                        setNotice(t("Password changed. Sign in again."));
-                      }
-                    : undefined
-                }
-                manageAccount={section === "Overview"}
-                updatedAt={lastUpdated}
-              />
-            )}
-          {section === "System settings" && status && (
-            <SystemSettings
-              apiCall={apiCall}
-              security={status.security}
-              onNavigate={navigate}
-              updatedAt={lastUpdated}
-            />
-          )}
-          {section === "Needs attention" && status && (
-            <PendingWork apiCall={apiCall} updated={lastUpdated ?? undefined} />
-          )}
-          {section === "Schedules" && status && <Reports apiCall={apiCall} />}
-          {section === "Schedules" && status && (
-            <Inspections
-              apiCall={apiCall}
-              action={action}
-              busy={busy}
-              updated={lastUpdated ?? undefined}
-            />
-          )}
-          {section === "Schedules" && status?.schedules === null && (
-            <Button onClick={() => void refresh()}>
-              {t("Retry schedules")}
-            </Button>
-          )}
-          {section === "Schedules" && status?.schedules && (
-            <Schedules
-              schedules={status.schedules}
+          </Card>
+        )}
+        {section === "Skills" && status?.skills && (
+          <Card className="directory-card">
+            <Skills
+              skills={status.skills}
               apiCall={apiCall}
               action={action}
               busy={busy}
             />
-          )}
-          {section === "Pi plugins" && (
-            <Card className="directory-card">
-              <ExtensionDirectory
-                panel="Pi plugins"
-                action={action}
-                key={lastUpdated?.getTime()}
-                apiCall={apiCall}
-                disabled={
-                  busy ||
-                  refreshing ||
-                  status?.version.quiesced === true ||
-                  !!restartMode
-                }
-              />
-            </Card>
-          )}
-          {section === "Skills" && status?.skills && (
-            <Card className="directory-card">
-              <Skills
-                skills={status.skills}
-                apiCall={apiCall}
-                action={action}
-                busy={busy}
-              />
-            </Card>
-          )}
-          {section === "MCP" && status?.servers && (
-            <Card className="directory-card">
-              <Mcp
-                refresh={refresh}
-                servers={status.servers}
-                machineServices={status.machineServices}
-                apiCall={apiCall}
-                action={action}
-                busy={busy}
-              />
-            </Card>
-          )}
-          {status &&
-            ((section === "Schedules" && status.schedules === null) ||
-              (section === "Skills" && status.skills === null) ||
-              (section === "MCP" && status.servers === null)) && (
-              <p>{t("Unavailable")}</p>
-            )}
-          {section === "App push" && status && (
-            <Push
+          </Card>
+        )}
+        {section === "MCP" && status?.servers && (
+          <Card className="directory-card">
+            <Mcp
               refresh={refresh}
-              devices={status.devices}
-              pushIdentity={status.pushIdentity}
-              health={status.version}
+              servers={status.servers}
+              machineServices={status.machineServices}
               apiCall={apiCall}
               action={action}
               busy={busy}
             />
+          </Card>
+        )}
+        {status &&
+          ((section === "Schedules" && status.schedules === null) ||
+            (section === "Skills" && status.skills === null) ||
+            (section === "MCP" && status.servers === null)) && (
+            <p>{t("Unavailable")}</p>
           )}
-          {section === "Notifications" && status && (
-            <Notifications
-              apiCall={apiCall}
-              action={action}
-              busy={busy}
-              updatedAt={lastUpdated}
-            />
-          )}
-          {section === "Connectors" && status && (
-            <Connectors
-              enabled={status.oauthEnabled}
-              connections={status.connections}
-              apiCall={apiCall}
-              action={action}
-              busy={busy}
-            />
-          )}
-        </Layout.Content>
-      </Layout>
-    </Layout>
+        {section === "App push" && status && (
+          <Push
+            refresh={refresh}
+            devices={status.devices}
+            pushIdentity={status.pushIdentity}
+            health={status.version}
+            apiCall={apiCall}
+            action={action}
+            busy={busy}
+          />
+        )}
+        {section === "Notifications" && status && (
+          <Notifications
+            apiCall={apiCall}
+            action={action}
+            busy={busy}
+            updatedAt={lastUpdated}
+          />
+        )}
+        {section === "Connectors" && status && (
+          <Connectors
+            enabled={status.oauthEnabled}
+            connections={status.connections}
+            apiCall={apiCall}
+            action={action}
+            busy={busy}
+          />
+        )}
+      </Layout.Content>
+    </Workbench>
   );
 }
 
