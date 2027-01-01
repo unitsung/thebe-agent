@@ -1,0 +1,49 @@
+.machine-page,
+.machine-detail {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.machine-detail {
+  gap: 12px;
+  max-height: calc(100dvh - 220px);
+  overflow: auto;
+}
+.machine-detail pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.machine-page > .toolbar .semi-input-wrapper {
+  max-width: 240px;
+}
+.machine-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-block: 10px;
+}
+.machine-line + .machine-line {
+  border-top: 1px solid var(--semi-color-border);
+}
+.machine-page small,
+.machine-detail small {
+  display: block;
+  color: var(--semi-color-text-2);
+  margin-block: 4px;
+}
+.machine-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 146px), 1fr));
+  gap: 12px;
+}
+.machine-page .machine-tabs {
+  flex-wrap: wrap;
+}
+.machine-page .semi-card,
+.machine-line > * {
+  min-width: 0;
+}

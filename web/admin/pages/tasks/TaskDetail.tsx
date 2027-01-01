@@ -1,3 +1,4 @@
+import { Artifact } from "./Artifact.tsx";
 import { useEffect, useRef, useState } from "react";
 import {
   Banner,
@@ -229,6 +230,13 @@ export function TaskDetail({
                   </div>
                 ))}
             </dl>
+            {task.artifact && (
+              <Artifact
+                apiCall={apiCall}
+                id={task.artifact}
+                key={task.artifact}
+              />
+            )}
             {task.report || task.evidence ? (
               <section>
                 <strong>{copy("执行回执", "Execution receipt")}</strong>
@@ -302,9 +310,11 @@ export function TaskDetail({
                     {attempt.summary && <div>{attempt.summary}</div>}
                     {attempt.evidence && <div>{attempt.evidence}</div>}
                     {attempt.artifact && (
-                      <Typography.Text copyable>
-                        {attempt.artifact}
-                      </Typography.Text>
+                      <Artifact
+                        apiCall={apiCall}
+                        id={attempt.artifact}
+                        key={attempt.artifact}
+                      />
                     )}
                   </div>
                 ))}

@@ -1,3 +1,4 @@
+import { PageActions, PageAction } from "../../shell/PageActions.tsx";
 import { useEffect, useRef, useState } from "react";
 import {
   Banner,
@@ -135,33 +136,26 @@ export function Events({
   const labels = templates(copy);
   return (
     <div className="acp-settings" style={{ overflowWrap: "anywhere" }}>
-      <Space wrap>
-        <Tooltip content={t("Add rule")}>
-          <Button
-            id="event-add"
-            aria-label={t("Add rule")}
-            icon={<IconPlus />}
-            theme="solid"
-            disabled={!editable || (policy?.rules.length ?? 0) >= 20}
-            onClick={() => edit({})}
-          />
-        </Tooltip>
-        <Tooltip content={copy("评估与预算", "Evaluation and budget")}>
-          <Button
-            icon={<IconSetting />}
-            onClick={openSettings}
-            aria-label={copy("评估与预算", "Evaluation and budget")}
-          />
-        </Tooltip>
-        <Tooltip content={t("Refresh")}>
-          <Button
-            aria-label={t("Refresh")}
-            icon={<IconRefresh />}
-            onClick={refresh}
-            disabled={busy}
-          />
-        </Tooltip>
-      </Space>
+      <PageActions>
+        <PageAction
+          label={t("Refresh")}
+          icon={<IconRefresh />}
+          onClick={refresh}
+          disabled={busy}
+        />
+        <PageAction
+          label={copy("评估与预算", "Evaluation and budget")}
+          icon={<IconSetting />}
+          onClick={openSettings}
+        />
+        <PageAction
+          id="event-add"
+          label={t("Add rule")}
+          icon={<IconPlus />}
+          disabled={!editable || (policy?.rules.length ?? 0) >= 20}
+          onClick={() => edit({})}
+        />
+      </PageActions>
       {failed && (
         <Banner
           type="danger"

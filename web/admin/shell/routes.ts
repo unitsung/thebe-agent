@@ -29,6 +29,15 @@ export const pages = [
     "Automation",
     "渠道 通知 微信 telegram wechat clawbot",
   ],
+  ["Files", "files", "Resources", "文件 生成 目录 outputs artifacts"],
+  ["Downloads", "downloads", "Resources", "下载 队列 torrents"],
+  [
+    "Hosts & services",
+    "machines",
+    "Resources",
+    "主机 容器 服务 连接 存储 Docker storage",
+  ],
+  ["Media lookup", "media", "Resources", "媒体 查询 iOS Emby Jellyfin"],
   ["Usage", "usage", "Analytics", "统计 单价 预算 费用 tokens cost pricing"],
   ["Audit", "audit", "Analytics", "日志 记录 logs events"],
   [

@@ -342,3 +342,20 @@ confirming a real test. A stale adapter or settings revision requires another re
 The service remembers up to 4,096 recent guarded test IDs in this process. Check
 delivery history before retrying an uncertain result. Complete WeChat ClawBot pairing
 only from the current QR session and never publish a pairing PIN.
+
+### Resource management
+
+- **Files** lists generated outputs and configured storage roots. Search the
+  current local directory or remote page. Preview local text, including HTML
+  source, without executing it. Download local files up to 100 MiB. Deletion
+  in Web requires output revisions and explicit confirmation. A directory
+  selection includes its descendants. Refresh after a conflict or interruption.
+  Task artifacts use their own bounded content endpoint and download as text.
+- **Downloads** shows engine status and queue controls. Confirm the target and
+  distinguish removing a queue entry from also deleting its files.
+- **Hosts & services** shows telemetry, container controls, registered services,
+  storage and integrations. Controls depend on the host's capabilities, approval
+  policy and connection revision. Environment-managed credentials remain read-only.
+- **Media lookup** checks connections and searches configured libraries. Open
+  an iOS category using a local QR code or app link. Copy the title for exact
+  search. The link carries no credentials, host or item identifier.

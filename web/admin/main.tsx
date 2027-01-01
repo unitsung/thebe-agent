@@ -94,6 +94,18 @@ import {
 import type { AdminApi } from "./shared/types.ts";
 
 import { restartCore, checkRestart } from "./shared/restart.ts";
+const Files = lazy(async () => ({
+  default: (await import("./pages/resources/Files.tsx")).Files,
+}));
+const Downloads = lazy(async () => ({
+  default: (await import("./pages/resources/Downloads.tsx")).Downloads,
+}));
+const Machines = lazy(async () => ({
+  default: (await import("./pages/resources/Machines.tsx")).Machines,
+}));
+const Media = lazy(async () => ({
+  default: (await import("./pages/resources/Media.tsx")).Media,
+}));
 const Events = lazy(async () => ({
   default: (await import("./pages/events/Events.tsx")).Events,
 }));
@@ -981,7 +993,7 @@ function App() {
           <Usage apiCall={apiCall} updatedAt={lastUpdated} />
         )}
         {section === "Audit" && status && (
-          <Audit key={lastUpdated?.getTime()} apiCall={apiCall} />
+          <Audit key={session} apiCall={apiCall} />
         )}
         {section === "Overview" && status && (
           <Overview
@@ -1049,6 +1061,32 @@ function App() {
                 restartMode={restartMode}
                 updatedAt={lastUpdated}
                 onNavigate={navigate}
+              />
+            )}
+            {section === "Files" && (
+              <Files apiCall={apiCall} token={token} paused={paused} />
+            )}
+            {section === "Downloads" && (
+              <Downloads
+                apiCall={apiCall}
+                paused={paused}
+                onPair={() => navigate("App push")}
+              />
+            )}
+            {section === "Hosts & services" && (
+              <Machines
+                apiCall={apiCall}
+                paused={paused}
+                onPair={() => navigate("App push")}
+                onMcp={() => navigate("MCP")}
+                onPending={() => navigate("Needs attention")}
+              />
+            )}
+            {section === "Media lookup" && (
+              <Media
+                apiCall={apiCall}
+                paused={paused}
+                onPair={() => navigate("App push")}
               />
             )}
             {section === "Events & rules" && (
