@@ -9,6 +9,7 @@ import { Button, TextArea } from "@douyinfe/semi-ui-19";
 import { ModelSelect } from "../models/ModelSelect.tsx";
 import {
   IconArrowUp,
+  IconAt,
   IconPaperclip,
   IconPuzzle,
   IconStop,
@@ -18,7 +19,9 @@ import {
   type RuntimeModel,
 } from "../../../../src/agent/runtime/interface.ts";
 import { useAdminLocale } from "../../shared/locale.tsx";
-import type { Skill } from "../../shared/types.ts";
+import type { Skill, AdminApi } from "../../shared/types.ts";
+import { ReferencePicker } from "./compose/ReferencePicker.tsx";
+import { insertReference } from "./compose/references.ts";
 import { modelKey } from "../models/model-settings.ts";
 import {
   type Draft,
@@ -39,6 +42,8 @@ import "./compose/compose.css";
 
 export type { Draft };
 type Props = {
+  apiCall: AdminApi;
+  agentName: string;
   input: RefObject<HTMLTextAreaElement | null>;
   draft: Draft;
   change: (draft: Draft) => void;
@@ -56,6 +61,8 @@ type Props = {
 };
 
 export function Composer({
+  apiCall,
+  agentName,
   input,
   draft,
   change,
@@ -86,6 +93,7 @@ export function Composer({
   const [active, setActive] = useState(0);
   const [dismissed, dismiss] = useState(false);
   const [browsing, browse] = useState(false);
+  const [reference, referenceAt] = useState<number>();
   const slash = /^\/\S*$/.test(text);
   const matches =
     !preview && !dismissed && (browsing || slash)
@@ -137,9 +145,12 @@ export function Composer({
     : zh
       ? "附加图片或文本文件"
       : "Attach images or text files";
-  const placeholder = t(
-    preview ? "Enter a test prompt" : "Message Thebe Agent"
-  );
+  const placeholder =
+    !preview && agentName !== "Thebe Agent"
+      ? zh
+        ? "给 " + agentName + " 发消息"
+        : "Message " + agentName
+      : t(preview ? "Enter a test prompt" : "Message Thebe Agent");
   return (
     <div
       className="chat-composer"
@@ -242,6 +253,22 @@ export function Composer({
         }}
         onKeyDown={(e) => {
           if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+          const position = e.currentTarget.selectionStart;
+          if (
+            !preview &&
+            !busy &&
+            e.key === "@" &&
+            position === e.currentTarget.selectionEnd &&
+            (!position || /\s/.test(text[position - 1]!))
+          ) {
+            e.preventDefault();
+            change({
+              ...draft,
+              text: text.slice(0, position) + "@" + text.slice(position),
+            });
+            referenceAt(position + 1);
+            return;
+          }
           if (matches.length) {
             if (e.key === "Escape") {
               dismiss(true);
@@ -319,6 +346,36 @@ export function Composer({
               dismiss(!!matches.length);
               browse(!matches.length);
               input.current?.focus();
+            }}
+          />
+        )}
+        {!preview && (
+          <Button
+            theme="borderless"
+            type="tertiary"
+            icon={<IconAt size="large" />}
+            className="chat-icon"
+            aria-label={zh ? "引用资源" : "Reference a resource"}
+            title={zh ? "引用资源 (@)" : "Reference a resource (@)"}
+            disabled={busy}
+            onClick={() =>
+              referenceAt(input.current?.selectionStart ?? text.length)
+            }
+          />
+        )}
+        {!preview && reference !== undefined && (
+          <ReferencePicker
+            api={apiCall}
+            close={() => referenceAt(undefined)}
+            choose={(kind, id) => {
+              referenceAt(undefined);
+              if (busy) return;
+              const result = insertReference(text, reference, kind, id);
+              change({ ...draft, text: result.text });
+              requestAnimationFrame(() => {
+                input.current?.focus();
+                input.current?.setSelectionRange(result.cursor, result.cursor);
+              });
             }}
           />
         )}

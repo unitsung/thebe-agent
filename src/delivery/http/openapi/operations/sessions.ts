@@ -6,6 +6,7 @@ export const sessionsOperations: Operation[] = [
     method: "get",
     path: "/v1/main-session/turn",
     summary: "Inspect the active interactive turn without opening a session",
+    responseSchema: "ChatTurnStatus",
     parameters: [queryParameter("conversation")],
     tag: "main-session",
   },
@@ -14,6 +15,14 @@ export const sessionsOperations: Operation[] = [
     path: "/v1/main-session/turn",
     summary:
       "Steer, queue a follow-up or interrupt only the specified active turn",
+    requestSchema: "ChatTurnCommand",
+    responseSchema: "ChatTurnAcknowledgement",
+    extraStatuses: [
+      {
+        status: 409,
+        description: "Turn changed, stopping or request already received",
+      },
+    ],
     parameters: [queryParameter("conversation")],
     tag: "main-session",
     requestBody: { required: true },
@@ -44,6 +53,7 @@ export const sessionsOperations: Operation[] = [
     path: `${PRODUCT_HTTP_PATH.mainSession}/${PRODUCT_HTTP_SEGMENT.messages}`,
     summary:
       "Read up to 50 matching user and assistant messages before an optional cursor",
+    responseSchema: "ChatHistoryPage",
     parameters: [queryParameter("q"), queryParameter("before")],
     tag: "main-session",
   },

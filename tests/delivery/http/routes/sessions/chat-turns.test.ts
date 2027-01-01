@@ -18,6 +18,9 @@ it("prevents a replayed message from executing twice",async()=>{
  const send=()=>call("messages?requestId="+key,{text:"first"});
  const [a,b]=await Promise.all([send(),send()]);
  expect([a.status,b.status].sort()).toEqual([200,409]);
+ const reply = await (a.ok ? a : b).json() as { latencyMs: number };
+ expect(reply).toMatchObject({ requestId: key, latencyMs: expect.any(Number) });
+ expect(reply.latencyMs).toBeGreaterThanOrEqual(0);
  expect((await send()).status).toBe(409);
  expect((await app.agent.loadMessages("thebe-main")).filter(m=>m.role==="user")).toHaveLength(1);
  }finally{await app.agent.quiesce()}

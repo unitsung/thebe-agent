@@ -44,7 +44,8 @@ export async function readProgress(
         } catch {
           continue;
         }
-        if (!event || typeof event !== "object") continue;
+        if (!event || typeof event !== "object" || event.background === true)
+          continue;
         const id = typeof event.toolCallId === "string" ? event.toolCallId : "";
         switch (event.type) {
           case "text_delta":

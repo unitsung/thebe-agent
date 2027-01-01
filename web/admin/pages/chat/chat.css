@@ -254,6 +254,17 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.chat-background {
+  min-width: 0;
+  max-width: 100%;
+  color: var(--semi-color-text-2);
+}
+.chat-background .chat-text {
+  max-height: 36dvh;
+  overflow: auto;
+  padding: 10px;
+  font-size: 13px;
+}
 .chat-user .chat-text {
   background: var(--semi-color-fill-0);
   padding: 10px 16px;

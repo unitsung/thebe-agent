@@ -17,6 +17,8 @@ export type ChatState = {
   model?: string;
   failed?: Draft;
   uncertain?: boolean;
+  noText?: boolean;
+  latencyMs?: number;
   managing?: boolean;
   turn?: Turn;
 };

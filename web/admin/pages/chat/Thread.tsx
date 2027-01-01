@@ -22,6 +22,7 @@ import {
 import { useAdminLocale } from "../../shared/locale.tsx";
 import thebeIcon from "../../thebe-icon.svg?no-inline";
 import { CopyButton } from "./CopyButton.tsx";
+import { BackgroundMessage } from "./BackgroundMessage.tsx";
 import { Markdown, replyText } from "./Markdown.tsx";
 import { splitSuggestions } from "./suggestions.ts";
 import {
@@ -38,6 +39,7 @@ export type Entry = {
   role: "user" | "assistant";
   text: string;
   draftText?: string;
+  background?: boolean;
   steps?: ToolStep[];
 };
 
@@ -84,6 +86,7 @@ type Props = {
   preview: boolean;
   conversationLabel?: string;
   name: string;
+  avatar?: React.ReactNode;
   progress?: Progress;
   stopping: boolean;
   stopped: boolean;
@@ -95,6 +98,7 @@ export function Thread({
   preview,
   conversationLabel,
   name,
+  avatar,
   progress,
   stopping,
   stopped,
@@ -183,7 +187,9 @@ export function Thread({
                 type="tertiary"
                 theme="borderless"
                 icon={<IconDownload />}
-                disabled={!!progress}
+                disabled={
+                  !!progress || messages.every((item) => item.background)
+                }
                 title={exportLabel}
                 aria-label={exportLabel}
                 onClick={() => {
@@ -223,7 +229,9 @@ export function Thread({
             )}
             {!messages.length && !progress && !point && (
               <section className="chat-welcome">
-                <img src={thebeIcon} width={58} height={58} alt="" />
+                {avatar ?? (
+                  <img src={thebeIcon} width={58} height={58} alt="" />
+                )}
                 <h2>{preview ? t("Try a model") : t("How can I help?")}</h2>
                 <div className="chat-prompts">
                   {(preview ? previewPrompts : prompts).map(
@@ -243,11 +251,18 @@ export function Thread({
                 </div>
               </section>
             )}
-            <Messages messages={messages} name={name} reuse={reuse} />
+            <Messages
+              avatar={avatar}
+              messages={messages}
+              name={name}
+              reuse={reuse}
+            />
             {progress && (
               <article className="chat-reply">
                 <header>
-                  <img src={thebeIcon} width={26} height={26} alt="" />
+                  {avatar ?? (
+                    <img src={thebeIcon} width={26} height={26} alt="" />
+                  )}
                   {name}
                 </header>
                 <ToolSteps steps={progress.steps} live />
@@ -290,8 +305,9 @@ export function Thread({
 const Messages = memo(function Messages({
   messages,
   name,
+  avatar,
   reuse,
-}: Pick<Props, "messages" | "name" | "reuse">) {
+}: Pick<Props, "avatar" | "messages" | "name" | "reuse">) {
   const { t, language } = useAdminLocale();
   const editLabel =
     language === "zh-CN"
@@ -302,6 +318,7 @@ const Messages = memo(function Messages({
       {({ message }) => {
         const m = messages[message.index];
         if (!m || message.id !== m.id) return null;
+        if (m.background) return <BackgroundMessage key={m.id} message={m} />;
         return m.role === "user" ? (
           <article className="chat-user" key={m.id} aria-label={t("You")}>
             <div className="chat-text">{m.text}</div>
@@ -323,7 +340,7 @@ const Messages = memo(function Messages({
         ) : (
           <article className="chat-reply" key={m.id}>
             <header>
-              <img src={thebeIcon} width={26} height={26} alt="" />
+              {avatar ?? <img src={thebeIcon} width={26} height={26} alt="" />}
               {name}
             </header>
             <ToolSteps steps={m.steps} />

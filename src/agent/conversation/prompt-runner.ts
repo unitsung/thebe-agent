@@ -244,7 +244,11 @@ export function createPromptRunner(dependencies: PromptDependencies) {
         )
           inspectionTurns.get(sid)?.clear();
         if (event.type === "tool_end") listingCards.complete(sid, event);
-        eventLog.appendEvent(sid, event);
+        const logged =
+          sid === MAIN_SESSION_ID && promptOptions.nonInteractive
+            ? { ...event, background: true }
+            : event;
+        eventLog.appendEvent(sid, logged);
         if (
           [
             "text_delta",

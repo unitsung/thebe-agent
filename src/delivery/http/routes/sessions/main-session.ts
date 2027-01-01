@@ -1,4 +1,5 @@
 import { isIndependentChat } from "../../../../agent/conversation/main-session/identity.ts";
+import { residentTurns } from "../../../../agent/conversation/main-session/resident-transcript.ts";
 import {
   agentUnavailable,
   quiescedWrite,
@@ -98,21 +99,31 @@ export async function handleMainSessionRoutes(
         : [];
       const query = context.url.searchParams.get("q")?.trim().toLowerCase();
       const before = context.url.searchParams.get("before");
-      const visible = transcript.filter(
-        (m) =>
-          (m.role === "user" || m.role === "assistant") &&
-          m.text.trim() &&
-          (!query || m.text.toLowerCase().includes(query))
-      );
+      const resident = residentTurns();
+      const visible = transcript.flatMap((m) => {
+        const background = resident(m);
+        if (
+          (m.role !== "user" && m.role !== "assistant") ||
+          !m.text.trim() ||
+          (query && !m.text.toLowerCase().includes(query))
+        )
+          return [];
+        return [
+          {
+            id: m.id,
+            role: m.role,
+            text: m.text,
+            ...(background && { background: true }),
+          },
+        ];
+      });
       const end =
         before === null
           ? visible.length
           : visible.findIndex((m) => m.id === before);
       if (end < 0)
         return json({ error: "History changed. Refresh and try again." }, 409);
-      const messages = visible
-        .slice(Math.max(0, end - 50), end)
-        .map(({ id, role, text }) => ({ id, role, text }));
+      const messages = visible.slice(Math.max(0, end - 50), end);
       return json(
         { messages, ...(end > 50 ? { before: messages[0]?.id } : {}) },
         200,
@@ -142,6 +153,7 @@ export async function handleMainSessionRoutes(
           (parsed.mode && parsed.mode !== "prompt"))
       )
         return json({ error: "Invalid chat request" }, 400);
+      const started = performance.now();
       const result = await agent.askMainSession(
         { text: parsed.text, files: parsed.files },
         {
@@ -158,7 +170,12 @@ export async function handleMainSessionRoutes(
         text: result.text,
         tools: result.tools,
         thebeSessionId: result.thebeSessionId,
-        ...(chatRequestId ? { requestId: chatRequestId } : {}),
+        ...(chatRequestId
+          ? {
+              requestId: chatRequestId,
+              latencyMs: Math.round(performance.now() - started),
+            }
+          : {}),
         ...promptListings(agent, result),
       });
     }

@@ -12,6 +12,7 @@ import { createFakeRuntime } from "../../../../support/runtime/index.ts";
 import { createJsonAgentSettingsStore } from "../../../../../src/agent/settings/store.ts";
 import { downloadItem } from "../../../../support/download-item.ts";
 import type { AgentMemoryStore } from "../../../../../src/agent/conversation/memory/store.ts";
+import { buildResidentBatchPrompt } from "../../../../../src/agent/conversation/main-session/resident.ts";
 import type {
   DownloadProvider,
   FilesProvider,
@@ -473,6 +474,54 @@ describe("main Session", () => {
       role: "assistant",
       text: "Hello",
     });
+  });
+  it("identifies resident replies before splitting pages and matching history queries", async () => {
+    const { call, app, fake } = open();
+    const path = "/v1/main-session/messages";
+    fake.queueTurns([{ kind: "text", text: "Ready" }]);
+    await app.agent.askMainSession("Hello");
+    const batch = buildResidentBatchPrompt([
+      {
+        id: "a".repeat(32),
+        source: "container-health",
+        kind: "container.went_down",
+        at: "2026-01-01T00:01:00Z",
+        threads: ["resource:container:emby"],
+        payload: {},
+      },
+    ]);
+    const reply = {
+      id: "resident-reply",
+      role: "assistant" as const,
+      text: "Background work completed",
+    };
+    const person = {
+      id: "person",
+      role: "user" as const,
+      text: "What does this mean?\n" + batch,
+    };
+    vi.spyOn(app.agent, "loadMessages").mockResolvedValue([
+      { id: "batch", role: "user", text: batch },
+      { id: "tool", role: "tool", text: "Details" },
+      reply,
+      person,
+      ...Array.from({ length: 48 }, (_, i) => ({
+        id: String(i),
+        role: "assistant" as const,
+        text: "Explanation",
+      })),
+    ]);
+    const first = (await call(path)).body;
+    expect(first.before).toBe(reply.id);
+    expect(first.messages[0]).toEqual({ ...reply, background: true });
+    expect(first.messages[1]).toEqual(person);
+    expect(first.messages[2]).not.toHaveProperty("background");
+    expect(
+      (await call(path + "?before=" + first.before)).body.messages
+    ).toEqual([{ id: "batch", role: "user", text: batch, background: true }]);
+    expect((await call(path + "?q=completed")).body.messages).toEqual([
+      { ...reply, background: true },
+    ]);
   });
   it("keeps the main policy and skips workspace and worker instructions", async () => {
     const fake = createFakeRuntime();

@@ -24,7 +24,13 @@ export function messagesAfterClear(messages: Entry[], point?: ClearPoint) {
 
 export function regeneratePrompt(messages: Entry[]) {
   const previous = messages.at(-2);
-  if (messages.at(-1)?.role !== "assistant" || previous?.role !== "user")
+  const reply = messages.at(-1);
+  if (
+    reply?.role !== "assistant" ||
+    previous?.role !== "user" ||
+    reply.background ||
+    previous.background
+  )
     return;
   const prompt = previous.draftText ?? previous.text;
   return prompt.trim() ? prompt : undefined;
@@ -32,7 +38,8 @@ export function regeneratePrompt(messages: Entry[]) {
 
 export async function conversationMarkdown(messages: Entry[], zh: boolean) {
   const sections: string[] = [];
-  for (const { role, text, draftText } of messages) {
+  for (const { role, text, draftText, background } of messages) {
+    if (background) continue;
     const visible = replyText(
       splitSuggestions(draftText ?? text).visible,
       "export"

@@ -76,6 +76,17 @@ it("follows only the selected session from its current cursor", async () => {
     vi.unstubAllGlobals();
   }
 });
+it("ignores background tool and reply events racing a personal turn", async () => {
+  expect(
+    await collect([
+      { type: "text_delta", text: "Internal", background: true },
+      { type: "tool_start", toolName: "check", background: true },
+      { type: "session_end", background: true },
+      { type: "text_delta", text: "Personal" },
+      { type: "session_end" },
+    ])
+  ).toEqual([{ text: "Personal" }]);
+});
 it("joins split UTF-8 deltas and stops before a later turn", async () => {
   expect(
     await collect([

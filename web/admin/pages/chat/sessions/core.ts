@@ -2,6 +2,7 @@ import { AdminApiError, apiOrigin } from "../../../shared/api.ts";
 import type { AdminApi, Json } from "../../../shared/types.ts";
 import type { Entry } from "../Thread.tsx";
 import type { RuntimeModel } from "../../../../../src/agent/runtime/interface.ts";
+import { residentTurns } from "../../../../../src/agent/conversation/main-session/resident-transcript.ts";
 import { modelKey } from "../../models/model-settings.ts";
 
 export const mainId = "thebe-main";
@@ -167,18 +168,20 @@ export async function sendPath(
 }
 
 export type Page = { messages: Entry[]; before?: string };
-function visibleMessages(rows: unknown): Entry[] {
+function visibleMessages(rows: unknown, resident = residentTurns()): Entry[] {
   if (!Array.isArray(rows)) throw new Error("Unavailable");
   return rows.flatMap((row) => {
     if (
       !record(row) ||
       (row.role !== "user" && row.role !== "assistant") ||
       typeof row.id !== "string" ||
-      typeof row.text !== "string" ||
-      !row.text.trim()
+      typeof row.text !== "string"
     )
       return [];
-    return [{ id: row.id, role: row.role, text: row.text }];
+    const message: Entry = { id: row.id, role: row.role, text: row.text };
+    if (typeof row.background === "boolean") message.background = row.background;
+    if (resident(message)) message.background = true;
+    return row.text.trim() ? [message] : [];
   });
 }
 
@@ -200,6 +203,8 @@ export async function historyPage(
   }
   // The generic transcript endpoint pages forward, including private tool records.
   const path = sessionPath(id) + "/message?limit=500";
+  // A fork can contain resident turns copied from the main conversation.
+  const resident = residentTurns();
   const matches: Entry[] = [];
   const cursors = new Set<string>();
   let after = "";
@@ -207,7 +212,7 @@ export async function historyPage(
     const data = await api(
       path + (after ? "&after=" + encodeURIComponent(after) : "")
     );
-    const visible = visibleMessages(data.messages);
+    const visible = visibleMessages(data.messages, resident);
     matches.push(
       ...visible.filter((m) =>
         m.text.toLowerCase().includes(query.toLowerCase())

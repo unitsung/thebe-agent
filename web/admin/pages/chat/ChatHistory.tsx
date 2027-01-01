@@ -14,15 +14,18 @@ import { useAdminLocale } from "../../shared/locale.tsx";
 import type { AdminApi } from "../../shared/types.ts";
 
 import { Markdown } from "./Markdown.tsx";
+import { BackgroundMessage } from "./BackgroundMessage.tsx";
 import { splitSuggestions } from "./suggestions.ts";
 
 import { historyPage, type Page } from "./sessions/core.ts";
 
 export function ChatHistory({
+  agentName,
   apiCall,
   sessionId,
   close,
 }: {
+  agentName: string;
   apiCall: AdminApi;
   sessionId: string;
   close: () => void;
@@ -102,16 +105,20 @@ export function ChatHistory({
             renderItem={(m) => (
               <List.Item
                 main={
-                  <div className="quick-links">
-                    <Typography.Text strong>
-                      {m.role === "user" ? t("You") : "Thebe Agent"}
-                    </Typography.Text>
-                    {m.role === "assistant" ? (
-                      <Markdown text={splitSuggestions(m.text).visible} />
-                    ) : (
-                      <div className="chat-text">{m.text}</div>
-                    )}
-                  </div>
+                  m.background ? (
+                    <BackgroundMessage key={m.id} message={m} />
+                  ) : (
+                    <div className="quick-links">
+                      <Typography.Text strong>
+                        {m.role === "user" ? t("You") : agentName}
+                      </Typography.Text>
+                      {m.role === "assistant" ? (
+                        <Markdown text={splitSuggestions(m.text).visible} />
+                      ) : (
+                        <div className="chat-text">{m.text}</div>
+                      )}
+                    </div>
+                  )
                 }
               />
             )}

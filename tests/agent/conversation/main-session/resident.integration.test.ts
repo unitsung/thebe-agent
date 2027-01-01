@@ -223,6 +223,13 @@ describe("resident main Session integration", () => {
           (await state.agent.getBackgroundBudgetSummary()).usage.counted
         ).toBeGreaterThan(0);
       });
+      const deltas = state.agent
+        .events("thebe-main")
+        .filter((event) => event.type === "text_delta");
+      expect(deltas).toEqual([
+        { type: "text_delta", text: "Thebe is ready." },
+        { type: "text_delta", text: "Reviewed both events.", background: true },
+      ]);
     } finally {
       await state.agent.quiesce();
     }

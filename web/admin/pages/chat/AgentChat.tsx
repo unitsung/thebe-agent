@@ -43,6 +43,8 @@ import {
   type Draft,
 } from "./chat-input.ts";
 import { Composer } from "./Composer.tsx";
+import { useAgentIdentity } from "../supervisor/identity.tsx";
+import { SessionStats } from "./SessionStats.tsx";
 import { Thread, type Entry } from "./Thread.tsx";
 import type { Progress } from "./stream.ts";
 import "./chat.css";
@@ -62,6 +64,7 @@ type Props = {
   ) => Promise<void>;
 };
 export function AgentChat(props: Props) {
+  const identity = useAgentIdentity(props.apiCall);
   const { t } = useAdminLocale();
   const book = chatMemory(props.draftScope);
   useSyncExternalStore(book.subscribe, book.snapshot);
@@ -119,6 +122,7 @@ export function AgentChat(props: Props) {
         {list.panel}
         <div className="main-chat">
           <Conversation
+            identity={identity}
             key={id}
             {...props}
             sessionId={id}
@@ -128,6 +132,7 @@ export function AgentChat(props: Props) {
         </div>
         {canRead && history === id && (
           <ChatHistory
+            agentName={identity.name}
             key={id}
             apiCall={props.apiCall}
             sessionId={id}
@@ -140,6 +145,7 @@ export function AgentChat(props: Props) {
 }
 
 function Conversation({
+  identity,
   skills,
   apiCall,
   updatedAt,
@@ -151,6 +157,7 @@ function Conversation({
   label,
   supported,
 }: Props & {
+  identity: ReturnType<typeof useAgentIdentity>;
   sessionId: string;
   label: string;
   supported?: boolean;
@@ -411,6 +418,8 @@ function Conversation({
     };
     chat.turn = request;
     chat.uncertain = false;
+    chat.noText = false;
+    chat.latencyMs = undefined;
     change({ text: "", thinking: draft.thinking });
     input.current?.focus();
     let frame = 0;
@@ -458,6 +467,18 @@ function Conversation({
       )
         throw new Error("Incompatible response");
       chat.local = false;
+      if (
+        !preview &&
+        reply.requestId === key &&
+        typeof reply.text === "string" &&
+        !reply.text.trim()
+      ) {
+        chat.noText = !request.stopping;
+        chat.latencyMs =
+          typeof reply.latencyMs === "number" ? reply.latencyMs : undefined;
+        if (request.stopping) setStopped(true);
+        return;
+      }
       if (typeof reply.text !== "string" || !reply.text.trim())
         throw new Error("No reply received.");
       justReplied.current = !preview && !request.stopping && !queued.current;
@@ -467,7 +488,10 @@ function Conversation({
         { id, role: "assistant", text: reply.text, steps: partial.steps },
       ]);
       if (request.stopping) setStopped(true);
-      if (typeof reply.latencyMs === "number") setLatency(reply.latencyMs);
+      if (typeof reply.latencyMs === "number") {
+        if (preview) setLatency(reply.latencyMs);
+        else chat.latencyMs = reply.latencyMs;
+      }
       if (!preview) select(modelKey(model));
     } catch (e) {
       if (
@@ -515,6 +539,20 @@ function Conversation({
               : t(error)
           }
           onClose={() => setError("")}
+        />
+      )}
+      {chat.noText && (
+        <Banner
+          type="info"
+          onClose={() => {
+            chat.noText = false;
+            book.update();
+          }}
+          description={
+            zh
+              ? "Core 已处理请求，未返回文字。请查看任务或工具执行记录。"
+              : "Core handled the request without a text reply. Check the task or tool log."
+          }
         />
       )}
       {chat.uncertain && (
@@ -588,6 +626,7 @@ function Conversation({
       ) : (
         <>
           <Thread
+            avatar={preview ? undefined : identity.avatar}
             viewKey={chat}
             messages={chat.turn?.messages ?? messages}
             conversationLabel={independent ? label : undefined}
@@ -598,7 +637,7 @@ function Conversation({
             name={
               preview && model
                 ? model.displayName || model.modelId
-                : "Thebe Agent"
+                : identity.name
             }
             reuse={reuse}
           />
@@ -658,6 +697,8 @@ function Conversation({
           ) : (
             <>
               <Composer
+                apiCall={apiCall}
+                agentName={identity.name}
                 input={input}
                 draft={draft}
                 change={change}
@@ -685,7 +726,16 @@ function Conversation({
                           : "Main conversation shared with the App"
                       )}
                 </span>
-                {latency !== undefined && <Tag color="green">{latency} ms</Tag>}
+                {preview ? (
+                  latency !== undefined && <Tag color="green">{latency} ms</Tag>
+                ) : (
+                  <SessionStats
+                    apiCall={apiCall}
+                    sessionId={sessionId}
+                    running={pending || observing}
+                    latencyMs={chat.latencyMs}
+                  />
+                )}
                 <span>{t("Enter to send · Shift + Enter for a new line")}</span>
               </div>
             </>

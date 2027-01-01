@@ -1,7 +1,70 @@
 import { diagnosticServices } from "../../../../agent/conversation/prompt-context.ts";
 
 export function sessionsSchemas() {
+  const chatId = {
+    type: "string",
+    pattern: "^thebe-(main|chat-[a-f0-9]{32})$",
+  };
+  const turnId = { type: "string", format: "uuid" };
+  const requestId = { type: "string", pattern: "^[a-f0-9]{32}$" };
   return {
+    ChatTurnStatus: {
+      type: "object",
+      required: ["sessionId", "turn"],
+      properties: {
+        sessionId: chatId,
+        turn: {
+          type: "object",
+          nullable: true,
+          required: ["turnId", "stopping"],
+          properties: { turnId, requestId, stopping: { type: "boolean" } },
+        },
+      },
+    },
+    ChatTurnCommand: {
+      type: "object",
+      required: ["turnId", "requestId", "command"],
+      properties: {
+        turnId,
+        requestId,
+        command: { type: "string", enum: ["interrupt", "steer", "followUp"] },
+        text: {
+          type: "string",
+          maxLength: 8192,
+          description: "Nonblank text required for steer and followUp.",
+        },
+      },
+    },
+    ChatTurnAcknowledgement: {
+      type: "object",
+      required: ["ok", "turnId", "requestId"],
+      properties: { turnId, requestId, ok: { type: "boolean", enum: [true] } },
+    },
+    ChatHistoryPage: {
+      type: "object",
+      required: ["messages"],
+      properties: {
+        before: { type: "string" },
+        messages: {
+          type: "array",
+          maxItems: 50,
+          items: {
+            type: "object",
+            required: ["id", "role", "text"],
+            properties: {
+              id: { type: "string" },
+              role: { type: "string", enum: ["user", "assistant"] },
+              text: { type: "string" },
+              background: {
+                type: "boolean",
+                description:
+                  "Resident batch display hint, never an authorization signal.",
+              },
+            },
+          },
+        },
+      },
+    },
     Error: {
       type: "object",
       properties: {
@@ -214,9 +277,13 @@ export function sessionsSchemas() {
       properties: {
         text: { type: "string" },
         tools: { type: "array", items: { type: "string" } },
-        thebeSessionId: {
-          type: "string",
-          enum: ["thebe-main"],
+        thebeSessionId: chatId,
+        requestId,
+        latencyMs: {
+          type: "integer",
+          minimum: 0,
+          description:
+            "Core turn duration in milliseconds for requests with requestId.",
         },
       },
     },
