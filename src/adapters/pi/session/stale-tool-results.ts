@@ -14,7 +14,32 @@ export const STALE_RESULT_CHARS = {
 } as const;
 
 type Block = { type: string; text?: string };
-type TranscriptMessage = { role: string; content?: unknown };
+type TranscriptMessage = {
+  role: string;
+  content?: unknown;
+  toolName?: string;
+  details?: unknown;
+};
+
+// Discovery expires on the next user turn. Retain the names for exact reloads,
+// but don't replay stale remote descriptions as if the tools were still active.
+function pastDiscovery(message: TranscriptMessage): string | undefined {
+  if (
+    message.toolName !== "tool_search" ||
+    !message.details ||
+    typeof message.details !== "object" ||
+    !("loaded" in message.details)
+  )
+    return;
+  const { loaded } = message.details;
+  if (
+    !Array.isArray(loaded) ||
+    !loaded.length ||
+    !loaded.every((name) => typeof name === "string" && /^[\w.-]+$/.test(name))
+  )
+    return;
+  return "Previously discovered (reload if needed): " + loaded.join(", ");
+}
 
 const WRAPPER = /^(<tool_output[^>\n]*>\n)([\s\S]*?)(\n<\/tool_output>)$/;
 
@@ -61,9 +86,21 @@ export function compactStaleToolResults<T extends TranscriptMessage>(
     const earlier = index < lastUser;
     if (limits.historyOnly && !earlier) return message;
     const limit = earlier ? limits.earlierTurn : limits.sameTurn;
+    const discovery =
+      earlier && message.content.length === 1
+        ? pastDiscovery(message)
+        : undefined;
     let changed = false;
     const content = (message.content as Block[]).map((block): Block => {
       if (block.type === "text" && typeof block.text === "string") {
+        if (
+          discovery &&
+          block.text.startsWith("Loaded ") &&
+          discovery.length < block.text.length
+        ) {
+          changed = true;
+          return { ...block, text: discovery };
+        }
         if (limits.historyOnly && block.text.length <= 4_000) return block;
         const text = shorten(block.text, limit);
         if (text === block.text) return block;

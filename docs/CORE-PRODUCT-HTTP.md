@@ -1381,6 +1381,14 @@ keyword matches by default. The schema stays available for follow-up calls withi
 that prompt. The next prompt starts with the regular reads and its own matches.
 Loading a schema grants no permission and performs no operation.
 
+In automatic compaction, prior successful tool searches keep their names and
+call IDs without redisplaying old descriptions. The active turn, failed searches,
+service inspections and stored transcripts are unchanged. Independent App and
+IM chats prefer a lighter supported reasoning level for direct playback and
+short episode follow-ups. Explicit thinking selections take precedence.
+For paired App settings, `network_mode` also accepts `auto` on supporting
+clients. Read back the effective route after approval.
+
 The main Session can call `container_list` directly. A configured downloader adds
 `download_list` and `download_status`. These tools share the main Session's
 short-lived download references. The read-only `diagnostics` expert can inspect

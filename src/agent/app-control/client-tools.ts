@@ -102,7 +102,7 @@ const TOOL_DEFINITIONS: Array<{
         value: {
           type: "string",
           description:
-            "The new value. Booleans accept true/false. hidden_services accepts comma-separated service type ids. An empty string clears an optional instance or source.",
+            "network_mode: auto (automatic routing), local or remote. Booleans: true/false. hidden_services: comma-separated service type ids. Empty clears an optional instance or source.",
         },
       },
       required: ["setting", "value"],

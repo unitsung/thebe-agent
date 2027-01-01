@@ -151,6 +151,39 @@ describe("createStaleToolResultExtension", () => {
     expect(install({ THEBE_TOOL_RESULT_COMPACTION: "off" })).toHaveLength(0);
   });
 
+  it("keeps prior discovery names and call ids without replaying stale descriptions", () => {
+    const hit = {
+      ...result(
+        "Loaded 1 tool. They are available from your next call:\n- media_search: legacy description"
+      ),
+      toolName: "tool_search",
+      toolCallId: "call1",
+      details: { loaded: ["media_search"] },
+    };
+    const inspection = {
+      ...result("tools_visible"),
+      toolName: "tool_search",
+      details: { loaded: [] },
+    };
+    const run = install({})[0]!;
+    const after = run({
+      messages: [
+        turn("user"),
+        hit,
+        inspection,
+        turn("assistant"),
+        turn("user"),
+        hit,
+      ],
+    }) as { messages: Msg[] };
+    expect(text(after.messages[1]!)).toContain("media_search");
+    expect(text(after.messages[1]!)).not.toContain("legacy description");
+    expect(after.messages[1]).toMatchObject({ toolCallId: "call1" });
+    expect(after.messages[2]).toBe(inspection);
+    expect(after.messages[5]).toBe(hit);
+    expect(run(after)).toEqual(after);
+  });
+
   it("registers a context handler when switched on", () => {
     expect(install({ THEBE_TOOL_RESULT_COMPACTION: "on" })).toHaveLength(1);
   });
