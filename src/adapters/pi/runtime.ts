@@ -27,6 +27,7 @@ import {
   thebeUserConfigPath,
 } from "../../agent/settings/user-config.ts";
 import { discoverProviderModels } from "./config/model-config.ts";
+import { probeProviderDraft } from "./config/probe-provider.ts";
 import { loadPiSdk } from "./sdk/load-pi.ts";
 import {
   attachPiSessionWrapper,
@@ -431,6 +432,36 @@ export async function createPiCodingAgentRuntime(
     },
     async providerConfiguration(providerId) {
       return providerConfigurations.get(providerId);
+    },
+    async checkProviderDraft(configuration, apiKey, modelId) {
+      const { providerId, baseUrl, api } = configuration;
+      const saved = await providerConfigurations.get(providerId);
+      const same =
+        saved &&
+        saved.baseUrl.replace(/\/+$/, "") === baseUrl.replace(/\/+$/, "") &&
+        saved.api === api;
+      if (saved && !same && !apiKey)
+        throw new Error("Enter a key for this endpoint");
+      const credentials = apiKey
+        ? { apiKey }
+        : same
+          ? ((await modelRuntime.getAuth(providerId))?.auth ?? {})
+          : {};
+      if (modelId)
+        return probeProviderDraft(configuration, modelId, credentials.apiKey);
+      const rows = await discoverProviderModels(
+        same ? saved : configuration,
+        credentials
+      );
+      return {
+        models: rows.map((m) => ({
+          providerId,
+          modelId: m.id,
+          displayName: typeof m.name === "string" ? m.name : m.id,
+          contextWindow: m.contextWindow,
+          maxOutputTokens: m.maxTokens,
+        })),
+      };
     },
     async saveProviderConfiguration(configuration, apiKey) {
       await providerConfigurations.save(configuration);

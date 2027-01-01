@@ -100,6 +100,7 @@ export function createControlApi(
     tickets?: TicketControlApi;
   } = {}
 ) {
+  const savingProviders = new Set<string>();
   const {
     options,
     audit,
@@ -904,13 +905,42 @@ export function createControlApi(
     async providerConfiguration(providerId: string) {
       return options.runtime.providerConfiguration?.(providerId);
     },
+    async checkProviderDraft(
+      configuration: RuntimeProviderConfiguration,
+      apiKey?: string,
+      modelId?: string
+    ) {
+      ctx.checkNotQuiesced();
+      if (!options.runtime.checkProviderDraft)
+        throw httpError(501, "Provider checks unavailable");
+      return options.runtime.checkProviderDraft(configuration, apiKey, modelId);
+    },
     async saveProviderConfiguration(
       configuration: RuntimeProviderConfiguration,
-      apiKey?: string
+      apiKey?: string,
+      createOnly = false
     ) {
       if (!options.runtime.saveProviderConfiguration)
         throw httpError(501, "Runtime does not support provider configuration");
-      await options.runtime.saveProviderConfiguration(configuration, apiKey);
+      const id = configuration.providerId.toLowerCase();
+      if (savingProviders.has(id))
+        throw httpError(409, "Provider is being saved.");
+      savingProviders.add(id);
+      try {
+        if (
+          createOnly &&
+          ((await options.runtime.listProviders({ all: true })).some(
+            (p) => p.id.toLowerCase() === id
+          ) ||
+            (await options.runtime.providerConfiguration?.(
+              configuration.providerId
+            )))
+        )
+          throw httpError(409, "Provider ID already exists.");
+        await options.runtime.saveProviderConfiguration(configuration, apiKey);
+      } finally {
+        savingProviders.delete(id);
+      }
     },
     async deleteProviderConfiguration(providerId: string) {
       if (!options.runtime.deleteProviderConfiguration)

@@ -631,12 +631,14 @@ export interface ThebeAgent {
   }>;
   listAvailableModels(query?: { providerId?: string }): Promise<RuntimeModel[]>;
   listProviders(query?: { all?: boolean }): Promise<RuntimeProvider[]>;
+  checkProviderDraft: NonNullable<AgentRuntime["checkProviderDraft"]>;
   providerConfiguration(
     providerId: string
   ): Promise<RuntimeProviderConfiguration | undefined>;
   saveProviderConfiguration(
     configuration: RuntimeProviderConfiguration,
-    apiKey?: string
+    apiKey?: string,
+    createOnly?: boolean
   ): Promise<void>;
   deleteProviderConfiguration(providerId: string): Promise<void>;
   exportSession(thebeSessionId?: string): Promise<RuntimeExport>;

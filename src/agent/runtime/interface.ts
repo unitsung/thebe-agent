@@ -582,6 +582,11 @@ export interface RuntimeSession {
 }
 
 export interface AgentRuntime {
+  checkProviderDraft?(
+    configuration: RuntimeProviderConfiguration,
+    apiKey?: string,
+    modelId?: string
+  ): Promise<{ models: RuntimeModel[] } | { latencyMs: number }>;
   readonly runtimeId: string;
   classify?(
     input: RuntimeClassificationRequest

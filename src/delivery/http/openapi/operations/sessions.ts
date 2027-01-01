@@ -370,6 +370,15 @@ export const sessionsOperations: Operation[] = [
     ],
   },
   {
+    method: "post",
+    path: "/v1/provider/{providerId}/check",
+    parameters: [idParameter("providerId")],
+    summary:
+      "Discover models or probe a modelId using a provider draft without saving",
+    tag: "models",
+    requestBody: { required: true },
+  },
+  {
     method: "get",
     path: "/v1/provider/{providerId}/config",
     summary: "Read editable provider configuration without credentials",

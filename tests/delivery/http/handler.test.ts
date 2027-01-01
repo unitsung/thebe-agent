@@ -47,6 +47,50 @@ async function json(res: Response): Promise<Record<string, unknown>> {
 }
 
 describe("Thebe HTTP handler", () => {
+  it("checks provider drafts without saving and rejects duplicate creation", async () => {
+    const { createFakeRuntime } =
+      await import("../../support/runtime/index.ts");
+    const { createThebeApp } = await import("../../../src/app/create.ts");
+    const { runtime } = createFakeRuntime();
+    const save = vi.fn(async () => {});
+    runtime.saveProviderConfiguration = save;
+    runtime.providerConfiguration = async () => ({
+      providerId: "local",
+      baseUrl: "https://example.com",
+      api: "openai-completions",
+      models: [],
+    });
+    runtime.checkProviderDraft = async (_config, key, modelId) => {
+      if (key) throw new Error(key);
+      return modelId ? { latencyMs: 42 } : { models: [] };
+    };
+    const app = createThebeApp({ runtime, provider: provider() });
+    const request = (path: string, extra: object) =>
+      app.handler.handle(
+        new Request("http://127.0.0.1:8787/v1/provider/local/" + path, {
+          method: path === "check" ? "POST" : "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            baseUrl: "https://example.com",
+            api: "openai-completions",
+            ...extra,
+          }),
+        })
+      );
+    expect(await json(await request("check", {}))).toEqual({ models: [] });
+    expect(await json(await request("check", { modelId: "a/b" }))).toEqual({
+      latencyMs: 42,
+    });
+    const failed = await request("check", { apiKey: "private-draft-key" });
+    expect(failed.status).toBe(502);
+    expect(await failed.text()).not.toContain("private-draft-key");
+    expect(
+      (await request("config", { createOnly: true, models: [{ id: "alias" }] }))
+        .status
+    ).toBe(409);
+    expect(save).not.toHaveBeenCalled();
+  });
+
   it("rejects a model output limit larger than its context window before saving", async () => {
     const { createFakeRuntime } =
       await import("../../support/runtime/index.ts");

@@ -315,6 +315,11 @@ Research is budgeted per answer because every result is resent on later turns: a
 
 Local verification update (2026-10-06): provider configuration supports
 credential-redacted GET, PUT and DELETE at `/v1/provider/{providerId}/config`.
+PUT with `createOnly: true` rejects an existing ID with HTTP 409.
+`POST /v1/provider/{providerId}/check` accepts `baseUrl`, `api` and optional
+`apiKey`. It returns discovered `models` without saving the draft. Supplying
+`modelId` sends a short, potentially billable probe and returns `latencyMs`.
+Saved credentials are reused only for the same endpoint and API format.
 Model discovery with `/v1/model?provider=…&refresh=true` queries that configured
 provider's model endpoint. Its response contains IDs currently advertised to
 the configured credential. Local listings also retain configured aliases, so

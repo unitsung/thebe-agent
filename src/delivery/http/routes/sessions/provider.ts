@@ -51,7 +51,8 @@ export async function handleProviderModelAuth(
   if (
     version === "v1" &&
     resource === "provider" &&
-    operation === "config" &&
+    (operation === "config" ||
+      (operation === "check" && request.method === "POST")) &&
     remainingSegments.length === 0
   ) {
     let providerId: string;
@@ -68,7 +69,11 @@ export async function handleProviderModelAuth(
         ? json(configuration)
         : json({ error: "no editable provider configuration" }, 404);
     }
-    if (request.method === "PUT" || request.method === "DELETE") {
+    if (
+      operation === "check" ||
+      request.method === "PUT" ||
+      request.method === "DELETE"
+    ) {
       const blocked = quiescedWrite(context);
       if (blocked) return blocked;
       if (request.method === "DELETE") {
@@ -98,6 +103,39 @@ export async function handleProviderModelAuth(
         !api
       )
         return json({ error: "invalid endpoint or API" }, 400);
+      if (operation === "check") {
+        if (
+          endpoint.search ||
+          endpoint.hash ||
+          (body.modelId !== undefined &&
+            (typeof body.modelId !== "string" || !body.modelId.trim())) ||
+          (body.apiKey !== undefined && typeof body.apiKey !== "string")
+        )
+          return json({ error: "Invalid provider check" }, 400);
+        try {
+          const result = await agent.checkProviderDraft(
+            {
+              providerId,
+              baseUrl: endpoint.href.replace(/\/$/, ""),
+              api,
+              models: [],
+            },
+            typeof body.apiKey === "string"
+              ? body.apiKey.trim() || undefined
+              : undefined,
+            typeof body.modelId === "string" ? body.modelId.trim() : undefined
+          );
+          return json(result, 200, { "cache-control": "no-store" });
+        } catch {
+          return json(
+            {
+              error:
+                "Provider check failed. Check the endpoint, API key and model ID.",
+            },
+            502
+          );
+        }
+      }
       if (
         !Array.isArray(body.models) ||
         !body.models.length ||
@@ -174,7 +212,8 @@ export async function handleProviderModelAuth(
           api,
           models,
         },
-        typeof body.apiKey === "string" ? body.apiKey : undefined
+        typeof body.apiKey === "string" ? body.apiKey : undefined,
+        body.createOnly === true
       );
       return json(await agent.providerConfiguration(providerId));
     }
