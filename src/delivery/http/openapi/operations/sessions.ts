@@ -4,6 +4,28 @@ import { PRODUCT_HTTP_PATH, PRODUCT_HTTP_SEGMENT } from "../../http-helpers.ts";
 export const sessionsOperations: Operation[] = [
   {
     method: "get",
+    path: "/v1/main-session/translation",
+    summary:
+      "Read the translation destination before sharing subtitle or lyric lines",
+    tag: "main-session",
+    responseSchema: "TranslationDestination",
+  },
+  {
+    method: "post",
+    path: "/v1/main-session/translation",
+    summary: "Translate up to 80 lines (12000 characters total) outside chat",
+    tag: "main-session",
+    requestBody: { required: true },
+    requestSchema: "TranslationBatch",
+    responseSchema: "TranslatedLines",
+    extraStatuses: [
+      { status: 409, description: "Reconfirm the changed destination" },
+      { status: 502, description: "Unavailable or incomplete translation" },
+      { status: 504, description: "Translation timed out" },
+    ],
+  },
+  {
+    method: "get",
     path: "/v1/main-session/turn",
     summary: "Inspect the active interactive turn without opening a session",
     responseSchema: "ChatTurnStatus",

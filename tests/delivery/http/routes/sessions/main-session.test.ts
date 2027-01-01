@@ -38,6 +38,7 @@ function open(
   agentStoreDir?: string,
   fake = createFakeRuntime(),
   extra: {
+    model?: {providerId: string; modelId: string};
     settingsStore?: ReturnType<typeof createJsonAgentSettingsStore>;
     pipeline?: {
       downloads?: DownloadProvider;
@@ -85,6 +86,37 @@ describe("chat management", () => {
   const patch = (body: unknown) => ({
     method: "PATCH",
     body: JSON.stringify(body),
+  });
+
+  it("binds translation consent to the current destination and meters without chat history", async () => {
+    const model = {providerId:"fake", modelId:"fake-2"};
+    const dir = await mkdtemp(join(tmpdir(), "thebe-translation-"));
+    const fake = createFakeRuntime();
+    const translate = vi.fn(async () => ({lines:["你好"],usage:{input:7,output:2,cacheRead:0,cacheWrite:0}}));
+    let origin = "https://one.example";
+    fake.runtime.translator = () => ({origin, translate});
+    const {call, app} = open(dir, fake, {model});
+    const path = "/v1/main-session/translation";
+    try {
+      expect((await call(path)).body.target).toEqual({...model, origin});
+      const batch = {...model, origin, consent:true,language:"zh-Hans",lines:["hello"]};
+      expect((await call(path,post({...batch,consent:false}))).status).toBe(400);
+      expect((await call(path,post({...batch,lines:["x".repeat(2001)]}))).status).toBe(400);
+      origin = "https://two.example";
+      expect((await call(path,post(batch))).status).toBe(409);
+      expect(translate).not.toHaveBeenCalled();
+      expect(await call(path,post({...batch,origin}))).toMatchObject({status:200,body:{lines:["你好"]}});
+      expect(translate).toHaveBeenCalledOnce();
+      expect(await app.agent.getMainSession()).toBeUndefined();
+      expect((await app.agent.getTokenUsage()).totals).toMatchObject({input:7,output:2});
+      translate.mockRejectedValueOnce(new Error("private lyric"));
+      const failure = await call(path,post({...batch,origin}));
+      expect(failure.status).toBe(502);
+      expect(JSON.stringify(failure.body)).not.toContain("private lyric");
+    } finally {
+      await app.agent.quiesce();
+      await rm(dir,{force:true,recursive:true});
+    }
   });
 
   it("persists chat metadata through restart and explicitly returns cleared flags", async () => {

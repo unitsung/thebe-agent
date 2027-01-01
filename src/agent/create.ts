@@ -42,6 +42,7 @@ import {
   revalidateMandate,
 } from "./orchestration/tickets/mandate.ts";
 import { httpError, type GoalRun } from "./types.ts";
+import { translationApi } from "./conversation/translation.ts";
 import { createActivityStore } from "./activity/store.ts";
 import { createDiagnosisApi } from "./capabilities/diagnosis/service.ts";
 import { createGoalApi } from "./orchestration/executors/service.ts";
@@ -587,6 +588,12 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
     mainSessionId: mainSession.mainSessionId,
     getMainSession: mainSession.getMainSession,
     getMainSessionModel: mainSession.getMainSessionModel,
+    ...translationApi(
+      options.runtime,
+      mainSession.getMainSessionModel,
+      ctx.checkNotQuiesced,
+      ctx.tokenUsage.recordEntries
+    ),
     setMainSessionModel: mainSession.setMainSessionModel,
     askMainSession: mainSession.askMainSession,
     onProactiveMessage: options.onProactiveMessage,

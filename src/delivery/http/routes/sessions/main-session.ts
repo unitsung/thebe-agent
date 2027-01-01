@@ -26,6 +26,16 @@ export async function handleMainSessionRoutes(
   const { request, agent } = context;
 
   try {
+    if (context.path === base + "/translation") {
+      const headers = { "Cache-Control": "no-store" };
+      if (request.method === "GET")
+        return json({ target: (await agent.translationTarget()) ?? null }, 200, headers);
+      if (request.method !== "POST") return methodNotAllowed();
+      const blocked = quiescedWrite(context);
+      if (blocked) return blocked;
+      const translated = await agent.translateLines(await readJson(request), request.signal);
+      return json(translated, 200, headers);
+    }
     if (context.path === base + "/turn") {
       const id =
         context.url.searchParams.get("conversation") ?? agent.mainSessionId;

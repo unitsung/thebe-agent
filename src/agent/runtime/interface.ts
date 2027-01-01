@@ -588,6 +588,19 @@ export interface RuntimeSession {
 }
 
 export interface AgentRuntime {
+  translator?(model: RuntimeModelRef):
+    | {
+        origin: string;
+        translate(
+          lines: string[],
+          language: string,
+          signal: AbortSignal
+        ): Promise<{
+          lines?: string[];
+          usage?: RuntimeUsageEntry["tokens"] & { cost?: number };
+        }>;
+      }
+    | undefined;
   checkProviderDraft?(
     configuration: RuntimeProviderConfiguration,
     apiKey?: string,

@@ -367,6 +367,8 @@ export interface ThebeAgent {
   /** The one durable entry point; undefined until the person first speaks to it. */
   getMainSession(): Promise<MainSessionInfo | undefined>;
   getMainSessionModel(): Promise<RuntimeModelRef | undefined>;
+  translationTarget(): Promise<(RuntimeModelRef & {origin: string}) | undefined>;
+  translateLines(body: Record<string, unknown>, signal: AbortSignal): Promise<{lines: string[]}>;
   setMainSessionModel(model: RuntimeModelRef): Promise<void>;
   /** Start or resume the main Session and send it one person-facing turn. */
   askMainSession(

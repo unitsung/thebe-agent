@@ -1293,6 +1293,24 @@ Fetch details through the existing
 
 ## Main Session
 
+### Standalone lyric and subtitle translation
+
+GET `/v1/main-session/translation` returns `target` with `providerId`, `modelId`
+and the configured endpoint `origin`, or null when no supported model is
+selected. Show that destination before sending private text. After consent,
+POST those three fields to the same path with `consent: true`, a language tag
+such as `zh-Hans` in `language`, and `lines` in display order. Send only text.
+Keep timing and track data on the device. Limit batches to 80 lines, 2,000
+UTF-16 units per line and 12,000 overall. A changed target returns 409 and
+requires a new check. A timeout or invalid result does not switch models.
+
+The response contains one translated string per input in `lines`. No chat
+transcript, tools or saved facts are used. Core records provider-reported usage
+in the model totals, including billed incomplete answers when available. Do
+not also charge it to local usage.
+
+### Conversation history
+
 `GET /v1/main-session/messages` returns the latest 50 matching user and assistant
 text messages in chronological order. Optional `q` matches text case-insensitively.
 Set `conversation=thebe-chat-<32 lowercase hex digits>` to search within one

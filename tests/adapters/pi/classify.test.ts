@@ -122,6 +122,50 @@ it("only asks a chat model when selected and validates the full JSON response", 
   expect(http).not.toHaveBeenCalled();
 });
 
+it("translates lines without tools and rejects responses with missing lines", async () => {
+  const { runtime, modelRuntime, http } = await setup();
+  await modelRuntime.setRuntimeApiKey("deepseek", "synthetic");
+  const client = runtime.translator!({
+    providerId: "deepseek",
+    modelId: "deepseek-flash",
+  })!;
+  for (const content of ['["你好","世界"]', '["你好"]']) {
+    const chunk = {
+      id: "test",
+      object: "chat.completion.chunk",
+      model: "deepseek-flash",
+      created: 1,
+      choices: [
+        {
+          index: 0,
+          delta: { role: "assistant", content },
+          finish_reason: "stop",
+        },
+      ],
+      usage: { prompt_tokens: 10, completion_tokens: 6, total_tokens: 16 },
+    };
+    http.mockResolvedValueOnce(
+      new Response("data: " + JSON.stringify(chunk) + "\n\ndata: [DONE]\n\n", {
+        headers: { "Content-Type": "text/event-stream" },
+      })
+    );
+    const result = await client.translate(
+      ["hello", "world"],
+      "zh",
+      new AbortController().signal
+    );
+    expect(result.lines).toEqual(
+      content.includes("世界") ? ["你好", "世界"] : undefined
+    );
+    expect(result.usage?.input).toBe(10);
+  }
+  const [url, req] = http.mock.calls[0]!;
+  expect(new URL(String(url)).origin).toBe(client.origin);
+  const body = JSON.parse(await new Request(url, req).text());
+  expect(body.tools).toBeUndefined();
+  expect(body.messages).toHaveLength(2);
+});
+
 it("requests strict JSON on chat completions without tools and meters malformed answers", async () => {
   const { runtime, input, modelRuntime, http } = await setup();
   await modelRuntime.setRuntimeApiKey("deepseek", "synthetic");

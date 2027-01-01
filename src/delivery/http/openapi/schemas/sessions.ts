@@ -1,6 +1,11 @@
 import { diagnosticServices } from "../../../../agent/conversation/prompt-context.ts";
 
 export function sessionsSchemas() {
+  const destination = {
+    providerId: { type: "string" },
+    modelId: { type: "string" },
+    origin: { type: "string" },
+  };
   const chatId = {
     type: "string",
     pattern: "^thebe-(main|chat-[a-f0-9]{32})$",
@@ -8,6 +13,39 @@ export function sessionsSchemas() {
   const turnId = { type: "string", format: "uuid" };
   const requestId = { type: "string", pattern: "^[a-f0-9]{32}$" };
   return {
+    TranslationDestination: {
+      type: "object",
+      required: ["target"],
+      properties: {
+        target: {
+          type: "object",
+          nullable: true,
+          required: Object.keys(destination),
+          properties: destination,
+        },
+      },
+    },
+    TranslationBatch: {
+      type: "object",
+      additionalProperties: false,
+      required: [...Object.keys(destination), "consent", "language", "lines"],
+      properties: {
+        ...destination,
+        consent: { type: "boolean", enum: [true] },
+        language: { type: "string" },
+        lines: {
+          type: "array",
+          minItems: 1,
+          maxItems: 80,
+          items: { type: "string", maxLength: 2000 },
+        },
+      },
+    },
+    TranslatedLines: {
+      type: "object",
+      required: ["lines"],
+      properties: { lines: { type: "array", items: { type: "string" } } },
+    },
     ChatTurnStatus: {
       type: "object",
       required: ["sessionId", "turn"],

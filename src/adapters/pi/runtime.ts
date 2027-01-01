@@ -14,6 +14,7 @@ import type {
 import { PI_RUNTIME_ID } from "../../agent/runtime/interface.ts";
 import { createPiRuntimeAuth } from "./auth/oauth.ts";
 import { classify } from "./classify.ts";
+import { translator } from "./translator.ts";
 import {
   modelKey,
   resolveModelRef as resolvePiModel,
@@ -247,6 +248,7 @@ export async function createPiCodingAgentRuntime(
 
   return {
     runtimeId: PI_RUNTIME_ID,
+    translator: (selection) => quiesced ? undefined : translator(modelRuntime, selection),
     async classify(input) {
       if (quiesced || input.signal.aborted) return {};
       return classify(modelRuntime, input);
