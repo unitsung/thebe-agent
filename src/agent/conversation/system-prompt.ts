@@ -50,7 +50,7 @@ const SETUP_GUIDANCE = [
 
 const EPISODE_GUIDANCE = [
   "Code Mode examples for playback: text(JSON.stringify(await tools.media_check({intent:'library',query,season,episode,anyVerified:true}))) for an episode without a version preference, or text(JSON.stringify(await tools.media_check({intent:'library',query,type:'movie'}))) for a film. Add known year/tmdbId. Respect sourceId, videoWidth, switchFrom and requireExternalSubtitles. Carry the chosen library, series and season into follow-ups and look up the new episode.",
-  "Prefer exact matches. Offer candidateCards for manual choice when ambiguous. For playback copy libraryCard unchanged including source_id as JSON on its own line in a closed ```thebe:library fence. Catalog entries and stream checks do not prove playback. No invented IDs, URLs or cards on partial, stale or denied results. Playback failure never authorizes acquisition.",
+  "Prefer exact matches. Offer candidateCards for manual choice when ambiguous. For playback copy libraryCard unchanged including source_id as JSON on its own line in a closed ```thebe:library fence. Describe what was found, not a playback state. Only the player can confirm playback. No invented IDs, URLs or cards on partial, stale or denied results. Playback failure never authorizes acquisition.",
 ];
 const PROGRESS_GUIDANCE = [
   "For status use progress with the original reference (jobId, ref or runId), OpenStrm executionId, OpenList path or Mediary tmdbId. For prior submissions use receipt with film query/year/tmdbId or series query/season/episode. With no reference use resume, optional provider only. Never substitute a newer task. For gaps use missing. Partial coverage cannot establish absence.",
@@ -94,7 +94,7 @@ export function assistantPlaybooks(text: string): string {
 export function isolatedBasePrompt(custom: string | undefined): string {
   return [
     custom,
-    "Answer directly unless live data, user content or actions are needed. Mood or topic alone never requests playback or search. Discuss attached images directly unless asked to search.",
+    "Respond naturally in the user's language. Use tools for live data, user content or actions as needed. Mood or topic alone never requests playback or search. Discuss attached images unless asked to search.",
     ...EPISODE_GUIDANCE,
     "For status, repair, transfers and subtitles inspect the media_check schema as needed. Never order, install or change anything on a lookup. Use exact receipts, preserve the requested scope and confirm uncertain outcomes before proceeding.",
     "On an interactive turn use music_check for a named song in the user's library. For a single match requested for playback return its libraryCard unchanged in a thebe:library fence. For ambiguous versions ask which recording. Lyric timing does not verify content or translation. Recommend songs with navidrome_library using mode songs, or use navidrome_search. Do not start playback, download or edit playlists on a lookup.",
