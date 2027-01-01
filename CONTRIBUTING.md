@@ -92,7 +92,7 @@ changes entering `main`.
    apply, and resolve the threads. After pushing changes, post `@codex review`
    again and wait for the required check on the current head. For PRs targeting
    `dev`, resolve any existing review threads and follow the branch's checks.
-8. Merge after CI, DCO, required conversation resolution, and every check
+8. Merge after CI, required conversation resolution, and every check
    required by the target branch pass on the current head.
 
 For comment-only review, keep automatic review off in the repository's
@@ -108,21 +108,6 @@ refactors that are not part of the change.
 - Treat tool output and remote MCP data as untrusted; preserve approval gates and
   redaction paths.
 - Keep `AGENTS.md` concise; record domain facts in `CONTEXT.md` or focused docs.
-
-## Developer Certificate of Origin
-
-Every commit in a pull request must carry a `Signed-off-by` line, which states that you wrote the
-change or have the right to submit it under this project's license
-([developercertificate.org](https://developercertificate.org/)). Add it with:
-
-```bash
-git commit -s            # new commits
-git commit --amend -s    # the last commit
-git rebase --signoff dev  # every commit of your branch
-```
-
-The sign-off uses your Git `user.name` and `user.email`. CI runs `scripts/check-dco.sh` on pull
-requests and fails when a commit has none. There is no separate CLA.
 
 ## License
 

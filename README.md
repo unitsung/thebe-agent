@@ -178,4 +178,4 @@ Development checks: `npm run typecheck`, `npm run lint`, `npm run format`, `npm 
 
 Apache-2.0. The code is licensed under Apache-2.0; the Thebe name and logo are not part of that license, and do not give you the right to publish a product under the same name.
 
-Contributions need a `Signed-off-by` line; see [CONTRIBUTING.md](CONTRIBUTING.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md) for contribution guidelines.

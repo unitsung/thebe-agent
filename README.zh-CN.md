@@ -178,4 +178,4 @@ Thebe Agent 操作的是你自己运行的服务和你自己的账号，它不�
 
 Apache-2.0。代码按 Apache-2.0 授权；Thebe 名称和标志不在该许可范围内，也不意味着你可以用同样的名字发布产品。
 
-贡献需要在提交里带 `Signed-off-by`，见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+贡献流程见 [CONTRIBUTING.md](CONTRIBUTING.md)。
