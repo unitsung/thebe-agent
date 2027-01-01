@@ -224,7 +224,8 @@ Account settings, phone pairing and connector codes open in separate dialogs.
   Review any requested write access. A child remains subject to the parent's
   permissions. Opening the library contacts the external directory.
 - **Long-term memory** separates saved preferences and notes from temporary
-  context. Check the source and remaining space. Reopen a changed entry before
+  context. Use the tabs below the title to switch views. Refresh and add entries
+  from the title bar. Check the source and remaining space. Reopen a changed entry before
   editing it again. Existing context may persist in a running conversation.
 - **Needs attention** reads pending diagnosis approvals, runtime permissions,
   MCP writes, suggested decisions and tickets needing attention. Open a row
@@ -244,11 +245,11 @@ Account settings, phone pairing and connector codes open in separate dialogs.
   approval** or **Request start approval** on a qualifying container, confirm
   **Send request**, then review it on your device. A successful write triggers
   an automatic recheck. **Refresh history** shows the result. Use **Recheck
-  incident** for a fresh inspection. **Operations reports** shows UTC daily or
+  incident** for a fresh inspection. Open **Operations reports** from the title bar for UTC daily or
   weekly totals, prior comparisons, a seven-period trend and a JSON export. To repair a quarantined
   check, refresh connections, edit and save the binding, run it, then resume.
 - **Skills** imports, edits, enables, disables, and removes editable skills.
-  Open **Thebe skill templates** to review locally bundled instructions for
+  Open **Thebe skill templates** from the title bar to review bundled instructions for
   media libraries, episode repair, music or photos. Existing names are skipped.
   Saving adds a disabled skill. Enable it separately after reviewing its tools.
   An import does not install software, configure service access or grant permissions.
