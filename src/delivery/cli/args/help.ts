@@ -19,6 +19,10 @@ Usage:
   thebe storage remove|default <id> | test [<id>] | import-env
   thebe token status|show|create|list|rotate|revoke
   thebe doctor                   Report the effective isolation posture
+  thebe migrate preview|apply workspace|output <target> [--mode copy|empty|mount] [--confirm]
+  thebe migrate verify|rollback <id> [--confirm]
+  thebe backup create|verify|restore <deploy-dir> <backup-dir> [--workspace <path>] [--confirm]
+  Stop Core and all clients before copying data. Apply, rollback and restore require --confirm.
 
 Options:
   -p, --print              Print response and exit

@@ -687,11 +687,69 @@ For rollback, restore the matching backup in §8. Select the saved image in
 
 ## 8. Backup and restore
 
-Run each step in `deploy/`. Back up the workspace separately. The archive
+Run each step in `deploy/`. Treat the backup as sensitive plaintext. It
 contains `.env`, account and IM credentials, transcripts and OAuth state.
 Limit access to the operator and keep the OAuth files together with their
 original issuer settings.
 
+### 8.1 Verified offline copy with the host CLI
+
+Use the matching `thebe` CLI on the Compose host as the account that owns
+the mapped files. Stop Core, local Thebe clients and other writers first.
+Maintenance pause still permits writes. Current clients share a SQLite lock
+in `data/.thebe-maintenance.sqlite`. Older processes and unrelated writers
+can ignore it. Use a local filesystem with reliable locking and rename.
+
+Create a fresh directory outside the checkout and the workspace. The CLI
+copies `data/` and `.env` together. `--workspace` adds a separately checked
+workspace tree. Replace the example path with the actual host mount source.
+Omit the option to leave the workspace entirely out of the operation.
+
+```bash
+umask 077
+workspace="$PWD/workspace"
+parent=$(mktemp -d "$HOME/thebe-backup.XXXXXXXX") &&
+  backup="$parent/core" &&
+  docker compose stop -t 15 &&
+  thebe backup create "$PWD" "$backup" --workspace "$workspace" &&
+  thebe backup verify "$PWD" "$backup" &&
+  printf '%s\n' "$backup"
+```
+
+The destination must be new. The CLI refuses links, special files and
+overlapping trees. Keep a protected off-host copy. The SHA-256 checks
+detect corruption. Only restore copies from a trusted source because a
+person with write access could replace the manifest and files together.
+Directories and executable files use mode 0700 and regular files use 0600.
+Check the mapped UID and permissions before starting Core. For backup only,
+run `docker compose start` and check health as in §6.
+
+To restore, set `backup` to the saved directory. Supply `--workspace` only
+to replace the named workspace with the saved workspace. The current
+`data/`, `.env` and any selected workspace must exist. Reserve space for
+a verified copy of the current files beside the backup and for staging on
+each target filesystem.
+
+```bash
+docker compose stop -t 15 &&
+  thebe backup verify "$PWD" "$backup" &&
+  thebe backup restore "$PWD" "$backup" --confirm --workspace "$workspace"
+```
+
+Save the `previous` path in the JSON receipt. Restore verifies staged
+contents before switching files and checks both generations during the
+switch. It keeps the mount roots and lock in place. A failed switch attempts
+to reverse its moves. If interrupted, keep Core stopped, inspect any
+`.thebe-restore-*` directories and `.env.thebe-restore-*` staging files,
+and preserve the verified previous directory. Check the restored image,
+mounts and credentials before running `docker compose up -d --no-build`
+and the health check. To roll back after a completed switch, repeat the
+stopped restore with `backup` set to `previous` and the same workspace
+selection. Keep both copies until verification succeeds.
+
+### 8.2 Manual tar archive
+
+Back up the workspace separately with this method.
 Use a home directory outside the checkout. Each backup and each set of
 previous files gets a new private directory under `$HOME` so Git cannot
 stage these credentials from the checkout. Record the printed paths.

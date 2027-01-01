@@ -311,6 +311,8 @@ export async function runCliCommand(
     }
     case "doctor":
     case "token":
+    case "backup":
+    case "migrate":
     case "storage-list":
     case "storage-add":
     case "storage-remove":

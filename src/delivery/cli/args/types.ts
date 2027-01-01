@@ -25,6 +25,7 @@ export type CliCommand =
   | { kind: "help" }
   | { kind: "doctor" }
   | { kind: "token"; argv: string[] }
+  | { kind: "migrate" | "backup"; argv: string[] }
   | {
       kind: "tui";
       sessionId?: string;

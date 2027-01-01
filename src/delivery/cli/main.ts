@@ -2,6 +2,8 @@
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { bootstrapThebe } from "../../app/bootstrap.ts";
+import { enterCore } from "../../agent/maintenance/guard.ts";
+import { thebeUserConfigPath } from "../../agent/settings/user-config.ts";
 import { parseCliArgs } from "./args.ts";
 import { runCliCommand } from "./commands/dispatch.ts";
 import { isStorageCliCommand, runStorageCommand } from "./commands/storage.ts";
@@ -34,8 +36,19 @@ if (command.kind === "doctor") {
   process.exit(await runDoctor());
 }
 
+if (command.kind === "migrate" || command.kind === "backup") {
+  if (command.kind === "migrate") {
+    const { loadEnvLocal } = await import("../../app/config/env.ts");
+    loadEnvLocal(here);
+  }
+  const { runMaintenance } = await import("./commands/maintenance.ts");
+  process.exit(await runMaintenance(command.kind, command.argv));
+}
+
 if (command.kind === "token") {
   const { defaultTokenConfigDir, runTokenCommand } = await import("./token.ts");
+  const release = enterCore(defaultTokenConfigDir());
+  process.on("exit", release);
   process.exit(
     runTokenCommand(command.argv, defaultTokenConfigDir(), {
       log: (line) => console.log(line),
@@ -46,6 +59,8 @@ if (command.kind === "token") {
 }
 
 if (isStorageCliCommand(command)) {
+  const release = enterCore(dirname(thebeUserConfigPath()));
+  process.on("exit", release);
   // Storage management touches only config.json; do not start the agent for it.
   process.exit(await runStorageCommand(command));
 }

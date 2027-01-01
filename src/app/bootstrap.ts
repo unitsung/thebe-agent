@@ -1,4 +1,5 @@
 import { shellParserReady } from "../agent/security/commands/shell-parse.ts";
+import { enterCore } from "../agent/maintenance/guard.ts";
 import { createHash } from "node:crypto";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { readFileSync } from "node:fs";
@@ -119,6 +120,29 @@ export async function bootstrapThebe(
 ): Promise<ThebeBootstrap> {
   const fromDir = options?.fromDir ?? dirname(fileURLToPath(import.meta.url));
   loadEnvLocal(fromDir);
+  const release = enterCore(dirname(thebeUserConfigPath()));
+  try {
+    const core = await startCore(fromDir, options);
+    return {
+      ...core,
+      async disposeResources() {
+        try {
+          await core.disposeResources();
+        } finally {
+          release();
+        }
+      },
+    };
+  } catch (error) {
+    release();
+    throw error;
+  }
+}
+
+async function startCore(
+  fromDir: string,
+  options?: BootstrapOptions
+): Promise<ThebeBootstrap> {
   // The command guard reads scripts as shell; without the grammar it falls back to its text rules.
   await shellParserReady().catch((error: unknown) => {
     console.error(

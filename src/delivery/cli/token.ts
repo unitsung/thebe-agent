@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { enterCore } from "../../agent/maintenance/guard.ts";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
@@ -222,6 +223,7 @@ const isMain =
   process.argv[1]?.endsWith("token.js") ||
   process.argv[1]?.endsWith("token.ts");
 if (isMain) {
+  process.on("exit", enterCore(defaultTokenConfigDir()));
   process.exit(
     runTokenCommand(process.argv.slice(2), defaultTokenConfigDir(), {
       log: (line) => console.log(line),
