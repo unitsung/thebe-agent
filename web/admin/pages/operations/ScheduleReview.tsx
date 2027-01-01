@@ -1,3 +1,5 @@
+import { IconRefresh } from "@douyinfe/semi-icons";
+import { PageAction } from "../../shell/PageActions.tsx";
 import { useEffect, useState } from "react";
 import {
   Button,
@@ -202,7 +204,17 @@ export function ScheduleHistory({
       width="min(560px,94vw)"
       onCancel={close}
       footer={null}
-      title={copy("运行历史", "Run history")}
+      title={
+        <Space>
+          {copy("运行历史", "Run history")}
+          <PageAction
+            icon={<IconRefresh />}
+            label={t("Refresh")}
+            disabled={busy}
+            onClick={() => refresh((n) => n + 1)}
+          />
+        </Space>
+      }
     >
       <div className="schedule-review">
         <strong>
@@ -291,9 +303,6 @@ export function ScheduleHistory({
             </article>
           ))
         )}
-        <Button disabled={busy} onClick={() => refresh((n) => n + 1)}>
-          {t("Refresh")}
-        </Button>
       </div>
     </Modal>
   );

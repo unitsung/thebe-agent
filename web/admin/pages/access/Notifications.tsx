@@ -1,3 +1,4 @@
+import { PageAction, PageActions } from "../../shell/PageActions.tsx";
 import {
   IconRefresh,
   IconKey,
@@ -275,40 +276,35 @@ export function Notifications({
 
   return (
     <>
+      <PageActions>
+        <PageAction
+          icon={<IconRefresh />}
+          label={t("Refresh data")}
+          disabled={busy}
+          onClick={reload}
+        />
+        <PageAction
+          icon={<IconSetting />}
+          label={defaultsLabel}
+          disabled={busy}
+          onClick={() => setDefaults(settings)}
+        />
+        <PageAction
+          icon={<IconPlus />}
+          label={t("Add target")}
+          disabled={busy || !!editing}
+          onClick={() => setEditing({ revision: settings.updatedAt })}
+        />
+      </PageActions>
       <Card
         title={t("Notification targets")}
         headerExtraContent={
-          <div className="row-actions">
-            <Button
-              icon={<IconRefresh />}
-              aria-label={t("Refresh data")}
-              title={t("Refresh data")}
-              disabled={busy}
-              onClick={reload}
-            />
-            <Button
-              icon={<IconPlay />}
-              aria-label={previewLabel}
-              title={previewLabel}
-              disabled={busy || !settings.targets.length}
-              onClick={() => showPreview(true)}
-            />
-            <Button
-              icon={<IconSetting />}
-              aria-label={defaultsLabel}
-              title={defaultsLabel}
-              disabled={busy}
-              onClick={() => setDefaults(settings)}
-            />
-            <Button
-              theme="solid"
-              disabled={busy || !!editing}
-              icon={<IconPlus />}
-              title={t("Add target")}
-              aria-label={t("Add target")}
-              onClick={() => setEditing({ revision: settings.updatedAt })}
-            />
-          </div>
+          <PageAction
+            icon={<IconPlay />}
+            label={previewLabel}
+            disabled={busy || !settings.targets.length}
+            onClick={() => showPreview(true)}
+          />
         }
       >
         <p>

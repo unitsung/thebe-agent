@@ -15,7 +15,6 @@ import {
   Select,
   Spin,
   Banner,
-  Button,
   Card,
   Radio,
   RadioGroup,
@@ -137,12 +136,11 @@ export function Usage({
           description={
             <>
               {t("Usage data is unavailable.")}{" "}
-              <Button
+              <PageAction
                 icon={<IconRefresh />}
+                label={t("Retry")}
                 onClick={() => setAttempt((v) => v + 1)}
-              >
-                {t("Retry")}
-              </Button>
+              />
             </>
           }
         />
@@ -357,6 +355,23 @@ function Report({
                       <>
                         <ProviderIcon id={row.providerId} model={model} />
                         {model}
+                        <PageAction
+                          icon={<IconEdit />}
+                          label={
+                            t(
+                              report.modelPrices.some(
+                                (p) => modelKey(p) === modelKey(row)
+                              )
+                                ? "Edit prices"
+                                : "Set prices"
+                            ) +
+                            " · " +
+                            row.providerId +
+                            " / " +
+                            model
+                          }
+                          onClick={() => price(modelKey(row))}
+                        />
                         <br />
                         <Typography.Text type="secondary">
                           {row.providerId}
@@ -382,28 +397,6 @@ function Report({
                     render: (_: number, row: (typeof models)[number]) =>
                       money(row),
                     align: "right",
-                  },
-                  {
-                    title: t("Model prices"),
-                    dataIndex: "prices",
-                    width: 116,
-                    align: "right",
-                    render: (_: unknown, row: (typeof models)[number]) => (
-                      <Button
-                        icon={<IconEdit />}
-                        size="small"
-                        theme="borderless"
-                        onClick={() => price(modelKey(row))}
-                      >
-                        {t(
-                          report.modelPrices.some(
-                            (p) => modelKey(p) === modelKey(row)
-                          )
-                            ? "Edit prices"
-                            : "Set prices"
-                        )}
-                      </Button>
-                    ),
                   },
                 ]}
               />

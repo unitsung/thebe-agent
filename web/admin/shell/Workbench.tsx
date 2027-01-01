@@ -10,6 +10,7 @@ import {
   Typography,
 } from "@douyinfe/semi-ui-19";
 import {
+  IconClose,
   IconHelpCircle,
   IconMenu,
   IconSearch,
@@ -113,6 +114,15 @@ export function Workbench({
   }, [guide]);
   useEffect(() => {
     function keyDown(e: KeyboardEvent) {
+      if (
+        mobile &&
+        e.key === "Escape" &&
+        !e.defaultPrevented &&
+        !e.isComposing
+      ) {
+        setMobile(false);
+        return;
+      }
       if (
         (e.metaKey || e.ctrlKey) &&
         e.key.toLowerCase() === "k" &&
@@ -239,8 +249,10 @@ export function Workbench({
               onClick={() => setGuide(true)}
             />
           </Tooltip>
-          <Divider layout="vertical" />
-          {actions}
+          <Space className="desktop-preferences" spacing="tight">
+            <Divider layout="vertical" />
+            {actions}
+          </Space>
         </Space>
       </Layout.Header>
       {guide && (
@@ -262,7 +274,20 @@ export function Workbench({
         {children}
       </Layout>
       <SideSheet
-        title={t("Workbench")}
+        closable={false}
+        title={
+          <div className="mobile-nav-title">
+            {t("Workbench")}
+            <Button
+              theme="borderless"
+              type="tertiary"
+              icon={<IconClose />}
+              aria-label={t("Collapse navigation")}
+              onClick={() => setMobile(false)}
+            />
+          </div>
+        }
+        footer={<Space className="mobile-preferences">{actions}</Space>}
         visible={mobile}
         placement="left"
         bodyStyle={{ padding: 0 }}

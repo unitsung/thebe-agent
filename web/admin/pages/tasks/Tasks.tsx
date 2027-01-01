@@ -1,3 +1,4 @@
+import { LineTabs } from "../../shared/LineTabs.tsx";
 import { PageAction, PageActions } from "../../shell/PageActions.tsx";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -185,30 +186,28 @@ export function Tasks(props: TaskProps) {
             />
           </PageActions>
         </div>
-        <div className="row-actions">
-          {Object.entries({
+        <LineTabs
+          aria-label={copy("任务状态", "Task status")}
+          activeKey={filter}
+          onChange={(key) => {
+            setFilter(key);
+            paginate(1);
+          }}
+          tabList={Object.entries({
             all: copy("全部", "All"),
             active: copy("进行中", "Active"),
             attention: copy("需关注", "Needs attention"),
             done: copy("已结束", "Finished"),
-          }).map(([key, label]) => (
-            <Button
-              key={key}
-              theme={key === filter ? "light" : "borderless"}
-              type={key === filter ? "primary" : "tertiary"}
-              aria-pressed={key === filter}
-              onClick={() => {
-                setFilter(key);
-                paginate(1);
-              }}
-            >
-              {label} ·{" "}
-              {key === "all"
+          }).map(([itemKey, label]) => ({
+            itemKey,
+            tab:
+              label +
+              " · " +
+              (itemKey === "all"
                 ? rows.length
-                : rows.filter((row) => group(row.stage) === key).length}
-            </Button>
-          ))}
-        </div>
+                : rows.filter((row) => group(row.stage) === itemKey).length),
+          }))}
+        />
         {result?.problems.map((problem) => (
           <Banner
             key={problem.kind}

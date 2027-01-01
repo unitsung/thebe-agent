@@ -114,9 +114,13 @@ export function IncidentHistory({
       {items === null ? (
         <p role="alert">
           {t("Incident history unavailable")}{" "}
-          <Button icon={<IconRefresh />} onClick={refresh}>
-            {t("Retry")}
-          </Button>
+          <Button
+            icon={<IconRefresh />}
+            theme="borderless"
+            aria-label={t("Retry")}
+            title={t("Retry")}
+            onClick={refresh}
+          />
         </p>
       ) : !items ? (
         <p>{t("Loading")}</p>
@@ -126,7 +130,7 @@ export function IncidentHistory({
             icon={<IconRefresh />}
             aria-label={t("Refresh history")}
             title={t("Refresh history")}
-            size="small"
+            theme="borderless"
             onClick={refresh}
           />
           {rechecked && (

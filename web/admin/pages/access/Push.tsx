@@ -1,3 +1,4 @@
+import { PageAction } from "../../shell/PageActions.tsx";
 import { useEffect, useMemo, useState } from "react";
 import {
   Banner,
@@ -14,7 +15,9 @@ import {
 } from "@douyinfe/semi-ui-19";
 import {
   IconHistory,
-  IconPlus,
+  IconQrCode,
+  IconChevronLeft,
+  IconChevronRight,
   IconDownload,
   IconPlay,
   IconRefresh,
@@ -253,7 +256,19 @@ export function Push({
 
   return (
     <>
-      <Card title={t("Pair for push notifications")}>
+      <Card
+        title={t("Pair for push notifications")}
+        headerExtraContent={
+          !pairingIssue && (
+            <PageAction
+              label={t("Create five minute pairing QR")}
+              icon={<IconQrCode />}
+              disabled={busy}
+              onClick={() => void pair()}
+            />
+          )
+        }
+      >
         <PushHealth push={health.push as Json | undefined} />
         {pushIdentity?.relayStatus === "approval_only" && (
           <Banner
@@ -281,21 +296,11 @@ export function Push({
             description={pairingIssue}
           />
         ) : (
-          <>
-            <p>
-              {t(
-                "Sign in to Thebe in the App, then scan the code to verify the server fingerprint."
-              )}
-            </p>
-            <Button
-              theme="solid"
-              disabled={busy}
-              icon={<IconPlus />}
-              onClick={() => void pair()}
-            >
-              {t("Create five minute pairing QR")}
-            </Button>
-          </>
+          <p>
+            {t(
+              "Sign in to Thebe in the App, then scan the code to verify the server fingerprint."
+            )}
+          </p>
         )}
         {invitation && (
           <Modal
@@ -651,34 +656,31 @@ function DeviceHistory({
           )}
           <div className="row-actions">
             {offset > 0 && (
-              <Button
-                size="small"
+              <PageAction
+                label={t("Previous")}
+                icon={<IconChevronLeft />}
                 onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
-              >
-                {t("Previous")}
-              </Button>
+              />
             )}
             {next !== undefined && (
-              <Button size="small" onClick={() => setOffset(next)}>
-                {t("Next")}
-              </Button>
+              <PageAction
+                label={t("Next")}
+                icon={<IconChevronRight />}
+                onClick={() => setOffset(next)}
+              />
             )}
-            <Button
+            <PageAction
               icon={<IconRefresh />}
-              aria-label={t("Refresh data")}
-              title={t("Refresh data")}
-              size="small"
+              label={t("Refresh data")}
               onClick={() => void refresh()}
             />
-            <Button
-              size="small"
+            <PageAction
+              label={t("Export JSON")}
               icon={<IconDownload />}
               loading={exportState === "pending"}
               disabled={exportState === "pending"}
               onClick={() => void exportHistory()}
-            >
-              {t("Export JSON")}
-            </Button>
+            />
           </div>
           <Typography.Text type="tertiary">
             {t(

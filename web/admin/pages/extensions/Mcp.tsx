@@ -1,4 +1,5 @@
 import { PageAction, PageActions } from "../../shell/PageActions.tsx";
+import { LineTabs } from "../../shared/LineTabs.tsx";
 import { httpUrl } from "../../shared/validation.ts";
 import {
   connectionStatus,
@@ -9,7 +10,6 @@ import { useEffect, useMemo, useState } from "react";
 import {
   Button,
   Pagination,
-  Tabs,
   TabPane,
   List,
   SideSheet,
@@ -460,7 +460,7 @@ export function Mcp({
           </div>
         </Form>
       </SideSheet>
-      <Tabs>
+      <LineTabs>
         <TabPane
           itemKey="servers"
           tab={
@@ -472,7 +472,10 @@ export function Mcp({
           <Table
             key={search}
             size="small"
-            scroll={{ x: "max(100%,680px)" }}
+            showHeader={filteredServers.length > 0}
+            scroll={
+              filteredServers.length ? { x: "max(100%,680px)" } : undefined
+            }
             rowKey="name"
             columns={columns}
             dataSource={filteredServers}
@@ -596,7 +599,7 @@ export function Mcp({
             )}
           />
         </TabPane>
-      </Tabs>
+      </LineTabs>
     </>
   );
 }

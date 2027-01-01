@@ -1,10 +1,17 @@
-import { IconRefresh } from "@douyinfe/semi-icons";
+import { PageAction } from "../../shell/PageActions.tsx";
+import {
+  IconRefresh,
+  IconDownload,
+  IconChevronLeft,
+  IconChevronRight,
+} from "@douyinfe/semi-icons";
 import { useEffect, useState } from "react";
 import {
   Button,
   Card,
   Modal,
   Select,
+  Space,
   Tag,
   Typography,
 } from "@douyinfe/semi-ui-19";
@@ -237,12 +244,32 @@ export function ChannelHistory({
     }
   }
   return (
-    <Card title={t("Delivery history")}>
+    <Card
+      title={t("Delivery history")}
+      headerExtraContent={
+        <Space spacing={4}>
+          <PageAction
+            label={t("Refresh data")}
+            icon={<IconRefresh />}
+            disabled={busy}
+            onClick={() => {
+              setOffset(0);
+              reload();
+            }}
+          />
+          <PageAction
+            label={t("Export JSON")}
+            icon={<IconDownload />}
+            disabled={busy || page === undefined}
+            onClick={() => void action(download, "", false)}
+          />
+        </Space>
+      }
+    >
       <div className="row-actions">
-        <span id="channel-history-target">{t("Filter by target")}</span>
         <Select
-          aria-labelledby="channel-history-target"
-          style={{ width: 240, maxWidth: "100%" }}
+          aria-label={t("Filter by target")}
+          style={{ width: "100%", maxWidth: 360 }}
           value={targetId}
           filter={matchesOption}
           searchPosition="dropdown"
@@ -265,22 +292,6 @@ export function ChannelHistory({
             setOffset(0);
           }}
         />
-        <Button
-          icon={<IconRefresh />}
-          aria-label={t("Refresh data")}
-          title={t("Refresh data")}
-          disabled={busy}
-          onClick={() => {
-            setOffset(0);
-            reload();
-          }}
-        />
-        <Button
-          disabled={busy || page === undefined}
-          onClick={() => void action(download, "", false)}
-        >
-          {t("Export JSON")}
-        </Button>
       </div>
       <p>
         {t(
@@ -312,12 +323,18 @@ export function ChannelHistory({
       )}
       <div className="row-actions">
         {offset > 0 && (
-          <Button onClick={() => setOffset(Math.max(0, offset - pageSize))}>
-            {t("Previous")}
-          </Button>
+          <PageAction
+            icon={<IconChevronLeft />}
+            label={t("Previous")}
+            onClick={() => setOffset(Math.max(0, offset - pageSize))}
+          />
         )}
         {page?.next !== undefined && (
-          <Button onClick={() => setOffset(page.next!)}>{t("Next")}</Button>
+          <PageAction
+            icon={<IconChevronRight />}
+            label={t("Next")}
+            onClick={() => setOffset(page.next!)}
+          />
         )}
       </div>
     </Card>

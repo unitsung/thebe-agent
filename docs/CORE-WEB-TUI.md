@@ -40,7 +40,7 @@ preserves the remaining lifetime. Signing out, resetting the account or
 rotating the owner key invalidates the corresponding session.
 
 Open the page at an address the phone can reach. In **App push**,
-select **Show pairing QR** to connect the phone to Thebe Agent.
+select the QR icon in the phone connection card header to connect the phone to Thebe Agent.
 On iOS go to **Settings → Assistant → Thebe Agent → Connection settings →
 Scan to pair**. Check the address and confirm. Each code works once, expires
 after two minutes and replaces the previous code. The phone gets its own
@@ -54,7 +54,11 @@ pairing codes and device keys to observers. Restrict HTTP to a trusted private L
 Open Thebe Web at `/web/` to manage a Core server.
 It uses the authenticated `/v1` API. Choose system, light or dark appearance
 on the sign-in page or in the header. The browser remembers this choice.
-Use the grouped sidebar on desktop or the menu on mobile. Open a page directly
+Use the grouped sidebar on desktop or the menu on mobile. The mobile drawer
+footer holds appearance, language and sign-out controls. Escape closes the drawer.
+Look beside the page title for actions such as refresh, add, export and settings.
+On narrow screens the arrows on task, MCP and host tabs reveal more views.
+Open a page directly
 with a fragment such as `/web/#/chat`. Back and forward switch pages.
 Press Ctrl+K or ⌘K to find a page in Chinese or English or search conversation
 titles, ticket titles and ticket IDs. Use the arrow keys and Enter to open a result. Starred pages and recent
@@ -189,7 +193,7 @@ Account settings, phone pairing and connector codes open in separate dialogs.
   cost for today or the last 7 or 30 UTC days. Select a day in the chart to inspect
   uncached input, output, cache reads and writes. The model table covers the whole
   selected period. Compare providers with the previous period, configure
-  fallback prices per million tokens from a model row for future runs and set
+  fallback prices per million tokens with the pencil beside each model for future runs and set
   monthly USD alerts. Hover over K, M or B token values for exact counts. Unpriced
   runs are flagged. Budget alerts do not pause work. The terminal `/usage`
   command also shows the budget status.
@@ -265,7 +269,8 @@ Account settings, phone pairing and connector codes open in separate dialogs.
   tool names and permission metadata. Discover configured services and check
   latency without invoking tools. Disable individual tools or restore their
   original approval requirements.
-- **Notifications** opens a drawer to add or edit a target. Telegram and SMTP
+- **Notifications** places refresh, defaults and add in the page header.
+  Use the plus icon to add a target in a drawer. Telegram and SMTP
   server credentials have their own dialog and apply to the entire channel.
   You can add a disabled target, send one immediate test,
   and enable delivery after checking receipt. On a single trusted origin,

@@ -36,7 +36,7 @@ import {
   IconHistory,
   IconPause,
   IconPlay,
-  IconRefresh,
+  IconBolt,
 } from "@douyinfe/semi-icons";
 import {
   buildAdminScheduleInput,
@@ -312,7 +312,7 @@ export function Schedules({
             }
           />
           <Button
-            icon={<IconRefresh />}
+            icon={<IconBolt />}
             aria-label={t("Run now")}
             title={t("Run now")}
             size="small"

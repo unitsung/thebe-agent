@@ -1,3 +1,4 @@
+import { PageAction, PageActions } from "../../shell/PageActions.tsx";
 import { useEffect, useState } from "react";
 import {
   Banner,
@@ -11,7 +12,12 @@ import {
   Tag,
   Typography,
 } from "@douyinfe/semi-ui-19";
-import { IconPulse, IconRefresh, IconSetting } from "@douyinfe/semi-icons";
+import {
+  IconHistory,
+  IconPulse,
+  IconRefresh,
+  IconSetting,
+} from "@douyinfe/semi-icons";
 import { useAdminLocale } from "../../shared/locale.tsx";
 import type { AdminAction, AdminApi, Json } from "../../shared/types.ts";
 import { field } from "../tasks/catalog.ts";
@@ -201,6 +207,18 @@ export function Maintenance({
     : [];
   return (
     <section className="maintenance">
+      <PageActions>
+        <PageAction
+          label={t("System settings")}
+          icon={<IconSetting />}
+          onClick={() => onNavigate("System settings")}
+        />
+        <PageAction
+          label={t("Audit")}
+          icon={<IconHistory />}
+          onClick={() => onNavigate("Audit")}
+        />
+      </PageActions>
       <div className="maintenance-grid">
         <Card
           title={
@@ -264,17 +282,6 @@ export function Maintenance({
                 {copy("已释放空闲会话", "Idle sessions released")} · {reaped}
               </span>
             )}
-            <Space wrap>
-              <Button
-                theme="borderless"
-                onClick={() => onNavigate("System settings")}
-              >
-                {t("System settings")}
-              </Button>
-              <Button theme="borderless" onClick={() => onNavigate("Audit")}>
-                {t("Audit")}
-              </Button>
-            </Space>
           </div>
         </Card>
         <Card
@@ -285,14 +292,13 @@ export function Maintenance({
             </Space>
           }
           headerExtraContent={
-            <Button
+            <PageAction
+              label={t("Refresh")}
               icon={<IconRefresh />}
               disabled={busy || !!restartMode}
               loading={!report && !restartMode}
               onClick={() => refresh((n) => n + 1)}
-            >
-              {t("Refresh")}
-            </Button>
+            />
           }
         >
           {restartMode ? (

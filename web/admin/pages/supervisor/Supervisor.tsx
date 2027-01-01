@@ -1,3 +1,4 @@
+import { PageAction, PageActions } from "../../shell/PageActions.tsx";
 import { useEffect, useRef, useState } from "react";
 import {
   Banner,
@@ -14,6 +15,8 @@ import {
   Typography,
 } from "@douyinfe/semi-ui-19";
 import {
+  IconArrowRight,
+  IconList,
   IconCalendarClock,
   IconEdit,
   IconInbox,
@@ -191,6 +194,17 @@ export function Supervisor({ apiCall, paused, openTasks, openPending }: Props) {
           <Tag>{items.length}</Tag>
         </div>
       }
+      headerExtraContent={
+        <PageAction
+          icon={<IconArrowRight />}
+          label={
+            title +
+            " · " +
+            (navigate === openPending ? pending : t("Task center"))
+          }
+          onClick={navigate}
+        />
+      }
     >
       {items.length ? (
         <ul>
@@ -208,11 +222,6 @@ export function Supervisor({ apiCall, paused, openTasks, openPending }: Props) {
             : copy("暂无记录", "No records")}
         </p>
       )}
-      <Button theme="borderless" onClick={navigate}>
-        {navigate === openPending
-          ? copy("查看待办", "Review pending items")
-          : t("Task center")}
-      </Button>
     </Card>
   );
   return (
@@ -253,19 +262,24 @@ export function Supervisor({ apiCall, paused, openTasks, openPending }: Props) {
             </Tag>
           )}
         </div>
-        <div className="row-actions">
-          <Button
+        <PageActions>
+          <PageAction
             icon={<IconRefresh />}
-            aria-label={t("Refresh")}
-            title={t("Refresh")}
+            label={t("Refresh")}
             loading={loading}
             onClick={() => refresh((v) => v + 1)}
           />
-          <Button onClick={openTasks}>{t("Task center")}</Button>
-          <Button icon={<IconInbox />} theme="solid" onClick={openPending}>
-            {pending}
-          </Button>
-        </div>
+          <PageAction
+            icon={<IconList />}
+            label={t("Task center")}
+            onClick={openTasks}
+          />
+          <PageAction
+            icon={<IconInbox />}
+            label={pending}
+            onClick={openPending}
+          />
+        </PageActions>
       </header>
       {saved && (
         <Banner type="success" description={saved} onClose={() => report("")} />

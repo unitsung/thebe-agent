@@ -1,4 +1,5 @@
 import { fieldError, httpUrl } from "../../shared/validation.ts";
+import { PageAction } from "../../shell/PageActions.tsx";
 import { useEffect, useState, useRef } from "react";
 import {
   Banner,
@@ -204,13 +205,14 @@ export function Models({
                     setLatency(undefined);
                   }}
                 />
-                <Button
+                <PageAction
+                  label={t("Test model")}
                   icon={<IconPlay />}
                   disabled={busy}
                   onClick={() => void test(selected)}
-                >
-                  {t("Test model")}
-                </Button>
+                />
+              </div>
+              <div className="row-actions">
                 {modelKey(selected) === currentKey ? (
                   <Tag color="green">{t("Current model")}</Tag>
                 ) : (
@@ -222,8 +224,6 @@ export function Models({
                     {t("Set as main model")}
                   </Button>
                 )}
-              </div>
-              <div className="row-actions">
                 {active && modelKey(selected) !== currentKey && (
                   <Typography.Text type="secondary">
                     {t("Current model")} · {label(active)}
@@ -242,7 +242,17 @@ export function Models({
           )}
         </div>
       </Card>
-      <Card title={t("Provider") + " · " + providers.length}>
+      <Card
+        title={t("Provider") + " · " + providers.length}
+        headerExtraContent={
+          <PageAction
+            label={t("Custom provider")}
+            icon={<IconPlus />}
+            disabled={busy}
+            onClick={() => setAdding(true)}
+          />
+        }
+      >
         <div className="toolbar-controls">
           <Select
             filter={matchesOption}
@@ -286,13 +296,6 @@ export function Models({
               )}
             </Tag>
           )}
-          <Button
-            icon={<IconPlus />}
-            disabled={busy}
-            onClick={() => setAdding(true)}
-          >
-            {t("Custom provider")}
-          </Button>
         </div>
         {provider && (
           <ProviderEditor

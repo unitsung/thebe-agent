@@ -14,6 +14,8 @@ import {
   Typography,
 } from "@douyinfe/semi-ui-19";
 import {
+  IconBell,
+  IconList,
   IconDelete,
   IconEdit,
   IconPlus,
@@ -323,9 +325,11 @@ export function Events({
             >
               <div className="acp-settings">
                 <Space wrap>
-                  <Button onClick={() => openTasks()}>
-                    {t("Task center")}
-                  </Button>
+                  <PageAction
+                    icon={<IconList />}
+                    label={t("Task center")}
+                    onClick={() => openTasks()}
+                  />
                   <Typography.Text type="tertiary">
                     {copy("最近 100 条决策", "Latest 100 decisions")}
                   </Typography.Text>
@@ -361,6 +365,26 @@ export function Events({
                             <Typography.Text type="tertiary">
                               {new Date(item.at).toLocaleString(language)}
                             </Typography.Text>
+                            {!ticket &&
+                              item.candidate &&
+                              !item.dismissed &&
+                              openPending && (
+                                <PageAction
+                                  icon={<IconBell />}
+                                  label={t("Needs attention")}
+                                  onClick={openPending}
+                                />
+                              )}
+                            {ticket && (
+                              <PageAction
+                                icon={<IconList />}
+                                label={copy(
+                                  "查看工单与执行操作",
+                                  "Review ticket and controls"
+                                )}
+                                onClick={() => openTasks(ticket)}
+                              />
+                            )}
                           </Space>
                           <Typography.Text strong>
                             {safe(decisionTitle(item))}
@@ -373,22 +397,6 @@ export function Events({
                               {copy("命中规则", "Matched rule")} · {safe(text)}
                             </Typography.Text>
                           ))}
-                          {!ticket &&
-                            item.candidate &&
-                            !item.dismissed &&
-                            openPending && (
-                              <Button onClick={openPending}>
-                                {t("Needs attention")}
-                              </Button>
-                            )}
-                          {ticket && (
-                            <Button onClick={() => openTasks(ticket)}>
-                              {copy(
-                                "查看工单与执行操作",
-                                "Review ticket and controls"
-                              )}
-                            </Button>
-                          )}
                         </div>
                       </Card>
                     );

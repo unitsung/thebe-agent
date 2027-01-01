@@ -151,6 +151,7 @@
     gap: 6px;
     min-height: 52px;
   }
+  .workbench-top .desktop-preferences,
   .admin-shell .workbench-side,
   .workbench-brand .rail-toggle {
     display: none;
@@ -186,27 +187,23 @@
   .workbench-guide-card .semi-steps {
     display: none;
   }
+  .mobile-nav-title,
+  .mobile-preferences {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    justify-content: space-between;
+  }
+  .mobile-nav-title .semi-button,
+  .mobile-preferences .semi-button,
+  .workbench-top .semi-button,
+  #workbench-find {
+    min-width: 40px;
+    height: 40px;
+  }
 }
-@media (max-width: 580px) {
-  .workbench-top .language-switch .semi-button-content > span:not(.semi-icon),
-  .workbench-top .semi-divider,
+@media (max-width: 360px) {
   .workbench-brand h5 {
     display: none;
-  }
-  .workbench-top .language-switch {
-    padding: 0;
-    width: 32px;
-    overflow: hidden;
-    font-size: 0;
-  }
-  .workbench-top .language-switch .semi-icon {
-    font-size: 17px;
-    margin: 0;
-  }
-  .workbench-top .language-switch .semi-button-content {
-    gap: 0;
-  }
-  .workbench-top .semi-space {
-    gap: 1px !important;
   }
 }

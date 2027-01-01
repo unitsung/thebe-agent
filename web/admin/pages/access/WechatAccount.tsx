@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Button, Input, Select } from "@douyinfe/semi-ui-19";
-import { IconRefresh } from "@douyinfe/semi-icons";
+import { IconQrCode, IconRefresh } from "@douyinfe/semi-icons";
 import { wechatLoginPath } from "./notification-actions.ts";
 import { when } from "../../shared/types.ts";
 import type {
@@ -155,6 +155,7 @@ export function WechatAccount({
     <div className="field-wide">
       <div className="row-actions">
         <Select
+          style={{ flex: "1 1 126px", minWidth: 0 }}
           filter
           searchPosition="dropdown"
           searchPlaceholder={t("Search channels")}
@@ -170,18 +171,27 @@ export function WechatAccount({
         />
         <Button
           htmlType="button"
+          theme="borderless"
           icon={<IconRefresh />}
           aria-label={t("Refresh data")}
           title={t("Refresh data")}
           disabled={pending}
           onClick={() => refresh((v) => v + 1)}
         />
-        <Button
-          htmlType="button"
-          onClick={() => (pending ? reset() : void login())}
-        >
-          {t(pending ? "Cancel" : "Scan with WeChat")}
-        </Button>
+        {pending ? (
+          <Button htmlType="button" onClick={reset}>
+            {t("Cancel")}
+          </Button>
+        ) : (
+          <Button
+            htmlType="button"
+            theme="borderless"
+            icon={<IconQrCode />}
+            aria-label={t("Scan with WeChat")}
+            title={t("Scan with WeChat")}
+            onClick={() => void login()}
+          />
+        )}
       </div>
       {selected && (
         <p>

@@ -1,6 +1,8 @@
+import { PageAction } from "../../shell/PageActions.tsx";
+import { icons } from "../../shell/icons.tsx";
 import { useEffect, useState } from "react";
 import {
-  IconArrowRight,
+  IconRefresh,
   IconFolder,
   IconKey,
   IconSafe,
@@ -306,7 +308,8 @@ export function SystemSettings({
               )}
             </Typography.Text>
             <Button
-              icon={<IconArrowRight />}
+              theme="borderless"
+              icon={icons["App push"]}
               onClick={() => onNavigate("App push")}
             >
               {t("App push")}
@@ -321,18 +324,21 @@ export function SystemSettings({
             {text("服务器目录与配置", "Server directories and configuration")}
           </Space>
         }
+        headerExtraContent={
+          <Space spacing={4}>
+            <PageAction
+              label={text("刷新目录", "Refresh directories")}
+              icon={<IconRefresh />}
+              onClick={() => refresh((n) => n + 1)}
+            />
+            <PageAction
+              label={text("预览目录迁移", "Preview directory migration")}
+              icon={icons["Maintenance & backup"]}
+              onClick={() => onNavigate("Maintenance & backup")}
+            />
+          </Space>
+        }
       >
-        <Space wrap>
-          <Button
-            icon={<IconArrowRight />}
-            onClick={() => onNavigate("Maintenance & backup")}
-          >
-            {text("预览目录迁移", "Preview directory migration")}
-          </Button>
-          <Button theme="borderless" onClick={() => refresh((n) => n + 1)}>
-            {text("刷新目录", "Refresh directories")}
-          </Button>
-        </Space>
         <Typography.Paragraph type="secondary">
           {text(
             "路径和权限以 Core 进程为准。容器内路径对应宿主机挂载。工作区和生成文件目录优先读取 config.json，再读取环境变量。相对路径以配置目录为基准。手动改动后需重启，原文件不会自动迁移。",
@@ -413,18 +419,29 @@ export function SystemSettings({
           </Space>
         }
       >
-        <div className="form-grid">
-          {links.map(([key, label]) => (
-            <Button
+        <List
+          size="small"
+          dataSource={links}
+          renderItem={([key, label]) => (
+            <List.Item
               key={key}
-              theme="light"
-              icon={<IconArrowRight />}
-              onClick={() => onNavigate(key)}
-            >
-              {t(key)} · {label}
-            </Button>
-          ))}
-        </div>
+              main={
+                <Space wrap>
+                  <Button
+                    theme="borderless"
+                    icon={icons[key]}
+                    onClick={() => onNavigate(key)}
+                  >
+                    {t(key)}
+                  </Button>
+                  <Typography.Text type="tertiary" size="small">
+                    {label}
+                  </Typography.Text>
+                </Space>
+              }
+            />
+          )}
+        />
       </Card>
     </>
   );

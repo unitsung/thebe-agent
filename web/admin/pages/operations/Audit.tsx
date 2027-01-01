@@ -4,8 +4,7 @@ import {
   Button,
   Input,
   Select,
-  RadioGroup,
-  Radio,
+  Tabs,
   Spin,
   Space,
   Table,
@@ -39,6 +38,7 @@ import {
   operationRecords,
   receiptCsv,
 } from "./audit-export.ts";
+import "./audit.css";
 import { ReceiptDetails } from "./ReceiptDetails.tsx";
 export type { AuditPage };
 
@@ -130,24 +130,25 @@ export function AuditDetails({
 }
 
 export function Audit({ apiCall }: { apiCall: AdminApi }) {
-  const { language, t } = useAdminLocale();
+  const { language } = useAdminLocale();
   const [receipts, setReceipts] = useState(false);
   return (
     <>
-      <RadioGroup
-        type="button"
-        name="audit-view"
-        aria-label={t("Audit")}
-        value={receipts ? "receipts" : "audit"}
-        onChange={({ target }) => setReceipts(target.value === "receipts")}
-      >
-        <Radio value="audit">
-          {language === "zh-CN" ? "审计记录" : "Audit events"}
-        </Radio>
-        <Radio value="receipts">
-          {language === "zh-CN" ? "操作回执" : "Operation receipts"}
-        </Radio>
-      </RadioGroup>
+      <Tabs
+        type="line"
+        activeKey={receipts ? "receipts" : "audit"}
+        onChange={(key) => setReceipts(key === "receipts")}
+        tabList={[
+          {
+            itemKey: "audit",
+            tab: language === "zh-CN" ? "审计记录" : "Audit events",
+          },
+          {
+            itemKey: "receipts",
+            tab: language === "zh-CN" ? "操作回执" : "Operation receipts",
+          },
+        ]}
+      />
       <LogView key={String(receipts)} apiCall={apiCall} receipts={receipts} />
     </>
   );
@@ -237,7 +238,7 @@ function LogView({
     label: string
   ) => (
     <Input
-      style={{ flex: "1 1 140px", minWidth: 0 }}
+      style={{ flex: "1 1 106px", minWidth: 0 }}
       value={draft[key]}
       aria-label={label}
       placeholder={label}
@@ -267,7 +268,7 @@ function LogView({
         />
       </PageActions>
       <form
-        className="row-actions"
+        className={receipts ? "row-actions" : "row-actions audit-query"}
         onSubmit={(event) => {
           event.preventDefault();
           load(draft);
@@ -275,7 +276,7 @@ function LogView({
       >
         {!receipts && (
           <Select
-            style={{ minWidth: 120 }}
+            style={{ flex: "1 1 106px", minWidth: 0, width: "100%" }}
             value={draft.result}
             aria-label={t("Result")}
             onChange={(value) => edit({ ...draft, result: String(value) })}
@@ -292,7 +293,7 @@ function LogView({
         {!receipts && field("identity", t("Identity"))}
         {field("sessionId", t("Session ID"))}
         {receipts && field("runId", zh ? "运行 ID" : "Run ID")}
-        <Space spacing={4}>
+        <div className="audit-query-actions">
           <Button
             htmlType="submit"
             id="audit-apply"
@@ -312,7 +313,7 @@ function LogView({
               load(blankFilters);
             }}
           />
-        </Space>
+        </div>
       </form>
       <Typography.Text size="small" type="secondary">
         {dirty

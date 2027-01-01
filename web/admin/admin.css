@@ -137,6 +137,13 @@ body[theme-mode="dark"]
     var(--semi-border-radius-large);
 }
 @media (max-width: 600px) {
+  .page-content .semi-card-header-wrapper-title .semi-typography {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .page-content .semi-card-header-wrapper-spacing {
+    margin-inline-end: 8px;
+  }
   .page-content .semi-card > .semi-card-body {
     padding: 14px;
   }

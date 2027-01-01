@@ -28,6 +28,7 @@ import {
   type Pending,
   type Source,
 } from "./pending.ts";
+import { PageAction, PageActions } from "../../shell/PageActions.tsx";
 import { useAdminLocale } from "../../shared/locale.tsx";
 import { when, type AdminApi } from "../../shared/types.ts";
 
@@ -185,52 +186,49 @@ export function PendingWork({
     : "Search target, source or ID";
   return (
     <>
-      <Card
-        title={
-          <div className="toolbar">
-            <Input
-              style={{ width: "min(235px, 100%)" }}
-              prefix={<IconSearch />}
-              showClear
-              value={query}
-              aria-label={searchLabel}
-              placeholder={searchLabel}
-              onChange={(v) => {
-                search(v);
-                changePage(1);
-              }}
-            />
-            <Select
-              aria-label={zh ? "按来源筛选" : "Filter by source"}
-              style={{ minWidth: 140 }}
-              value={source}
-              optionList={[
-                { value: "", label: zh ? "全部来源" : "All sources" },
-                ...Object.entries(labels).map(([value, key]) => ({
-                  value,
-                  label: t(key),
-                })),
-              ]}
-              onChange={(v) => {
-                filter(String(v));
-                changePage(1);
-              }}
-            />
-          </div>
-        }
-        headerExtraContent={
-          <Button
-            icon={<IconRefresh />}
-            aria-label={t("Refresh")}
-            title={t("Refresh")}
-            disabled={busy}
-            onClick={() => {
-              setMessage("");
-              refresh();
-            }}
-          />
-        }
-      >
+      <PageActions>
+        <PageAction
+          id="pending-refresh"
+          label={t("Refresh")}
+          icon={<IconRefresh />}
+          disabled={busy}
+          onClick={() => {
+            setMessage("");
+            refresh();
+          }}
+        />
+      </PageActions>
+      <div className="toolbar-controls">
+        <Input
+          style={{ minWidth: 0 }}
+          prefix={<IconSearch />}
+          showClear
+          value={query}
+          aria-label={searchLabel}
+          placeholder={searchLabel}
+          onChange={(v) => {
+            search(v);
+            changePage(1);
+          }}
+        />
+        <Select
+          aria-label={zh ? "按来源筛选" : "Filter by source"}
+          style={{ flex: "0 1 auto", maxWidth: "100%" }}
+          value={source}
+          optionList={[
+            { value: "", label: zh ? "全部来源" : "All sources" },
+            ...Object.entries(labels).map(([value, key]) => ({
+              value,
+              label: t(key),
+            })),
+          ]}
+          onChange={(v) => {
+            filter(String(v));
+            changePage(1);
+          }}
+        />
+      </div>
+      <Card>
         {message && <Banner type="warning" description={message} />}
         {outcome && (
           <Banner

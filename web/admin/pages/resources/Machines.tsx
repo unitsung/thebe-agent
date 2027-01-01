@@ -5,8 +5,6 @@ import {
   Empty,
   Input,
   Modal,
-  Radio,
-  RadioGroup,
   Space,
   Spin,
   Tag,
@@ -20,6 +18,7 @@ import {
   IconServer,
 } from "@douyinfe/semi-icons";
 import { PageAction, PageActions } from "../../shell/PageActions.tsx";
+import { LineTabs } from "../../shared/LineTabs.tsx";
 import { useTaskLabels } from "../tasks/labels.ts";
 import { when, type AdminApi } from "../../shared/types.ts";
 import {
@@ -164,24 +163,22 @@ export function Machines({ apiCall, paused, onPair, onPending, onMcp }: Props) {
         />
       </PageActions>
       <div className="toolbar">
-        <RadioGroup
+        <LineTabs
           className="machine-tabs"
-          type="button"
           aria-label={copy("资源视图", "Resource view")}
-          value={tab}
-          disabled={busy}
-          onChange={(e) => {
-            select(e.target.value);
+          activeKey={tab}
+          tabList={Object.entries(tabs).map(([itemKey, tab]) => ({
+            itemKey,
+            tab,
+            disabled: busy,
+          }))}
+          onChange={(key) => {
+            if (busy) return;
+            select(key as Tab);
             search("");
             report("");
           }}
-        >
-          {Object.entries(tabs).map(([id, name]) => (
-            <Radio key={id} value={id}>
-              {name}
-            </Radio>
-          ))}
-        </RadioGroup>
+        />
         <Input
           prefix={<IconSearch />}
           showClear

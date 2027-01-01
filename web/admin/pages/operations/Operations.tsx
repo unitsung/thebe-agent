@@ -343,7 +343,7 @@ function Panel({
       headerExtraContent={
         inputs ? (
           <Button
-            size="small"
+            theme="borderless"
             icon={<IconEdit />}
             aria-label={t("Edit") + " · " + t(section)}
             title={t("Edit")}

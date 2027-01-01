@@ -197,32 +197,27 @@ export function Overview({
                   </Space>
                 ))}
               </div>
-              <Space wrap>
-                <RadioGroup
-                  type="button"
-                  name="overview-trend"
-                  aria-label={t("Spending and runs")}
-                  value={series}
-                  onChange={({ target }) =>
-                    setTrend(target.value === "cost" ? "cost" : "runs")
-                  }
-                >
-                  <Radio value="cost" disabled={!priced}>
-                    {t("Estimated cost")}
-                  </Radio>
-                  <Radio value="runs">{t("Metered runs")}</Radio>
-                </RadioGroup>
-                {!!totals.unpricedRuns && (
-                  <Button
-                    size="small"
-                    theme="borderless"
-                    icon={<IconArrowRight />}
-                    onClick={() => onNavigate("Usage")}
-                  >
+              <RadioGroup
+                type="button"
+                name="overview-trend"
+                aria-label={t("Spending and runs")}
+                value={series}
+                onChange={({ target }) =>
+                  setTrend(target.value === "cost" ? "cost" : "runs")
+                }
+              >
+                <Radio value="cost" disabled={!priced}>
+                  {t("Estimated cost")}
+                </Radio>
+                <Radio value="runs">{t("Metered runs")}</Radio>
+              </RadioGroup>
+              {!!totals.unpricedRuns && (
+                <div>
+                  <Typography.Text type="secondary" size="small">
                     {t("Runs without verified prices")} · {totals.unpricedRuns}
-                  </Button>
-                )}
-              </Space>
+                  </Typography.Text>
+                </div>
+              )}
               {totals.runs ? (
                 <Suspense fallback={<Spin />}>
                   <TokenChart report={report} trend={series} />

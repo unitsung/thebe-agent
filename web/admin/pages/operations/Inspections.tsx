@@ -4,6 +4,7 @@ import {
   IconPlay,
   IconPause,
   IconRefresh,
+  IconBolt,
   IconSave,
   IconEdit,
   IconDelete,
@@ -241,7 +242,9 @@ export function Inspections({ apiCall, action, busy, updated }: Props) {
         <div className="row-actions">
           <PageAction
             icon={<IconRefresh />}
-            label={t("Refresh")}
+            label={
+              rows === null || instances === null ? t("Retry") : t("Refresh")
+            }
             disabled={busy}
             onClick={refresh}
           />
@@ -263,10 +266,7 @@ export function Inspections({ apiCall, action, busy, updated }: Props) {
             rows === null
               ? "Inspection list unavailable"
               : "Instance list unavailable"
-          )}{" "}
-          <Button icon={<IconRefresh />} onClick={refresh}>
-            {t("Retry")}
-          </Button>
+          )}
         </p>
       )}
       {instances?.length === 0 && (
@@ -537,7 +537,7 @@ export function Inspections({ apiCall, action, busy, updated }: Props) {
             {recheck && (
               <p>{t("Run once to verify this inspection before resuming.")}</p>
             )}
-            <div className="row-actions">
+            <div className="row-actions schedule-actions">
               <Button
                 icon={<IconEdit />}
                 theme="borderless"
@@ -550,7 +550,7 @@ export function Inspections({ apiCall, action, busy, updated }: Props) {
               <Button
                 disabled={runBlocked}
                 onClick={() => void run()}
-                icon={<IconRefresh />}
+                icon={<IconBolt />}
                 size="small"
                 theme="borderless"
                 title={t("Run now")}

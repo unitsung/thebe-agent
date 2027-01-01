@@ -1,3 +1,4 @@
+import { PageAction } from "../../shell/PageActions.tsx";
 import { newPasswordError, requiredField } from "../../shared/validation.ts";
 import { useEffect, useState } from "react";
 import {
@@ -177,6 +178,31 @@ export function AgentAccess({
             ? "手机连接 Thebe Agent"
             : "Connect your phone to Thebe Agent"
       }
+      headerExtraContent={
+        <Space spacing={4}>
+          {!onPasswordChanged && (
+            <PageAction
+              label={pairingTitle}
+              icon={<IconQrCode />}
+              disabled={busy || local || !!dialog}
+              onClick={() => void connect()}
+            />
+          )}
+          {(onPasswordChanged || (manageAccount && state.owner)) && (
+            <Button
+              theme="borderless"
+              icon={<IconLock />}
+              disabled={busy || !!dialog}
+              onClick={() => {
+                setDialog({ kind: "account" });
+                setMessage("");
+              }}
+            >
+              {accountTitle}
+            </Button>
+          )}
+        </Space>
+      }
     >
       <div className="agent-access-row">
         {onPasswordChanged ? (
@@ -186,33 +212,11 @@ export function AgentAccess({
               : t("Access key")}
           </Typography.Text>
         ) : (
-          <>
-            <strong>
-              {zh
-                ? `已授权手机 · ${state.devices.length}`
-                : `Authorized phones · ${state.devices.length}`}
-            </strong>
-            <Button
-              icon={<IconQrCode />}
-              theme="solid"
-              disabled={busy || local || !!dialog}
-              onClick={() => void connect()}
-            >
-              {pairingTitle}
-            </Button>
-          </>
-        )}
-        {(onPasswordChanged || (manageAccount && state.owner)) && (
-          <Button
-            icon={<IconLock />}
-            disabled={busy || !!dialog}
-            onClick={() => {
-              setDialog({ kind: "account" });
-              setMessage("");
-            }}
-          >
-            {accountTitle}
-          </Button>
+          <strong>
+            {zh
+              ? `已授权手机 · ${state.devices.length}`
+              : `Authorized phones · ${state.devices.length}`}
+          </strong>
         )}
       </div>
       {!onPasswordChanged && local && (

@@ -27,6 +27,14 @@
 .expert-row {
   padding: 6px 0;
 }
+.expert-profile {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+.expert-profile > .row-actions {
+  flex: none;
+  gap: 2px;
+}
 .expert-text {
   white-space: pre-wrap;
   line-height: 1.65;

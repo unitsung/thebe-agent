@@ -1,0 +1,14 @@
+.audit-query-actions {
+  display: flex;
+  gap: 8px;
+}
+@media (max-width: 640px) {
+  .row-actions.audit-query {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+  }
+  .audit-query .audit-query-actions {
+    grid-area: 1 / 3 / 3 / 4;
+    flex-direction: column;
+  }
+}

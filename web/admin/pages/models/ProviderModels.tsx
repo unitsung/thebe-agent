@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from "react";
+import { PageAction } from "../../shell/PageActions.tsx";
 import {
   Form,
-  Button,
   Input,
   Select,
   Typography,
@@ -216,15 +216,13 @@ export function ProviderModels({
           {t(custom ? "Model IDs" : "Pi model catalog")} ·{" "}
           {custom ? ids.length : rows.length}
         </strong>
-        <Button
-          htmlType="button"
+        <PageAction
+          label={t("Fetch models")}
           icon={<IconRefresh />}
           loading={pending === "fetch"}
           disabled={disabled}
           onClick={() => void check()}
-        >
-          {t("Fetch models")}
-        </Button>
+        />
       </div>
       {custom && (
         <>
@@ -263,14 +261,12 @@ export function ProviderModels({
                 }
               }}
             />
-            <Button
-              htmlType="button"
+            <PageAction
+              label={t("Add model")}
               icon={<IconPlus />}
               disabled={disabled || !manual.trim() || ids.length >= 500}
               onClick={add}
-            >
-              {t("Add model")}
-            </Button>
+            />
           </div>
         </>
       )}
@@ -288,15 +284,13 @@ export function ProviderModels({
             setError("");
           }}
         />
-        <Button
-          htmlType="button"
+        <PageAction
+          label={t("Test model")}
           icon={<IconPlay />}
           loading={pending === "test"}
           disabled={disabled || !selected}
           onClick={() => void check(selected?.modelId)}
-        >
-          {t("Test model")}
-        </Button>
+        />
       </div>
       {(error || result) && (
         <Typography.Text role="status" type={error ? "danger" : "success"}>

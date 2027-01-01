@@ -13,6 +13,7 @@ import {
 } from "@douyinfe/semi-ui-19";
 import {
   IconEdit,
+  IconChevronRight,
   IconPlay,
   IconPlus,
   IconRefresh,
@@ -85,7 +86,7 @@ export function Experts({
       .includes(query.trim().toLocaleLowerCase());
   const common = {
     size: "small" as const,
-    pagination: { pageSize: 8, showTotal: true },
+    pagination: { pageSize: 8, showTotal: false },
     loading: !current.data && !current.error,
     showHeader: false,
     empty: (
@@ -203,7 +204,7 @@ export function Experts({
                 {
                   dataIndex: "name",
                   render: (_, p) => (
-                    <div className="expert-row">
+                    <div className="expert-row expert-profile">
                       <div className="expert-info">
                         <div className="row-actions">
                           <Typography.Text strong>{p.name}</Typography.Text>
@@ -242,13 +243,12 @@ export function Experts({
                             }
                           />
                         )}
-                        <Button
+                        <PageAction
                           disabled={blocked}
                           icon={<IconPlay />}
+                          label={copy("Run", "运行") + " · " + p.name}
                           onClick={() => show({ kind: "run", profile: p })}
-                        >
-                          {copy("Run", "运行")}
-                        </Button>
+                        />
                       </div>
                     </div>
                   ),
@@ -283,11 +283,11 @@ export function Experts({
                           {row.maxTurns} {copy("turns", "轮")}
                         </span>
                       </div>
-                      <Button
+                      <PageAction
+                        icon={<IconChevronRight />}
+                        label={t("Details") + " · " + row.profileName}
                         onClick={() => show({ kind: "receipt", id: row.runId })}
-                      >
-                        {t("Details")}
-                      </Button>
+                      />
                     </div>
                   ),
                 },
