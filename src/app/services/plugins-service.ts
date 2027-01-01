@@ -55,17 +55,33 @@ async function fetchGithubStars(
     : undefined;
 }
 
-async function fetchNpmVersion(
+async function fetchNpmMetadata(
   packageName: string,
   fetchFn: typeof fetch
-): Promise<string | undefined> {
+): Promise<PluginRepoMeta> {
   const response = await fetchFn(
     `https://registry.npmjs.org/${encodeURIComponent(packageName)}/latest`,
     { signal: AbortSignal.timeout(8_000) }
   );
-  if (!response.ok) return undefined;
-  const body = (await response.json()) as { version?: unknown };
-  return typeof body.version === "string" ? body.version : undefined;
+  if (!response.ok) return {};
+  const body = (await response.json()) as {
+    version?: unknown;
+    repository?: string | { url?: string };
+  };
+  const url =
+    typeof body.repository === "string"
+      ? body.repository
+      : body.repository?.url;
+  const slug =
+    typeof url === "string"
+      ? /^(?:(?:git\+)?https?:\/\/|git:\/\/|git\+ssh:\/\/git@|git@)github\.com[/:]([\w.-]+\/[\w.-]+)\/?$/
+          .exec(url)?.[1]
+          ?.replace(/\.git$/, "")
+      : undefined;
+  return {
+    ...(typeof body.version === "string" ? { version: body.version } : {}),
+    ...(slug && !slug.includes("..") ? { repo: slug } : {}),
+  };
 }
 
 export interface PluginsService {
@@ -246,21 +262,21 @@ export function createPluginsService(options: {
 
     const fetchFn = options.fetch ?? fetch;
     // A network failure only omits that figure; the card renders without it.
-    const [stars, version] = await Promise.all([
+    const [stars, metadata] = await Promise.all([
       repo
         ? fetchGithubStars(repo, fetchFn).catch(() => undefined)
         : Promise.resolve(undefined),
       npm
-        ? fetchNpmVersion(npm, fetchFn).catch(() => undefined)
+        ? fetchNpmMetadata(npm, fetchFn).catch(() => undefined)
         : Promise.resolve(undefined),
     ]);
     const value: PluginRepoMeta = {
+      ...metadata,
       ...(repo ? { repo } : {}),
       ...(stars === undefined ? {} : { stars }),
       ...(npm ? { npm } : {}),
-      ...(version === undefined ? {} : { version }),
     };
-    const ok = stars !== undefined || version !== undefined;
+    const ok = stars !== undefined || metadata?.version !== undefined;
     if (repoMetaCache.size >= REPO_META_CACHE_LIMIT) {
       const oldest = repoMetaCache.keys().next().value;
       if (oldest !== undefined) repoMetaCache.delete(oldest);

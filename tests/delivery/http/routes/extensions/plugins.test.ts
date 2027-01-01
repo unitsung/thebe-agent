@@ -60,7 +60,10 @@ describe("Plugins HTTP & Recommended Skills", () => {
           ? { stargazers_count: 42 }
           : url.startsWith("https://registry.npmjs.org/") &&
               url.endsWith("/latest")
-            ? { version: "1.2.3" }
+            ? {
+                version: "1.2.3",
+                repository: { url: "git+https://github.com/acme/widgets.git" },
+              }
             : {
                 objects: [
                   {
@@ -159,9 +162,10 @@ describe("Plugins HTTP & Recommended Skills", () => {
       )
     );
     expect(resNpmMeta.status).toBe(200);
-    expect(((await resNpmMeta.json()) as { version?: string }).version).toBe(
-      "1.2.3"
-    );
+    expect(await resNpmMeta.json()).toMatchObject({
+      version: "1.2.3",
+      repo: "acme/widgets",
+    });
 
     const resBadMeta = await app.handler.handle(
       new Request(

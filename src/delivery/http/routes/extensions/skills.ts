@@ -92,7 +92,12 @@ export async function handleSkillRoutes(
             path,
             name: skillName,
           });
-          const imported = await agent.importSkill(remote.content);
+          const imported = await agent.importSkill(
+            remote.content.replace(
+              /^---\r?\n/,
+              (opening) => opening + "thebe-source: " + remote.sourceUrl + "\n"
+            )
+          );
           return json(
             { ...toProductSkill(imported), sourceUrl: remote.sourceUrl },
             201
@@ -134,6 +139,23 @@ export async function handleSkillRoutes(
         description: skill.description,
         content: skill.content,
         contentHash: skill.contentHash,
+        ...(skill.scope === "project" &&
+        skill.filePath.endsWith("/.thebe/skills/" + skill.name + "/SKILL.md") &&
+        [
+          "container-triage",
+          "download-monitor",
+          "library-lookup",
+          "media-acquire",
+          "navidrome-recommend",
+          "photo-find",
+        ].includes(skill.name)
+          ? {
+              sourceUrl:
+                "https://github.com/unitsung/thebe-agent/blob/main/.thebe/skills/" +
+                skill.name +
+                "/SKILL.md",
+            }
+          : {}),
       });
     }
     if (request.method === "GET" && parts.length === 3) {
