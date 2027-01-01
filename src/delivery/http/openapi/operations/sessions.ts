@@ -54,7 +54,11 @@ export const sessionsOperations: Operation[] = [
     summary:
       "Read up to 50 matching user and assistant messages before an optional cursor",
     responseSchema: "ChatHistoryPage",
-    parameters: [queryParameter("q"), queryParameter("before")],
+    parameters: [
+      queryParameter("q"),
+      queryParameter("before"),
+      queryParameter("conversation"),
+    ],
     tag: "main-session",
   },
   {

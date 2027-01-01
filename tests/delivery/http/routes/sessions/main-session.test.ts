@@ -291,6 +291,13 @@ describe("main Session", () => {
       expect(await send(id,"two")).toMatchObject({status:200,body:{thebeSessionId:id}});
       expect(await app.agent.getMainSession()).toBeUndefined();
       expect((await app.agent.loadMessages(id)).filter(m=>m.role==="user").map(m=>m.text)).toEqual(["one","two"]);
+      const history = "/v1/main-session/messages?conversation=";
+      expect(await call(history + id + "&q=two")).toMatchObject({
+        status: 200, body: {conversation: id, messages: [{role:"user", text:"two"}]}
+      });
+      expect((await call(history + id + "&before=invalid")).status).toBe(409);
+      expect((await call(history + "thebe-im-" + "c".repeat(32))).status).toBe(400);
+      expect((await call("/v1/main-session/messages")).body.messages).toEqual([]);
       const opts = create.mock.calls[0]![0];
       expect(opts.builtinTools).toEqual([]);
       expect(opts.systemPrompt).toContain("Thebe main Session");

@@ -93,10 +93,14 @@ export async function handleMainSessionRoutes(
       context.path === `${base}/${PRODUCT_HTTP_SEGMENT.messages}` &&
       request.method === "GET"
     ) {
-      const session = await agent.getMainSession();
-      const transcript = session
-        ? await agent.loadMessages(agent.mainSessionId)
-        : [];
+      const conversation = context.url.searchParams.get("conversation");
+      if (conversation !== null && !isIndependentChat(conversation))
+        return json({ error: "Invalid conversation" }, 400);
+      const transcript = conversation
+        ? await agent.loadMessages(conversation)
+        : (await agent.getMainSession())
+          ? await agent.loadMessages(agent.mainSessionId)
+          : [];
       const query = context.url.searchParams.get("q")?.trim().toLowerCase();
       const before = context.url.searchParams.get("before");
       const resident = residentTurns();
@@ -125,7 +129,11 @@ export async function handleMainSessionRoutes(
         return json({ error: "History changed. Refresh and try again." }, 409);
       const messages = visible.slice(Math.max(0, end - 50), end);
       return json(
-        { messages, ...(end > 50 ? { before: messages[0]?.id } : {}) },
+        {
+          messages,
+          ...(conversation && { conversation }),
+          ...(end > 50 ? { before: messages[0]?.id } : {}),
+        },
         200,
         { "cache-control": "no-store" }
       );

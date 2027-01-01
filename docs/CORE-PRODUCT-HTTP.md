@@ -1295,6 +1295,11 @@ Fetch details through the existing
 
 `GET /v1/main-session/messages` returns the latest 50 matching user and assistant
 text messages in chronological order. Optional `q` matches text case-insensitively.
+Set `conversation=thebe-chat-<32 lowercase hex digits>` to search within one
+independent App thread. Check the response's `conversation` before displaying
+results. Older servers may ignore the parameter and return main history instead.
+IM threads and arbitrary session IDs are rejected. Keep the same conversation
+and query for every page. Use the existing session metadata PATCH for pinning.
 The history reader marks resident batch prompts and their assistant responses
 with `background: true` before filtering or paging. Stored transcripts lack
 author metadata, so the reader recognizes the batch structure. Web keeps

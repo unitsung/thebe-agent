@@ -44,6 +44,7 @@ export function sessionsSchemas() {
       type: "object",
       required: ["messages"],
       properties: {
+        conversation: { type: "string", pattern: "^thebe-chat-[a-f0-9]{32}$" },
         before: { type: "string" },
         messages: {
           type: "array",
