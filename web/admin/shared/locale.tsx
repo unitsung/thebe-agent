@@ -503,6 +503,7 @@ const chinese: Record<string, string> = {
   WeCom: "企业微信",
   "WeChat ClawBot": "微信 ClawBot",
   "WeChat channel ID": "微信通道 ID",
+  "Search channels": "搜索通知渠道",
   "Scan with WeChat": "微信扫码登录",
   "PIN shown in WeChat": "微信显示的验证码",
   Verify: "验证",

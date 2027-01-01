@@ -24,6 +24,8 @@ import { testLinkOrigin } from "../../../../src/agent/communication/notification
 import { useAdminLocale } from "../../shared/locale.tsx";
 import { ChannelHistory, DeliveryResult } from "./ChannelHistory.tsx";
 import { WechatAccount } from "./WechatAccount.tsx";
+import { ChannelIcon } from "./ChannelIcon.tsx";
+import { matchesOption, option } from "../../shared/options.tsx";
 
 const path = "/v1/notifications/";
 type Snapshot = {
@@ -202,6 +204,7 @@ export function Notifications({
               <div className="toolbar">
                 <div>
                   <Typography.Text strong>
+                    <ChannelIcon source={row.channel.source} />
                     {row.label || row.id}
                   </Typography.Text>{" "}
                   · {t(info?.label ?? row.channel.source)}{" "}
@@ -421,10 +424,12 @@ function TargetForm({
             aria-label={t("Channel")}
             disabled={!!target || busy}
             value={info.id}
-            optionList={channels.map((c) => ({
-              value: c.id,
-              label: t(c.label),
-            }))}
+            filter={matchesOption}
+            searchPosition="dropdown"
+            searchPlaceholder={t("Search channels")}
+            optionList={channels.map((c) =>
+              option(c.id, t(c.label), <ChannelIcon source={c.id} />, c.label)
+            )}
             onChange={(value) => {
               setSource(String(value));
               setFields({});

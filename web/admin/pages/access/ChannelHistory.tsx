@@ -12,6 +12,8 @@ import type { AdminAction, AdminApi } from "../../shared/types.ts";
 import { when } from "../../shared/types.ts";
 import { AdminApiError } from "../../shared/api.ts";
 import { useAdminLocale } from "../../shared/locale.tsx";
+import { ChannelIcon } from "./ChannelIcon.tsx";
+import { matchesOption, option } from "../../shared/options.tsx";
 import {
   canConfirm,
   downloadHistory,
@@ -223,15 +225,21 @@ export function ChannelHistory({
           aria-labelledby="channel-history-target"
           style={{ width: 240, maxWidth: "100%" }}
           value={targetId}
+          filter={matchesOption}
+          searchPosition="dropdown"
+          searchPlaceholder={t("Search channels")}
           optionList={[
             { value: "", label: t("All targets") },
             ...(targetId && !targets.some((row) => row.id === targetId)
               ? [{ value: targetId, label: t("Other target") }]
               : []),
-            ...targets.map((row) => ({
-              value: row.id,
-              label: (row.label || row.id) + " · " + row.channel.source,
-            })),
+            ...targets.map((row) =>
+              option(
+                row.id,
+                (row.label || row.id) + " · " + row.channel.source,
+                <ChannelIcon source={row.channel.source} />
+              )
+            ),
           ]}
           onSelect={(value) => {
             setTargetId(String(value));
@@ -271,6 +279,9 @@ export function ChannelHistory({
           return (
             <div className="notification-target" key={row.id}>
               <Typography.Text strong>
+                <ChannelIcon
+                  source={row.channel ?? target?.channel.source ?? ""}
+                />
                 {target ? target.label || target.id : t("Other target")}
               </Typography.Text>{" "}
               · {row.channel} · {t(row.test ? "Test message" : "Notification")}

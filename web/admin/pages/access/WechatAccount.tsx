@@ -118,6 +118,9 @@ export function WechatAccount({
     <div className="field-wide">
       <div className="row-actions">
         <Select
+          filter
+          searchPosition="dropdown"
+          searchPlaceholder={t("Search channels")}
           aria-label={t("WeChat channel ID")}
           placeholder={t("WeChat channel ID")}
           value={value || undefined}
