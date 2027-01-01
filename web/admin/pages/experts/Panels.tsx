@@ -1,3 +1,4 @@
+import { PageAction } from "../../shell/PageActions.tsx";
 import { useState } from "react";
 import {
   Banner,
@@ -13,6 +14,7 @@ import {
 } from "@douyinfe/semi-ui-19";
 import {
   IconDelete,
+  IconList,
   IconPlay,
   IconRefresh,
   IconSave,
@@ -102,7 +104,20 @@ export function ExpertPanel(props: Props) {
       visible
       maskClosable={false}
       width="min(520px,100vw)"
-      title={title}
+      title={
+        panel.kind === "receipt" ? (
+          <div className="row-actions">
+            {title}
+            <PageAction
+              icon={<IconList />}
+              label={copy("Open task center", "前往任务中心")}
+              onClick={props.openTasks}
+            />
+          </div>
+        ) : (
+          title
+        )
+      }
       onCancel={dismiss}
     >
       <div className="expert-sheet">
@@ -178,7 +193,6 @@ export function ExpertPanel(props: Props) {
             apiCall={apiCall}
             id={panel.id}
             locked={locked}
-            openTasks={props.openTasks}
             cancel={() =>
               Modal.confirm({
                 title: copy("Cancel this run?", "取消这次运行？"),
@@ -383,7 +397,7 @@ function Editor({
             )}
           />
         )}
-        <div className="row-actions">
+        <div className="row-actions expert-save-actions">
           <Button
             id="experts-save"
             htmlType="submit"
@@ -526,13 +540,11 @@ function Receipt({
   apiCall,
   id,
   locked,
-  openTasks,
   cancel,
 }: {
   apiCall: AdminApi;
   id: string;
   locked: boolean;
-  openTasks: () => void;
   cancel: () => void;
 }) {
   const { copy, t, language } = useExpertCopy();
@@ -585,21 +597,16 @@ function Receipt({
           {copy("Report ID", "报告 ID")} · {run.artifactId}
         </Typography.Text>
       )}
-      <div className="row-actions">
-        <Button theme="borderless" onClick={openTasks}>
-          {copy("Open task center", "前往任务中心")}
+      {activeRun(run) && (
+        <Button
+          disabled={locked}
+          id="experts-cancel"
+          type="danger"
+          onClick={cancel}
+        >
+          {copy("Cancel run", "取消运行")}
         </Button>
-        {activeRun(run) && (
-          <Button
-            disabled={locked}
-            id="experts-cancel"
-            type="danger"
-            onClick={cancel}
-          >
-            {copy("Cancel run", "取消运行")}
-          </Button>
-        )}
-      </div>
+      )}
       <Typography.Text strong>{copy("Run log", "运行日志")}</Typography.Text>
       {run.activity?.map((item) => (
         <div key={item.id} className="expert-event">

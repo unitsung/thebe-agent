@@ -141,6 +141,7 @@ export function TargetRouting({
           aria-label={copy("通知类别", "Categories")}
           style={full}
           multiple
+          maxTagCount={2}
           value={
             value.categories === "all"
               ? [...NOTICE_CATEGORIES]
@@ -324,7 +325,7 @@ export function RoutePreview({
   settings: NotificationSettings;
   close: () => void;
 }) {
-  const { language, t } = useAdminLocale();
+  const { language } = useAdminLocale();
   const copy = useCopy();
   const { categories, priorities } = useOptions();
   const [category, setCategory] = useState<NoticeCategory>("pipeline");
@@ -403,7 +404,6 @@ export function RoutePreview({
           <Button theme="solid" loading={pending} onClick={() => void run()}>
             {copy("检查路由", "Check routing")}
           </Button>
-          <Button onClick={close}>{t("Close")}</Button>
         </div>
         {failed && (
           <Banner

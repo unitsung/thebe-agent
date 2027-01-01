@@ -23,6 +23,12 @@
   display: none;
 }
 @media (max-width: 480px) {
+  .semi-modal-footer .schedule-footer.semi-space {
+    justify-content: flex-end;
+  }
+  .semi-modal-footer .schedule-footer.semi-space .semi-button {
+    padding-inline: 8px;
+  }
   .schedule-steps {
     display: none;
   }
@@ -52,4 +58,19 @@
 }
 .schedule-choice .semi-icon:first-child {
   color: var(--semi-color-primary);
+}
+.schedule-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.schedule-summary .schedule-actions {
+  justify-content: space-between;
+  gap: 2px;
+}
+.schedule-summary .schedule-actions .semi-button {
+  min-height: 38px;
+  min-width: 38px;
 }

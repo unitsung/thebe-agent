@@ -58,7 +58,6 @@ export function ReviewCommand({
               label={copy("仅供核对，需手动执行", "Review only. Run manually.")}
               command={command}
             />
-            <Button onClick={() => show(false)}>{copy("关闭", "Close")}</Button>
           </div>
         </Modal>
       )}

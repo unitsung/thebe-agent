@@ -407,13 +407,15 @@ export function ExtensionDirectory({
               <Typography.Text type="secondary">
                 {t("Total")} · {rows.length}
               </Typography.Text>
-              <Pagination
-                size="small"
-                total={rows.length}
-                currentPage={current}
-                pageSize={pageSize}
-                onPageChange={setPage}
-              />
+              {rows.length > pageSize && (
+                <Pagination
+                  size="small"
+                  total={rows.length}
+                  currentPage={current}
+                  pageSize={pageSize}
+                  onPageChange={setPage}
+                />
+              )}
             </div>
           )}
         </>

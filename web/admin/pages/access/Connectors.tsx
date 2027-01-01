@@ -6,6 +6,7 @@ import {
   Input,
   Modal,
   Table,
+  Typography,
   Tag,
 } from "@douyinfe/semi-ui-19";
 import { IconKey, IconCopy, IconSearch } from "@douyinfe/semi-icons";
@@ -101,30 +102,28 @@ export function Connectors({
       title: t("Connector"),
       dataIndex: "clientName",
       render: (_value: unknown, connection: OAuthConnection) => (
-        <span className="row-primary">
-          {String(
-            connection.clientName ?? connection.clientId ?? t("Connector")
-          )}
-        </span>
-      ),
-    },
-    {
-      title: t("Scopes"),
-      dataIndex: "scopes",
-      render: (_value: unknown, connection: OAuthConnection) =>
-        Array.isArray(connection.scopes) ? connection.scopes.join(", ") : "—",
-    },
-    {
-      title: t("Expires"),
-      dataIndex: "expiresAt",
-      render: (_value: unknown, connection: OAuthConnection) => (
-        <Tag color="grey">{when(connection.expiresAt, language)}</Tag>
+        <div style={{ overflowWrap: "anywhere", whiteSpace: "normal" }}>
+          <Typography.Text strong>
+            {String(
+              connection.clientName ?? connection.clientId ?? t("Connector")
+            )}
+          </Typography.Text>
+          <div>
+            {t("Scopes")} ·{" "}
+            {Array.isArray(connection.scopes)
+              ? connection.scopes.join(", ")
+              : "—"}
+          </div>
+          <Typography.Text type="secondary" size="small">
+            {t("Expires")} · {when(connection.expiresAt, language)}
+          </Typography.Text>
+        </div>
       ),
     },
     {
       title: t("Actions"),
       dataIndex: "id",
-      width: 140,
+      width: 94,
       render: (_value: unknown, connection: OAuthConnection) => (
         <Button
           size="small"
@@ -195,7 +194,7 @@ export function Connectors({
               >
                 {t("Copy code")}
               </Button>
-              <span role="status">{t(copyStatus)}</span>
+              {copyStatus && <span role="status">{t(copyStatus)}</span>}
               {pairing.issuer && (
                 <span>
                   {t("Issuer")} · {pairing.issuer}
@@ -235,12 +234,7 @@ export function Connectors({
           </div>
           <div className="table-wrap">
             <Table
-              showHeader={visibleConnections.length > 0}
-              scroll={
-                visibleConnections.length
-                  ? { x: "max(100%, 680px)" }
-                  : undefined
-              }
+              showHeader={false}
               rowKey="id"
               columns={columns}
               dataSource={visibleConnections}

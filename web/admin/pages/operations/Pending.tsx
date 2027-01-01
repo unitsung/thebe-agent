@@ -288,7 +288,7 @@ export function PendingWork({
                 key={pendingKey(row)}
                 main={
                   <div style={{ overflowWrap: "anywhere" }}>
-                    <div className="toolbar">
+                    <div className="row-actions">
                       <Tag color={row.risk === "High risk" ? "red" : "blue"}>
                         {t(labels[row.source])}
                       </Tag>
@@ -320,6 +320,7 @@ export function PendingWork({
                 }
                 extra={
                   <Button
+                    theme="borderless"
                     icon={<IconChevronRight />}
                     aria-label={t("View latest") + " " + row.target}
                     title={t("View latest")}

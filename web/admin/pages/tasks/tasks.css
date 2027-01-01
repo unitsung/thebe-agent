@@ -54,6 +54,15 @@
 .task-meta {
   align-items: flex-end;
 }
+.task-header {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.task-header > span:first-child {
+  min-width: 0;
+  margin-inline-end: auto;
+}
 .task-detail {
   overflow-wrap: anywhere;
   white-space: pre-wrap;

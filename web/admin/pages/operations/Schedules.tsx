@@ -9,6 +9,7 @@ import type { GoalScheduleInput } from "../../../../src/agent/orchestration/sche
 import { useTaskLabels } from "../tasks/labels.ts";
 import { ScheduleReview, ScheduleHistory } from "./ScheduleReview.tsx";
 import { planTimes, privateText, submissionId } from "./schedule-plan.ts";
+import { useCompactTable } from "../../shared/useCompactTable.ts";
 import "./schedules.css";
 import { errorMessage } from "../../shared/api.ts";
 import {
@@ -210,6 +211,7 @@ export function Schedules({
     }
   }
 
+  const compact = useCompactTable(740);
   const columns = [
     {
       title: t("Name"),
@@ -362,6 +364,25 @@ export function Schedules({
         </div>
       ),
     },
+  ] as const;
+  const [name, state, previous, next, actions] = columns;
+  const compactColumns = [
+    {
+      dataIndex: "id",
+      render: (_: unknown, row: Schedule) => (
+        <div className="schedule-summary">
+          {name.render(_, row)}
+          {state.render(_, row)}
+          <div>
+            {previous.title} · {previous.render(_, row)}
+          </div>
+          <div>
+            {next.title} · {next.render(_, row)}
+          </div>
+          {actions.render(_, row)}
+        </div>
+      ),
+    },
   ];
 
   return (
@@ -406,10 +427,12 @@ export function Schedules({
       </div>
       <div className="table-wrap">
         <Table
-          showHeader={filtered.length > 0}
-          scroll={filtered.length ? { x: "max(100%, 680px)" } : undefined}
+          showHeader={!compact && filtered.length > 0}
+          scroll={
+            !compact && filtered.length ? { x: "max(100%, 680px)" } : undefined
+          }
           rowKey="id"
-          columns={columns}
+          columns={compact ? compactColumns : [...columns]}
           dataSource={filtered}
           loading={busy}
           pagination={filtered.length > 8 ? { pageSize: 8 } : false}
@@ -481,7 +504,7 @@ export function Schedules({
         }}
         footer={
           template ? null : (
-            <Space wrap>
+            <Space wrap spacing="tight" className="schedule-footer">
               <Button
                 disabled={busy}
                 type="tertiary"
@@ -494,15 +517,15 @@ export function Schedules({
               </Button>
               {review ? (
                 <>
-                  <Button
+                  <PageAction
+                    icon={<IconEdit />}
+                    label={t("Edit")}
                     disabled={busy}
                     onClick={() => {
                       setReview(undefined);
                       setFormError("");
                     }}
-                  >
-                    {t("Edit")}
-                  </Button>
+                  />
                   <Button
                     icon={<IconSave />}
                     theme="solid"

@@ -20,9 +20,7 @@ export function PageAction({
   disabled?: boolean;
   onClick: () => void;
 }) {
-  return (
-    <Tooltip content={label}>
-      <Button theme="borderless" aria-label={label} {...props} />
-    </Tooltip>
-  );
+  const button = <Button theme="borderless" aria-label={label} {...props} />;
+  // A disabled trigger cannot receive mouseleave when its drawer opens.
+  return props.disabled ? button : <Tooltip content={label}>{button}</Tooltip>;
 }

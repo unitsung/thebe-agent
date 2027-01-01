@@ -1,0 +1,15 @@
+.compact-directory-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.compact-directory-entry .row-actions .semi-button {
+  width: 36px;
+  height: 36px;
+}
+.compact-directory-entry .row-actions > .row-actions {
+  gap: 2px;
+  margin-inline-start: auto;
+}

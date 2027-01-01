@@ -132,6 +132,59 @@ body[theme-mode="dark"]
   background: var(--semi-color-bg-1);
   border-radius: var(--semi-border-radius-medium);
 }
+/* Semi portals live outside the shell. Keep the dialog actions in view on short screens. */
+.semi-modal-wrap .semi-modal {
+  max-width: calc(100vw - 24px);
+}
+@media (max-width: 680px), (max-height: 640px) {
+  .semi-modal-wrap .semi-modal:not(.semi-modal-centered) {
+    margin-block: clamp(12px, 6dvh, 48px);
+  }
+  .semi-modal .semi-modal-content {
+    max-height: 88dvh;
+    padding-inline: 16px;
+    overflow-wrap: anywhere;
+  }
+  .semi-modal .semi-modal-body {
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  .semi-modal .semi-modal-body:last-child {
+    padding-block-end: 16px;
+  }
+  .semi-modal .semi-modal-header,
+  .semi-modal .semi-modal-footer {
+    flex: none;
+    margin-block: 16px;
+  }
+  .semi-modal-footer .semi-button {
+    max-width: 100%;
+    white-space: normal;
+    height: auto;
+    min-height: 36px;
+    margin-block: 2px;
+  }
+  .semi-sidesheet .semi-sidesheet-inner {
+    max-width: 100vw;
+  }
+  .semi-sidesheet .semi-sidesheet-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .semi-sidesheet .semi-sidesheet-header {
+    padding: 16px;
+    align-items: center;
+  }
+  .semi-sidesheet .semi-sidesheet-body {
+    padding-inline: 16px;
+    overflow-wrap: anywhere;
+  }
+  .semi-sidesheet .semi-sidesheet-footer {
+    padding: 12px 16px max(12px, env(safe-area-inset-bottom));
+  }
+}
 .semi-sidesheet-right .semi-sidesheet-inner {
   border-radius: var(--semi-border-radius-large) 0 0
     var(--semi-border-radius-large);

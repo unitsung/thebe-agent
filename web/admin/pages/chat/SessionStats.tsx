@@ -1,3 +1,4 @@
+import { PageAction } from "../../shell/PageActions.tsx";
 import { useEffect, useState } from "react";
 import {
   Banner,
@@ -86,7 +87,17 @@ export function SessionStats({
       </Tooltip>
       <SideSheet
         closeOnEsc
-        title={title}
+        title={
+          <div className="row-actions">
+            {title}
+            <PageAction
+              label={t("Refresh")}
+              icon={<IconRefresh />}
+              disabled={!usage && !error}
+              onClick={() => refresh((n) => n + 1)}
+            />
+          </div>
+        }
         visible={open}
         width="min(420px,100vw)"
         onCancel={() => setOpen(false)}
@@ -181,13 +192,6 @@ export function SessionStats({
               },
             ]}
           />
-          <Button
-            icon={<IconRefresh />}
-            disabled={!usage && !error}
-            onClick={() => refresh((n) => n + 1)}
-          >
-            {t("Refresh")}
-          </Button>
         </div>
       </SideSheet>
     </>

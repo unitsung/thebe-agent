@@ -277,7 +277,7 @@ export function ScheduleHistory({
                               "Future occurrences remain scheduled."
                             ),
                             okType: "danger",
-                            okText: t("Stop"),
+                            okText: copy("停止", "Stop"),
                             cancelText: t("Cancel"),
                             onOk: async () => {
                               await action(
@@ -289,7 +289,7 @@ export function ScheduleHistory({
                           })
                         }
                       >
-                        {t("Stop")}
+                        {copy("停止", "Stop")}
                       </Button>
                     )}
                   </Space>

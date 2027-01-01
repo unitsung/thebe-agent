@@ -489,7 +489,7 @@ export function Inspections({ apiCall, action, busy, updated }: Props) {
           mutate(base + "/run", "POST", {}, "Inspection completed");
         return (
           <article key={row.id} className="inspection-item">
-            <div className="toolbar">
+            <div className="row-actions">
               <strong>{row.title}</strong>
               <Tag
                 color={

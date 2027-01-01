@@ -1,3 +1,5 @@
+import "./directory.css";
+import { useCompactTable } from "../../shared/useCompactTable.ts";
 import { useState, useEffect } from "react";
 import {
   Banner,
@@ -26,6 +28,7 @@ export function Acp({
   apiCall: AdminApi;
   updatedAt: Date | null;
 }) {
+  const compact = useCompactTable(820);
   const { language, t } = useAdminLocale();
   const [workspace, setWorkspace] = useState("");
   const [sessions, setSessions] = useState<AcpSession[]>();
@@ -92,32 +95,53 @@ export function Acp({
         ) : (
           <Table
             rowKey="thebeSessionId"
-            scroll={sessions?.length ? { x: "max(100%, 640px)" } : undefined}
+            scroll={
+              !compact && sessions?.length
+                ? { x: "max(100%, 640px)" }
+                : undefined
+            }
             dataSource={sessions ?? []}
             loading={!sessions}
             pagination={
               sessions && sessions.length > 10 ? { pageSize: 10 } : false
             }
-            showHeader={Boolean(sessions?.length)}
-            columns={[
-              {
-                title: "ID",
-                dataIndex: "thebeSessionId",
-                render: (id: string) => (
-                  <Typography.Text copyable>{id}</Typography.Text>
-                ),
-              },
-              {
-                title: t("Name"),
-                dataIndex: "title",
-                render: (title?: string) => title || "—",
-              },
-              {
-                title: t("Last active"),
-                dataIndex: "lastActiveAt",
-                render: (time?: string) => when(time, language),
-              },
-            ]}
+            showHeader={!compact && Boolean(sessions?.length)}
+            columns={
+              compact
+                ? [
+                    {
+                      dataIndex: "thebeSessionId",
+                      render: (id: string, row: AcpSession) => (
+                        <div className="compact-directory-entry">
+                          <strong>{row.title || "—"}</strong>
+                          <Typography.Text copyable>{id}</Typography.Text>
+                          <Typography.Text type="secondary">
+                            {when(row.lastActiveAt, language)}
+                          </Typography.Text>
+                        </div>
+                      ),
+                    },
+                  ]
+                : [
+                    {
+                      title: "ID",
+                      dataIndex: "thebeSessionId",
+                      render: (id: string) => (
+                        <Typography.Text copyable>{id}</Typography.Text>
+                      ),
+                    },
+                    {
+                      title: t("Name"),
+                      dataIndex: "title",
+                      render: (title?: string) => title || "—",
+                    },
+                    {
+                      title: t("Last active"),
+                      dataIndex: "lastActiveAt",
+                      render: (time?: string) => when(time, language),
+                    },
+                  ]
+            }
             empty={<Empty description={t("No ACP sessions yet.")} />}
           />
         )}

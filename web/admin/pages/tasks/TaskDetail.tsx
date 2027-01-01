@@ -2,6 +2,7 @@ import { Artifact } from "./Artifact.tsx";
 import { useEffect, useRef, useState } from "react";
 import {
   Banner,
+  Badge,
   Button,
   Modal,
   SideSheet,
@@ -10,7 +11,13 @@ import {
   TextArea,
   Typography,
 } from "@douyinfe/semi-ui-19";
-import { IconRefresh } from "@douyinfe/semi-icons";
+import { PageAction } from "../../shell/PageActions.tsx";
+import {
+  IconRefresh,
+  IconComment,
+  IconLink,
+  IconInbox,
+} from "@douyinfe/semi-icons";
 import { AdminApiError } from "../../shared/api.ts";
 import { when } from "../../shared/types.ts";
 import {
@@ -161,7 +168,45 @@ export function TaskDetail({
     : [];
   return (
     <SideSheet
-      title={kind(target.kind) + " · " + t("Details")}
+      title={
+        <div className="task-header">
+          <span>{kind(target.kind) + " · " + t("Details")}</span>
+          <PageAction
+            icon={<IconRefresh />}
+            label={t("Refresh")}
+            disabled={posting}
+            onClick={refresh}
+          />
+          {chat && (
+            <PageAction
+              disabled={posting}
+              icon={<IconComment />}
+              label={copy("打开会话", "Open chat")}
+              onClick={() => openChat(chat)}
+            />
+          )}
+          {linked && (
+            <PageAction
+              disabled={posting}
+              icon={<IconLink />}
+              label={copy("关联工单", "Related ticket")}
+              onClick={() => select(linked)}
+            />
+          )}
+          {!!task?.pending && (
+            <PageAction
+              disabled={posting}
+              icon={
+                <Badge count={task.pending}>
+                  <IconInbox />
+                </Badge>
+              }
+              label={copy("待审批", "Pending approvals") + " · " + task.pending}
+              onClick={openPending}
+            />
+          )}
+        </div>
+      }
       visible
       width="min(580px,100vw)"
       closeOnEsc={!confirmation && !posting}
@@ -171,26 +216,6 @@ export function TaskDetail({
       }}
     >
       <div className="task-stack task-detail">
-        <div className="row-actions">
-          <Button icon={<IconRefresh />} disabled={posting} onClick={refresh}>
-            {t("Refresh")}
-          </Button>
-          {chat && (
-            <Button disabled={posting} onClick={() => openChat(chat)}>
-              {copy("打开会话", "Open chat")}
-            </Button>
-          )}
-          {linked && (
-            <Button disabled={posting} onClick={() => select(linked)}>
-              {copy("关联工单", "Related ticket")}
-            </Button>
-          )}
-          {!!task?.pending && (
-            <Button disabled={posting} onClick={openPending}>
-              {copy("待审批", "Pending approvals")} · {task.pending}
-            </Button>
-          )}
-        </div>
         {issue && (
           <Banner
             type="warning"

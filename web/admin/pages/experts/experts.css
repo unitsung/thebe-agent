@@ -66,6 +66,14 @@
   overflow: hidden;
 }
 @media (max-width: 520px) {
+  .expert-save-actions {
+    position: sticky;
+    bottom: 0;
+    background: var(--semi-color-bg-2);
+    padding-block: 10px max(10px, env(safe-area-inset-bottom));
+    border-top: 1px solid var(--semi-color-border);
+    z-index: 1;
+  }
   .expert-row > .row-actions {
     margin-inline-start: auto;
   }

@@ -1,3 +1,5 @@
+import "./directory.css";
+import { useCompactTable } from "../../shared/useCompactTable.ts";
 import { PageAction, PageActions } from "../../shell/PageActions.tsx";
 import { LineTabs } from "../../shared/LineTabs.tsx";
 import { httpUrl } from "../../shared/validation.ts";
@@ -28,6 +30,7 @@ import {
   IconDelete,
   IconPlay,
   IconPause,
+  IconPulse,
   IconRefresh,
   IconServer,
 } from "@douyinfe/semi-icons";
@@ -55,7 +58,7 @@ function PagedList<T>({
       {...props}
       dataSource={dataSource.slice((current - 1) * 6, current * 6)}
       footer={
-        dataSource.length > 0 && (
+        dataSource.length > 6 && (
           <Pagination
             size="small"
             total={dataSource.length}
@@ -202,7 +205,14 @@ export function Mcp({
     }
   }
 
-  const columns = [
+  const compact = useCompactTable(820);
+  const checkLabel = (server: McpServer) =>
+    t(
+      services.find((row) => row.id === `mcp:${server.name}`)?.check
+        ? "Recheck"
+        : "Test connection"
+    );
+  const [summary, status, meta, actions] = [
     {
       title: t("Server"),
       dataIndex: "name",
@@ -287,6 +297,9 @@ export function Mcp({
             <Button
               size="small"
               theme="borderless"
+              icon={<IconPulse />}
+              title={checkLabel(server)}
+              aria-label={checkLabel(server)}
               disabled={
                 busy ||
                 machineServices?.find(
@@ -318,13 +331,7 @@ export function Mcp({
                   false
                 )
               }
-            >
-              {t(
-                services.find((row) => row.id === `mcp:${server.name}`)?.check
-                  ? "Recheck"
-                  : "Test connection"
-              )}
-            </Button>
+            />
           )}
           <Button
             size="small"
@@ -356,9 +363,10 @@ export function Mcp({
         </div>
       ),
     },
-  ];
+  ] as const;
 
-  const pagination = { pageSize: 6, showTotal: true };
+  const pagination =
+    filteredServers.length > 6 ? { pageSize: 6, showTotal: !compact } : false;
   const empty = <Empty description={t("No matching items")} />;
   return (
     <>
@@ -472,12 +480,34 @@ export function Mcp({
           <Table
             key={search}
             size="small"
-            showHeader={filteredServers.length > 0}
+            showHeader={!compact && filteredServers.length > 0}
             scroll={
-              filteredServers.length ? { x: "max(100%,680px)" } : undefined
+              !compact && filteredServers.length
+                ? { x: "max(100%,680px)" }
+                : undefined
             }
             rowKey="name"
-            columns={columns}
+            columns={
+              compact
+                ? [
+                    {
+                      dataIndex: "name",
+                      render: (_: unknown, server: McpServer) => (
+                        <div className="compact-directory-entry">
+                          <div>{summary.render(null, server)}</div>
+                          <div className="row-actions">
+                            {status.render(null, server)}
+                            <span>
+                              {meta.title} · {meta.render(null, server)}
+                            </span>
+                            {actions.render(null, server)}
+                          </div>
+                        </div>
+                      ),
+                    },
+                  ]
+                : [summary, status, meta, actions]
+            }
             dataSource={filteredServers}
             loading={busy}
             pagination={pagination}

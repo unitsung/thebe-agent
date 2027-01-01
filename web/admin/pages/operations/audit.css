@@ -12,3 +12,17 @@
     flex-direction: column;
   }
 }
+@media (max-width: 740px) {
+  .audit-list .semi-list-item-body {
+    min-width: 0;
+  }
+  .audit-list .audit-method {
+    height: auto;
+    min-height: 36px;
+    text-align: start;
+  }
+  .audit-list .audit-method .semi-button-content {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}

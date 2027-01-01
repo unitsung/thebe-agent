@@ -1,3 +1,5 @@
+import "./directory.css";
+import { useCompactTable } from "../../shared/useCompactTable.ts";
 import { PageAction, PageActions } from "../../shell/PageActions.tsx";
 import { errorMessage } from "../../shared/api.ts";
 import { ExtensionDirectory } from "./ExtensionDirectory.tsx";
@@ -123,7 +125,8 @@ export function Skills({
     if (saved) setEditing(null);
   }
 
-  const columns = [
+  const compact = useCompactTable(820);
+  const [summary, status, meta, actions] = [
     {
       title: t("Skill"),
       dataIndex: "name",
@@ -184,9 +187,9 @@ export function Skills({
                 skill.enabled ? t("Skill disabled") : t("Skill enabled")
               )
             }
-          >
-            {skill.enabled ? t("Disable") : t("Enable")}
-          </Button>
+            aria-label={skill.enabled ? t("Disable") : t("Enable")}
+            title={skill.enabled ? t("Disable") : t("Enable")}
+          />
           <Button
             size="small"
             theme="borderless"
@@ -224,7 +227,7 @@ export function Skills({
         </div>
       ),
     },
-  ];
+  ] as const;
 
   return (
     <>
@@ -289,6 +292,7 @@ export function Skills({
       </div>
       {templates.length > 0 && (
         <Modal
+          width="min(480px,94vw)"
           visible={showTemplates}
           title={t("Thebe skill templates")}
           footer={null}
@@ -344,13 +348,39 @@ export function Skills({
         <Table
           key={search}
           className="skills-table"
-          showHeader={visibleSkills.length > 0}
-          scroll={visibleSkills.length ? { x: "max(100%, 680px)" } : undefined}
+          showHeader={!compact && visibleSkills.length > 0}
+          scroll={
+            !compact && visibleSkills.length
+              ? { x: "max(100%, 680px)" }
+              : undefined
+          }
           rowKey="name"
-          columns={columns}
+          columns={
+            compact
+              ? [
+                  {
+                    dataIndex: "name",
+                    render: (_: unknown, skill: Skill) => (
+                      <div className="compact-directory-entry">
+                        <div>{summary.render(null, skill)}</div>
+                        <div className="row-actions">
+                          {status.render(null, skill)}
+                          {meta.render(null, skill)}
+                          {actions.render(null, skill)}
+                        </div>
+                      </div>
+                    ),
+                  },
+                ]
+              : [summary, status, meta, actions]
+          }
           dataSource={visibleSkills}
           loading={busy}
-          pagination={{ pageSize: 6, showTotal: true }}
+          pagination={
+            visibleSkills.length > 6
+              ? { pageSize: 6, showTotal: !compact }
+              : false
+          }
           empty={
             <Empty
               description={

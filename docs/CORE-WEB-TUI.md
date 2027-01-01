@@ -56,7 +56,9 @@ It uses the authenticated `/v1` API. Choose system, light or dark appearance
 on the sign-in page or in the header. The browser remembers this choice.
 Use the grouped sidebar on desktop or the menu on mobile. The mobile drawer
 footer holds appearance, language and sign-out controls. Escape closes the drawer.
-Look beside the page title for actions such as refresh, add, export and settings.
+On phones, long dialogs scroll inside the frame so confirmation buttons stay
+reachable. Skill, MCP, ACP, schedule and audit rows group details with actions
+when space is limited. Look beside the page title for actions such as refresh, add, export and settings.
 On narrow screens the arrows on task, MCP and host tabs reveal more views.
 Open a page directly
 with a fragment such as `/web/#/chat`. Back and forward switch pages.
@@ -220,12 +222,14 @@ Account settings, phone pairing and connector codes open in separate dialogs.
   chat stays available. To resume, set an explicit positive allowance.
 - **Task center** groups tickets, workers, background jobs, schedules and
   inspections. Select a task for its source, recorded progress and available
-  actions. Creating a ticket starts work and can use model credits. Closing
+  actions. The drawer header contains refresh and, when available, links to
+  the conversation, related ticket and pending approvals. Creating a ticket starts work and can use model credits. Closing
   the drawer or the page leaves background work running. After a lost
   response, refresh and look for the original record before creating more work.
 - **Expert center** lists local experts and their runs. Create a read-only
   expert, select tools and a model, and set a turn limit or token budget.
-  Review any requested write access. A child remains subject to the parent's
+  On phones, editor actions stay at the bottom while you scroll. The list icon
+  in a run receipt opens Task center. Review any requested write access. A child remains subject to the parent's
   permissions. Opening the library contacts the external directory.
 - **Long-term memory** separates saved preferences and notes from temporary
   context. Use the tabs below the title to switch views. Refresh and add entries
@@ -290,7 +294,7 @@ Account settings, phone pairing and connector codes open in separate dialogs.
   an IM channel without granting access to the Main Session.
 - In **App push**, match the short registration ID when names repeat.
   Each row shows the latest test, alert and retained failure.
-  Open **Delivery history** and select an event to inspect up to 20 recent
+  Open **Delivery history** with the history icon beside the summary and select an event to inspect up to 20 recent
   attempts. A storage warning means a restart may lose unsaved changes.
   Check the quiet-hours release time and skipped events before retrying.
   Choose **Export JSON** to download `push-history.json` for this device.

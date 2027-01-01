@@ -14,6 +14,7 @@ import {
   Tooltip,
 } from "@douyinfe/semi-ui-19";
 import {
+  IconDelete,
   IconHistory,
   IconQrCode,
   IconChevronLeft,
@@ -206,9 +207,11 @@ export function Push({
             </Button>
           )}
           <Button
-            size="small"
             theme="borderless"
             type="danger"
+            icon={<IconDelete />}
+            aria-label={t("Revoke")}
+            title={t("Revoke")}
             disabled={Boolean(device.revocation) || busy}
             onClick={() =>
               Modal.confirm({
@@ -228,9 +231,7 @@ export function Push({
                   ),
               })
             }
-          >
-            {t("Revoke")}
-          </Button>
+          />
         </div>
         {device.relayDeviceId && (
           <DeviceHistory
@@ -602,6 +603,13 @@ function DeviceHistory({
   const check = device.revocationCheck;
   return (
     <div className="push-delivery">
+      <div style={{ float: "inline-end" }}>
+        <PageAction
+          icon={<IconHistory />}
+          onClick={() => setOpen(true)}
+          label={t("Delivery history")}
+        />
+      </div>
       {device.revocation === "pending" && (
         <p>{t("Push stopped locally. Waiting for Relay confirmation.")}</p>
       )}
@@ -635,9 +643,6 @@ function DeviceHistory({
             <DeliveryStep step={lastFailure} />
           </p>
         )}
-      <Button size="small" icon={<IconHistory />} onClick={() => setOpen(true)}>
-        {t("Delivery history")}
-      </Button>
       <SideSheet
         visible={open}
         title={t("Delivery history")}

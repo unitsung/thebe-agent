@@ -3,6 +3,7 @@ import {
   Banner,
   Button,
   Input,
+  List,
   Select,
   Tabs,
   Spin,
@@ -38,6 +39,7 @@ import {
   operationRecords,
   receiptCsv,
 } from "./audit-export.ts";
+import { useCompactTable } from "../../shared/useCompactTable.ts";
 import "./audit.css";
 import { ReceiptDetails } from "./ReceiptDetails.tsx";
 export type { AuditPage };
@@ -163,6 +165,7 @@ function LogView({
 }) {
   const { language, t } = useAdminLocale();
   const zh = language === "zh-CN";
+  const compact = useCompactTable(740);
   const [draft, edit] = useState(blankFilters);
   const [filters, apply] = useState(blankFilters);
   const [cursors, setCursors] = useState<string[]>([]);
@@ -348,6 +351,56 @@ function LogView({
         <>
           {!count ? (
             <Empty description={t("No matching items")} />
+          ) : compact ? (
+            <List className="audit-list">
+              {rows
+                ? rows.map((entry) => (
+                    <List.Item
+                      key={entry.artifactId}
+                      main={
+                        <div>
+                          <ReceiptDetails entry={entry} apiCall={apiCall} />
+                          <div>
+                            <Typography.Text type="tertiary" size="small">
+                              {time(entry.createdAt)}
+                            </Typography.Text>
+                          </div>
+                        </div>
+                      }
+                      extra={entry.resource?.kind}
+                    />
+                  ))
+                : page?.entries.map((entry) => (
+                    <List.Item
+                      key={entry.id}
+                      main={
+                        <div>
+                          <AuditDetails entry={entry} />
+                          <div>
+                            <Typography.Text type="tertiary" size="small">
+                              {time(entry.timestamp)}
+                            </Typography.Text>
+                          </div>
+                        </div>
+                      }
+                      extra={
+                        entry.result && (
+                          <Tag
+                            color={
+                              entry.result === "ok"
+                                ? "green"
+                                : entry.result === "error"
+                                  ? "red"
+                                  : "orange"
+                            }
+                          >
+                            {t(entry.result)}
+                          </Tag>
+                        )
+                      }
+                    />
+                  ))}
+            </List>
           ) : (
             <div className="table-wrap">
               {rows ? (
@@ -355,8 +408,8 @@ function LogView({
                   rowKey="artifactId"
                   size="small"
                   pagination={false}
-                  dataSource={rows}
                   scroll={{ x: "max(100%, 680px)" }}
+                  dataSource={rows}
                   columns={[
                     { title: t("Time"), dataIndex: "createdAt", render: time },
                     {
@@ -387,8 +440,8 @@ function LogView({
                   rowKey="id"
                   size="small"
                   pagination={false}
-                  dataSource={page?.entries}
                   scroll={{ x: "max(100%, 680px)" }}
+                  dataSource={page?.entries}
                   columns={[
                     { title: t("Time"), dataIndex: "timestamp", render: time },
                     {
