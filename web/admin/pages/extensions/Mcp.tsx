@@ -7,7 +7,13 @@ import {
 import { useEffect, useMemo, useState } from "react";
 import {
   Button,
-  Card,
+  Pagination,
+  Tabs,
+  TabPane,
+  List,
+  SideSheet,
+  Tooltip,
+  Typography,
   Empty,
   Form,
   Input,
@@ -15,7 +21,15 @@ import {
   Table,
   Tag,
 } from "@douyinfe/semi-ui-19";
-import { IconPlus, IconSearch } from "@douyinfe/semi-icons";
+import {
+  IconPlus,
+  IconSearch,
+  IconDelete,
+  IconPlay,
+  IconPause,
+  IconRefresh,
+  IconServer,
+} from "@douyinfe/semi-icons";
 import type {
   AdminAction,
   AdminApi,
@@ -26,6 +40,33 @@ import type {
 } from "../../shared/types.ts";
 import { pathName } from "../../shared/types.ts";
 import { useAdminLocale } from "../../shared/locale.tsx";
+
+function PagedList<T>({
+  dataSource,
+  ...props
+}: import("@douyinfe/semi-ui-19/lib/es/list").ListProps<T> & {
+  dataSource: T[];
+}) {
+  const [page, setPage] = useState(1);
+  const current = Math.min(page, Math.max(1, Math.ceil(dataSource.length / 6)));
+  return (
+    <List
+      {...props}
+      dataSource={dataSource.slice((current - 1) * 6, current * 6)}
+      footer={
+        dataSource.length > 0 && (
+          <Pagination
+            size="small"
+            total={dataSource.length}
+            pageSize={6}
+            currentPage={current}
+            onPageChange={setPage}
+          />
+        )
+      }
+    />
+  );
+}
 
 function checkHint(status: unknown) {
   if (status === "unauthorized")
@@ -60,7 +101,11 @@ export function Mcp({
     setTools(undefined);
     void loadMcpTools(apiCall).then(
       (rows) => {
-        if (active) setTools(rows);
+        if (active)
+          setTools(
+            rows &&
+              Array.from(new Map(rows.map((row) => [row.id, row])).values())
+          );
       },
       () => {
         if (active) setTools(null);
@@ -71,6 +116,7 @@ export function Mcp({
     };
   }, [apiCall, servers]);
   const services = [...probes, ...(machineServices ?? [])];
+  const [adding, setAdding] = useState(false);
   const [search, setSearch] = useState("");
   const [form] = Form.useForm<{
     name: string;
@@ -112,6 +158,7 @@ export function Mcp({
       <Button
         size="small"
         theme="borderless"
+        icon={enable ? <IconPlay /> : <IconPause />}
         data-testid={enable ? "mcp-enable-tool" : "mcp-disable-tool"}
         disabled={busy}
         onClick={() =>
@@ -141,7 +188,7 @@ export function Mcp({
       .split("\n")
       .map((value) => value.trim())
       .filter(Boolean);
-    if (readTools.length) input.readTools = readTools;
+    if (readTools.length) input.readTools = [...new Set(readTools)];
     if (
       await action(
         () => apiCall("/v1/extensions/mcp/servers", "POST", input),
@@ -149,6 +196,8 @@ export function Mcp({
       )
     ) {
       form.reset();
+      setAdding(false);
+      setSearch("");
     }
   }
 
@@ -178,6 +227,7 @@ export function Mcp({
     {
       title: t("Connection"),
       dataIndex: "status",
+      width: 120,
       render: (_value: unknown, server: McpServer) => {
         const state = mcpConnectionStatus(server, services);
         return (
@@ -200,6 +250,7 @@ export function Mcp({
     {
       title: t("Discovered tools"),
       dataIndex: "toolCount",
+      width: 130,
       render: (_value: unknown, server: McpServer) =>
         tools?.filter((tool) => tool.serverName === server.name).length ??
         t("Unavailable"),
@@ -207,13 +258,15 @@ export function Mcp({
     {
       title: t("Actions"),
       dataIndex: "name",
-      width: 235,
+      width: 185,
       render: (_value: unknown, server: McpServer) => (
         <div className="row-actions">
           <Button
             size="small"
             theme="light"
-            type="primary"
+            icon={server.disabled ? <IconPlay /> : <IconPause />}
+            aria-label={server.disabled ? t("Enable") : t("Disable")}
+            title={server.disabled ? t("Enable") : t("Disable")}
             disabled={busy}
             onClick={() =>
               void action(
@@ -228,9 +281,7 @@ export function Mcp({
                   : t("MCP server disabled")
               )
             }
-          >
-            {server.disabled ? t("Enable") : t("Disable")}
-          </Button>
+          />
           {!server.disabled && (
             <Button
               size="small"
@@ -278,6 +329,9 @@ export function Mcp({
             size="small"
             theme="borderless"
             type="danger"
+            icon={<IconDelete />}
+            title={t("Remove")}
+            aria-label={t("Remove")}
             disabled={busy || server.removable !== true}
             onClick={() =>
               Modal.confirm({
@@ -297,27 +351,75 @@ export function Mcp({
                   ),
               })
             }
-          >
-            {t("Remove")}
-          </Button>
+          />
         </div>
       ),
     },
   ];
 
+  const pagination = { pageSize: 6, showTotal: true };
+  const empty = <Empty description={t("No matching items")} />;
   return (
     <>
-      <Card title={t("Add MCP server")}>
-        <Form form={form} className="mcp-form" trigger="blur" onSubmit={save}>
+      <div className="toolbar">
+        <Input
+          style={{ width: "min(100%,360px)" }}
+          prefix={<IconSearch />}
+          showClear
+          value={search}
+          placeholder={t("Search server or tool")}
+          aria-label={t("Search server or tool")}
+          onChange={setSearch}
+        />
+        <div className="row-actions">
+          <Tooltip
+            content={t(
+              "Discover tools on enabled servers without calling them."
+            )}
+          >
+            <Button
+              icon={<IconRefresh />}
+              aria-label={t("Discover services")}
+              data-testid="mcp-discover"
+              disabled={busy || tools === undefined}
+              onClick={() => void refresh()}
+            />
+          </Tooltip>
+          <Button
+            icon={<IconPlus />}
+            theme="solid"
+            onClick={() => setAdding(true)}
+          >
+            {t("Add MCP server")}
+          </Button>
+        </div>
+      </div>
+      <SideSheet
+        title={t("Add MCP server")}
+        visible={adding}
+        width="min(500px,100vw)"
+        onCancel={() => {
+          if (!busy) {
+            form.reset();
+            setAdding(false);
+          }
+        }}
+      >
+        <Form form={form} trigger="blur" onSubmit={save}>
           <Form.Input
             field="name"
             label={t("Server name")}
             validate={(v) =>
               !v?.trim()
                 ? t("Enter a server name.")
-                : /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(v.trim())
-                  ? ""
-                  : t("Invalid MCP server name")
+                : servers.some(
+                      (server) =>
+                        server.name.toLowerCase() === v.trim().toLowerCase()
+                    )
+                  ? t("Server already exists.")
+                  : /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(v.trim())
+                    ? ""
+                    : t("Invalid MCP server name")
             }
           />
           <Form.Input
@@ -356,165 +458,144 @@ export function Mcp({
             </Button>
           </div>
         </Form>
-      </Card>
-
-      <div className="toolbar">
-        <span>
-          {t("Discover tools on enabled servers without calling them.")}
-        </span>
-        <Button
-          data-testid="mcp-discover"
-          disabled={busy || tools === undefined}
-          onClick={() => void refresh()}
+      </SideSheet>
+      <Tabs>
+        <TabPane
+          itemKey="servers"
+          tab={
+            <>
+              <IconServer /> {t("Server")} · {filteredServers.length}
+            </>
+          }
         >
-          {t("Discover services")}
-        </Button>
-      </div>
-      {servers.length === 0 && tools?.length === 0 ? (
-        <Card>
-          <Empty
-            title={t("No MCP servers configured.")}
-            description={t("Add an MCP server to run a connection check.")}
+          <Table
+            key={search}
+            size="small"
+            scroll={{ x: "max(100%,680px)" }}
+            rowKey="name"
+            columns={columns}
+            dataSource={filteredServers}
+            loading={busy}
+            pagination={pagination}
+            empty={
+              servers.length ? (
+                empty
+              ) : (
+                <Empty description={t("No MCP servers configured.")} />
+              )
+            }
           />
-        </Card>
-      ) : (
-        <>
-          <div className="toolbar">
-            <div>
-              <span>
-                {t("Total")}: {filteredServers.length} {t("servers")} ·{" "}
-                {visibleTools
-                  ? `${visibleTools.length} ${t("tools")}`
-                  : t("Tools unavailable")}
-              </span>
-            </div>
-            <Input
-              prefix={<IconSearch aria-hidden="true" />}
-              showClear
-              value={search}
-              placeholder={t("Search server or tool")}
-              onChange={setSearch}
-              aria-label={t("Search server or tool")}
-            />
-          </div>
-          <div className="table-wrap">
-            <Table
-              showHeader={filteredServers.length > 0}
-              scroll={
-                filteredServers.length ? { x: "max(100%, 680px)" } : undefined
-              }
-              rowKey="name"
-              columns={columns}
+        </TabPane>
+        <TabPane itemKey="checks" tab={t("Connection checks")}>
+          {!machineServices ? (
+            <Empty description={t("Connection test status is unavailable.")} />
+          ) : (
+            <PagedList
+              key={search}
               dataSource={filteredServers}
-              loading={busy}
-              pagination={filteredServers.length > 8 ? { pageSize: 8 } : false}
-              empty={
-                <Empty
-                  description={
-                    servers.length
-                      ? t("No matching items")
-                      : t("No MCP servers configured.")
-                  }
-                />
-              }
+              emptyContent={empty}
+              renderItem={(server) => {
+                const result = services.find(
+                  (item) => item.id === `mcp:${server.name}`
+                );
+                const check = server.disabled ? null : result?.check;
+                const status = server.disabled ? "disabled" : check?.status;
+                const hint = checkHint(status);
+                return (
+                  <List.Item
+                    main={
+                      <div className="mcp-check">
+                        <strong>{server.name}</strong> ·{" "}
+                        {t(connectionStatus(status))}
+                        {check && typeof check.checkedAt === "string" && (
+                          <small>
+                            {t("Checked")}:{" "}
+                            {new Date(check.checkedAt).toLocaleString(language)}
+                            {typeof check.durationMs === "number" &&
+                              ` · ${check.durationMs} ms`}
+                          </small>
+                        )}
+                        {hint && <small>{t(hint)}</small>}
+                        {check && Array.isArray(check.capabilities) && (
+                          <small>
+                            {typeof check.capabilityCount === "number"
+                              ? check.capabilityCount
+                              : check.capabilities.length}{" "}
+                            {t("capabilities discovered")}
+                            {check.capabilities.length > 0 &&
+                              " · " + check.capabilities.join(", ")}
+                          </small>
+                        )}
+                      </div>
+                    }
+                  />
+                );
+              }}
             />
-          </div>
-          <Card title={t("Connection checks")}>
-            {!machineServices ? (
-              <p>{t("Connection test status is unavailable.")}</p>
-            ) : filteredServers.length ? (
-              <ul className="tool-list">
-                {filteredServers.map((server) => {
-                  const result = services.find(
-                    (item) => item.id === `mcp:${server.name}`
-                  );
-                  const check = server.disabled ? null : result?.check;
-                  const status = server.disabled ? "disabled" : check?.status;
-                  const hint = checkHint(status);
-                  return (
-                    <li key={server.name}>
-                      <strong>{server.name}</strong> ·{" "}
-                      {t(connectionStatus(status))}
-                      {check && typeof check.checkedAt === "string" && (
-                        <small>
-                          {t("Checked")}:{" "}
-                          {new Date(check.checkedAt).toLocaleString(language)}
-                          {typeof check.durationMs === "number" &&
-                            ` · ${check.durationMs} ms`}
-                        </small>
-                      )}
-                      {hint && <small>{t(hint)}</small>}
-                      {check && Array.isArray(check.capabilities) && (
-                        <small>
-                          {typeof check.capabilityCount === "number"
-                            ? check.capabilityCount
-                            : check.capabilities.length}{" "}
-                          {t("capabilities discovered")}
-                          {check.capabilities.length > 0 &&
-                            " · " + check.capabilities.join(", ")}
-                        </small>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-            ) : (
-              <p>
-                {t(
-                  servers.length
-                    ? "No matching items"
-                    : "Add an MCP server to run a connection check."
-                )}
-              </p>
-            )}
-          </Card>
-          {disabledTools.length > 0 && (
-            <Card title={t("Disabled tools")}>
-              <p>{t("Restoring a tool keeps its approval requirements.")}</p>
-              <ul className="tool-list">
-                {disabledTools.map(({ serverName, tool }) => (
-                  <li key={`${serverName}/${tool}`}>
-                    <strong>{`mcp:${serverName}/${tool}`}</strong>
-                    {toolControl(serverName, tool, true)}
-                  </li>
-                ))}
-              </ul>
-            </Card>
           )}
-          <Card title={t("Available tools")}>
-            <p>
-              {t(
-                "Tool names and permission metadata only. The public Web page does not execute tools."
-              )}
-            </p>
-            {tools === undefined ? (
-              <p>{t("Loading…")}</p>
-            ) : !visibleTools ? (
-              <p>{t("Unavailable")}</p>
-            ) : visibleTools.length ? (
-              <ul className="tool-list tool-catalog">
-                {visibleTools.map((tool) => (
-                  <li key={tool.id}>
-                    <strong>{tool.name}</strong> · {t(tool.permission)}
-                    {tool.serverName &&
-                      tool.originalName &&
-                      toolControl(tool.serverName, tool.originalName, false)}
-                    {tool.description && <small>{tool.description}</small>}
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p>
-                {t(
-                  tools?.length
-                    ? "No matching tools"
-                    : "No tools discovered yet."
-                )}
-              </p>
+        </TabPane>
+        <TabPane
+          itemKey="tools"
+          tab={t("Available tools") + " · " + (visibleTools?.length ?? "—")}
+        >
+          <Typography.Text type="secondary">
+            {t(
+              "Tool names and permission metadata only. The public Web page does not execute tools."
             )}
-          </Card>
-        </>
-      )}
+          </Typography.Text>
+          <PagedList
+            key={search}
+            loading={tools === undefined}
+            dataSource={visibleTools ?? []}
+            emptyContent={t(
+              !visibleTools
+                ? "Tools unavailable"
+                : tools?.length
+                  ? "No matching tools"
+                  : "No tools discovered yet."
+            )}
+            renderItem={(tool) => (
+              <List.Item
+                main={
+                  <>
+                    <Typography.Text strong>{tool.name}</Typography.Text>{" "}
+                    <Tag>{t(tool.permission)}</Tag>
+                    <div>
+                      <Typography.Text type="secondary">
+                        {tool.description}
+                      </Typography.Text>
+                    </div>
+                  </>
+                }
+                extra={
+                  tool.serverName &&
+                  tool.originalName &&
+                  toolControl(tool.serverName, tool.originalName, false)
+                }
+              />
+            )}
+          />
+        </TabPane>
+        <TabPane
+          itemKey="disabled"
+          tab={t("Disabled tools") + " · " + disabledTools.length}
+        >
+          <Typography.Text type="secondary">
+            {t("Restoring a tool keeps its approval requirements.")}
+          </Typography.Text>
+          <PagedList
+            key={search}
+            dataSource={disabledTools}
+            emptyContent={empty}
+            renderItem={({ serverName, tool }) => (
+              <List.Item
+                main={"mcp:" + serverName + "/" + tool}
+                extra={toolControl(serverName, tool, true)}
+              />
+            )}
+          />
+        </TabPane>
+      </Tabs>
     </>
   );
 }

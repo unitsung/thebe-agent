@@ -1,19 +1,32 @@
 import { useEffect, useState } from "react";
 import {
+  Tooltip,
   Banner,
   Button,
   Input,
   List,
+  Pagination,
   Modal,
   Spin,
   Tag,
   Typography,
 } from "@douyinfe/semi-ui-19";
-import { IconSearch } from "@douyinfe/semi-icons";
+import {
+  IconSearch,
+  IconEyeOpened,
+  IconPlay,
+  IconPause,
+  IconDownload,
+} from "@douyinfe/semi-icons";
 import type { PluginsOverview } from "../../../../src/agent/extensions/plugins.ts";
 import type { AdminApi, AdminAction } from "../../shared/types.ts";
 import { errorMessage } from "../../shared/api.ts";
 import { useAdminLocale } from "../../shared/locale.tsx";
+import {
+  ExtensionDetails,
+  ExtensionIcon,
+  type ExtensionInfo,
+} from "./ExtensionDetails.tsx";
 
 type SkillDirectoryHit = {
   name: string;
@@ -22,32 +35,46 @@ type SkillDirectoryHit = {
   source: string;
   path?: string;
 };
-type Resource = {
-  label: string;
-  description?: string;
-  state?: string;
+type Resource = ExtensionInfo & {
   install?: { path: string; body: object; source: string };
   toggle?: { id: string; enabled: boolean };
 };
+function packageName(source: string) {
+  return source.replace(/^(npm:(?:@[^/]+\/)?[^@]+)@.+$/, "$1");
+}
 async function plugins(api: AdminApi): Promise<Resource[]> {
   const data = (await api("/v1/plugins")) as PluginsOverview;
   const installed = data.community.installed;
   return [
     ...data.builtin.map((p) => ({
       label: p.name,
+      source:
+        p.id === "nas-codemode"
+          ? "https://github.com/earendil-works/pi/tree/main/packages/codemode"
+          : undefined,
+      tags: p.tools,
+      note: p.note,
       description: p.description,
       state: p.enabled ? "Enabled" : "Disabled",
       toggle: { id: p.id, enabled: p.enabled },
     })),
     ...installed.map((p) => ({
       label: p.source,
+      source: p.source,
       state: "Installed",
       description: p.scope,
     })),
     ...data.community.suggestions
-      .filter((p) => !installed.some((i) => p.source === i.source))
+      .filter(
+        (p) =>
+          !installed.some(
+            (i) => packageName(p.source) === packageName(i.source)
+          )
+      )
       .map((p) => ({
         label: p.name,
+        source: p.source,
+        tags: p.tags,
         description: p.description,
         install: data.community.supported
           ? {
@@ -61,6 +88,7 @@ async function plugins(api: AdminApi): Promise<Resource[]> {
 }
 
 export function ExtensionDirectory({
+  installedSkills = [],
   apiCall,
   disabled,
   panel,
@@ -68,6 +96,7 @@ export function ExtensionDirectory({
 }: {
   apiCall: AdminApi;
   disabled: boolean;
+  installedSkills?: string[];
   panel: "Skills" | "Pi plugins";
   action: AdminAction;
 }) {
@@ -79,6 +108,9 @@ export function ExtensionDirectory({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [version, reload] = useState(0);
+  const [detail, setDetail] = useState<Resource>();
+  const [page, setPage] = useState(1);
+  const pageSize = 5;
   useEffect(() => {
     let active = true;
     setError("");
@@ -103,7 +135,33 @@ export function ExtensionDirectory({
       .toLowerCase()
       .includes(query.trim().toLowerCase())
   );
+  const unique = new Map<string, Resource>();
+  for (const row of remote ?? local ?? []) {
+    const key = packageName(row.install?.source ?? row.source ?? row.label);
+    const installed =
+      row.install &&
+      (panel === "Skills"
+        ? installedSkills.includes(row.label) ||
+          installedSkills.includes((row.install.body as { name: string }).name)
+        : items?.some(
+            (p) =>
+              p.state === "Installed" &&
+              p.source &&
+              packageName(p.source) === key
+          ));
+    if (!unique.has(key))
+      unique.set(
+        key,
+        installed ? { ...row, state: "Installed", install: undefined } : row
+      );
+  }
+  const rows = [...unique.values()];
+  const current = Math.min(
+    page,
+    Math.max(1, Math.ceil(rows.length / pageSize))
+  );
   async function discover() {
+    setPage(1);
     setPending(true);
     setError("");
     setNotice("");
@@ -117,6 +175,7 @@ export function ExtensionDirectory({
         setRemote(
           (response.hits as SkillDirectoryHit[]).map((s) => ({
             label: s.name,
+            source: "https://github.com/" + s.source,
             description: [s.source, s.description].filter(Boolean).join(" · "),
             install: {
               path: "/v1/skills/directory/install",
@@ -136,6 +195,7 @@ export function ExtensionDirectory({
             }[]
           ).map((p) => ({
             label: p.name + " · " + p.version,
+            source: p.source,
             description: p.description,
             install: {
               path: "/v1/plugins/install",
@@ -183,6 +243,7 @@ export function ExtensionDirectory({
       );
       setRemote(undefined);
       setQuery("");
+      setPage(1);
       reload(version + 1);
     } catch (e) {
       setError(errorMessage(e));
@@ -192,6 +253,13 @@ export function ExtensionDirectory({
   }
   return (
     <div className="acp-settings">
+      {detail && (
+        <ExtensionDetails
+          item={detail}
+          api={apiCall}
+          close={() => setDetail(undefined)}
+        />
+      )}
       <div className="toolbar-controls">
         <Input
           prefix={<IconSearch />}
@@ -204,16 +272,20 @@ export function ExtensionDirectory({
           }}
           onChange={(v) => {
             setQuery(v);
+            setPage(1);
             setRemote(undefined);
             setNotice("");
           }}
         />
-        <Button
-          disabled={!items || pending || query.trim().length < 2}
-          onClick={() => void discover()}
-        >
-          {panel === "Skills" ? t("Search") : t("Search npm")}
-        </Button>
+        <Tooltip content={t(panel === "Skills" ? "Search" : "Search npm")}>
+          <Button
+            icon={<IconSearch />}
+            aria-label={t(panel === "Skills" ? "Search" : "Search npm")}
+            theme="solid"
+            disabled={!items || pending || query.trim().length < 2}
+            onClick={() => void discover()}
+          />
+        </Tooltip>
       </div>
       {error && (
         <Banner type="danger" description={t(error)} closeIcon={null} />
@@ -233,68 +305,117 @@ export function ExtensionDirectory({
       )}
       {(pending || (!items && !error)) && <Spin />}
       {items && (remote || panel !== "Skills") && (
-        <List
-          dataSource={remote ?? local}
-          emptyContent={t("No results")}
-          renderItem={(item) => (
-            <List.Item
-              main={
-                <div className="quick-links">
-                  <div className="row-actions">
-                    <Typography.Text strong>{item.label}</Typography.Text>
-                    {item.state && <Tag>{t(item.state)}</Tag>}
-                  </div>
-                  {item.description && (
-                    <Typography.Text type="secondary">
-                      {item.description}
-                    </Typography.Text>
-                  )}
-                  <div className="row-actions">
-                    {item.install && (
+        <>
+          <List
+            className="extension-list"
+            dataSource={rows.slice(
+              (current - 1) * pageSize,
+              current * pageSize
+            )}
+            emptyContent={t("No results")}
+            renderItem={(item) => (
+              <List.Item
+                main={
+                  <div className="extension-summary">
+                    <ExtensionIcon name={item.label} />
+                    <div>
+                      <div className="row-actions">
+                        <Button
+                          className="extension-name"
+                          theme="borderless"
+                          size="small"
+                          htmlType="button"
+                          onClick={() => setDetail(item)}
+                        >
+                          {item.label}
+                        </Button>
+                        {item.state && (
+                          <Tag
+                            color={item.state === "Enabled" ? "green" : "grey"}
+                          >
+                            {t(item.state)}
+                          </Tag>
+                        )}
+                      </div>
+                      {item.description && (
+                        <Typography.Text type="secondary">
+                          {item.description}
+                        </Typography.Text>
+                      )}
+                    </div>
+                    <div className="row-actions">
                       <Button
                         size="small"
-                        disabled={disabled || pending}
-                        onClick={() =>
-                          Modal.confirm({
-                            title: t(
-                              panel === "Skills"
-                                ? "Import skill?"
-                                : "Install Pi plugin?"
-                            ),
-                            content: (
-                              <>
-                                {item.install!.source}
-                                <p>
-                                  {t(
-                                    panel === "Skills"
-                                      ? "Review third-party instructions before enabling."
-                                      : "Plugins run code on the Agent. Only install trusted packages."
-                                  )}
-                                </p>
-                              </>
-                            ),
-                            onOk: () => mutate(item),
-                          })
-                        }
-                      >
-                        {t(panel === "Skills" ? "Import skill" : "Install")}
-                      </Button>
-                    )}
-                    {item.toggle && (
-                      <Button
-                        size="small"
-                        disabled={disabled || pending}
-                        onClick={() => void mutate(item)}
-                      >
-                        {t(item.toggle.enabled ? "Disable" : "Enable")}
-                      </Button>
-                    )}
+                        theme="borderless"
+                        icon={<IconEyeOpened />}
+                        title={t("Details")}
+                        aria-label={t("Details")}
+                        onClick={() => setDetail(item)}
+                      />
+                      {item.install && (
+                        <Button
+                          icon={<IconDownload />}
+                          size="small"
+                          disabled={disabled || pending}
+                          onClick={() =>
+                            Modal.confirm({
+                              title: t(
+                                panel === "Skills"
+                                  ? "Import skill?"
+                                  : "Install Pi plugin?"
+                              ),
+                              content: (
+                                <>
+                                  {item.install!.source}
+                                  <p>
+                                    {t(
+                                      panel === "Skills"
+                                        ? "Review third-party instructions before enabling."
+                                        : "Plugins run code on the Agent. Only install trusted packages."
+                                    )}
+                                  </p>
+                                </>
+                              ),
+                              onOk: () => mutate(item),
+                            })
+                          }
+                        >
+                          {t(panel === "Skills" ? "Import skill" : "Install")}
+                        </Button>
+                      )}
+                      {item.toggle && (
+                        <Button
+                          icon={
+                            item.toggle.enabled ? <IconPause /> : <IconPlay />
+                          }
+                          size="small"
+                          disabled={disabled || pending}
+                          onClick={() => void mutate(item)}
+                        >
+                          {t(item.toggle.enabled ? "Disable" : "Enable")}
+                        </Button>
+                      )}
+                    </div>
                   </div>
-                </div>
-              }
-            />
+                }
+              />
+            )}
+          />
+          {rows.length > 0 && (
+            <div className="toolbar">
+              <Typography.Text type="secondary">
+                {t("Total")} · {rows.length}
+              </Typography.Text>
+              <Pagination
+                size="small"
+                total={rows.length}
+                currentPage={current}
+                pageSize={pageSize}
+                onPageChange={setPage}
+              />
+            </div>
           )}
-        />
+        </>
       )}
     </div>
   );

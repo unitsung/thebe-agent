@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import {
   Banner,
   Card,
+  Collapse,
   Empty,
   Input,
   Table,
@@ -49,9 +50,9 @@ export function Acp({
     {
       command: "thebe-acp",
       args: [],
-      env: {
-        THEBE_WORKSPACE_DIR: workspace.trim() || "/absolute/path/to/project",
-      },
+      ...(workspace.trim()
+        ? { env: { THEBE_WORKSPACE_DIR: workspace.trim() } }
+        : {}),
     },
     null,
     2
@@ -65,12 +66,16 @@ export function Acp({
               "Run thebe-acp through a local stdio client. The workspace must match the Agent configuration."
             )}
           </Typography.Paragraph>
-          <Input
-            aria-label={t("Workspace path")}
-            placeholder={t("Workspace path")}
-            value={workspace}
-            onChange={setWorkspace}
-          />
+          <Collapse>
+            <Collapse.Panel itemKey="workspace" header={t("Workspace path")}>
+              <Input
+                aria-label={t("Workspace path")}
+                placeholder={t("Workspace path")}
+                value={workspace}
+                onChange={setWorkspace}
+              />
+            </Collapse.Panel>
+          </Collapse>
           <CodeHighlight
             language="javascript"
             code={config}

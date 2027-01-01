@@ -1,0 +1,185 @@
+import { useEffect, useState } from "react";
+import { SideSheet, Tag, Typography } from "@douyinfe/semi-ui-19";
+import {
+  IconApps,
+  IconBox,
+  IconCode,
+  IconDisc,
+  IconGithubLogo,
+  IconGlobe,
+  IconImage,
+  IconMoon,
+  IconMusic,
+  IconPuzzle,
+  IconSearch,
+  IconServer,
+  IconUserGroup,
+  IconVideo,
+} from "@douyinfe/semi-icons";
+import { useAdminLocale } from "../../shared/locale.tsx";
+import type { AdminApi } from "../../shared/types.ts";
+import { pathName } from "../../shared/types.ts";
+
+export type ExtensionInfo = {
+  label: string;
+  description?: string;
+  state?: string;
+  source?: string;
+  skill?: string;
+  note?: string;
+  tags?: string[];
+};
+
+export function ExtensionIcon({ name }: { name: string }) {
+  const text = name.toLowerCase();
+  const Icon = /image|photo/.test(text)
+    ? IconImage
+    : /navidrome|music/.test(text)
+      ? IconMusic
+      : /media|library/.test(text)
+        ? IconVideo
+        : /subagent/.test(text)
+          ? IconUserGroup
+          : /web/.test(text)
+            ? IconGlobe
+            : /mcp|container/.test(text)
+              ? IconServer
+              : /sleep/.test(text)
+                ? IconMoon
+                : /code/.test(text)
+                  ? IconCode
+                  : /box/.test(text)
+                    ? IconBox
+                    : /download/.test(text)
+                      ? IconDisc
+                      : /search/.test(text)
+                        ? IconSearch
+                        : text.startsWith("pi-")
+                          ? IconApps
+                          : IconPuzzle;
+  return (
+    <span className="extension-icon" aria-hidden="true">
+      <Icon size="large" />
+    </span>
+  );
+}
+
+export function ExtensionDetails({
+  item,
+  api,
+  close,
+}: {
+  item: ExtensionInfo;
+  api: AdminApi;
+  close: () => void;
+}) {
+  const { t } = useAdminLocale();
+  const [text, setText] = useState("");
+  const [source, setSource] = useState(item.source);
+  const [version, setVersion] = useState("");
+  const npm = item.source?.match(
+    /^npm:((?:@[\w.-]+\/)?[\w.-]+)(?:@[^/]+)?$/
+  )?.[1];
+  const [pending, setPending] = useState(!!(npm || item.skill));
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let active = true;
+    if (!npm && !item.skill) return;
+    const path = item.skill
+      ? "/v1/skills/" + pathName(item.skill) + "/content"
+      : "/v1/plugins/repo-meta?npm=" + pathName(npm!);
+    void api(path)
+      .then((data) => {
+        if (!active) return;
+        if (item.skill) {
+          const content = String(data.content ?? "");
+          setText(content);
+          const raw =
+            /^---\r?\nthebe-source: https:\/\/raw\.githubusercontent\.com\/([\w.-]+\/[\w.-]+)\/(\S+)/.exec(
+              content
+            );
+          setSource(
+            typeof data.sourceUrl === "string"
+              ? data.sourceUrl
+              : raw
+                ? "https://github.com/" + raw[1] + "/blob/" + raw[2]
+                : undefined
+          );
+        } else {
+          if (
+            typeof data.repo === "string" &&
+            /^[\w.-]+\/[\w.-]+$/.test(data.repo)
+          )
+            setSource("https://github.com/" + data.repo);
+          if (typeof data.version === "string") setVersion(data.version);
+        }
+      })
+      .catch(() => {
+        if (active) setFailed(true);
+      })
+      .finally(() => {
+        if (active) setPending(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [api, npm, item.skill]);
+  const github =
+    typeof source === "string" &&
+    /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+(?:\/[^\s?#]*)?$/.test(source) &&
+    !source.includes("..")
+      ? source
+      : undefined;
+  return (
+    <SideSheet
+      title={t("Details")}
+      width="min(620px,100vw)"
+      visible
+      onCancel={close}
+    >
+      <div className="extension-details">
+        <div className="row-actions">
+          <ExtensionIcon name={item.label} />
+          <Typography.Title heading={5}>{item.label}</Typography.Title>
+          {item.state && <Tag>{t(item.state)}</Tag>}
+        </div>
+        <p>{item.description}</p>
+        {item.note && <p>{item.note}</p>}
+        <div className="row-actions">
+          {item.tags?.map((tag) => (
+            <Tag key={tag}>{tag}</Tag>
+          ))}
+        </div>
+        {pending && <p role="status">{t("Loading…")}</p>}
+        {failed && <p role="alert">{t("Could not load details.")}</p>}
+        {github ? (
+          <p>
+            <Typography.Text
+              link={{
+                href: github,
+                rel: "noopener noreferrer",
+                target: "_blank",
+              }}
+            >
+              <IconGithubLogo /> {github.slice(19)}
+            </Typography.Text>
+          </p>
+        ) : (
+          !pending && <p>{t("No GitHub source recorded.")}</p>
+        )}
+        {npm && (
+          <Typography.Text
+            link={{
+              href: "https://www.npmjs.com/package/" + npm,
+              rel: "noopener noreferrer",
+              target: "_blank",
+            }}
+          >
+            npm · {npm} {version}
+          </Typography.Text>
+        )}
+        {text && <pre>{text}</pre>}
+      </div>
+    </SideSheet>
+  );
+}

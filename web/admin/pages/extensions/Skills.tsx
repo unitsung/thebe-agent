@@ -14,10 +14,20 @@ import {
   Tag,
   Form,
 } from "@douyinfe/semi-ui-19";
-import { IconPlus, IconSearch } from "@douyinfe/semi-icons";
+import {
+  IconSave,
+  IconPlus,
+  IconSearch,
+  IconPlay,
+  IconPause,
+  IconEdit,
+  IconDelete,
+  IconGlobe,
+} from "@douyinfe/semi-icons";
 import type { AdminAction, AdminApi, Skill } from "../../shared/types.ts";
 import { pathName } from "../../shared/types.ts";
 import { useAdminLocale } from "../../shared/locale.tsx";
+import { ExtensionDetails, ExtensionIcon } from "./ExtensionDetails.tsx";
 
 export function Skills({
   skills,
@@ -39,6 +49,7 @@ export function Skills({
   const [formError, setFormError] = useState("");
   const [content, setContent] = useState("");
   const [search, setSearch] = useState("");
+  const [detail, setDetail] = useState<Skill>();
   const [directory, showDirectory] = useState(false);
   const [loadError, setLoadError] = useState("");
   const visibleSkills = useMemo(() => {
@@ -114,19 +125,34 @@ export function Skills({
       title: t("Skill"),
       dataIndex: "name",
       render: (_value: unknown, skill: Skill) => (
-        <>
-          <span className="row-primary">{skill.name}</span>
-          <span className="row-secondary">{skill.description}</span>
-        </>
+        <div className="extension-summary">
+          <ExtensionIcon name={skill.name} />
+          <div>
+            <Button
+              className="extension-name"
+              theme="borderless"
+              size="small"
+              htmlType="button"
+              onClick={() => setDetail(skill)}
+            >
+              {skill.name}
+            </Button>
+            <span className="row-secondary">{skill.description}</span>
+          </div>
+        </div>
       ),
     },
     {
-      title: t("Scope"),
+      title: <span style={{ whiteSpace: "nowrap" }}>{t("Scope")}</span>,
+      width: 110,
       dataIndex: "scope",
-      render: (_value: unknown, skill: Skill) => t(skill.scope),
+      render: (_value: unknown, skill: Skill) => (
+        <span style={{ whiteSpace: "nowrap" }}>{t(skill.scope)}</span>
+      ),
     },
     {
       title: t("State"),
+      width: 105,
       dataIndex: "enabled",
       render: (_value: unknown, skill: Skill) => (
         <Tag color={skill.enabled ? "green" : "grey"}>
@@ -137,12 +163,13 @@ export function Skills({
     {
       title: t("Actions"),
       dataIndex: "name",
-      width: 230,
+      width: 174,
       render: (_value: unknown, skill: Skill) => (
         <div className="row-actions">
           <Button
             disabled={busy}
             size="small"
+            icon={skill.enabled ? <IconPause /> : <IconPlay />}
             theme={skill.enabled ? "light" : "solid"}
             type={skill.enabled ? "tertiary" : "primary"}
             onClick={() =>
@@ -161,15 +188,19 @@ export function Skills({
             size="small"
             theme="borderless"
             disabled={busy || !skill.editable}
+            icon={<IconEdit />}
+            aria-label={t("Edit")}
+            title={t("Edit")}
             loading={opening === skill.name}
             onClick={() => void open(skill)}
-          >
-            {t("Edit")}
-          </Button>
+          />
           <Button
             size="small"
             theme="borderless"
             type="danger"
+            icon={<IconDelete />}
+            aria-label={t("Remove")}
+            title={t("Remove")}
             disabled={busy || !skill.editable}
             onClick={() =>
               Modal.confirm({
@@ -186,9 +217,7 @@ export function Skills({
                   ),
               })
             }
-          >
-            {t("Remove")}
-          </Button>
+          />
         </div>
       ),
     },
@@ -196,6 +225,19 @@ export function Skills({
 
   return (
     <>
+      {detail && (
+        <ExtensionDetails
+          item={{
+            label: detail.name,
+            description: detail.description,
+            skill: detail.name,
+            state: detail.enabled ? "Enabled" : "Disabled",
+            tags: [t(detail.scope)],
+          }}
+          api={apiCall}
+          close={() => setDetail(undefined)}
+        />
+      )}
       <div className="toolbar">
         <div>
           <p>
@@ -216,7 +258,9 @@ export function Skills({
             onChange={setSearch}
             aria-label={t("Search skills")}
           />
-          <Button onClick={() => showDirectory(true)}>skills.sh</Button>
+          <Button icon={<IconGlobe />} onClick={() => showDirectory(true)}>
+            skills.sh
+          </Button>
           <Button
             disabled={busy}
             type="primary"
@@ -262,6 +306,7 @@ export function Skills({
         >
           <ExtensionDirectory
             panel="Skills"
+            installedSkills={skills.map((s) => s.name)}
             apiCall={apiCall}
             disabled={busy}
             action={action}
@@ -279,13 +324,15 @@ export function Skills({
       )}
       <div className="table-wrap">
         <Table
+          key={search}
+          className="skills-table"
           showHeader={visibleSkills.length > 0}
           scroll={visibleSkills.length ? { x: "max(100%, 680px)" } : undefined}
           rowKey="name"
           columns={columns}
           dataSource={visibleSkills}
           loading={busy}
-          pagination={visibleSkills.length > 10 ? { pageSize: 10 } : false}
+          pagination={{ pageSize: 6, showTotal: true }}
           empty={
             <Empty
               description={
@@ -316,6 +363,7 @@ export function Skills({
               {t("Cancel")}
             </Button>
             <Button
+              icon={<IconSave />}
               disabled={busy}
               loading={busy}
               form="skill-editor"
