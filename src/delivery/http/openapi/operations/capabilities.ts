@@ -527,6 +527,10 @@ export const capabilitiesOperations: Operation[] = [
     responseSchema: "MemoryEditResult",
     extraStatuses: [
       { status: 404, description: "Memory is not enabled on this Core" },
+      {
+        status: 409,
+        description: "Memory changed since the supplied revision",
+      },
     ],
   },
 ];

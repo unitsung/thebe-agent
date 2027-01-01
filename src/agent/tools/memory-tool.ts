@@ -2,6 +2,7 @@ import {
   isMemoryTarget,
   MEMORY_LIMIT_BYTES,
   MEMORY_TARGETS,
+  memoryThreat,
   type MemoryApplyResult,
   type MemoryOperation,
   type MemoryTarget,
@@ -123,13 +124,14 @@ export function createMemoryTools(
           "tool"
         );
         const store = result.view[parsed.target];
+        const entries = store.entries.filter((entry) => !memoryThreat(entry));
         const body = result.ok
           ? {
               ok: true,
               target: parsed.target,
               changed: result.changed,
               ...(result.notes.length ? { notes: result.notes } : {}),
-              entries: store.entries,
+              entries,
               usedBytes: store.usedBytes,
               limitBytes: store.limitBytes,
               // Saved now, in the session prompt from the next session on.
@@ -139,7 +141,7 @@ export function createMemoryTools(
               ok: false,
               target: parsed.target,
               error: result.error,
-              entries: store.entries,
+              entries,
               usedBytes: store.usedBytes,
               limitBytes: store.limitBytes,
             };

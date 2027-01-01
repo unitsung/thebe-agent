@@ -7,12 +7,28 @@ import {
   applyMemoryOperations,
   emptyMemory,
   memoryBytes,
+  MEMORY_CONFLICT,
   MEMORY_LIMIT_BYTES,
   MEMORY_TARGETS,
   type MemoryOperation,
+  type MemorySnapshot,
   type MemoryTarget,
   type MemoryView,
 } from "./entries.ts";
+
+function targetView(snapshot: MemorySnapshot, target: MemoryTarget) {
+  const entries = snapshot[target];
+  const sources = entries.map(
+    (_, i) => snapshot.sources?.[target]?.[i] ?? "unknown"
+  );
+  return {
+    entries,
+    sources,
+    revision: hashParameters({ target, entries, sources }),
+    usedBytes: memoryBytes(entries),
+    limitBytes: MEMORY_LIMIT_BYTES[target],
+  };
+}
 
 export function createMemoryService(
   store: AgentMemoryStore | undefined,
@@ -22,11 +38,7 @@ export function createMemoryService(
     const snapshot = store?.load() ?? emptyMemory();
     const view = {} as MemoryView;
     for (const target of MEMORY_TARGETS) {
-      view[target] = {
-        entries: snapshot[target],
-        usedBytes: memoryBytes(snapshot[target]),
-        limitBytes: MEMORY_LIMIT_BYTES[target],
-      };
+      view[target] = targetView(snapshot, target);
     }
     return view;
   }
@@ -49,13 +61,29 @@ export function createMemoryService(
       }
       const startedAt = Date.now();
       const snapshot = store.load();
-      const result = applyMemoryOperations(
-        snapshot[target],
-        target,
-        operations
+      const before = targetView(snapshot, target);
+      // Compare inside the serialized write, including changes made by the model.
+      const conflict = operations.some(
+        ({ ifRevision }) =>
+          ifRevision !== undefined && ifRevision !== before.revision
       );
+      const result = conflict
+        ? {
+            ok: false as const,
+            error: MEMORY_CONFLICT,
+            entries: before.entries,
+          }
+        : applyMemoryOperations(snapshot[target], target, operations);
       if (result.ok && result.changed) {
-        await store.save({ ...snapshot, [target]: result.entries });
+        const sources = result.entries.map((entry) => {
+          const index = before.entries.indexOf(entry);
+          return index < 0 ? source : before.sources[index]!;
+        });
+        await store.save({
+          ...snapshot,
+          [target]: result.entries,
+          sources: { ...snapshot.sources, [target]: sources },
+        });
       }
       await audit?.append({
         method: source === "tool" ? "memory.tool" : "memory.edit",

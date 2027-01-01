@@ -96,7 +96,12 @@ export function memoryThreat(text: string): string | undefined {
     if (pattern.test(text))
       return `matches the blocked pattern "${id}" (possible injection)`;
   }
-  if (containsCredential(text)) {
+  if (
+    containsCredential(text) ||
+    /(?:密码|密钥|令牌|凭据)\s*[:：=]\s*\S|-----BEGIN [A-Z ]*PRIVATE KEY-----|\bBearer\s+[A-Za-z0-9._~-]{8,}/i.test(
+      text
+    )
+  ) {
     return "looks like it contains a credential; memory must not hold secrets";
   }
   return undefined;
@@ -125,15 +130,26 @@ export const MEMORY_LIMIT_BYTES: Record<MemoryTarget, number> = {
 /** What a client and the model are shown of one store. */
 export type MemoryView = Record<
   MemoryTarget,
-  { entries: string[]; usedBytes: number; limitBytes: number }
+  {
+    entries: string[];
+    usedBytes: number;
+    limitBytes: number;
+    revision?: string;
+    sources?: MemorySource[];
+  }
 >;
 
-export type MemorySnapshot = Record<MemoryTarget, string[]>;
+export type MemorySource = "owner" | "tool" | "unknown";
+export type MemorySnapshot = Record<MemoryTarget, string[]> & {
+  sources?: Partial<Record<MemoryTarget, MemorySource[]>>;
+};
 
-export type MemoryOperation =
+export const MEMORY_CONFLICT = "Memory changed. Reload before editing.";
+export type MemoryOperation = { ifRevision?: string } & (
   | { action: "add"; content: string }
   | { action: "patch"; oldText: string; content: string }
-  | { action: "remove"; oldText: string };
+  | { action: "remove"; oldText: string }
+);
 
 export type MemoryApplyResult =
   | { ok: true; entries: string[]; changed: boolean; notes: string[] }
@@ -160,7 +176,7 @@ export function renderMemoryEntries(entries: readonly string[]): string {
 }
 
 export function memoryBytes(entries: readonly string[]): number {
-  return Buffer.byteLength(renderMemoryEntries(entries), "utf8");
+  return new TextEncoder().encode(renderMemoryEntries(entries)).length;
 }
 
 function checkEntry(
@@ -281,9 +297,13 @@ export function applyMemoryOperations(
  * Read once when a session is opened. It says what it is and is not: background, never an order.
  */
 export function withMemory(base: string, snapshot: MemorySnapshot): string {
+  // Legacy or hand-edited files may predate the current checks. Owners can
+  // still remove a blocked entry without exposing it to the model.
   const stable = {
-    ...snapshot,
-    notes: snapshot.notes.filter((note) => !note.startsWith("[method:")),
+    user: snapshot.user.filter((entry) => !memoryThreat(entry)),
+    notes: snapshot.notes.filter(
+      (note) => !note.startsWith("[method:") && !memoryThreat(note)
+    ),
   };
   const blocks = MEMORY_TARGETS.filter(
     (target) => stable[target].length > 0
@@ -333,6 +353,8 @@ const methodTerms: Record<string, string[]> = {
   files: ["文件", "目录", "文件夹", "folder", "file"],
 };
 
+export const METHOD_TOPICS = Object.keys(methodTerms);
+
 export function recallMethods(
   snapshot: MemorySnapshot,
   prompt: string
@@ -344,7 +366,7 @@ export function recallMethods(
     const entry = snapshot.notes.findLast((note) =>
       note.startsWith(`[method:${topic}] `)
     );
-    if (entry) selected.push(entry);
+    if (entry && !memoryThreat(entry)) selected.push(entry);
     if (selected.length === 2) break;
   }
   if (!selected.length) return "";

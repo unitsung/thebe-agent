@@ -166,6 +166,25 @@ describe("Thebe Memory and the prompt cache", () => {
 });
 
 describe("the memory tool and the owner's edits", () => {
+  it("keeps unsafe legacy entries out of prompts and tool output while allowing owner removal", async () => {
+    const sensitive = "密钥：sample-secret";
+    const { agent, creates, tool } = await setup({
+      initial: { user: [sensitive], notes: [] },
+    });
+    await agent.createSession();
+    expect(creates[0]!.systemPrompt).not.toContain(sensitive);
+    const result = await text(
+      tool()!.execute("c1", {
+        target: "user",
+        operations: [{ action: "add", content: "Call me Lee" }],
+      })
+    );
+    expect(result.entries).toEqual(["Call me Lee"]);
+    const removed = await agent.editMemory("user", [
+      { action: "remove", oldText: sensitive },
+    ]);
+    expect(removed.memory.user.entries).toEqual(["Call me Lee"]);
+  });
   it("returns the entries and the size, and a refusal shows what is there", async () => {
     const { agent, tool } = await setup({
       initial: { user: [], notes: ["x".repeat(MEMORY_LIMIT_BYTES.notes - 10)] },
@@ -213,6 +232,7 @@ describe("the memory tool and the owner's edits", () => {
     expect(JSON.parse(await readFile(path, "utf8"))).toEqual({
       user: ["Likes short answers"],
       notes: [],
+      sources: { user: { digest: expect.any(String), values: ["owner"] } },
     });
     const refused = await agent.editMemory("user", [
       { action: "remove", oldText: "no such entry" },
@@ -247,6 +267,31 @@ describe("the memory tool and the owner's edits", () => {
     expect(agent.getMemory().memory.user.entries.sort()).toEqual([
       "one",
       "two",
+    ]);
+  });
+
+  it("keeps source attribution through tool edits, owner edits and reload without guessing older origins", async () => {
+    const { agent, tool, path } = await setup({
+      initial: { user: ["Existing"], notes: [] },
+    });
+    await agent.createSession();
+    await tool()!.execute("c1", {
+      target: "user",
+      operations: [{ action: "add", content: "Chinese replies" }],
+    });
+    await agent.editMemory("user", [{ action: "add", content: "Call me Lee" }]);
+    expect(agent.getMemory().memory.user.sources).toEqual([
+      "unknown",
+      "tool",
+      "owner",
+    ]);
+    await agent.editMemory("user", [
+      { action: "patch", oldText: "Chinese replies", content: "Short replies" },
+    ]);
+    expect(createJsonMemoryStore(path).load().sources?.user).toEqual([
+      "unknown",
+      "owner",
+      "owner",
     ]);
   });
 });

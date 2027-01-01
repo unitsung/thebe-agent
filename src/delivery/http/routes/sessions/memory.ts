@@ -1,4 +1,5 @@
 import { parseMemoryOperations } from "../../../../agent/tools/memory-tool.ts";
+import { MEMORY_CONFLICT } from "../../../../agent/conversation/memory/entries.ts";
 import {
   agentUnavailable,
   quiescedWrite,
@@ -26,9 +27,26 @@ export async function handleMemoryRoutes(
     if (blocked) return blocked;
     if (!agent.getMemory().enabled)
       return notFound("memory is not enabled on this Core");
-    const parsed = parseMemoryOperations(await readJson(request));
+    const body = await readJson(request);
+    const { ifRevision } = body;
+    if (
+      ifRevision !== undefined &&
+      (typeof ifRevision !== "string" || !/^[0-9a-f]{64}$/.test(ifRevision))
+    )
+      return invalidBody("Invalid memory revision");
+    const parsed = parseMemoryOperations(body);
     if (typeof parsed === "string") return invalidBody(parsed);
-    const result = await agent.editMemory(parsed.target, parsed.operations);
+    const result = await agent.editMemory(
+      parsed.target,
+      ifRevision
+        ? parsed.operations.map((op) => ({ ...op, ifRevision }))
+        : parsed.operations
+    );
+    if (!result.ok && result.error === MEMORY_CONFLICT)
+      return json(
+        { ok: false, code: "memory_conflict", error: MEMORY_CONFLICT },
+        409
+      );
     if (!result.ok)
       return invalidBody(result.error ?? "the memory edit was refused");
     return json({ ok: true, memory: result.memory });

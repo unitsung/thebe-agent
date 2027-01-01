@@ -169,6 +169,12 @@ export function settingsSchemas() {
       required: ["entries", "usedBytes", "limitBytes"],
       properties: {
         entries: { type: "array", items: { type: "string" } },
+        revision: { type: "string", pattern: "^[0-9a-f]{64}$" },
+        sources: {
+          type: "array",
+          description: "Origin of each entry in order",
+          items: { type: "string", enum: ["owner", "tool", "unknown"] },
+        },
         usedBytes: { type: "integer" },
         limitBytes: { type: "integer" },
       },
@@ -195,6 +201,12 @@ export function settingsSchemas() {
       additionalProperties: false,
       properties: {
         target: { type: "string", enum: ["user", "notes"] },
+        ifRevision: {
+          type: "string",
+          pattern: "^[0-9a-f]{64}$",
+          description:
+            "Apply only if this store still has the supplied revision.",
+        },
         operations: {
           type: "array",
           minItems: 1,

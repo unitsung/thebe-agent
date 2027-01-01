@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { hashParameters } from "../../security/audit-log.ts";
 import {
   emptyMemory,
   MEMORY_LIMIT_BYTES,
@@ -38,6 +39,30 @@ export function createJsonMemoryStore(path: string): AgentMemoryStore {
             used += cost;
           }
           snapshot[target] = entries;
+          // A hand edit can reorder the lines. Only trust matching source metadata.
+          const origins = (parsed as Record<string, unknown>).sources;
+          if (!origins || typeof origins !== "object") continue;
+          const record = (origins as Record<string, unknown>)[target];
+          if (
+            !record ||
+            typeof record !== "object" ||
+            !("digest" in record) ||
+            record.digest !== hashParameters(entries) ||
+            !("values" in record)
+          )
+            continue;
+          const values = record.values;
+          if (
+            Array.isArray(values) &&
+            values.length === entries.length &&
+            values.every(
+              (value) =>
+                value === "owner" || value === "tool" || value === "unknown"
+            )
+          ) {
+            snapshot.sources ??= {};
+            snapshot.sources[target] = values;
+          }
         }
         return snapshot;
       } catch {
@@ -53,10 +78,23 @@ export function createJsonMemoryStore(path: string): AgentMemoryStore {
         dirname(path),
         `.${basename(path)}.${process.pid}.${randomUUID()}.tmp`
       );
+      const sources =
+        snapshot.sources &&
+        Object.fromEntries(
+          MEMORY_TARGETS.filter(
+            (target) => snapshot.sources?.[target]?.length
+          ).map((target) => [
+            target,
+            {
+              digest: hashParameters(snapshot[target]),
+              values: snapshot.sources?.[target],
+            },
+          ])
+        );
       writeFileSync(
         temporaryPath,
-        `${JSON.stringify({ user: snapshot.user, notes: snapshot.notes }, null, 2)}\n`,
-        "utf8"
+        `${JSON.stringify({ user: snapshot.user, notes: snapshot.notes, sources }, null, 2)}\n`,
+        { encoding: "utf8", mode: 0o600 }
       );
       renameSync(temporaryPath, path);
     },
