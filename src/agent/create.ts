@@ -822,12 +822,11 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
     runSchedule: schedules.runSchedule,
     requestInspectionRestart: schedules.requestInspectionRestart,
     async quiesce() {
-      await mediaRecovery.stop();
       ctx.stopReaper();
       goalWatchdog.stop();
       evalService.stop();
       classifier.cancel();
-      await sourceRunner.stop();
+      await Promise.all([sourceRunner.stop(), mediaRecovery.stop()]);
       await evalService.idle();
       await classifier.idle();
       await residentRecovery;

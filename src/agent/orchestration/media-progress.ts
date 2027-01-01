@@ -1,11 +1,7 @@
+import type { RuntimeMediaJournal } from "../runtime/interface.ts";
 import { z } from "zod";
 import { hashParameters } from "../security/audit-log.ts";
-import {
-  mediaRef,
-  mountedFile,
-  request,
-  type MediaResume,
-} from "./media-resume-contract.ts";
+import { mediaRef, mountedFile, request } from "./media-resume-contract.ts";
 
 const history = "mcp__openstrm__sync_history";
 const sync = "mcp__openstrm__sync_status";
@@ -125,7 +121,7 @@ export async function serviceProgress(
   available: ReadonlySet<string>,
   read: (name: string, params: Record<string, unknown>) => Promise<unknown>,
   results: Record<string, unknown>,
-  journal?: MediaResume,
+  journal?: Pick<RuntimeMediaJournal, "save">,
   original?: string
 ) {
   const q = lookup.safeParse(args).data;

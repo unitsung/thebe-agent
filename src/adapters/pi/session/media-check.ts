@@ -13,7 +13,7 @@ import { redactStructured } from "../../../agent/security/redaction.ts";
 import { fenceToolOutput } from "../../../agent/security/session-policies.ts";
 import { episodeReceipts } from "./episode-receipt.ts";
 import { episodeReceiptTarget } from "./episode-title.ts";
-import type { MediaResume } from "../../../agent/orchestration/media-resume-contract.ts";
+import type { RuntimeMediaJournal } from "../../../agent/runtime/interface.ts";
 import { submittedMediaRead } from "../../../agent/orchestration/media-progress.ts";
 
 const mcpReply = z.object({
@@ -162,7 +162,7 @@ export function mediaCheckExtension(
     registerTool(definition: unknown): unknown;
   },
   privateTitle?: (title: string) => string,
-  journal?: () => MediaResume | undefined
+  journal?: () => RuntimeMediaJournal | undefined
 ) {
   preserveMovieCard(pi);
   episodeReceipts(pi, privateTitle);

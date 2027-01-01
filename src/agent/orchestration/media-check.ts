@@ -6,7 +6,10 @@ import {
   RESOURCE_SEARCH_TOOL_NAME,
   type ReleaseSearchProvider,
 } from "../capabilities/pipeline/interface.ts";
-import type { CustomToolDefinition } from "../runtime/interface.ts";
+import type {
+  CustomToolDefinition,
+  RuntimeMediaJournal,
+} from "../runtime/interface.ts";
 import type { createPolicyEngine } from "../security/policy-engine.ts";
 import { textResult } from "../tools/tool-args.ts";
 import {
@@ -14,7 +17,7 @@ import {
   mediaTitle as titleQuery,
   mountedFile,
   resumeService,
-  type MediaResume,
+  entry as resumeEntry,
 } from "./media-resume-contract.ts";
 import {
   movieState,
@@ -1657,19 +1660,30 @@ const disconnected = z.strictObject({
   libraryFailure: z.literal("unreachable"),
 });
 
+const checkpoint = z.union([
+  resumeEntry.extend({ status: z.literal("ready"), name: resumeService }),
+  z.strictObject({
+    status: z.enum([
+      "no_checkpoint",
+      "configuration_changed",
+      "checkpoint_unavailable",
+    ]),
+  }),
+]);
+
 // Recovery stays within the original library scope. Never replay an order.
 export async function checkMedia(
   args: unknown,
   available: ReadonlySet<string>,
   read: Read,
   signal?: AbortSignal,
-  journal?: MediaResume
+  journal?: RuntimeMediaJournal
 ) {
   const parsed = input.safeParse(args);
   if (!parsed.success) return { status: "invalid_request" };
   let q = parsed.data;
   let restored:
-    | Extract<ReturnType<MediaResume["find"]>, { status: "ready" }>
+    | Extract<z.infer<typeof checkpoint>, { status: "ready" }>
     | undefined;
   if (q.intent === "resume") {
     if (
@@ -1678,7 +1692,8 @@ export async function checkMedia(
     )
       return { status: "invalid_request" };
     if (!journal) return { status: "checkpoint_unavailable" };
-    const prior = journal.find(q.provider);
+    const prior = checkpoint.safeParse(journal.find(q.provider)).data;
+    if (!prior) return { status: "checkpoint_unavailable" };
     if (prior.status !== "ready") return { status: prior.status };
     restored = prior;
     q = restored.request;

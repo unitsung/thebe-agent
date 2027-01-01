@@ -236,7 +236,7 @@ export type PermissionRememberScope =
  * `plan` looks but changes nothing; `manual` asks before each gated action;
  * `auto` requests a separate model review; `acceptEdits` lets
  * edits inside the workspace and commands the sandbox can contain run without asking; and
- * `bypassPermissions` asks nothing and lifts the command guard and sandbox (host-gated).
+ * `bypassPermissions` skips ordinary prompts in one session, retaining host protections.
  */
 export const PERMISSION_MODES = [
   "plan",
@@ -388,10 +388,18 @@ export type RuntimeMcpOptions = {
   ): Promise<void>;
 };
 
+/** Checkpoints are validated by the media domain before resuming a read. */
+export type RuntimeMediaJournal = {
+  find(provider?: string): unknown;
+  save(
+    input: unknown,
+    identity?: string,
+    recovery?: "pending" | "checked" | "review"
+  ): boolean;
+};
+
 export type CreateRuntimeSessionOptions = {
-  mediaJournal?: () =>
-    | import("../orchestration/media-resume-contract.ts").MediaResume
-    | undefined;
+  mediaJournal?: () => RuntimeMediaJournal | undefined;
   customTools: CustomToolDefinition[];
   requestFinalCorrection?: (answer: string) => Promise<string | undefined>;
   /** Seed discovery per prompt. Hints change visibility only, never permissions. */
@@ -416,9 +424,7 @@ export type CreateRuntimeSessionOptions = {
   disablePackages?: boolean;
   workspacePath?: string;
   /**
-   * Session-scoped full-access preset. Evaluated when a bash command is about
-   * to run, so it reflects the latest enable/disable without reopening the
-   * session. Absent or false keeps the host's guard and sandbox defaults.
+   * Reports the session approval preset. It must never disable the host sandbox.
    */
   fullAccess?: () => boolean;
 };
