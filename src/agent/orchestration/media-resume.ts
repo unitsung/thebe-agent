@@ -10,6 +10,7 @@ import {
   entries,
   service,
   type MediaResume,
+  type MediaEntry,
 } from "./media-resume-contract.ts";
 const week = 7 * 24 * 3600 * 1000;
 
@@ -18,7 +19,7 @@ export function mediaResume(
   owner: unknown,
   connection: (service: string) => unknown,
   now: () => number = Date.now
-): MediaResume {
+) {
   const folder = dir && join(dir, "media-resume");
   const file = folder && join(folder, hashParameters(owner) + ".json");
   let memory: z.infer<typeof entries> = [];
@@ -36,7 +37,14 @@ export function mediaResume(
     return rows.filter((r) => r.at <= time && time - r.at < week);
   }
   const scope = (name: string) => hashParameters(connection(name));
-  return {
+  function persist(rows: MediaEntry[]) {
+    entries.parse(rows);
+    if (file && folder) {
+      mkdirSync(folder, { recursive: true, mode: 0o700 });
+      writeFileAtomicSync(file, JSON.stringify(rows), { mode: 0o600 });
+    } else memory = rows;
+  }
+  const journal: MediaResume = {
     find(provider?: string) {
       try {
         const row = load().find(
@@ -51,7 +59,7 @@ export function mediaResume(
         return { status: "checkpoint_unavailable" } as const;
       }
     },
-    save(input: unknown, identity?: string) {
+    save(input: unknown, identity?: string, recovery = "pending") {
       const parsed = request.safeParse(input);
       if (!parsed.success) return false;
       const name = service(parsed.data);
@@ -61,19 +69,48 @@ export function mediaResume(
           at: now(),
           scope: scope(name),
           identity,
+          recovery,
         });
         const rows = [
           row,
-          ...load().filter((r) => service(r.request) !== name),
+          ...load().filter(
+            (r) =>
+              service(r.request) !== name ||
+              (r.recovery === "pending" &&
+                hashParameters(r.request) !== hashParameters(row.request))
+          ),
         ];
-        if (file && folder) {
-          mkdirSync(folder, { recursive: true, mode: 0o700 });
-          writeFileAtomicSync(file, JSON.stringify(rows), { mode: 0o600 });
-        } else memory = rows;
+        persist(rows);
         return true;
       } catch {
         return false;
       }
     },
   };
+  return {
+    ...journal,
+    pending() {
+      return load().filter(
+        (r) =>
+          r.recovery !== "checked" &&
+          r.recovery !== "review" &&
+          scope(service(r.request)) === r.scope
+      );
+    },
+    finish(
+      original: MediaEntry,
+      recovery: NonNullable<MediaEntry["recovery"]>
+    ) {
+      const rows = load();
+      const row = rows.find(
+        (r) => hashParameters(r) === hashParameters(original)
+      );
+      if (!row || scope(service(row.request)) !== row.scope) return;
+      row.recovery = recovery;
+      row.checkedAt = now();
+      persist(rows);
+      return row;
+    },
+  };
 }
+export type MediaJournal = ReturnType<typeof mediaResume>;

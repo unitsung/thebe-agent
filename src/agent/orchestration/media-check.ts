@@ -1710,9 +1710,21 @@ export async function checkMedia(
     return { status: "invalid_request" };
   const checked: string[] = [];
   const results: Record<string, unknown> = {};
-  if (restored) results.resumed = restored.name;
-  function remember(task: unknown) {
-    if (!restored && journal && !signal?.aborted && !journal.save(task))
+  if (restored) {
+    results.resumed = restored.name;
+    if (restored.checkedAt)
+      results.startupCheck = {
+        state: restored.recovery,
+        at: restored.checkedAt,
+      };
+  }
+  function remember(task: unknown, complete = false) {
+    if (
+      !restored &&
+      journal &&
+      !signal?.aborted &&
+      !journal.save(task, undefined, complete ? "checked" : "pending")
+    )
       results.checkpoint = "unavailable";
   }
   const report = (status: string) => {
@@ -1726,7 +1738,10 @@ export async function checkMedia(
     ) {
       // A resumed read must never prepare another subtitle installation.
       const { prepareSubtitle: _, ...readOnly } = q;
-      remember(readOnly);
+      remember(
+        readOnly,
+        status === "episode_found" || status === "movie_found"
+      );
     }
     if (
       ["receipt", "subtitle_receipt", "progress"].includes(q.intent) &&
@@ -1828,7 +1843,11 @@ export async function checkMedia(
       )
         return report("unknown_task");
       results[route.provider] = data;
-      remember({ intent: "progress", provider: route.provider, ...route.args });
+      remember(
+        { intent: "progress", provider: route.provider, ...route.args },
+        ("retained" in data && data.retained) ||
+          ("verified" in data && data.verified)
+      );
       return report("observed");
     }
     if (

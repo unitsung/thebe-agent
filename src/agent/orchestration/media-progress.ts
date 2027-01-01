@@ -135,7 +135,13 @@ export async function serviceProgress(
     const stamp = hashParameters(identity);
     if (original && stamp !== original) return "target_changed";
     results[provider] = evidence;
-    if (journal && !journal.save(task, stamp))
+    const complete =
+      provider === "openlist" ||
+      (typeof evidence === "object" &&
+        evidence &&
+        "status" in evidence &&
+        ["indexed", "completed"].includes(String(evidence.status)));
+    if (journal && !journal.save(task, stamp, complete ? "checked" : "pending"))
       results.checkpoint = "unavailable";
     return "observed";
   }

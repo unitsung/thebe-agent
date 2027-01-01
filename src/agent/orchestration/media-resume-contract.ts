@@ -102,12 +102,13 @@ export const entry = z.strictObject({
   scope: fingerprint,
   at: number,
   identity: fingerprint.optional(),
+  recovery: z.enum(["pending", "checked", "review"]).optional(),
+  checkedAt: number.optional(),
 });
-export const entries = z.array(entry).max(resumeService.options.length);
+export type MediaEntry = z.infer<typeof entry>;
+export const entries = z.array(entry).max(64);
 export type MediaResume = {
-  find(
-    provider?: string
-  ):
+  find(provider?: string):
     | {
         status:
           | "no_checkpoint"
@@ -117,5 +118,9 @@ export type MediaResume = {
     | ({ status: "ready"; name: z.infer<typeof resumeService> } & z.infer<
         typeof entry
       >);
-  save(input: unknown, identity?: string): boolean;
+  save(
+    input: unknown,
+    identity?: string,
+    recovery?: MediaEntry["recovery"]
+  ): boolean;
 };

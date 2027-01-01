@@ -722,6 +722,7 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
     audit,
     store,
     mcp,
+    mediaJournal,
     enabledResources,
     workspacePath,
     outputDirectory,

@@ -4,6 +4,7 @@ import { createPromptApi } from "./conversation/prompt.ts";
 import { join } from "node:path";
 import { createActionApi } from "./capabilities/action/service.ts";
 import { createTicketStore } from "./orchestration/tickets/store.ts";
+import { startMediaRecovery } from "./orchestration/media-recovery.ts";
 import { createTicketControlApi } from "./orchestration/tickets/control.ts";
 import { createTicketExecutionLog } from "./orchestration/tickets/helpers.ts";
 import { isTerminalGoalStatus } from "./orchestration/executors/product.ts";
@@ -297,6 +298,7 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
   ctx.tokenUsage.start();
   goalWatchdog.start();
   ctx.pipelineAdvancer?.start();
+  let mediaRecovery = startMediaRecovery(ctx.mediaJournal, ctx.mcp, ctx.audit);
   const triggerStore = createTriggerStore({
     dir: options.agentStoreDir
       ? join(options.agentStoreDir, "triggers")
@@ -820,6 +822,7 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
     runSchedule: schedules.runSchedule,
     requestInspectionRestart: schedules.requestInspectionRestart,
     async quiesce() {
+      await mediaRecovery.stop();
       ctx.stopReaper();
       goalWatchdog.stop();
       evalService.stop();
@@ -849,6 +852,7 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
       channelNotifier.start();
       sourceRunner.start();
       ctx.pipelineAdvancer?.start();
+      mediaRecovery = startMediaRecovery(ctx.mediaJournal, ctx.mcp, ctx.audit);
     },
     diagnose: diagnosis.diagnose,
     getDiagnosis: diagnosis.getDiagnosis,
