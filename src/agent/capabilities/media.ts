@@ -524,9 +524,22 @@ export function summarizeSeason(
   const matchingIds = new Set<string>();
   const versions = [];
   let unknown = 0;
+  let otherSeasons = 0;
   for (const raw of root.Items) {
     const item = asObject(raw);
     if (item.IsMissing === true || item.LocationType === "Virtual") continue;
+    // Some Emby servers ignore Season and return the entire series. Other
+    // numbered seasons cannot invalidate a positive match in the requested one.
+    const parent = numberField(item, "ParentIndexNumber");
+    if (
+      parent !== undefined &&
+      Number.isSafeInteger(parent) &&
+      parent >= 0 &&
+      parent !== season
+    ) {
+      otherSeasons++;
+      continue;
+    }
     const first = numberField(item, "IndexNumber");
     const last = numberField(item, "IndexNumberEnd") ?? first;
     if (
@@ -591,6 +604,7 @@ export function summarizeSeason(
     gapCount: gaps.length,
     partial:
       unknown > 0 ||
+      (otherSeasons > 0 && (episode === undefined || !numbers.has(episode))) ||
       numberField(root, "TotalRecordCount") !== root.Items.length,
     ...(episode === undefined
       ? {}

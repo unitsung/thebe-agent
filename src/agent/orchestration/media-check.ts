@@ -2006,14 +2006,21 @@ export async function checkMedia(
           if (
             prefix &&
             firstPage &&
-            !firstPage.items.length &&
-            !firstPage.total
+            firstPage.items.length < 5 &&
+            (firstPage.total ?? firstPage.items.length) ===
+              firstPage.items.length &&
+            !firstPage.items.some((item) => item.title.trim() === q.query)
           ) {
-            response = await call(tool, {
+            const expanded = await call(tool, {
               ...search,
               query: prefix,
               ...(q.year ? { year: q.year } : {}),
             });
+            if (
+              !firstPage.items.length ||
+              catalog.safeParse(expanded).data?.items.length
+            )
+              response = expanded;
           }
           if (disconnected.safeParse(response).success) {
             results.recovery = {

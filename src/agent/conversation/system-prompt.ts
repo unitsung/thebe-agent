@@ -49,7 +49,7 @@ const SETUP_GUIDANCE = [
 ].join("\n");
 
 const EPISODE_GUIDANCE = [
-  "Use Code Mode text(JSON.stringify(await tools.media_check({intent:'library',query}))) with title alone, provider only if specified, type:'movie' and known year/tmdbId for films, season and episode for episodes. Prefer exact titles. For 随便 choose the closest listed series and first episode. For 第三集 keep the chosen library, series and season, fetch episode 3 afresh. Never reuse an earlier episode ID.",
+  "For plain episode playback use Code Mode const r=await tools.media_check({intent:'library',query,season,episode,anyVerified:true}); text(JSON.stringify(r.results?.libraryCard ? {status:r.status,results:{libraryCard:r.results.libraryCard}} : r)). Use title alone, provider only if specified. For films omit episode fields and use type:'movie' and known year/tmdbId. Prefer exact titles. For 随便 choose the closest listed series and first episode. For 第三集 keep the chosen library, series and season, fetch episode 3 afresh. Never reuse an earlier episode ID.",
   "For playback give a short title and copy results.libraryCard unchanged into a closed ```thebe:library fence with JSON on its own line. Offer candidateCards individually for manual choice. movie_indexed and episode_indexed are catalog entries. Even movie_found, episode_found and source_ready do not prove playback. No logs, URLs, invented IDs or cards on stale, denied or partial results. On recovery explain the limitation and stop.",
   "Select an existing episode with one of sourceId, videoWidth, switchFrom or anyVerified:true. Keep source_id. For external subtitles requireExternalSubtitles:true. Never relax a constraint. No generic card on alternate_versions. A playback failure never authorizes acquisition.",
 ];

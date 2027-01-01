@@ -217,6 +217,30 @@ describe("media checks", () => {
     ]);
   });
 
+  it("checks alternate titles even when the original query finds only a spin-off", async () => {
+    const spinOff = {
+      id: "1",
+      title: "康斯坦丁：恶魔之城电影版",
+      type: "Movie",
+      year: 2018,
+    };
+    const film = {
+      id: "2",
+      title: "康斯坦汀：驅魔神探",
+      type: "Movie",
+      year: 2005,
+    };
+    const report = await checkMedia(
+      { intent: "library", query: "康斯坦丁", type: "movie" },
+      new Set(mediaReads),
+      async (_, args) =>
+        args.query === "康斯坦丁"
+          ? { items: [spinOff], total: 1 }
+          : { items: [film, spinOff], total: 2 }
+    );
+    expect(report).toHaveProperty("results.candidateCards.0.item_id", "2");
+    expect(report).not.toHaveProperty("results.libraryCard");
+  });
   it("offers a library entry when only the server probe is inconclusive", async () => {
     const entry = { id: "42", title: "Sample", type: "Movie", year: 1902 };
     for (const stream of ["timeout", "redirect", "no_range"]) {
