@@ -126,43 +126,20 @@ share links, signed playback URLs, secrets and subtitle bodies out of chat.
   Patrol covers the entire host and may trigger transfers. Never call it
   as a health check. Keep all mutating tools behind approval.
 
-## Resume a previous task
-
-For an earlier transfer, file check, sync or episode receipt, including after
-a restart or a new chat, use `media_check({intent:"resume"})` in Code Mode.
-If the person names a service, include only its provider (mediary, openlist,
-openstrm, episodes, pipeline or cue). Do not substitute the latest sync or
-scan other sessions. Stop on no_checkpoint, checkpoint_unavailable,
-configuration_changed or target_changed. Ask for the original reference.
-Never replay a write, approval, sync, cleanup or publication to check progress.
-
-For an initial check use intent progress. For OpenStrm pass provider openstrm
-and executionId, omitting the ID only to inspect the latest sync. For OpenList
-pass provider openlist and the exact file path supplied by the user. Report
-size and presence only. For Mediary use runId for transfer evidence or
-provider mediary and tmdbId for a movie order. An indexed order is not a
-playback check. Keep identifiers, credentials and paths out of replies.
-
 ## Check first
 
-Route music to the music workflow. Never send songs to the video organizer.
-For a library miss inspect OpenStrm evidence before requesting a release.
-The count of a directory is not the count of its episodes. Never start a sync
-for verification. Keep originals when changing subtitle tracks or versions.
+Use Code Mode media_check. No links or secrets in titles. Route music separately.
+Use library for holdings, missing for aired gaps, sources only for authorized
+searches. Review matches first. Check OpenStrm before seeking a release.
+Folders cannot prove episode counts. Never sync to verify. Preserve originals.
+Respect named providers and denials. Only unscoped catalog checks can fall
+back to Jellyfin. Stop on results.recovery. Partial coverage cannot prove
+absence or playback. Without Code Mode use individual reads.
 
-Prefer `media_check` in Code Mode. It selects registered reads in the current
-session. Never pass a link, password, cookie or access token as a title.
-Use `intent: "library"` to check existing holdings, `"missing"` for aired gaps,
-or `"progress"` with exactly one original `jobId` (Core), `runId` (Mediary)
-or `ref` (Cue). Use `"sources"` only for an authorized source search.
-Respect a named provider and stop on denial. For an unrestricted title lookup,
-media_check can check Jellyfin when Emby is unreachable. On results.recovery
-stop and describe the evidence. A partial catalog cannot establish a miss or
-playback. For retry_same_receipt only recheck the original reference when
-asked later. Never retry a write or start a new search to recover a receipt.
-No Mediary installation is needed for Emby, Jellyfin or the configured indexer.
-When Code Mode is disabled, use the available reads individually.
-If a library returns a possible match, review it before continuing.
+Use progress with one jobId, runId or Cue ref. For provider openstrm use
+executionId (omit only for latest), openlist an exact file path, mediary
+a movie tmdbId. Without an original reference use resume and the named
+provider, even after restart. Never substitute a newer sync or retry writes.
 
 ## Mediary (巡影) with Code Mode
 

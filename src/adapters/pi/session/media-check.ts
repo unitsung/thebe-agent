@@ -12,6 +12,7 @@ import {
 import { redactStructured } from "../../../agent/security/redaction.ts";
 import { fenceToolOutput } from "../../../agent/security/session-policies.ts";
 import { episodeReceipts } from "./episode-receipt.ts";
+import { episodeReceiptTarget } from "./episode-title.ts";
 import type { MediaResume } from "../../../agent/orchestration/media-resume-contract.ts";
 import { submittedMediaRead } from "../../../agent/orchestration/media-progress.ts";
 
@@ -167,7 +168,12 @@ export function mediaCheckExtension(
   episodeReceipts(pi, privateTitle);
   let exclusive: ReturnType<typeof exclusiveLibrary>;
   let recovery: ReturnType<typeof namedRecovery>;
+  let receipt: ReturnType<typeof episodeReceiptTarget>;
   pi.on("before_agent_start", (event) => {
+    receipt =
+      event.messageType === "user"
+        ? episodeReceiptTarget(event.prompt)
+        : undefined;
     recovery =
       event.messageType === "user" ? namedRecovery(event.prompt) : undefined;
     exclusive =
@@ -176,6 +182,7 @@ export function mediaCheckExtension(
   pi.on("agent_settled", () => {
     exclusive = undefined;
     recovery = undefined;
+    receipt = undefined;
   });
   pi.on("tool_result", (event) => {
     if (event.isError || !event.toolName.startsWith("mcp__")) return;
@@ -236,7 +243,14 @@ export function mediaCheckExtension(
             : args.intent === "library"
               ? exclusive
               : undefined;
-        if (provider) args = { ...args, provider };
+        if (
+          args.intent === "resume" &&
+          receipt &&
+          (!provider || provider === "episodes") &&
+          Object.keys(args).every((k) => k === "intent" || k === "provider")
+        )
+          args = receipt;
+        else if (provider) args = { ...args, provider };
       }
       const report = await checkMedia(
         args,

@@ -16,6 +16,32 @@ function quotedSeries(prompt: string) {
     return title;
 }
 
+// An explicit episode receipt can predate the first checkpoint on this Core.
+export function episodeReceiptTarget(prompt: string) {
+  const query = quotedSeries(prompt);
+  if (!query) return;
+  const text = prompt.replace(/《[^《》]+》/u, "");
+  if (!/(?:补集|补片|分集|episode).*(?:回执|进度|receipt)/iu.test(text)) return;
+  const matches = [
+    ...text.matchAll(
+      /第\s*(\d+|[一二三四五六七八九十])\s*季\s*第\s*(\d+|[一二三四五六七八九十])\s*[集话]|S(\d+)E(\d+)/giu
+    ),
+  ];
+  const episodes = text.match(
+    /第\s*[\d一二三四五六七八九十百零两]+\s*[集话]|S\d+E\d+/giu
+  );
+  if (matches.length !== 1 || episodes?.length !== 1) return;
+  const [, s, e, season, episode] = matches[0]!;
+  const value = (raw: string) =>
+    Number(raw) || "一二三四五六七八九十".indexOf(raw) + 1;
+  return {
+    intent: "receipt",
+    query,
+    season: value((s ?? season)!),
+    episode: value((e ?? episode)!),
+  };
+}
+
 // Reconstruct the local display from this turn's original tool call and result.
 // Pi's transcript stays unchanged, including after a session reload.
 export function episodeDisplay(prompt: string) {

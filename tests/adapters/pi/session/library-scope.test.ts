@@ -1,4 +1,17 @@
 import { expect, it } from "vitest";
+import { episodeReceiptTarget } from "../../../../src/adapters/pi/session/episode-title.ts";
+
+it("uses an explicit episode receipt even before a local checkpoint exists", () => {
+  const target = { intent: "receipt", query: "万神殿", season: 1, episode: 7 };
+  expect(
+    episodeReceiptTarget("核对《万神殿》第一季第7集之前的补集回执和字幕情况")
+  ).toEqual(target);
+  expect(episodeReceiptTarget("《万神殿》S01E07 补集进度")).toEqual(target);
+  expect(episodeReceiptTarget("继续上次补集回执的核对")).toBeUndefined();
+  expect(
+    episodeReceiptTarget("《万神殿》S01E07 和 S02E07 的补集回执")
+  ).toBeUndefined();
+});
 import {
   exclusiveLibrary,
   namedRecovery,
