@@ -38,6 +38,8 @@
 
 ## 当前重点 · 主会话与 Code Mode 编排
 
+- [ ] [Web 工作台](docs/WEB-WORKBENCH-PLAN.md)按[规格](docs/WEB-WORKBENCH.md)分阶段交付，优先导航框架和聊天。真实环境和跨端验收独立记录。
+
 - [x] NAS 隔离 Core 启动时自动核对五条已有媒体任务引用。OpenList 首次断连时仅该项待查，恢复后成功，第二次重启零新增调用。未触发转存或同步，未测试中断正在写入的网盘任务。
 
 - [x] [媒体任务恢复](docs/MEDIARY.md)支持按原引用只读复核。真实 NAS 隔离 Core 进程中断后，DeepSeek 在新会话分别核对巡影转存、电影订单、OpenList 文件、OpenStrm 原同步执行和分集回执。已验证多个服务有记录时按点名服务恢复。未发起新的转存、同步或写入。
