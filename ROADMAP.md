@@ -38,7 +38,7 @@
 
 ## 当前重点 · 主会话与 Code Mode 编排
 
-- [ ] [Web 工作台](docs/WEB-WORKBENCH-PLAN.md)按[规格](docs/WEB-WORKBENCH.md)分阶段交付，优先导航框架和聊天。真实环境和跨端验收独立记录。
+- [ ] [Web 工作台](docs/WEB-WORKBENCH-PLAN.md)按[规格](docs/WEB-WORKBENCH.md)分阶段交付。已实现首轮框架、引导和多会话聊天。接下来补齐会话管理、跨端冲突处理与任务入口。
 
 - [x] NAS 隔离 Core 启动时自动核对五条已有媒体任务引用。OpenList 首次断连时仅该项待查，恢复后成功，第二次重启零新增调用。未触发转存或同步，未测试中断正在写入的网盘任务。
 
