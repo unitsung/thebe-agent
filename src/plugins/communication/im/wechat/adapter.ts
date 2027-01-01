@@ -19,6 +19,7 @@ import {
   resolveWechatBaseUrl,
   sendWechatMessage,
   truncateWechatText,
+  wechatEntry,
   type WechatMessage,
 } from "./protocol.ts";
 import { createWechatLoginAdapter } from "./login.ts";
@@ -102,16 +103,9 @@ export function createWechatImAdapter(input: {
     message: WechatMessage,
     accountId: string
   ): ImInbound | undefined {
-    if (message.message_type !== 1) return undefined;
-    if (message.group_id) return undefined;
-    const from = message.from_user_id?.trim();
-    if (!from) return undefined;
-    const text = message.item_list
-      ?.find((item) => item.type === 1)
-      ?.text_item?.text?.trim();
-    if (!text) return undefined;
-    const messageId = message.message_id;
-    if (messageId === undefined || messageId === null) return undefined;
+    const entry = wechatEntry(message);
+    if (!entry) return;
+    const { from, messageId, text } = entry;
     const receivedAt =
       typeof message.create_time_ms === "number"
         ? new Date(message.create_time_ms).toISOString()
@@ -121,9 +115,9 @@ export function createWechatImAdapter(input: {
       accountId,
       chat: { kind: "direct", id: from },
       sender: { id: from },
-      messageId: String(messageId),
+      messageId,
       text,
-      replyTo: String(messageId),
+      replyTo: messageId,
       ...(message.context_token ? { contextToken: message.context_token } : {}),
       receivedAt,
     };

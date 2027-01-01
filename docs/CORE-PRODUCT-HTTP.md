@@ -629,7 +629,11 @@ These are **not** deferred accidentally. They are out of this slice:
   Refresh channels before scanning again. Sign-in does not grant chat access.
   Send a direct text, select the observed chat and bind it through the authenticated
   API. Later messages from that sender can reach the assistant. On WeChat, the
-  channel test replies to a recent inbound text. If the reply window has closed,
+  native iLink adapter uses the incoming context token to reply. It needs no
+  OpenClaw installation or gateway. Use only one poller per account. Bound
+  private chats accept text and WeChat-provided voice transcripts. Quoted
+  content and audio without a transcript do not start a turn. The channel
+  test replies to a recent inbound message. If the reply window has closed,
   send another text first. A sent response requires a separate check on the phone.
   Check for `X-Thebe-IM-Test-Binding: 1` on GET `/v1/im/conversations` before
   offering multiple recipients. Legacy servers may ignore a target.

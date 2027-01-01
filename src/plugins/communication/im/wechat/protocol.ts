@@ -43,8 +43,48 @@ export type WechatMessage = {
 
 export type WechatMessageItem = {
   type?: number;
+  msg_id?: string;
   text_item?: { text?: string };
+  voice_item?: { text?: string };
 };
+
+// Tencent @tencent-weixin/openclaw-weixin 2.4.10, messaging/inbound.ts
+// (MIT, see LICENSE-Tencent-weixin.txt). Read only the sender's own payload.
+// A quoted command must never become a new user turn.
+export function wechatEntry(message: WechatMessage) {
+  if (
+    message?.message_type !== 1 ||
+    message.group_id ||
+    message.message_state === 1
+  )
+    return;
+  const from = message.from_user_id;
+  if (
+    typeof from !== "string" ||
+    !from.trim() ||
+    !Array.isArray(message.item_list)
+  )
+    return;
+  const id = message.message_id;
+  const messageId =
+    (typeof id === "string" || Number.isSafeInteger(id)
+      ? String(id).trim()
+      : "") ||
+    message.item_list
+      .find((item) => typeof item?.msg_id === "string" && item.msg_id.trim())
+      ?.msg_id?.trim();
+  if (!messageId) return;
+  for (const item of message.item_list) {
+    const text =
+      item?.type === 1
+        ? item.text_item?.text
+        : item?.type === 3
+          ? item.voice_item?.text
+          : undefined;
+    if (typeof text === "string" && text.trim())
+      return { from: from.trim(), messageId, text: text.trim() };
+  }
+}
 
 export type WechatUpdates = {
   messages: WechatMessage[];

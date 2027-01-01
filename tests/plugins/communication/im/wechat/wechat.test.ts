@@ -8,6 +8,27 @@ import {
   createWechatFactory,
 } from "../../../../../src/plugins/communication/im/wechat/adapter.ts";
 import { createWechatLoginAdapter } from "../../../../../src/plugins/communication/im/wechat/login.ts";
+import { wechatEntry } from "../../../../../src/plugins/communication/im/wechat/protocol.ts";
+
+it("accepts a completed Weixin transcript with an item id, never a bot echo or unfinished voice", () => {
+  const message = {
+    from_user_id: "owner",
+    message_type: 1,
+    message_state: 2,
+    item_list: [{ msg_id: "m", type: 3, voice_item: { text: " 查一下龙珠 " } }],
+  };
+  expect(wechatEntry(message)).toEqual({
+    from: "owner",
+    messageId: "m",
+    text: "查一下龙珠",
+  });
+  expect(wechatEntry({ ...message, message_state: 1 })).toBeUndefined();
+  expect(wechatEntry({ ...message, message_type: 2 })).toBeUndefined();
+  expect(wechatEntry({ ...message, group_id: "other" })).toBeUndefined();
+  expect(
+    wechatEntry({ ...message, item_list: [{ type: 3, msg_id: "m" }] })
+  ).toBeUndefined();
+});
 
 const account: ImAccount = {
   id: "im-wechat-1",

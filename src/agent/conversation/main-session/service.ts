@@ -427,7 +427,10 @@ export function createMainSessionApi(dependencies: MainSessionDependencies) {
           directInspections: true,
           interactiveTurn: () =>
             thebeSessionId !== MAIN_SESSION_ID || backgroundTurnDepth === 0,
-          isolatedPrompt: MAIN_SESSION_PROMPT,
+          isolatedPrompt: thebeSessionId.startsWith("thebe-im-")
+            ? MAIN_SESSION_PROMPT +
+              "\nThis is a messaging channel. Reply in concise plain text. Omit App cards, JSON, suggestions and internal identifiers. Do not claim playback or access to paired devices."
+            : MAIN_SESSION_PROMPT,
         }
       : undefined
   );
