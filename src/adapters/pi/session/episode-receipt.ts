@@ -45,7 +45,22 @@ const subtitleRead = z.object({
   }),
 });
 
-type Receipt = z.infer<typeof pair>;
+const subtitledVersion = z.object({
+  status: z.literal("episode_found"),
+  results: z.object({
+    libraryCard: pair.shape.results.shape.libraryCard,
+    selectedSubtitles: z.object({
+      sourceId: z.string().min(1),
+      verifiedExternal: z.object({
+        indexes: z.array(z.int().nonnegative()).min(1).max(12),
+        cues: z.int().positive(),
+        durationCheck: z.literal("within"),
+      }),
+    }),
+  }),
+});
+
+type Receipt = z.infer<typeof pair> | z.infer<typeof subtitledVersion>;
 
 export function receiptAfterRead(
   previous: Receipt | undefined,
@@ -53,7 +68,23 @@ export function receiptAfterRead(
   report: unknown
 ) {
   if (input.intent === "receipt") return pair.safeParse(report).data;
-  if (input.intent !== "subtitles" || !previous) return;
+  if (input.intent === "library" && input.requireExternalSubtitles === true) {
+    const choice = subtitledVersion.safeParse(report).data;
+    if (!choice) return;
+    const { libraryCard, selectedSubtitles } = choice.results;
+    if (
+      libraryCard.provider === "emby" &&
+      libraryCard.source_id === selectedSubtitles.sourceId
+    )
+      return choice;
+    return;
+  }
+  if (
+    input.intent !== "subtitles" ||
+    !previous ||
+    !("repair" in previous.results)
+  )
+    return;
   const { repair, libraryCard } = previous.results;
   const track = repair.pairedSubtitle;
   const read = subtitleRead.safeParse(report).data?.results;
@@ -76,6 +107,12 @@ export function receiptAfterRead(
 }
 
 function summary(report: Receipt, zh: boolean) {
+  if ("selectedSubtitles" in report.results) {
+    const { cues, indexes } = report.results.selectedSubtitles.verifiedExternal;
+    return zh
+      ? `外挂轨道 ${indexes.join("、")} · 字幕 ${cues} 条 · 时间在片长内`
+      : `External subtitle track${indexes.length === 1 ? "" : "s"} ${indexes.join(", ")} · ${cues} cues within runtime`;
+  }
   const { libraryCard: card, repair } = report.results;
   const cues = zh ? `SRT 字幕 ${repair.cues} 条` : `${repair.cues} SRT cues`;
   if (report.status === "source_ready") {

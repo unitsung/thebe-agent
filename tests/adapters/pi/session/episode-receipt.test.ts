@@ -24,6 +24,34 @@ const receipt = receiptAfterRead(undefined, request, result)!;
 const fence = (value: unknown) =>
   "```thebe:library\n" + JSON.stringify(value) + "\n```";
 
+it("attaches a timed sidecar summary only to the verified library version", () => {
+  const input = { intent: "library", requireExternalSubtitles: true };
+  const evidence = {
+    status: "episode_found",
+    results: {
+      libraryCard: pinned,
+      selectedSubtitles: {
+        sourceId,
+        verifiedExternal: { indexes: [4], cues: 711, durationCheck: "within" },
+      },
+    },
+  };
+  const proof = receiptAfterRead(undefined, input, evidence)!;
+  const body = fence(pinned);
+  const answer = attachReceipt(body, proof, true);
+  expect(answer).toBe("外挂轨道 4 · 字幕 711 条 · 时间在片长内\n\n" + body);
+  expect(attachReceipt(answer, proof, true)).toBe(answer);
+  expect(attachReceipt(fence(card), proof, true)).toBe(fence(card));
+  expect(
+    receiptAfterRead(proof, { intent: "library" }, evidence)
+  ).toBeUndefined();
+  evidence.results.selectedSubtitles.sourceId = "other";
+  expect(receiptAfterRead(proof, input, evidence)).toBeUndefined();
+  evidence.results.selectedSubtitles.sourceId = sourceId;
+  evidence.results.selectedSubtitles.verifiedExternal.durationCheck = "unknown";
+  expect(receiptAfterRead(proof, input, evidence)).toBeUndefined();
+});
+
 it("adds the count and verified index once without changing the card or suggestions", () => {
   const body = fence(pinned) + '\n\n```thebe:suggest\n["字幕详情"]\n```';
   const answer = attachReceipt(body, receipt, true);
