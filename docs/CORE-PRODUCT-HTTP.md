@@ -1605,3 +1605,13 @@ An identical replay returns the existing schedule. Conflicting inputs return 409
 For manual runs include `expectedUpdatedAt` and a new request ID. The last
 32 run IDs guard against duplicate submission. Review `recentSessionIds`
 (up to 20) before retrying. These guards do not cover recipe schedules.
+
+### Output revisions
+
+`GET /v1/files/backends` reports download and guarded-removal capabilities.
+Use an entry's opaque `revision` from the listing as the read or download query
+parameter, or include matching `expected` records with `name` and `revision`
+in DELETE /v1/files. A stale check returns HTTP 409. Check the exact `removed`
+list on success. Folder revisions describe directory metadata, not every byte
+of every descendant. Concurrent external writers can interrupt a multi-entry
+removal. It is not transactional. Storage adapters do not offer this guard.

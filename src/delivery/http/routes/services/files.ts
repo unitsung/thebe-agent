@@ -5,6 +5,35 @@ function badRequest(error: string): Response {
   return json({ ok: false, error }, 400);
 }
 
+function failure(error: unknown) {
+  if (
+    error instanceof Error &&
+    "code" in error &&
+    error.code === "file_changed"
+  )
+    return json({ ok: false, code: error.code, error: error.message }, 409);
+  if (!(error instanceof Error) || "path" in error || "cause" in error)
+    return badRequest(
+      "File operation failed. Refresh the directory and check access."
+    );
+  return badRequest(error.message);
+}
+
+function validExpected(
+  value: unknown
+): value is { name: string; revision: string }[] {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (row) =>
+        row &&
+        typeof row.name === "string" &&
+        typeof row.revision === "string" &&
+        /^[a-f0-9]{64}$/.test(row.revision)
+    )
+  );
+}
+
 export async function handleFileRoutes(
   context: ThebeHttpContext
 ): Promise<Response | undefined> {
@@ -37,6 +66,14 @@ export async function handleFileRoutes(
     const refresh = context.url.searchParams.get("refresh") === "1";
     const pageRaw = context.url.searchParams.get("page");
     const perPageRaw = context.url.searchParams.get("perPage");
+    if (
+      [pageRaw, perPageRaw].some(
+        (value) =>
+          value !== null &&
+          (!Number.isSafeInteger(Number(value)) || Number(value) < 1)
+      )
+    )
+      return badRequest("Invalid file pagination");
     try {
       const result = await service.list({
         backend,
@@ -47,7 +84,7 @@ export async function handleFileRoutes(
       });
       return json({ ok: true, ...result });
     } catch (error) {
-      return badRequest(error instanceof Error ? error.message : String(error));
+      return failure(error);
     }
   }
 
@@ -56,10 +93,13 @@ export async function handleFileRoutes(
     const path = context.url.searchParams.get("path") ?? "";
     if (!path.trim()) return badRequest("path query parameter is required");
     try {
-      const result = await service.readText({ backend, path });
-      return json({ ok: true, ...result });
+      const revision = context.url.searchParams.get("revision") ?? undefined;
+      const result = await service.readText({ backend, path, revision });
+      return json({ ok: true, ...result }, 200, {
+        "cache-control": "no-store",
+      });
     } catch (error) {
-      return badRequest(error instanceof Error ? error.message : String(error));
+      return failure(error);
     }
   }
 
@@ -68,8 +108,12 @@ export async function handleFileRoutes(
     const path = context.url.searchParams.get("path") ?? "";
     if (!path.trim()) return badRequest("path query parameter is required");
     try {
-      const file = await service.readBinary({ backend, path });
-      const encodedName = encodeURIComponent(file.name);
+      const revision = context.url.searchParams.get("revision") ?? undefined;
+      const file = await service.readBinary({ backend, path, revision });
+      const encodedName = encodeURIComponent(file.name).replace(
+        /['()*]/g,
+        (c) => "%" + c.charCodeAt(0).toString(16)
+      );
       return new Response(new Uint8Array(file.bytes), {
         status: 200,
         headers: {
@@ -77,10 +121,12 @@ export async function handleFileRoutes(
           "content-length": String(file.bytes.length),
           "content-disposition": `attachment; filename*=UTF-8''${encodedName}`,
           "x-content-type-options": "nosniff",
+          "cache-control": "no-store",
+          "content-security-policy": "sandbox; default-src 'none'",
         },
       });
     } catch (error) {
-      return badRequest(error instanceof Error ? error.message : String(error));
+      return failure(error);
     }
   }
 
@@ -91,12 +137,14 @@ export async function handleFileRoutes(
     if (typeof body.path !== "string" || !body.path.trim()) {
       return badRequest("path is required");
     }
-    const backend = typeof body.backend === "string" ? body.backend : undefined;
+    const { backend } = body;
+    if (backend !== undefined && typeof backend !== "string")
+      return badRequest("Invalid backend");
     try {
       await service.mkdir({ backend, path: body.path });
       return json({ ok: true });
     } catch (error) {
-      return badRequest(error instanceof Error ? error.message : String(error));
+      return failure(error);
     }
   }
 
@@ -104,19 +152,51 @@ export async function handleFileRoutes(
     const quiesced = quiescedWrite(context);
     if (quiesced) return quiesced;
     const body = await readJson(context.request);
-    const backend = typeof body.backend === "string" ? body.backend : undefined;
-    const dir = typeof body.dir === "string" ? body.dir : "/";
-    const names = Array.isArray(body.names)
-      ? body.names.filter((n): n is string => typeof n === "string")
-      : [];
-    if (names.length === 0)
-      return badRequest("names must be a non-empty array");
-    const recursive = body.recursive === true;
+    const {
+      backend,
+      dir = "/",
+      names,
+      recursive = false,
+      expected,
+      expectedModifiedAt,
+    } = body;
+    if (
+      Object.keys(body).some(
+        (key) =>
+          ![
+            "backend",
+            "dir",
+            "names",
+            "recursive",
+            "expected",
+            "expectedModifiedAt",
+          ].includes(key)
+      ) ||
+      (backend !== undefined && typeof backend !== "string") ||
+      typeof dir !== "string" ||
+      !dir.trim() ||
+      typeof recursive !== "boolean" ||
+      !Array.isArray(names) ||
+      !names.length ||
+      !names.every((name) => typeof name === "string") ||
+      (expected !== undefined && !validExpected(expected)) ||
+      (expectedModifiedAt !== undefined &&
+        (typeof expectedModifiedAt !== "string" ||
+          !Number.isFinite(Date.parse(expectedModifiedAt))))
+    )
+      return badRequest("Invalid file deletion request");
     try {
-      await service.remove({ backend, dir, names, recursive });
-      return json({ ok: true });
+      await service.remove({
+        backend,
+        dir,
+        names,
+        recursive,
+        expected,
+        expectedModifiedAt,
+      });
+      return json({ ok: true, removed: names });
     } catch (error) {
-      return badRequest(error instanceof Error ? error.message : String(error));
+      return failure(error);
     }
   }
 

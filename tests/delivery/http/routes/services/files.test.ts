@@ -1,7 +1,17 @@
-import { mkdir, mkdtemp, writeFile, rm, stat, symlink } from "node:fs/promises";
+import {
+  link,
+  mkdir,
+  mkdtemp,
+  readFile,
+  writeFile,
+  rm,
+  stat,
+  symlink,
+  truncate,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import type { ContainerInfoProvider } from "../../../../../src/agent/capabilities/containers.ts";
 import { createFilesProvider } from "../../../../../src/app/config/storage-config.ts";
 import { createThebeApp } from "../../../../../src/app/create.ts";
@@ -26,6 +36,186 @@ function stubContainerProvider(): ContainerInfoProvider {
 }
 
 describe("Files HTTP & Artifact Preview", () => {
+  async function fixture() {
+    const dir = await mkdtemp(join(tmpdir(), "thebe-outputs-"));
+    onTestFinished(() => rm(dir, { force: true, recursive: true }));
+    const outputDirectory = join(dir, "outputs");
+    const storage = join(dir, "storage");
+    await mkdir(storage);
+    await mkdir(outputDirectory);
+    const files = createFilesService({
+      outputDirectory,
+      storage: {
+        snapshot: () => ({
+          providers: [
+            createFilesProvider({
+              type: "local",
+              id: "share",
+              roots: [storage],
+            }),
+          ],
+        }),
+      },
+    });
+    const app = createThebeApp({
+      runtime: createFakeRuntime().runtime,
+      provider: stubContainerProvider(),
+      workspacePath: dir,
+      outputDirectory,
+      files,
+    });
+    const call = (path: string, body?: unknown) =>
+      app.handler.handle(
+        new Request(
+          "http://localhost/v1/files" + path,
+          body === undefined
+            ? {}
+            : {
+                method: path === "/mkdir" ? "POST" : "DELETE",
+                body: JSON.stringify(body),
+              }
+        )
+      );
+    return { dir, storage, outputDirectory, files, call };
+  }
+
+  it("omits link aliases and refuses linked roots, reads and recursive deletion", async () => {
+    const { dir, outputDirectory, files, call } = await fixture();
+    await mkdir(join(outputDirectory, "sub"));
+    const outside = join(dir, "secret");
+    await writeFile(outside, "private");
+    await link(outside, join(outputDirectory, "hard"));
+    await symlink(outside, join(outputDirectory, "sub", "nested"));
+    await symlink(join(outputDirectory, "sub"), join(outputDirectory, "alias"));
+    expect((await files.list({})).entries.map((e) => e.name)).toEqual(["sub"]);
+    for (const path of [
+      "hard",
+      "sub/nested",
+      "alias/nested",
+      "..%2Fsecret",
+      "sub%5Cnested",
+    ]) {
+      for (const route of ["read", "download"]) {
+        const response = await call("/" + route + "?path=" + path);
+        expect(response.status).toBe(400);
+        expect(await response.text()).not.toContain(dir);
+      }
+    }
+    expect((await call("/list?path=alias")).status).toBe(400);
+    for (const name of ["sub", "hard", "alias"])
+      expect((await call("", { names: [name], recursive: true })).status).toBe(
+        400
+      );
+    expect(await readFile(outside, "utf8")).toBe("private");
+    const linked = createFilesService({
+      outputDirectory: join(outputDirectory, "alias"),
+    });
+    await expect(linked.list({})).rejects.toThrow();
+    await expect(linked.mkdir({ path: "child" })).rejects.toThrow();
+  });
+
+  it("checks every selected revision before removing any item and rejects stale downloads and replays", async () => {
+    const { outputDirectory, files, call } = await fixture();
+    await writeFile(join(outputDirectory, "one"), "v1");
+    await writeFile(join(outputDirectory, "two"), "v2");
+    const { entries } = await files.list({});
+    const expected = entries.map(({ name, revision }) => ({ name, revision }));
+    const body = { names: ["one", "two"], expected };
+    expect(
+      (await call("/download?path=two&revision=" + expected[1]!.revision))
+        .status
+    ).toBe(200);
+    await writeFile(join(outputDirectory, "two"), "new content");
+    for (const route of ["read", "download"]) {
+      const result = await call(
+        "/" + route + "?path=two&revision=" + expected[1]!.revision
+      );
+      expect(result.status).toBe(409);
+      expect(await result.json()).toMatchObject({ code: "file_changed" });
+    }
+    expect((await call("", body)).status).toBe(409);
+    expect((await files.list({})).total).toBe(2);
+    const single = {
+      names: ["one"],
+      expectedModifiedAt: entries[0]!.modifiedAt,
+    };
+    expect(
+      (
+        await call("", {
+          ...single,
+          expectedModifiedAt: "2020-01-01T00:00:00.000Z",
+        })
+      ).status
+    ).toBe(409);
+    expect(await (await call("", single)).json()).toEqual({
+      ok: true,
+      removed: ["one"],
+    });
+    expect((await call("", single)).status).toBe(409);
+    await files.mkdir({ path: "a/b" });
+    const [folder] = (await files.list({})).entries;
+    const nested = {
+      names: ["a"],
+      expected: [{ name: "a", revision: folder!.revision }],
+    };
+    expect((await call("", nested)).status).toBe(400);
+    expect(
+      await (await call("", { ...nested, recursive: true })).json()
+    ).toEqual({ ok: true, removed: ["a"] });
+  });
+
+  it("rejects malformed batches without trimming names or changing the backend", async () => {
+    const { files, outputDirectory, storage, call } = await fixture();
+    expect(files.listBackends().backends).toMatchObject([
+      { id: "outputs", guardedRemove: true, canDownload: true },
+      { id: "share", guardedRemove: false, canDownload: false },
+    ]);
+    await writeFile(join(outputDirectory, "keep"), "output");
+    await writeFile(join(storage, "keep"), "storage");
+    for (const body of [
+      { names: [" keep "] },
+      { names: ["keep", null] },
+      { names: ["keep", "keep"] },
+      { names: ["keep", ".."] },
+      { dir: null },
+      { backend: false },
+      { backend: "" },
+      { expected: [] },
+      { expected: [{ name: "other", revision: "a".repeat(64) }] },
+      { recursive: "false" },
+      { backend: "share", dir: storage, names: ["keep "] },
+      {
+        backend: "share",
+        dir: storage,
+        expectedModifiedAt: new Date().toISOString(),
+      },
+    ]) {
+      expect((await call("", { names: ["keep"], ...body })).status).toBe(400);
+    }
+    expect(await readFile(join(outputDirectory, "keep"), "utf8")).toBe(
+      "output"
+    );
+    expect(await readFile(join(storage, "keep"), "utf8")).toBe("storage");
+    expect((await call("/download?backend=share&path=keep")).status).toBe(400);
+    expect((await files.list({ backend: "share" })).entries[0]?.path).toBe(
+      storage
+    );
+  });
+
+  it("limits preview reads and rejects oversized downloads", async () => {
+    const { call, outputDirectory } = await fixture();
+    const path = join(outputDirectory, "report.txt");
+    await writeFile(path, Buffer.alloc(600 * 1024, 97));
+    const preview = await call("/read?path=report.txt");
+    expect(await preview.json()).toMatchObject({
+      truncated: true,
+      size: 600 * 1024,
+      content: "a".repeat(512 * 1024),
+    });
+    await truncate(path, 100 * 1024 * 1024 + 1);
+    for (const route of ["read", "download"])
+      expect((await call("/" + route + "?path=report.txt")).status).toBe(400);
+  });
   it("keeps empty listings read-only and creates folders only under the output root", async () => {
     const dir = await mkdtemp(join(tmpdir(), "thebe-output-"));
     try {

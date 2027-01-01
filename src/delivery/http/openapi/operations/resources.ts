@@ -53,14 +53,22 @@ export const resourcesOperations: Operation[] = [
     path: "/v1/files/read",
     tag: "resources",
     summary: "Read a text file",
-    parameters: [queryParameter("backend"), queryParameter("path")],
+    parameters: [
+      queryParameter("backend"),
+      queryParameter("path"),
+      queryParameter("revision"),
+    ],
   },
   {
     method: "get",
     path: "/v1/files/download",
     tag: "resources",
     summary: "Download a file",
-    parameters: [queryParameter("backend"), queryParameter("path")],
+    parameters: [
+      queryParameter("backend"),
+      queryParameter("path"),
+      queryParameter("revision"),
+    ],
     responseContentType: "application/octet-stream",
   },
   {
@@ -74,7 +82,7 @@ export const resourcesOperations: Operation[] = [
     method: "delete",
     path: "/v1/files",
     tag: "resources",
-    summary: "Remove a file or directory",
+    summary: "Remove named entries with optional expected revision checks",
     requestBody: { required: true },
   },
   {
