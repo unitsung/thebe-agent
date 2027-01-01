@@ -1,3 +1,4 @@
+import { PageAction, PageActions } from "../../shell/PageActions.tsx";
 import {
   IconRefresh,
   IconSetting,
@@ -91,23 +92,20 @@ export function Usage({
             </Radio>
           ))}
         </RadioGroup>
-        <div className="row-actions">
-          <Button
+        <PageActions>
+          <PageAction
             icon={<IconCalendar />}
+            label={t("Monthly model budget")}
             disabled={!report}
             onClick={() => open("budget")}
-          >
-            {t("Monthly model budget")}
-          </Button>
-          <Button
+          />
+          <PageAction
             icon={<IconSetting />}
-            theme="solid"
+            label={t("Model prices")}
             disabled={!report}
             onClick={() => price()}
-          >
-            {t("Model prices")}
-          </Button>
-        </div>
+          />
+        </PageActions>
       </div>
       {failed ? (
         <Banner

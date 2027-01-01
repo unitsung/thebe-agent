@@ -9,7 +9,6 @@
 .memory-dialog {
   gap: 12px;
 }
-.memory-toolbar,
 .memory-title,
 .memory-capacity,
 .memory-item,
@@ -18,7 +17,6 @@
   align-items: center;
   gap: 8px;
 }
-.memory-toolbar,
 .memory-item {
   flex-wrap: wrap;
   justify-content: space-between;

@@ -1,3 +1,4 @@
+import { PageAction, PageActions } from "../../shell/PageActions.tsx";
 import { useEffect, useRef, useState } from "react";
 import {
   Banner,
@@ -7,8 +8,7 @@ import {
   Input,
   Modal,
   Progress,
-  Radio,
-  RadioGroup,
+  Tabs,
   Select,
   Spin,
   Tag,
@@ -137,37 +137,30 @@ export function Memory({
   }
   return (
     <section className="memory-page">
-      <div className="memory-toolbar">
-        <RadioGroup
-          type="button"
-          aria-label={zh ? "记忆范围" : "Memory scope"}
-          value={temporary ? "context" : "saved"}
-          onChange={({ target }) => setTemporary(target.value === "context")}
-        >
-          <Radio value="saved">{zh ? "长期记忆" : "Saved memory"}</Radio>
-          <Radio value="context">
-            {zh ? "临时上下文" : "Temporary context"}
-          </Radio>
-        </RadioGroup>
-        <div className="row-actions">
-          <Button
-            icon={<IconRefresh />}
-            aria-label={t("Refresh")}
-            title={t("Refresh")}
-            onClick={refresh}
+      <Tabs
+        type="line"
+        activeKey={temporary ? "context" : "saved"}
+        onChange={(key) => setTemporary(key === "context")}
+        tabList={[
+          { itemKey: "saved", tab: zh ? "长期记忆" : "Saved memory" },
+          { itemKey: "context", tab: zh ? "临时上下文" : "Temporary context" },
+        ]}
+      />
+      <PageActions>
+        <PageAction
+          icon={<IconRefresh />}
+          label={t("Refresh")}
+          onClick={refresh}
+        />
+        {!temporary && (
+          <PageAction
+            icon={<IconPlus />}
+            label={add}
+            disabled={paused || !ready}
+            onClick={() => open({ category: defaultCategory, text: "" })}
           />
-          {!temporary && (
-            <Button
-              theme="solid"
-              icon={<IconPlus />}
-              disabled={paused || !ready}
-              onClick={() => open({ category: defaultCategory, text: "" })}
-            >
-              {add}
-            </Button>
-          )}
-        </div>
-      </div>
+        )}
+      </PageActions>
       {temporary ? (
         <TemporaryContext apiCall={apiCall} key={attempt} />
       ) : error ? (

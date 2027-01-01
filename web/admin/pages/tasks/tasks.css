@@ -6,7 +6,7 @@
 }
 .tasks-filters {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 165px auto;
+  grid-template-columns: minmax(0, 1fr) 165px;
   gap: 12px;
 }
 .tasks-list > div {
@@ -84,14 +84,6 @@
 }
 .task-event > div {
   margin-top: 5px;
-}
-@media (max-width: 840px) {
-  .tasks-filters {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-  .tasks-filters .semi-input-wrapper {
-    grid-column: 1 / -1;
-  }
 }
 @media (max-width: 640px) {
   .tasks-filters {

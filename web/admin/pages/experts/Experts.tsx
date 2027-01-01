@@ -1,11 +1,11 @@
+import { PageAction, PageActions } from "../../shell/PageActions.tsx";
 import { useState } from "react";
 import {
   Banner,
   Button,
   Empty,
   Input,
-  Radio,
-  RadioGroup,
+  Tabs,
   Select,
   Table,
   Tag,
@@ -107,39 +107,33 @@ export function Experts({
   }
   return (
     <section className="experts">
-      <div className="expert-toolbar">
-        <RadioGroup
-          type="button"
-          value={tab}
-          aria-label={copy("Expert center", "专家中心")}
-          onChange={({ target }) => {
-            select(String(target.value));
-            search("");
-          }}
-        >
-          <Radio value="profiles">{copy("Experts", "我的专家")}</Radio>
-          <Radio value="runs">{copy("Runs", "运行记录")}</Radio>
-          <Radio value="library">{copy("Library", "专家库")}</Radio>
-        </RadioGroup>
-        <div className="row-actions">
-          <Button
-            theme="borderless"
-            icon={<IconRefresh />}
-            title={t("Refresh")}
-            aria-label={t("Refresh")}
-            onClick={refresh}
-          />
-          <Button
-            id="experts-new"
-            disabled={blocked}
-            theme="solid"
-            icon={<IconPlus />}
-            onClick={() => show({ kind: "editor" })}
-          >
-            {copy("New expert", "新建专家")}
-          </Button>
-        </div>
-      </div>
+      <Tabs
+        type="line"
+        activeKey={tab}
+        onChange={(key) => {
+          select(key);
+          search("");
+        }}
+        tabList={[
+          { itemKey: "profiles", tab: copy("Experts", "我的专家") },
+          { itemKey: "runs", tab: copy("Runs", "运行记录") },
+          { itemKey: "library", tab: copy("Library", "专家库") },
+        ]}
+      />
+      <PageActions>
+        <PageAction
+          icon={<IconRefresh />}
+          label={t("Refresh")}
+          onClick={refresh}
+        />
+        <PageAction
+          id="experts-new"
+          icon={<IconPlus />}
+          label={copy("New expert", "新建专家")}
+          disabled={blocked}
+          onClick={() => show({ kind: "editor" })}
+        />
+      </PageActions>
       {receipt && (
         <Banner
           type="success"

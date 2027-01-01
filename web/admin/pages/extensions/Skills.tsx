@@ -1,3 +1,4 @@
+import { PageAction, PageActions } from "../../shell/PageActions.tsx";
 import { errorMessage } from "../../shared/api.ts";
 import { ExtensionDirectory } from "./ExtensionDirectory.tsx";
 import { availableTemplates } from "./skill-templates.ts";
@@ -258,22 +259,23 @@ export function Skills({
             onChange={setSearch}
             aria-label={t("Search skills")}
           />
-          <Button icon={<IconGlobe />} onClick={() => showDirectory(true)}>
-            skills.sh
-          </Button>
-          <Button
-            disabled={busy}
-            type="primary"
-            theme="solid"
-            onClick={() =>
-              startImport(
-                "---\nname: new-skill\ndescription: Describe this skill\n---\n\nInstructions go here.\n"
-              )
-            }
-            icon={<IconPlus />}
-          >
-            {t("Import skill")}
-          </Button>
+          <PageActions>
+            <PageAction
+              label="skills.sh"
+              icon={<IconGlobe />}
+              onClick={() => showDirectory(true)}
+            />
+            <PageAction
+              label={t("Import skill")}
+              disabled={busy}
+              onClick={() =>
+                startImport(
+                  "---\nname: new-skill\ndescription: Describe this skill\n---\n\nInstructions go here.\n"
+                )
+              }
+              icon={<IconPlus />}
+            />
+          </PageActions>
         </div>
       </div>
       {templates.length > 0 && (

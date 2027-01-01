@@ -1,3 +1,4 @@
+import { PageAction, PageActions } from "../../shell/PageActions.tsx";
 import { useEffect, useRef, useState } from "react";
 import {
   Banner,
@@ -169,23 +170,20 @@ export function Tasks(props: TaskProps) {
               paginate(1);
             }}
           />
-          <div className="row-actions">
-            <Button
+          <PageActions>
+            <PageAction
               icon={<IconRefresh />}
-              title={t("Refresh")}
-              aria-label={t("Refresh")}
+              label={t("Refresh")}
               loading={loading}
               onClick={reload}
             />
-            <Button
+            <PageAction
               icon={<IconPlus />}
-              theme="solid"
+              label={newTicket}
               disabled={paused}
               onClick={() => showCreate(true)}
-            >
-              {newTicket}
-            </Button>
-          </div>
+            />
+          </PageActions>
         </div>
         <div className="row-actions">
           {Object.entries({

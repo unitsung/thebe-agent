@@ -1,3 +1,4 @@
+import { PageAction, PageActions } from "../../shell/PageActions.tsx";
 import { httpUrl } from "../../shared/validation.ts";
 import {
   connectionStatus,
@@ -371,7 +372,7 @@ export function Mcp({
           aria-label={t("Search server or tool")}
           onChange={setSearch}
         />
-        <div className="row-actions">
+        <PageActions>
           <Tooltip
             content={t(
               "Discover tools on enabled servers without calling them."
@@ -381,18 +382,18 @@ export function Mcp({
               icon={<IconRefresh />}
               aria-label={t("Discover services")}
               data-testid="mcp-discover"
+              theme="borderless"
               disabled={busy || tools === undefined}
               onClick={() => void refresh()}
             />
           </Tooltip>
-          <Button
+          <PageAction
             icon={<IconPlus />}
-            theme="solid"
+            label={t("Add MCP server")}
+            disabled={busy}
             onClick={() => setAdding(true)}
-          >
-            {t("Add MCP server")}
-          </Button>
-        </div>
+          />
+        </PageActions>
       </div>
       <SideSheet
         title={t("Add MCP server")}

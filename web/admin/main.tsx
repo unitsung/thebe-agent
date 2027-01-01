@@ -865,6 +865,7 @@ function App() {
             <Typography.Title className="page-title" heading={4}>
               {t(section)}
             </Typography.Title>
+            <div id="page-actions" />
           </div>
         )}
         {restartMode && (
