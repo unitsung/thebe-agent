@@ -251,7 +251,11 @@ export function MachinesEditor({
           visible
           maskClosable={false}
           width="min(510px,94vw)"
-          title={draft.create ? add : titles[draft.action] + " · " + editing.id}
+          title={
+            <span className="machine-name">
+              {draft.create ? add : titles[draft.action] + " · " + editing.id}
+            </span>
+          }
           onCancel={() => {
             if (!busy) close();
           }}

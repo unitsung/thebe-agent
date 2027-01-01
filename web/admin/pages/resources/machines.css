@@ -8,7 +8,7 @@
 }
 .machine-detail {
   gap: 12px;
-  max-height: calc(100dvh - 220px);
+  max-height: max(140px, calc(100dvh - 220px));
   overflow: auto;
 }
 .machine-detail pre {
@@ -42,8 +42,30 @@
 }
 .machine-page .machine-tabs {
   flex-wrap: wrap;
+  max-width: 100%;
+}
+.machine-name {
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 .machine-page .semi-card,
 .machine-line > * {
   min-width: 0;
+}
+@media (max-width: 420px) {
+  .machine-page .machine-tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+    row-gap: 4px;
+  }
+  .machine-page > .toolbar .semi-input-wrapper {
+    max-width: 100%;
+  }
+}
+@media (pointer: coarse) {
+  .machine-line .semi-button {
+    min-height: 38px;
+    min-width: 38px;
+  }
 }

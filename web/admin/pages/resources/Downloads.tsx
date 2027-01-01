@@ -286,6 +286,7 @@ export function Downloads({ apiCall, paused, onPair }: ResourceProps) {
               )}
               <Input
                 id="downloads-search"
+                aria-label={copy("在当前队列中搜索", "Search visible queue")}
                 showClear
                 prefix={<IconSearch />}
                 placeholder={copy("在当前队列中搜索", "Search visible queue")}

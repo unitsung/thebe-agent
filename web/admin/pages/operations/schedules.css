@@ -19,3 +19,37 @@
 #schedule-editor {
   max-height: max(160px, calc(100dvh - 256px));
 }
+.schedule-step-summary {
+  display: none;
+}
+@media (max-width: 480px) {
+  .schedule-steps {
+    display: none;
+  }
+  .schedule-step-summary {
+    display: block;
+    font-weight: 600;
+  }
+}
+@media (pointer: coarse) {
+  .schedule-actions .semi-button {
+    min-height: 38px;
+    min-width: 38px;
+  }
+}
+.schedule-choice.semi-button {
+  height: auto;
+  min-height: 40px;
+}
+.schedule-choice .semi-button-content {
+  display: grid;
+  width: 100%;
+  gap: 10px;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  text-align: start;
+  white-space: normal;
+}
+.schedule-choice .semi-icon:first-child {
+  color: var(--semi-color-primary);
+}

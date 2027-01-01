@@ -348,11 +348,7 @@ body {
 .mcp-form > * {
   min-width: 0;
 }
-.operations-report summary {
-  cursor: pointer;
-  font-weight: 600;
-  margin-block: 4px 12px;
-}
+
 .operations-report table {
   border-collapse: collapse;
   width: 100%;
@@ -415,18 +411,6 @@ body {
   width: min(100%, 420px);
   min-width: 0;
   text-align: center;
-}
-.skill-templates {
-  margin: 12px 0 18px;
-  color: var(--semi-color-text-1);
-}
-.skill-templates summary {
-  color: var(--semi-color-primary);
-  cursor: pointer;
-  padding: 8px 0;
-}
-.skill-templates p {
-  margin: 4px 0 12px;
 }
 .login-card.semi-card {
   border: none;
@@ -715,7 +699,14 @@ body {
     padding: 16px;
   }
 }
+.toolbar > .page-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 #page-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   flex: none;
   margin-inline-start: auto;
 }

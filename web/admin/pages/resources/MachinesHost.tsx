@@ -81,12 +81,15 @@ export function MachinesHost({
       <PageAction
         key={kind}
         icon={icons[kind]}
-        label={labels[kind] + " · " + row.name}
+        label={labels[kind] + " · " + (row.name || row.id)}
         disabled={busy || (paused && kind === "diagnosis")}
         onClick={() =>
           void perform(async () => {
             const info = await inspect(api, row, kind, connection?.provider);
-            show({ title: labels[kind] + " · " + row.name, value: info });
+            show({
+              title: labels[kind] + " · " + (row.name || row.id),
+              value: info,
+            });
             return "";
           }, false)
         }
@@ -252,7 +255,7 @@ export function MachinesHost({
                     <PageAction
                       key={action}
                       icon={icons[action]}
-                      label={labels[action] + " · " + row.name}
+                      label={labels[action] + " · " + (row.name || row.id)}
                       disabled={blocked}
                       onClick={() =>
                         ask({
@@ -280,22 +283,29 @@ export function MachinesHost({
           width="min(480px,94vw)"
           title={labels[request.action]}
           cancelText={t("Cancel")}
-          okText={labels[request.action]}
+          okText={
+            request.action === "prune"
+              ? copy("确认清理", "Prune")
+              : labels[request.action]
+          }
           okType={request.action === "start" ? "primary" : "danger"}
           okButtonProps={{ disabled: blocked }}
           onCancel={() => ask(undefined)}
           onOk={() => void confirm()}
         >
           {request.action === "prune" ? (
-            <p>
-              {copy(
-                "将删除此实例的所有悬空镜像，之后可能需要重新拉取。不会删除容器或卷。",
-                "Remove all dangling images on this instance. You may need to pull them again. Containers and volumes are preserved."
-              )}
-            </p>
+            <div className="machine-detail">
+              <strong>{connection?.id}</strong>
+              <p>
+                {copy(
+                  "将删除此实例的所有悬空镜像，之后可能需要重新拉取。不会删除容器或卷。",
+                  "Remove all dangling images on this instance. You may need to pull them again. Containers and volumes are preserved."
+                )}
+              </p>
+            </div>
           ) : (
             <div className="machine-detail">
-              <strong>{request.row.name}</strong>
+              <strong>{request.row.name || request.row.id}</strong>
               <code>{request.row.id}</code>
               <p>{request.row.image}</p>
               <p>
@@ -317,7 +327,7 @@ export function MachinesHost({
         <Modal
           visible
           width="min(740px,94vw)"
-          title={detail.title}
+          title={<span className="machine-name">{detail.title}</span>}
           footer={null}
           onCancel={() => show(undefined)}
         >

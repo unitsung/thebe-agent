@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  Button,
   Banner,
   Card,
   Checkbox,
@@ -153,6 +154,13 @@ export function Files({
   const canRemove = local && info?.canRemove && info.guardedRemove;
   const path = folder === undefined ? undefined : folderPath(cwd, folder);
   const disabled = busy || loading;
+  const searchLabel = local
+    ? zh
+      ? "搜索当前目录"
+      : "Search this folder"
+    : zh
+      ? "搜索本页"
+      : "Search this page";
   return (
     <Card className="resource-files">
       <PageActions>
@@ -201,15 +209,8 @@ export function Files({
         <Input
           showClear
           prefix={<IconSearch />}
-          placeholder={
-            local
-              ? zh
-                ? "搜索当前目录"
-                : "Search this folder"
-              : zh
-                ? "搜索本页"
-                : "Search this page"
-          }
+          aria-label={searchLabel}
+          placeholder={searchLabel}
           value={query}
           onChange={(v) => {
             setQuery(v);
@@ -278,8 +279,10 @@ export function Files({
                   {e.isDirectory ? <IconFolder /> : <IconFile />}
                   <div className="file-name">
                     {readable ? (
-                      <Typography.Text
-                        link
+                      <Button
+                        theme="borderless"
+                        className="file-open"
+                        disabled={disabled}
                         onClick={() => {
                           if (!disabled) {
                             if (e.isDirectory) go(e.path);
@@ -293,7 +296,7 @@ export function Files({
                         }}
                       >
                         {e.name}
-                      </Typography.Text>
+                      </Button>
                     ) : (
                       <Typography.Text>{e.name}</Typography.Text>
                     )}
@@ -383,6 +386,7 @@ export function Files({
           {info?.label} · {cwd}
         </p>
         <Input
+          aria-label={zh ? "目录名" : "Folder name"}
           value={folder ?? ""}
           onChange={setFolder}
           placeholder={zh ? "目录名" : "Folder name"}

@@ -266,6 +266,7 @@ export function ExtensionDirectory({
           showClear
           value={query}
           disabled={pending}
+          aria-label={t(panel === "Skills" ? "Search skills.sh" : "Search")}
           placeholder={t(panel === "Skills" ? "Search skills.sh" : "Search")}
           onEnterPress={() => {
             if (query.trim().length >= 2 && !pending && items) void discover();

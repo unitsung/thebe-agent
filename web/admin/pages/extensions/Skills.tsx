@@ -17,6 +17,7 @@ import {
 } from "@douyinfe/semi-ui-19";
 import {
   IconSave,
+  IconTemplate,
   IconPlus,
   IconSearch,
   IconPlay,
@@ -63,6 +64,7 @@ export function Skills({
     );
   }, [search, skills]);
 
+  const [showTemplates, setTemplates] = useState(false);
   const templates = availableTemplates(skills);
   function startImport(source: string) {
     sequence.current++;
@@ -260,6 +262,13 @@ export function Skills({
             aria-label={t("Search skills")}
           />
           <PageActions>
+            {templates.length > 0 && (
+              <PageAction
+                label={t("Thebe skill templates")}
+                icon={<IconTemplate />}
+                onClick={() => setTemplates(true)}
+              />
+            )}
             <PageAction
               label="skills.sh"
               icon={<IconGlobe />}
@@ -279,8 +288,12 @@ export function Skills({
         </div>
       </div>
       {templates.length > 0 && (
-        <details className="skill-templates">
-          <summary>{t("Thebe skill templates")}</summary>
+        <Modal
+          visible={showTemplates}
+          title={t("Thebe skill templates")}
+          footer={null}
+          onCancel={() => setTemplates(false)}
+        >
           <p>
             {t(
               "Review and save a template, then enable the skill. Services and permissions are configured separately."
@@ -291,13 +304,16 @@ export function Skills({
               <Button
                 key={template.name}
                 disabled={busy}
-                onClick={() => startImport(template.content)}
+                onClick={() => {
+                  setTemplates(false);
+                  startImport(template.content);
+                }}
               >
                 {t(template.label)}
               </Button>
             ))}
           </div>
-        </details>
+        </Modal>
       )}
       {directory && (
         <SideSheet

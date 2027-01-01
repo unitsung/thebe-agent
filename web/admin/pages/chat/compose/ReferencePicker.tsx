@@ -83,6 +83,7 @@ export function ReferencePicker({
         />
       ) : (
         <Select
+          aria-label={zh ? "搜索名称或 ID" : "Search by name or ID"}
           style={{ width: "100%" }}
           key={kind}
           loading={!rows}

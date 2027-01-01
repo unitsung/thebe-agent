@@ -53,8 +53,10 @@ export function ScheduleReview({
   return (
     <div className="schedule-review">
       <strong>
-        {input.title} ·{" "}
-        {input.acceptMode === "observe" ? t("Observe only") : t("Automatic")}
+        {input.title && privateText(input.title)
+          ? copy("敏感内容已隐藏", "Sensitive content hidden")
+          : input.title}{" "}
+        · {input.acceptMode === "observe" ? t("Observe only") : t("Automatic")}
       </strong>
       <p>
         {privateText(input.goal)
@@ -203,7 +205,11 @@ export function ScheduleHistory({
       title={copy("运行历史", "Run history")}
     >
       <div className="schedule-review">
-        <strong>{row.title}</strong>
+        <strong>
+          {privateText(row.title)
+            ? copy("敏感内容已隐藏", "Sensitive content hidden")
+            : row.title}
+        </strong>
         <small>
           {copy(
             "最多显示最近 20 个关联会话。旧计划可能只记录最后一次。",

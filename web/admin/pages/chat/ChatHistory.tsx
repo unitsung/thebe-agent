@@ -77,6 +77,7 @@ export function ChatHistory({
       <div className="chat-history-list acp-settings">
         <div className="toolbar-controls">
           <Input
+            aria-label={t("Search messages")}
             onEnterPress={() => load({ query: draft.trim() })}
             showClear
             prefix={<IconSearch />}

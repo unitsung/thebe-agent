@@ -1,3 +1,4 @@
+import { PageAction } from "../../shell/PageActions.tsx";
 import {
   IconPlus,
   IconPlay,
@@ -237,13 +238,20 @@ export function Inspections({ apiCall, action, busy, updated }: Props) {
     <Card
       title={t("Read-only inspections")}
       headerExtraContent={
-        <Button
-          icon={<IconRefresh />}
-          aria-label={t("Refresh")}
-          title={t("Refresh")}
-          disabled={busy}
-          onClick={refresh}
-        />
+        <div className="row-actions">
+          <PageAction
+            icon={<IconRefresh />}
+            label={t("Refresh")}
+            disabled={busy}
+            onClick={refresh}
+          />
+          <PageAction
+            icon={<IconPlus />}
+            label={t("Add inspection")}
+            disabled={busy || !instances?.length}
+            onClick={() => edit(null)}
+          />
+        </div>
       }
     >
       <p>
@@ -264,13 +272,6 @@ export function Inspections({ apiCall, action, busy, updated }: Props) {
       {instances?.length === 0 && (
         <p>{t("Configure a supported instance first")}</p>
       )}
-      <Button
-        icon={<IconPlus />}
-        disabled={busy || !instances?.length}
-        onClick={() => edit(null)}
-      >
-        {t("Add inspection")}
-      </Button>
       <SideSheet
         maskClosable={false}
         visible={editing !== undefined}

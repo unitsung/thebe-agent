@@ -138,6 +138,7 @@ export function TargetRouting({
       <label className="field-wide">
         {copy("通知类别", "Categories")}
         <Select
+          aria-label={copy("通知类别", "Categories")}
           style={full}
           multiple
           value={
@@ -159,6 +160,7 @@ export function TargetRouting({
       <label className="field-wide">
         {copy("最低优先级", "Minimum priority")}
         <Select
+          aria-label={copy("最低优先级", "Minimum priority")}
           style={full}
           value={value.minPriority ?? "low"}
           optionList={priorities}
@@ -209,6 +211,7 @@ export function TargetRouting({
           <label>
             {copy("汇总类别", "Digest categories")}
             <Select
+              aria-label={copy("汇总类别", "Digest categories")}
               style={full}
               multiple
               value={digest.categories}
@@ -371,6 +374,7 @@ export function RoutePreview({
         <label>
           {copy("通知类别", "Category")}
           <Select
+            aria-label={copy("通知类别", "Category")}
             style={full}
             value={category}
             optionList={categories}
@@ -384,6 +388,7 @@ export function RoutePreview({
         <label>
           {copy("优先级", "Priority")}
           <Select
+            aria-label={copy("优先级", "Priority")}
             style={full}
             value={priority}
             optionList={priorities}

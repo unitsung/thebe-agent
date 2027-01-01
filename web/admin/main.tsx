@@ -64,25 +64,7 @@ import {
   sectionKey,
   type AdminSection,
 } from "./shell/routes.ts";
-import { Models } from "./pages/models/Models.tsx";
-import { ExtensionDirectory } from "./pages/extensions/ExtensionDirectory.tsx";
-import { Acp } from "./pages/extensions/Acp.tsx";
-import { AgentAccess } from "./pages/access/AgentAccess.tsx";
-import { Connectors } from "./pages/access/Connectors.tsx";
-import { Mcp } from "./pages/extensions/Mcp.tsx";
-import { Operations } from "./pages/operations/Operations.tsx";
-import { SystemSettings } from "./pages/access/SystemSettings.tsx";
-import { Audit } from "./pages/operations/Audit.tsx";
-import { Overview } from "./pages/Overview.tsx";
-import { Usage } from "./pages/usage/Usage.tsx";
-import { Push } from "./pages/access/Push.tsx";
-import { Notifications } from "./pages/access/Notifications.tsx";
 import { useTestLink } from "./pages/access/test-link.ts";
-import { Schedules } from "./pages/operations/Schedules.tsx";
-import { Inspections } from "./pages/operations/Inspections.tsx";
-import { Reports } from "./pages/operations/Reports.tsx";
-import { PendingWork } from "./pages/operations/Pending.tsx";
-import { Skills } from "./pages/extensions/Skills.tsx";
 import { AdminLocaleProvider, useAdminLocale } from "./shared/locale.tsx";
 import {
   isPairedForPush,
@@ -94,6 +76,61 @@ import {
 import type { AdminApi } from "./shared/types.ts";
 
 import { restartCore, checkRestart } from "./shared/restart.ts";
+const Models = lazy(async () => ({
+  default: (await import("./pages/models/Models.tsx")).Models,
+}));
+const ExtensionDirectory = lazy(async () => ({
+  default: (await import("./pages/extensions/ExtensionDirectory.tsx"))
+    .ExtensionDirectory,
+}));
+const Acp = lazy(async () => ({
+  default: (await import("./pages/extensions/Acp.tsx")).Acp,
+}));
+const AgentAccess = lazy(async () => ({
+  default: (await import("./pages/access/AgentAccess.tsx")).AgentAccess,
+}));
+const Connectors = lazy(async () => ({
+  default: (await import("./pages/access/Connectors.tsx")).Connectors,
+}));
+const Mcp = lazy(async () => ({
+  default: (await import("./pages/extensions/Mcp.tsx")).Mcp,
+}));
+const Operations = lazy(async () => ({
+  default: (await import("./pages/operations/Operations.tsx")).Operations,
+}));
+const SystemSettings = lazy(async () => ({
+  default: (await import("./pages/access/SystemSettings.tsx")).SystemSettings,
+}));
+const Audit = lazy(async () => ({
+  default: (await import("./pages/operations/Audit.tsx")).Audit,
+}));
+const Overview = lazy(async () => ({
+  default: (await import("./pages/Overview.tsx")).Overview,
+}));
+const Usage = lazy(async () => ({
+  default: (await import("./pages/usage/Usage.tsx")).Usage,
+}));
+const Push = lazy(async () => ({
+  default: (await import("./pages/access/Push.tsx")).Push,
+}));
+const Notifications = lazy(async () => ({
+  default: (await import("./pages/access/Notifications.tsx")).Notifications,
+}));
+const Schedules = lazy(async () => ({
+  default: (await import("./pages/operations/Schedules.tsx")).Schedules,
+}));
+const Inspections = lazy(async () => ({
+  default: (await import("./pages/operations/Inspections.tsx")).Inspections,
+}));
+const Reports = lazy(async () => ({
+  default: (await import("./pages/operations/Reports.tsx")).Reports,
+}));
+const PendingWork = lazy(async () => ({
+  default: (await import("./pages/operations/Pending.tsx")).PendingWork,
+}));
+const Skills = lazy(async () => ({
+  default: (await import("./pages/extensions/Skills.tsx")).Skills,
+}));
 const Files = lazy(async () => ({
   default: (await import("./pages/resources/Files.tsx")).Files,
 }));
@@ -964,263 +1001,267 @@ function App() {
           </Suspense>
         )}
         {!status && section !== "Chat" && <Spin tip={t("Loading…")} />}
-        {section === "Providers & models" && status && (
-          <Models
-            apiCall={apiCall}
-            updatedAt={lastUpdated}
-            action={action}
-            busy={
-              busy ||
-              refreshing ||
-              status?.version.quiesced === true ||
-              !!restartMode
-            }
-          />
-        )}
-        {section === "ACP" && status && (
-          <Acp apiCall={apiCall} updatedAt={lastUpdated} />
-        )}
-        {section === "Operations" && status && (
-          <Operations
-            key={lastUpdated?.getTime()}
-            apiCall={apiCall}
-            busy={busy || refreshing}
-            action={action}
-            quiesced={status?.version.quiesced === true}
-          />
-        )}
-        {section === "Usage" && status && (
-          <Usage apiCall={apiCall} updatedAt={lastUpdated} />
-        )}
-        {section === "Audit" && status && (
-          <Audit key={session} apiCall={apiCall} />
-        )}
-        {section === "Overview" && status && (
-          <Overview
-            updatedAt={lastUpdated}
-            restarting={!!restartMode}
-            version={status.version}
-            security={status.security}
-            apiCall={apiCall}
-            counts={{
-              schedules: status.schedules?.filter(
-                (schedule) => schedule.enabled
-              ).length,
-              skills: status.skills?.filter((skill) => skill.enabled).length,
-              servers: status.servers?.filter((server) => !server.disabled)
-                .length,
-              devices: status.devices?.filter(isPairedForPush).length,
-            }}
-            onNavigate={navigate}
-          />
-        )}
-        {(section === "App push" || section === "System settings") &&
-          status && (
-            <AgentAccess
-              key={section}
+        <Suspense fallback={<Spin />}>
+          {section === "Providers & models" && status && (
+            <Models
               apiCall={apiCall}
-              onPasswordChanged={
-                section === "System settings"
-                  ? () => {
-                      resetSession();
-                      setAccountMode(true);
-                      setNotice(t("Password changed. Sign in again."));
-                    }
-                  : undefined
-              }
-              manageAccount={section === "System settings"}
               updatedAt={lastUpdated}
-            />
-          )}
-        {section === "System settings" && status && (
-          <SystemSettings
-            apiCall={apiCall}
-            security={status.security}
-            onNavigate={navigate}
-            updatedAt={lastUpdated}
-          />
-        )}
-        {section === "Needs attention" && status && (
-          <PendingWork
-            apiCall={apiCall}
-            updated={lastUpdated ?? undefined}
-            paused={paused}
-            openChat={openChat}
-            openTasks={openTasks}
-          />
-        )}
-        {status && (
-          <Suspense fallback={<Spin />}>
-            {section === "Maintenance & backup" && (
-              <Maintenance
-                apiCall={apiCall}
-                action={action}
-                version={status.version}
-                security={status.security}
-                busy={busy}
-                restartMode={restartMode}
-                updatedAt={lastUpdated}
-                onNavigate={navigate}
-              />
-            )}
-            {section === "Files" && (
-              <Files apiCall={apiCall} token={token} paused={paused} />
-            )}
-            {section === "Downloads" && (
-              <Downloads
-                apiCall={apiCall}
-                paused={paused}
-                onPair={() => navigate("App push")}
-              />
-            )}
-            {section === "Hosts & services" && (
-              <Machines
-                apiCall={apiCall}
-                paused={paused}
-                onPair={() => navigate("App push")}
-                onMcp={() => navigate("MCP")}
-                onPending={() => navigate("Needs attention")}
-              />
-            )}
-            {section === "Media lookup" && (
-              <Media
-                apiCall={apiCall}
-                paused={paused}
-                onPair={() => navigate("App push")}
-              />
-            )}
-            {section === "Events & rules" && (
-              <Events
-                apiCall={apiCall}
-                paused={paused}
-                openTasks={openTasks}
-                openPending={() => navigate("Needs attention")}
-                openSettings={() => navigate("Operations")}
-              />
-            )}
-            {section === "My Agent" && (
-              <Supervisor
-                apiCall={apiCall}
-                paused={paused}
-                openTasks={() => openTasks()}
-                openPending={() => navigate("Needs attention")}
-              />
-            )}
-            {section === "Task center" && (
-              <Tasks
-                key={ticketOpen}
-                apiCall={apiCall}
-                paused={paused}
-                openChat={openChat}
-                openPending={() => navigate("Needs attention")}
-                ticketId={ticketId}
-              />
-            )}
-            {section === "Expert center" && (
-              <Experts
-                apiCall={apiCall}
-                paused={paused}
-                openTasks={() => openTasks()}
-              />
-            )}
-            {section === "Long-term memory" && (
-              <Memory apiCall={apiCall} paused={paused} />
-            )}
-          </Suspense>
-        )}
-        {section === "Schedules" && status && <Reports apiCall={apiCall} />}
-        {section === "Schedules" && status && (
-          <Inspections
-            apiCall={apiCall}
-            action={action}
-            busy={busy || paused}
-            updated={lastUpdated ?? undefined}
-          />
-        )}
-        {section === "Schedules" && status?.schedules === null && (
-          <Button onClick={() => void refresh()}>{t("Retry schedules")}</Button>
-        )}
-        {section === "Schedules" && status?.schedules && (
-          <Schedules
-            openTasks={openTasks}
-            schedules={status.schedules}
-            apiCall={apiCall}
-            action={action}
-            busy={busy || paused}
-          />
-        )}
-        {section === "Pi plugins" && status && (
-          <Card className="directory-card">
-            <ExtensionDirectory
-              panel="Pi plugins"
               action={action}
-              key={lastUpdated?.getTime()}
-              apiCall={apiCall}
-              disabled={
+              busy={
                 busy ||
                 refreshing ||
                 status?.version.quiesced === true ||
                 !!restartMode
               }
             />
-          </Card>
-        )}
-        {section === "Skills" && status?.skills && (
-          <Card className="directory-card">
-            <Skills
-              skills={status.skills}
-              apiCall={apiCall}
-              action={action}
-              busy={busy || paused}
-            />
-          </Card>
-        )}
-        {section === "MCP" && status?.servers && (
-          <Card className="directory-card">
-            <Mcp
-              refresh={refresh}
-              servers={status.servers}
-              machineServices={status.machineServices}
-              apiCall={apiCall}
-              action={action}
-              busy={busy || paused}
-            />
-          </Card>
-        )}
-        {status &&
-          ((section === "Schedules" && status.schedules === null) ||
-            (section === "Skills" && status.skills === null) ||
-            (section === "MCP" && status.servers === null)) && (
-            <p>{t("Unavailable")}</p>
           )}
-        {section === "App push" && status && (
-          <Push
-            refresh={refresh}
-            devices={status.devices}
-            pushIdentity={status.pushIdentity}
-            health={status.version}
-            apiCall={apiCall}
-            action={action}
-            busy={busy}
-          />
-        )}
-        {section === "Notifications" && status && (
-          <Notifications
-            apiCall={apiCall}
-            action={action}
-            busy={busy || paused}
-            updatedAt={lastUpdated}
-          />
-        )}
-        {section === "Connectors" && status && (
-          <Connectors
-            enabled={status.oauthEnabled}
-            connections={status.connections}
-            apiCall={apiCall}
-            action={action}
-            busy={busy || paused}
-          />
-        )}
+          {section === "ACP" && status && (
+            <Acp apiCall={apiCall} updatedAt={lastUpdated} />
+          )}
+          {section === "Operations" && status && (
+            <Operations
+              key={lastUpdated?.getTime()}
+              apiCall={apiCall}
+              busy={busy || refreshing}
+              action={action}
+              quiesced={status?.version.quiesced === true}
+            />
+          )}
+          {section === "Usage" && status && (
+            <Usage apiCall={apiCall} updatedAt={lastUpdated} />
+          )}
+          {section === "Audit" && status && (
+            <Audit key={session} apiCall={apiCall} />
+          )}
+          {section === "Overview" && status && (
+            <Overview
+              updatedAt={lastUpdated}
+              restarting={!!restartMode}
+              version={status.version}
+              security={status.security}
+              apiCall={apiCall}
+              counts={{
+                schedules: status.schedules?.filter(
+                  (schedule) => schedule.enabled
+                ).length,
+                skills: status.skills?.filter((skill) => skill.enabled).length,
+                servers: status.servers?.filter((server) => !server.disabled)
+                  .length,
+                devices: status.devices?.filter(isPairedForPush).length,
+              }}
+              onNavigate={navigate}
+            />
+          )}
+          {(section === "App push" || section === "System settings") &&
+            status && (
+              <AgentAccess
+                key={section}
+                apiCall={apiCall}
+                onPasswordChanged={
+                  section === "System settings"
+                    ? () => {
+                        resetSession();
+                        setAccountMode(true);
+                        setNotice(t("Password changed. Sign in again."));
+                      }
+                    : undefined
+                }
+                manageAccount={section === "System settings"}
+                updatedAt={lastUpdated}
+              />
+            )}
+          {section === "System settings" && status && (
+            <SystemSettings
+              apiCall={apiCall}
+              security={status.security}
+              onNavigate={navigate}
+              updatedAt={lastUpdated}
+            />
+          )}
+          {section === "Needs attention" && status && (
+            <PendingWork
+              apiCall={apiCall}
+              updated={lastUpdated ?? undefined}
+              paused={paused}
+              openChat={openChat}
+              openTasks={openTasks}
+            />
+          )}
+          {status && (
+            <Suspense fallback={<Spin />}>
+              {section === "Maintenance & backup" && (
+                <Maintenance
+                  apiCall={apiCall}
+                  action={action}
+                  version={status.version}
+                  security={status.security}
+                  busy={busy}
+                  restartMode={restartMode}
+                  updatedAt={lastUpdated}
+                  onNavigate={navigate}
+                />
+              )}
+              {section === "Files" && (
+                <Files apiCall={apiCall} token={token} paused={paused} />
+              )}
+              {section === "Downloads" && (
+                <Downloads
+                  apiCall={apiCall}
+                  paused={paused}
+                  onPair={() => navigate("App push")}
+                />
+              )}
+              {section === "Hosts & services" && (
+                <Machines
+                  apiCall={apiCall}
+                  paused={paused}
+                  onPair={() => navigate("App push")}
+                  onMcp={() => navigate("MCP")}
+                  onPending={() => navigate("Needs attention")}
+                />
+              )}
+              {section === "Media lookup" && (
+                <Media
+                  apiCall={apiCall}
+                  paused={paused}
+                  onPair={() => navigate("App push")}
+                />
+              )}
+              {section === "Events & rules" && (
+                <Events
+                  apiCall={apiCall}
+                  paused={paused}
+                  openTasks={openTasks}
+                  openPending={() => navigate("Needs attention")}
+                  openSettings={() => navigate("Operations")}
+                />
+              )}
+              {section === "My Agent" && (
+                <Supervisor
+                  apiCall={apiCall}
+                  paused={paused}
+                  openTasks={() => openTasks()}
+                  openPending={() => navigate("Needs attention")}
+                />
+              )}
+              {section === "Task center" && (
+                <Tasks
+                  key={ticketOpen}
+                  apiCall={apiCall}
+                  paused={paused}
+                  openChat={openChat}
+                  openPending={() => navigate("Needs attention")}
+                  ticketId={ticketId}
+                />
+              )}
+              {section === "Expert center" && (
+                <Experts
+                  apiCall={apiCall}
+                  paused={paused}
+                  openTasks={() => openTasks()}
+                />
+              )}
+              {section === "Long-term memory" && (
+                <Memory apiCall={apiCall} paused={paused} />
+              )}
+            </Suspense>
+          )}
+          {section === "Schedules" && status && <Reports apiCall={apiCall} />}
+          {section === "Schedules" && status && (
+            <Inspections
+              apiCall={apiCall}
+              action={action}
+              busy={busy || paused}
+              updated={lastUpdated ?? undefined}
+            />
+          )}
+          {section === "Schedules" && status?.schedules === null && (
+            <Button onClick={() => void refresh()}>
+              {t("Retry schedules")}
+            </Button>
+          )}
+          {section === "Schedules" && status?.schedules && (
+            <Schedules
+              openTasks={openTasks}
+              schedules={status.schedules}
+              apiCall={apiCall}
+              action={action}
+              busy={busy || paused}
+            />
+          )}
+          {section === "Pi plugins" && status && (
+            <Card className="directory-card">
+              <ExtensionDirectory
+                panel="Pi plugins"
+                action={action}
+                key={lastUpdated?.getTime()}
+                apiCall={apiCall}
+                disabled={
+                  busy ||
+                  refreshing ||
+                  status?.version.quiesced === true ||
+                  !!restartMode
+                }
+              />
+            </Card>
+          )}
+          {section === "Skills" && status?.skills && (
+            <Card className="directory-card">
+              <Skills
+                skills={status.skills}
+                apiCall={apiCall}
+                action={action}
+                busy={busy || paused}
+              />
+            </Card>
+          )}
+          {section === "MCP" && status?.servers && (
+            <Card className="directory-card">
+              <Mcp
+                refresh={refresh}
+                servers={status.servers}
+                machineServices={status.machineServices}
+                apiCall={apiCall}
+                action={action}
+                busy={busy || paused}
+              />
+            </Card>
+          )}
+          {status &&
+            ((section === "Schedules" && status.schedules === null) ||
+              (section === "Skills" && status.skills === null) ||
+              (section === "MCP" && status.servers === null)) && (
+              <p>{t("Unavailable")}</p>
+            )}
+          {section === "App push" && status && (
+            <Push
+              refresh={refresh}
+              devices={status.devices}
+              pushIdentity={status.pushIdentity}
+              health={status.version}
+              apiCall={apiCall}
+              action={action}
+              busy={busy}
+            />
+          )}
+          {section === "Notifications" && status && (
+            <Notifications
+              apiCall={apiCall}
+              action={action}
+              busy={busy || paused}
+              updatedAt={lastUpdated}
+            />
+          )}
+          {section === "Connectors" && status && (
+            <Connectors
+              enabled={status.oauthEnabled}
+              connections={status.connections}
+              apiCall={apiCall}
+              action={action}
+              busy={busy || paused}
+            />
+          )}
+        </Suspense>
       </Layout.Content>
     </Workbench>
   );

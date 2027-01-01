@@ -34,3 +34,17 @@
 .resource-files .semi-list-item {
   padding: 10px 0;
 }
+.file-name .file-open.semi-button {
+  width: fit-content;
+  max-width: 100%;
+  padding: 0;
+  height: auto;
+  white-space: normal;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.file-name .file-open .semi-button-content {
+  min-width: 0;
+  display: block;
+  white-space: normal;
+}

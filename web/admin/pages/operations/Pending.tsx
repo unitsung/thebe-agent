@@ -180,6 +180,9 @@ export function PendingWork({
     [t(labels[detail.source]), detail.target, t(detail.risk)].join(" · ");
   const session = detail?.sessionId;
   const ticketId = outcome?.ticketId;
+  const searchLabel = zh
+    ? "搜索目标、来源或 ID"
+    : "Search target, source or ID";
   return (
     <>
       <Card
@@ -190,15 +193,15 @@ export function PendingWork({
               prefix={<IconSearch />}
               showClear
               value={query}
-              placeholder={
-                zh ? "搜索目标、来源或 ID" : "Search target, source or ID"
-              }
+              aria-label={searchLabel}
+              placeholder={searchLabel}
               onChange={(v) => {
                 search(v);
                 changePage(1);
               }}
             />
             <Select
+              aria-label={zh ? "按来源筛选" : "Filter by source"}
               style={{ minWidth: 140 }}
               value={source}
               optionList={[

@@ -29,6 +29,9 @@ import {
   IconDelete,
   IconSave,
   IconPlus,
+  IconCalendarClock,
+  IconHistogram,
+  IconChevronRight,
   IconSearch,
   IconHistory,
   IconPause,
@@ -73,6 +76,12 @@ export function Schedules({
   const [manual, run] = useState<{ row: Schedule; requestId: string }>();
   const [history, showHistory] = useState<Schedule>();
   const dryRun = copy("试运行", "Dry run");
+  const steps = [copy("模板", "Template"), copy("计划", "Schedule"), dryRun];
+  const step = template ? 0 : review ? 2 : 1;
+  const display = (value: string) =>
+    privateText(value)
+      ? copy("敏感内容已隐藏", "Sensitive content hidden")
+      : value;
   const templates: Partial<Schedule>[] = [
     { title: "", goal: "", enabled: true, acceptMode: "observe" },
     {
@@ -207,7 +216,7 @@ export function Schedules({
       dataIndex: "title",
       render: (_value: unknown, row: Schedule) => (
         <>
-          <span className="row-primary">{row.title}</span>
+          <span className="row-primary">{display(row.title)}</span>
           <span className="row-secondary">
             {privateText(row.goal)
               ? copy("敏感内容已隐藏", "Sensitive content hidden")
@@ -236,7 +245,9 @@ export function Schedules({
             {row.enabled ? t("Enabled") : t("Paused")}
           </Tag>
           {row.lastError && (
-            <span className="row-secondary error">{row.lastError}</span>
+            <span className="row-secondary error">
+              {display(row.lastError)}
+            </span>
           )}
         </div>
       ),
@@ -269,7 +280,11 @@ export function Schedules({
       dataIndex: "id",
       width: 204,
       render: (_value: unknown, row: Schedule) => (
-        <div className="row-actions">
+        <div
+          className="row-actions schedule-actions"
+          role="group"
+          aria-label={display(row.title)}
+        >
           <Button
             icon={<IconEdit />}
             aria-label={t("Edit")}
@@ -326,7 +341,7 @@ export function Schedules({
               Modal.confirm({
                 title: t("Delete schedule?"),
                 content:
-                  row.title +
+                  display(row.title) +
                   " · " +
                   copy(
                     "删除计划不会停止正在运行的任务。",
@@ -466,7 +481,7 @@ export function Schedules({
         }}
         footer={
           template ? null : (
-            <Space>
+            <Space wrap>
               <Button
                 disabled={busy}
                 type="tertiary"
@@ -514,15 +529,16 @@ export function Schedules({
         }
         width="min(720px, 96vw)"
       >
-        <Steps
-          type="basic"
-          size="small"
-          current={template ? 0 : review ? 2 : 1}
-        >
-          <Steps.Step title={copy("模板", "Template")} />
-          <Steps.Step title={copy("计划", "Schedule")} />
-          <Steps.Step title={dryRun} />
-        </Steps>
+        <div className="schedule-steps">
+          <Steps type="basic" size="small" current={step}>
+            {steps.map((title) => (
+              <Steps.Step key={title} title={title} />
+            ))}
+          </Steps>
+        </div>
+        <div className="schedule-step-summary" role="status">
+          {step + 1} / {steps.length} · {steps[step]}
+        </div>
         {template && (
           <div className="schedule-review">
             <p>
@@ -531,9 +547,23 @@ export function Schedules({
                 "Timers are independent of event rules. Templates start read-only. Runtime approvals still apply."
               )}
             </p>
-            {templates.map((row) => (
-              <Button key={row.title} onClick={() => edit(row)}>
-                {row.title || copy("空白计划", "Blank schedule")}
+            {templates.map((row, i) => (
+              <Button
+                className="schedule-choice"
+                key={row.title}
+                theme="borderless"
+                type="tertiary"
+                onClick={() => edit(row)}
+              >
+                {i === 0 ? (
+                  <IconPlus />
+                ) : i === 1 ? (
+                  <IconCalendarClock />
+                ) : (
+                  <IconHistogram />
+                )}
+                <span>{row.title || copy("空白计划", "Blank schedule")}</span>
+                <IconChevronRight />
               </Button>
             ))}
           </div>
@@ -545,7 +575,11 @@ export function Schedules({
             times={review.times}
           />
         )}
-        {formError && <Banner type="danger" description={formError} />}
+        {formError && (
+          <div role="alert">
+            <Banner type="danger" description={formError} />
+          </div>
+        )}
         {draft && (
           <div hidden={!!review}>
             <Form
