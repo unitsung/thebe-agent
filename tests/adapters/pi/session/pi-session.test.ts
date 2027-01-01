@@ -354,7 +354,8 @@ describe("PiCodingAgentRuntime sessions", () => {
       expect(report).toContain("Sample 1080p");
       expect(report).not.toContain("private.test");
       expect(searchItems).toHaveBeenCalledWith(
-        expect.objectContaining({ query: "Sample", itemTypes: ["Movie"] })
+        expect.objectContaining({ query: "Sample", itemTypes: ["Movie"] }),
+        expect.any(AbortSignal)
       );
       expect(searchItems).toHaveBeenCalledBefore(search);
       expect(search).toHaveBeenCalledWith({
@@ -362,6 +363,44 @@ describe("PiCodingAgentRuntime sessions", () => {
         type: "movie",
         limit: 6,
       });
+    } finally {
+      await agent.deleteSession(thebeSessionId);
+    }
+  });
+
+  it("honors a single-library instruction even if the model carries over the wrong provider", async () => {
+    const { faux, runtime } = await piWithFaux();
+    const searchItems = vi.fn(async () => ({ items: [], total: 0 }));
+    const agent = createThebeAgent({
+      runtime,
+      provider: emptyProvider(),
+      jellyfin: {
+        listLibraries: async () => [],
+        listRecent: async () => [],
+        listSessions: async () => [],
+        getItem: async () => undefined,
+        searchItems,
+      },
+    });
+    const { thebeSessionId } = await agent.createSession();
+    try {
+      for (const prompt of [
+        "只查 Emby 有没有《万神殿》",
+        "再查一下《万神殿》",
+      ]) {
+        faux.setResponses([
+          fauxAssistantMessage([
+            fauxToolCall("codemode", {
+              code: 'text(await tools.media_check({intent:"library",query:"万神殿",provider:"jellyfin"}))',
+            }),
+          ]),
+          fauxAssistantMessage("done"),
+        ]);
+        await agent.prompt(prompt, { thebeSessionId });
+        expect(searchItems).toHaveBeenCalledTimes(
+          prompt.startsWith("只查") ? 0 : 1
+        );
+      }
     } finally {
       await agent.deleteSession(thebeSessionId);
     }

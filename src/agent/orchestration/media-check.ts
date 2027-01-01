@@ -1644,7 +1644,11 @@ function progressRead(q: Check) {
   return { provider, tool, args: { [key]: q[key] } };
 }
 
-// Choose only registered reads. A failed/denied read cannot authorize a wider search.
+const disconnected = z.strictObject({
+  libraryFailure: z.literal("unreachable"),
+});
+
+// Recovery stays within the original library scope. Never replay an order.
 export async function checkMedia(
   args: unknown,
   available: ReadonlySet<string>,
@@ -1687,10 +1691,55 @@ export async function checkMedia(
     return { status: "invalid_request" };
   const checked: string[] = [];
   const results: Record<string, unknown> = {};
-  const report = (status: string) => ({ status, checked, results });
-  async function call(tool: string, params: Record<string, unknown>) {
+  const report = (status: string) => {
+    if (
+      ["receipt", "subtitle_receipt", "progress"].includes(q.intent) &&
+      ["incomplete", "unavailable", "repair_unavailable"].includes(status)
+    ) {
+      results.recovery = {
+        ...(status === "incomplete" ? { lastRead: checked.at(-1) } : {}),
+        next: "retry_same_receipt",
+        resubmit: false,
+      };
+    }
+    return { status, checked, results };
+  };
+  const jellyfin = available.has(libraries.jellyfin)
+    ? libraries.jellyfin
+    : jellyfinMcp;
+  async function attempt(tool: string, params: Record<string, unknown>) {
+    signal?.throwIfAborted();
     checked.push(tool);
-    return read(tool, params);
+    const value = await read(tool, params);
+    signal?.throwIfAborted();
+    return value;
+  }
+  async function call(tool: string, params: Record<string, unknown>) {
+    const value = await attempt(tool, params);
+    if (
+      (tool !== libraries.emby && tool !== libraries.jellyfin) ||
+      !disconnected.safeParse(value).success
+    )
+      return value;
+    const canSwitch =
+      tool === libraries.emby &&
+      !q.provider &&
+      !q.episode &&
+      (q.intent === "library" || q.intent === "sources") &&
+      available.has(jellyfin);
+    if (canSwitch) return value;
+    if (results.recovery) throw new Error("Fallback unreachable");
+    await delay(1000, undefined, { signal });
+    const retry = await attempt(tool, params);
+    if (disconnected.safeParse(retry).success) {
+      results.recovery = {
+        failed: tool,
+        reason: "unreachable",
+        next: "retry_same_read",
+      };
+      throw new Error("Library unreachable");
+    }
+    return retry;
   }
   try {
     if (
@@ -1746,10 +1795,7 @@ export async function checkMedia(
     if (q.intent !== "missing") {
       for (const [provider, native] of Object.entries(libraries)) {
         if (q.provider && provider !== q.provider) continue;
-        const tool =
-          provider === "jellyfin" && !available.has(native)
-            ? jellyfinMcp
-            : native;
+        const tool = provider === "jellyfin" ? jellyfin : native;
         if (!available.has(tool)) continue;
         const type = q.type === "movie" ? "Movie" : "Series";
         let page: z.infer<typeof catalog>;
@@ -1782,6 +1828,15 @@ export async function checkMedia(
               ? { itemTypes: movie ? ["Movie", "Video"] : [type] }
               : {}),
           });
+          if (disconnected.safeParse(response).success) {
+            results.recovery = {
+              failed: tool,
+              reason: "unreachable",
+              fallback: jellyfin,
+              scope: "catalog_only",
+            };
+            continue;
+          }
           page = catalog.parse(response);
           if (
             movie &&
@@ -1796,6 +1851,7 @@ export async function checkMedia(
           (page.total ?? 0) > page.items.length ||
           (page.total === undefined && page.items.length >= 5);
         results[provider] = page.items.slice(0, 5);
+        if (results.recovery || incomplete) return report("partial");
         if (provider === "emby" && matches) break;
       }
       // An unindexed STRM directory can already contain the requested season.

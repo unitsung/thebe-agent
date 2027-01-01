@@ -113,6 +113,19 @@ function preserveMovieCard(pi: Pick<ExtensionAPI, "on">) {
   });
 }
 
+// A model can carry the previous turn's provider into a new lookup.
+export function exclusiveLibrary(prompt: string) {
+  const text = prompt.replace(/《[^《》]*》/gu, "");
+  const match =
+    /(?:(?<![不非])[只仅](?:查(?:询)?|看|用|搜(?:索)?|在)|(?<!not )\bonly\s+(?:check|use|search))\s*(emby|jellyfin)\b/iu.exec(
+      text
+    );
+  if (!match) return;
+  const library = match[1]!.toLowerCase() === "emby" ? "emby" : "jellyfin";
+  if ((library === "emby" ? /jellyfin/i : /emby/i).test(text)) return;
+  return library;
+}
+
 export function mediaCheckExtension(
   pi: Pick<ExtensionAPI, "on"> & {
     registerTool(definition: unknown): unknown;
@@ -121,6 +134,26 @@ export function mediaCheckExtension(
 ) {
   preserveMovieCard(pi);
   episodeReceipts(pi, privateTitle);
+  let exclusive: ReturnType<typeof exclusiveLibrary>;
+  pi.on("before_agent_start", (event) => {
+    exclusive =
+      event.messageType === "user" ? exclusiveLibrary(event.prompt) : undefined;
+  });
+  pi.on("agent_settled", () => {
+    exclusive = undefined;
+  });
+  pi.on("tool_call", ({ toolName }) => {
+    if (!exclusive) return;
+    const other = exclusive === "emby" ? "jellyfin" : "emby";
+    if (
+      toolName.startsWith(other + "_") ||
+      toolName.startsWith("mcp__" + other + "__")
+    )
+      return {
+        block: true,
+        reason: "User limited this lookup to " + exclusive,
+      };
+  });
   pi.registerTool({
     name: "media_check",
     label: "Check media",
@@ -146,8 +179,14 @@ export function mediaCheckExtension(
       _update: unknown,
       ctx: ExtensionToolContext
     ) {
+      const scoped =
+        exclusive &&
+        typeof args === "object" &&
+        args !== null &&
+        "intent" in args &&
+        args.intent === "library";
       const report = await checkMedia(
-        args,
+        scoped ? { ...args, provider: exclusive } : args,
         new Set(ctx.tools.map((t) => t.name)),
         async (name, params) => {
           signal?.throwIfAborted();

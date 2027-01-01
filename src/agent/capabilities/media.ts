@@ -1,3 +1,11 @@
+import { ProviderError } from "./containers.ts";
+
+export class LibraryConnectionError extends ProviderError {
+  constructor(message: string, cause: unknown) {
+    super("UNREACHABLE", message, cause);
+  }
+}
+
 export type MediaLibrary = {
   id: string;
   title: string;
@@ -112,7 +120,10 @@ export interface MediaLibraryProvider {
   listLibraries(): Promise<MediaLibrary[]>;
   listRecent(): Promise<MediaItem[]>;
   listSessions(): Promise<MediaSession[]>;
-  searchItems(query: MediaSearchQuery): Promise<MediaSearchPage>;
+  searchItems(
+    query: MediaSearchQuery,
+    signal?: AbortSignal
+  ): Promise<MediaSearchPage>;
   getItem(id: string): Promise<MediaItemDetail | undefined>;
   inspectMovie?(
     id: string

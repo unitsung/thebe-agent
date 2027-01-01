@@ -138,7 +138,11 @@ session. Never pass a link, password, cookie or access token as a title.
 Use `intent: "library"` to check existing holdings, `"missing"` for aired gaps,
 or `"progress"` with exactly one original `jobId` (Core), `runId` (Mediary)
 or `ref` (Cue). Use `"sources"` only for an authorized source search.
-Respect a named provider. Never substitute another after denial or failure.
+Respect a named provider and stop on denial. For an unrestricted title lookup,
+media_check can check Jellyfin when Emby is unreachable. On results.recovery
+stop and describe the evidence. A partial catalog cannot establish a miss or
+playback. For retry_same_receipt only recheck the original reference when
+asked later. Never retry a write or start a new search to recover a receipt.
 No Mediary installation is needed for Emby, Jellyfin or the configured indexer.
 When Code Mode is disabled, use the available reads individually.
 If a library returns a possible match, review it before continuing.

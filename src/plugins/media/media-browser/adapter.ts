@@ -1,5 +1,6 @@
 import { ProviderError } from "../../../agent/capabilities/containers.ts";
 import {
+  LibraryConnectionError,
   mapMediaItemDetail,
   mapMediaItems,
   mapMediaLibraries,
@@ -53,6 +54,25 @@ export type MediaBrowserAdapterOptions = {
 };
 
 type Json = Record<string, unknown>;
+
+// Fetch also rejects redirects and TLS errors. Only transport outages permit recovery.
+function connectionFailed(error: unknown) {
+  const cause = error instanceof Error ? error.cause : undefined;
+  if (!(cause instanceof Error) || !("code" in cause)) return false;
+  return (
+    typeof cause.code === "string" &&
+    [
+      "ECONNREFUSED",
+      "ECONNRESET",
+      "ETIMEDOUT",
+      "ENETUNREACH",
+      "EHOSTUNREACH",
+      "EAI_AGAIN",
+      "ENOTFOUND",
+      "UND_ERR_CONNECT_TIMEOUT",
+    ].includes(cause.code)
+  );
+}
 
 /** The server's own address, without a trailing slash or an API suffix someone pasted along with it. */
 function cleanBaseUrl(raw: string): string {
@@ -114,9 +134,13 @@ export class MediaBrowserAdapter implements MediaLibraryProvider {
     return mapMediaSessions(body);
   }
 
-  async searchItems(query: MediaSearchQuery): Promise<MediaSearchPage> {
+  async searchItems(
+    query: MediaSearchQuery,
+    signal?: AbortSignal
+  ): Promise<MediaSearchPage> {
     const body = await this.requestJson(
-      `/Users/${this.userId}/Items?${mediaLibrarySearchQuery(query, this.flavorId)}`
+      `/Users/${this.userId}/Items?${mediaLibrarySearchQuery(query, this.flavorId)}`,
+      signal
     );
     return mapMediaSearch(body);
   }
@@ -327,16 +351,25 @@ export class MediaBrowserAdapter implements MediaLibraryProvider {
     return matched;
   }
 
-  private async requestJson(path: string): Promise<Json | unknown[]> {
+  private async requestJson(
+    path: string,
+    signal?: AbortSignal
+  ): Promise<Json | unknown[]> {
     const { label, pathPrefix, authHeaders } = this.flavor;
     let response: Response;
     try {
       response = await this.fetchImpl(`${this.baseUrl}${pathPrefix}${path}`, {
         method: "GET",
         redirect: "error",
+        signal,
         headers: { Accept: "application/json", ...authHeaders(this.apiKey) },
       });
     } catch (cause) {
+      if (
+        connectionFailed(cause) ||
+        (signal?.aborted && signal.reason?.name === "TimeoutError")
+      )
+        throw new LibraryConnectionError(`${label} is unreachable`, cause);
       throw new ProviderError("UNREACHABLE", `${label} is unreachable`, cause);
     }
     if (!response.ok) {

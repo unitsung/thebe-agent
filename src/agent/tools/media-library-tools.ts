@@ -2,6 +2,7 @@ import {
   EMBY_LOOKUP_TOOL_NAMES,
   IMMICH_SEARCH_TOOL_NAMES,
   JELLYFIN_LOOKUP_TOOL_NAMES,
+  LibraryConnectionError,
   MEDIA_LOOKUP_DESCRIPTIONS,
   MEDIA_LOOKUP_SCHEMAS,
   MEDIA_READ_DESCRIPTIONS,
@@ -83,7 +84,11 @@ export function createMediaLibraryTools(
     label: name.endsWith("_search") ? `Search ${service}` : `${service} item`,
     description: MEDIA_LOOKUP_DESCRIPTIONS[name],
     parameters: MEDIA_LOOKUP_SCHEMAS[name],
-    execute: async (_toolCallId: string, params: unknown) => {
+    execute: async (
+      _toolCallId: string,
+      params: unknown,
+      signal?: AbortSignal
+    ) => {
       const decision = options.policy.allow(name, options.callerId);
       if (!decision.ok) throw new Error(decision.reason);
       const args = asObject(params);
@@ -92,14 +97,32 @@ export function createMediaLibraryTools(
         const query = optionalString(args.query);
         const person = optionalString(args.person);
         if (!query && !person) throw new Error("query or person is required");
-        result = await provider.searchItems({
+        const search = {
           query,
           person,
           year: integerOptional(args.year),
           itemTypes: stringArray(args.itemTypes),
           startIndex: clampMediaStart(integerOptional(args.startIndex)),
           limit: clampMediaLimit(integerOptional(args.limit)),
-        });
+        };
+        const timeout = options.modelResults
+          ? AbortSignal.timeout(5000)
+          : undefined;
+        const deadline =
+          timeout && signal
+            ? AbortSignal.any([signal, timeout])
+            : (timeout ?? signal);
+        try {
+          result = await provider.searchItems(search, deadline);
+        } catch (error) {
+          signal?.throwIfAborted();
+          if (
+            !options.modelResults ||
+            !(error instanceof LibraryConnectionError)
+          )
+            throw error;
+          return textResult({ libraryFailure: "unreachable" });
+        }
       } else if (
         name === "emby_item" &&
         args.verifyStream === true &&
