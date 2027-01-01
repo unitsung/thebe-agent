@@ -50,6 +50,7 @@ export function toProductMcpServer(server: McpServerInfo): McpServerInfo {
     category: server.category,
     permission: server.permission,
     status: server.status,
+    exposure: server.exposure,
     disabled: server.disabled,
     disabledTools: server.disabledTools,
   };

@@ -1,3 +1,4 @@
+import { redactToolOutput } from "../../security/redaction.ts";
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -53,7 +54,44 @@ import {
   type ThebePromptResult,
 } from "../../types.ts";
 
-export const MAIN_SESSION_ID = "thebe-main";
+import {
+  MAIN_SESSION_ID,
+  isAssistantSession,
+  canRecallSession,
+} from "./identity.ts";
+export { MAIN_SESSION_ID } from "./identity.ts";
+
+/** Choose among advertised efforts without changing provider or limiting output. */
+export function conversationalEffort(
+  text: string,
+  info: RuntimeThinkingInfo
+): ThinkingLevel | undefined {
+  if (!info.supportsThinking) return undefined;
+  const query = text.trim();
+  const deep =
+    /排查|诊断|故障|分析|比较|规划|为什么|原因|如何|debug|investigate|explain|compare|diagnos|root cause/i.test(
+      query
+    );
+  const playback =
+    /^(?:请|帮我|请帮我)?(?:播放|播一下|打开|play\s)[^，。！？?!,\n]{1,32}$/i.test(
+      query
+    ) &&
+    !/失败|问题|错误|不了|怎么|不动|不能|无法|卡顿|why|fail|error/i.test(query);
+  const quick =
+    !deep &&
+    query.length <= 48 &&
+    /^(?:你好|谢谢|好的|随便|下一集|上一集|暂停|继续播放|hi|hello|thanks|pause|resume)[!！。.]?$/i.test(
+      query
+    );
+  const preferred: ThinkingLevel[] = deep
+    ? ["high", "medium", "low"]
+    : quick
+      ? ["off", "minimal", "low"]
+      : playback
+        ? ["low", "minimal", "medium"]
+        : ["medium", "low", "high", "minimal"];
+  return preferred.find((level) => info.availableLevels.includes(level));
+}
 
 export type MainSessionInfo = AgentSessionMeta & {
   status: SessionRunStatus;
@@ -67,6 +105,7 @@ export type MainSessionPromptOptions = Omit<
 > & {
   model?: RuntimeModelRef;
   thinking?: ThinkingLevel;
+  conversationId?: string;
 };
 
 type UsageWatermark = {
@@ -121,6 +160,7 @@ type MainSessionDependencies = {
       AgentSessionMeta & { status: SessionRunStatus; streaming: boolean }
     >;
     setModel(thebeSessionId: string, model: RuntimeModelRef): Promise<void>;
+    getThinkingInfo(thebeSessionId: string): Promise<RuntimeThinkingInfo>;
     setThinkingLevel(
       thebeSessionId: string,
       level: ThinkingLevel
@@ -136,7 +176,7 @@ type MainSessionDependencies = {
 
 const MAIN_SESSION_PROMPT = [
   "# Thebe main Session",
-  "You are the person's one durable Thebe assistant. Speak directly to them and keep continuity across entry points.",
+  "You are Thebe. Use the current conversation and saved preferences. Refer to other chats only when requested.",
   "You can inspect live state directly. For a person's request, use configured MCP tools through Code Mode under the existing approval policy. Never use MCP from a background turn. You have no local shell or editor. Use the Decision, routing and Ticket tools to inspect candidates and manage work.",
   "For MCP tools in Code Mode, check isError and read structuredContent. For mcp__openlist__fs_list, structuredContent.total counts entries and structuredContent.content holds one page. Never count MCP text blocks as files. Use only the fields needed for the answer.",
   "For service availability use tool_search with service:<name> first. For a missing operation search its exact tool name. Ticket operations: ticket_delegate, ticket_reply, ticket_note, ticket_control. Decision details and acceptance: decision_get, decision_accept.",
@@ -193,189 +233,208 @@ export function createMainSessionApi(dependencies: MainSessionDependencies) {
     | undefined;
   let backgroundTurnDepth = 0;
 
-  function assertToolAllowedForTurn(name: string): void {
-    if (backgroundTurnDepth > 0 && BACKGROUND_FORBIDDEN_WRITE_TOOLS.has(name)) {
-      throw httpError(
-        403,
-        `${name} is not permitted during an autonomous background turn without explicit person intent`,
-        "background_write_forbidden"
+  function conversationTools(sessionId: string) {
+    const listVisible = async () =>
+      (await sessions.listSessions()).filter((s) =>
+        canRecallSession(sessionId, s.thebeSessionId)
       );
+    function assertToolAllowedForTurn(name: string): void {
+      if (
+        sessionId === MAIN_SESSION_ID &&
+        backgroundTurnDepth > 0 &&
+        BACKGROUND_FORBIDDEN_WRITE_TOOLS.has(name)
+      ) {
+        throw httpError(
+          403,
+          `${name} is not permitted during an autonomous background turn without explicit person intent`,
+          "background_write_forbidden"
+        );
+      }
     }
-  }
 
-  const candidateTools = DECISION_TOOL_NAMES.map((name) => ({
-    name,
-    label: name,
-    description: DECISION_TOOL_DESCRIPTIONS[name],
-    parameters: DECISION_TOOL_SCHEMAS[name],
-    requiresApproval: DECISION_TOOL_WRITE_NAMES.has(name),
-    async execute(_toolCallId: string, input: unknown) {
-      assertToolAllowedForTurn(name);
-      const args =
-        input && typeof input === "object" && !Array.isArray(input)
-          ? (input as Record<string, unknown>)
-          : {};
-      const result = await candidates.invoke(name, args, {
-        name: "main-session",
-        writes: true,
-        irreversible: true,
-      });
-      return {
-        content: [{ type: "text" as const, text: JSON.stringify(result) }],
-        details: {},
-      };
-    },
-  }));
-  const ticketTools = TICKET_TOOL_NAMES.map((name) => ({
-    name,
-    label: name,
-    description: TICKET_TOOL_DESCRIPTIONS[name],
-    parameters: TICKET_TOOL_SCHEMAS[name],
-    requiresApproval: TICKET_TOOL_WRITE_NAMES.has(name),
-    async execute(_toolCallId: string, input: unknown) {
-      const args =
-        input && typeof input === "object" && !Array.isArray(input)
-          ? (input as Record<string, unknown>)
-          : {};
-      const result = await tickets.invoke(
-        name,
-        args,
-        {
-          name: "main-session",
-          writes: true,
-          irreversible: true,
-        },
-        "main-session"
-      );
-      return {
-        content: [{ type: "text" as const, text: JSON.stringify(result) }],
-        details: {},
-      };
-    },
-  }));
-  const expertTools = [
-    {
-      name: "subagent_ask",
-      label: "subagent_ask",
-      description:
-        "Delegate complex read-only diagnosis to diagnostics (containers and configured downloads), log-analyzer (logs), or network-prober (network). Reserve ticket-observer and ticket-reviewer for existing Tickets. The expert sees only your question and cannot reuse this session's download references. Changes require a Ticket.",
-      parameters: {
-        type: "object",
-        properties: {
-          profile: {
-            type: "string",
-            description:
-              "Name of a read-only expert profile, such as diagnostics or log-analyzer.",
-          },
-          question: {
-            type: "string",
-            description:
-              "The explicit question or inspection task. It is all the expert receives.",
-          },
-        },
-        required: ["profile", "question"],
-        additionalProperties: false,
-      },
-      requiresApproval: false,
-      async execute(toolCallId: string, input: unknown) {
+    const candidateTools = DECISION_TOOL_NAMES.map((name) => ({
+      name,
+      label: name,
+      description: DECISION_TOOL_DESCRIPTIONS[name],
+      parameters: DECISION_TOOL_SCHEMAS[name],
+      requiresApproval: DECISION_TOOL_WRITE_NAMES.has(name),
+      async execute(_toolCallId: string, input: unknown) {
+        assertToolAllowedForTurn(name);
         const args =
           input && typeof input === "object" && !Array.isArray(input)
             ? (input as Record<string, unknown>)
             : {};
-        const profile =
-          typeof args.profile === "string" ? args.profile.trim() : "";
-        const question =
-          typeof args.question === "string" ? args.question.trim() : "";
-        if (!profile || !question)
-          throw httpError(
-            400,
-            "profile and question are required",
-            "invalid_body"
-          );
-        const result = await experts.askExpert({
-          publishListing:
-            ctx.listingCards.publisher(MAIN_SESSION_ID)(toolCallId),
-          profileName: profile,
-          question,
-          parentSessionId: MAIN_SESSION_ID,
+        const result = await candidates.invoke(name, args, {
+          name: "main-session",
+          writes: true,
+          irreversible: true,
         });
         return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify({
-                runId: result.runId,
-                profileName: result.profileName,
-                text: result.text,
-              }),
-            },
-          ],
+          content: [{ type: "text" as const, text: JSON.stringify(result) }],
           details: {},
         };
       },
-    },
-  ];
-  const routingTools = EVAL_ROUTING_TOOL_NAMES.map((name) => ({
-    name,
-    label: name,
-    description: EVAL_ROUTING_TOOL_DESCRIPTIONS[name],
-    parameters: EVAL_ROUTING_TOOL_SCHEMAS[name],
-    requiresApproval: EVAL_ROUTING_TOOL_WRITE_NAMES.has(name),
-    async execute(_toolCallId: string, input: unknown) {
-      assertToolAllowedForTurn(name);
-      const args =
-        input && typeof input === "object" && !Array.isArray(input)
-          ? (input as Record<string, unknown>)
-          : {};
-      const result = await routing.invoke(name, args, {
-        name: "main-session",
-        writes: true,
-        irreversible: true,
-      });
-      return {
-        content: [{ type: "text" as const, text: JSON.stringify(result) }],
-        details: {},
-      };
-    },
-  }));
-  const tools = [
-    createSessionSearchTool({
-      currentSessionId: MAIN_SESSION_ID,
-      listSessions: () => sessions.listSessions(),
-      readMessages: (id) => ctx.readMessages(id),
-    }),
-    createRecallTool({
-      tickets,
-      artifacts,
-      sessions: {
-        listSessions: () => sessions.listSessions(),
-        getSession: (id) => sessions.getSession(id),
+    }));
+    const ticketTools = TICKET_TOOL_NAMES.map((name) => ({
+      name,
+      label: name,
+      description: TICKET_TOOL_DESCRIPTIONS[name],
+      parameters: TICKET_TOOL_SCHEMAS[name],
+      requiresApproval: TICKET_TOOL_WRITE_NAMES.has(name),
+      async execute(_toolCallId: string, input: unknown) {
+        const args =
+          input && typeof input === "object" && !Array.isArray(input)
+            ? (input as Record<string, unknown>)
+            : {};
+        const result = await tickets.invoke(
+          name,
+          args,
+          {
+            name: "main-session",
+            writes: true,
+            irreversible: true,
+          },
+          "main-session"
+        );
+        return {
+          content: [{ type: "text" as const, text: JSON.stringify(result) }],
+          details: {},
+        };
       },
-    }),
-    createProactiveMessageTool({
-      maxWords: dependencies.maxProactiveWords,
-      onProactiveMessage: dependencies.onProactiveMessage,
-    }),
-    ...(ctx.options.pairedAppTransport === false
-      ? []
-      : createAppControlTools({
-          sessionId: MAIN_SESSION_ID,
-          bridge: ctx.clientToolBridge,
-          emit: (event) => ctx.appendEvent(MAIN_SESSION_ID, event),
-        })),
-    ...candidateTools,
-    ...routingTools,
-    ...ticketTools,
-    ...expertTools,
-  ].map((tool) => ({ ...tool, exposure: mainToolExposure(tool.name) }));
+    }));
+    const expertTools = [
+      {
+        name: "subagent_ask",
+        label: "subagent_ask",
+        description:
+          "Delegate complex read-only diagnosis to diagnostics (containers and configured downloads), log-analyzer (logs), or network-prober (network). Reserve ticket-observer and ticket-reviewer for existing Tickets. The expert sees only your question and cannot reuse this session's download references. Changes require a Ticket.",
+        parameters: {
+          type: "object",
+          properties: {
+            profile: {
+              type: "string",
+              description:
+                "Name of a read-only expert profile, such as diagnostics or log-analyzer.",
+            },
+            question: {
+              type: "string",
+              description:
+                "The explicit question or inspection task. It is all the expert receives.",
+            },
+          },
+          required: ["profile", "question"],
+          additionalProperties: false,
+        },
+        requiresApproval: false,
+        async execute(toolCallId: string, input: unknown) {
+          const args =
+            input && typeof input === "object" && !Array.isArray(input)
+              ? (input as Record<string, unknown>)
+              : {};
+          const profile =
+            typeof args.profile === "string" ? args.profile.trim() : "";
+          const question =
+            typeof args.question === "string" ? args.question.trim() : "";
+          if (!profile || !question)
+            throw httpError(
+              400,
+              "profile and question are required",
+              "invalid_body"
+            );
+          const result = await experts.askExpert({
+            publishListing: ctx.listingCards.publisher(sessionId)(toolCallId),
+            profileName: profile,
+            question,
+            parentSessionId: sessionId,
+          });
+          return {
+            content: [
+              {
+                type: "text" as const,
+                text: JSON.stringify({
+                  runId: result.runId,
+                  profileName: result.profileName,
+                  text: result.text,
+                }),
+              },
+            ],
+            details: {},
+          };
+        },
+      },
+    ];
+    const routingTools = EVAL_ROUTING_TOOL_NAMES.map((name) => ({
+      name,
+      label: name,
+      description: EVAL_ROUTING_TOOL_DESCRIPTIONS[name],
+      parameters: EVAL_ROUTING_TOOL_SCHEMAS[name],
+      requiresApproval: EVAL_ROUTING_TOOL_WRITE_NAMES.has(name),
+      async execute(_toolCallId: string, input: unknown) {
+        assertToolAllowedForTurn(name);
+        const args =
+          input && typeof input === "object" && !Array.isArray(input)
+            ? (input as Record<string, unknown>)
+            : {};
+        const result = await routing.invoke(name, args, {
+          name: "main-session",
+          writes: true,
+          irreversible: true,
+        });
+        return {
+          content: [{ type: "text" as const, text: JSON.stringify(result) }],
+          details: {},
+        };
+      },
+    }));
+    return [
+      ...(sessionId.startsWith("thebe-im-")
+        ? []
+        : [
+            createSessionSearchTool({
+              currentSessionId: sessionId,
+              listSessions: listVisible,
+              readMessages: (id) => ctx.readMessages(id),
+            }),
+          ]),
+      createRecallTool({
+        tickets,
+        artifacts,
+        sessions: {
+          listSessions: listVisible,
+          getSession: async (id) => {
+            if (!canRecallSession(sessionId, id))
+              throw httpError(404, "Session not found");
+            return sessions.getSession(id);
+          },
+        },
+      }),
+      createProactiveMessageTool({
+        maxWords: dependencies.maxProactiveWords,
+        onProactiveMessage: dependencies.onProactiveMessage,
+      }),
+      ...(sessionId.startsWith("thebe-im-") ||
+      ctx.options.pairedAppTransport === false
+        ? []
+        : createAppControlTools({
+            sessionId: sessionId,
+            bridge: ctx.clientToolBridge,
+            emit: (event) => ctx.appendEvent(sessionId, event),
+          })),
+      ...candidateTools,
+      ...routingTools,
+      ...ticketTools,
+      ...expertTools,
+    ].map((tool) => ({ ...tool, exposure: mainToolExposure(tool.name) }));
+  }
 
   ctx.setSessionOptionsDecorator((thebeSessionId) =>
-    thebeSessionId === MAIN_SESSION_ID
+    isAssistantSession(thebeSessionId)
       ? {
-          customTools: tools,
+          customTools: conversationTools(thebeSessionId),
           turnToolHints: mainTurnToolHints,
           directInspections: true,
-          interactiveTurn: () => backgroundTurnDepth === 0,
+          interactiveTurn: () =>
+            thebeSessionId !== MAIN_SESSION_ID || backgroundTurnDepth === 0,
           isolatedPrompt: MAIN_SESSION_PROMPT,
         }
       : undefined
@@ -478,22 +537,38 @@ export function createMainSessionApi(dependencies: MainSessionDependencies) {
       );
     }
     const before = background ? await usageBaseline() : undefined;
-    const { model: requestedModel, thinking, ...promptOptions } = options;
+    const {
+      model: requestedModel,
+      thinking,
+      conversationId,
+      ...promptOptions
+    } = options;
+    const id = conversationId ?? MAIN_SESSION_ID;
+    if (!isAssistantSession(id) || (background && id !== MAIN_SESSION_ID)) {
+      throw httpError(400, "Invalid conversation.", "invalid_body");
+    }
+    const text = typeof input === "string" ? input : input.text;
+    const isMain = id === MAIN_SESSION_ID;
     try {
-      const ensured = await sessions.ensureSession(MAIN_SESSION_ID, {
-        title: "Thebe",
-        labels: { kind: "main", "thebe.main": "true" },
+      const ensured = await sessions.ensureSession(id, {
+        title: isMain
+          ? "Thebe"
+          : id.startsWith("thebe-im-")
+            ? "WeChat"
+            : Array.from(redactToolOutput(text.trim().split("\n")[0]!))
+                .slice(0, 36)
+                .join("") || "Thebe",
+        labels: isMain
+          ? { kind: "main", "thebe.main": "true" }
+          : { kind: "chat" },
         builtinTools: [],
         model: requestedModel ?? initialModel,
       });
       if (requestedModel && !ensured.created) {
-        await sessions.setModel(MAIN_SESSION_ID, requestedModel);
+        await sessions.setModel(id, requestedModel);
       }
       if (thinking) {
-        const applied = await sessions.setThinkingLevel(
-          MAIN_SESSION_ID,
-          thinking
-        );
+        const applied = await sessions.setThinkingLevel(id, thinking);
         if (applied.level !== thinking) {
           throw httpError(
             400,
@@ -502,18 +577,28 @@ export function createMainSessionApi(dependencies: MainSessionDependencies) {
           );
         }
       }
+      if (
+        !thinking &&
+        !isMain &&
+        (!promptOptions.mode || promptOptions.mode === "prompt")
+      ) {
+        const info = await sessions.getThinkingInfo(id);
+        const preferred = conversationalEffort(text, info);
+        if (preferred && info.level !== preferred)
+          await sessions.setThinkingLevel(id, preferred);
+      }
       if (background) backgroundTurnDepth += 1;
       try {
         return await prompts.prompt(input, {
           ...promptOptions,
           ...(background ? { nonInteractive: true } : {}),
-          thebeSessionId: MAIN_SESSION_ID,
+          thebeSessionId: id,
         });
       } finally {
         if (background) backgroundTurnDepth -= 1;
       }
     } finally {
-      const after = await rememberUsage();
+      const after = isMain ? await rememberUsage() : undefined;
       if (
         background &&
         before &&
@@ -536,6 +621,8 @@ export function createMainSessionApi(dependencies: MainSessionDependencies) {
     input: string | PromptInput,
     options: MainSessionPromptOptions = {}
   ): Promise<ThebePromptResult> {
+    if (options.conversationId && options.conversationId !== MAIN_SESSION_ID)
+      return runMainSession(input, options, false);
     await residentLifecycle?.pauseForPerson();
     try {
       return await runMainSession(input, options, false);

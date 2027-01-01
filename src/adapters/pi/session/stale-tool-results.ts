@@ -43,7 +43,11 @@ function lastIndexOfRole(
  */
 export function compactStaleToolResults<T extends TranscriptMessage>(
   messages: readonly T[],
-  limits: { sameTurn: number; earlierTurn: number } = STALE_RESULT_CHARS
+  limits: {
+    sameTurn: number;
+    earlierTurn: number;
+    historyOnly?: boolean;
+  } = STALE_RESULT_CHARS
 ): T[] {
   const lastAssistant = lastIndexOfRole(messages, "assistant");
   const lastUser = lastIndexOfRole(messages, "user");
@@ -55,17 +59,19 @@ export function compactStaleToolResults<T extends TranscriptMessage>(
     )
       return message;
     const earlier = index < lastUser;
+    if (limits.historyOnly && !earlier) return message;
     const limit = earlier ? limits.earlierTurn : limits.sameTurn;
     let changed = false;
     const content = (message.content as Block[]).map((block): Block => {
       if (block.type === "text" && typeof block.text === "string") {
+        if (limits.historyOnly && block.text.length <= 4_000) return block;
         const text = shorten(block.text, limit);
         if (text === block.text) return block;
         changed = true;
         return { ...block, text };
       }
       // A picture from an earlier turn costs far more than its caption is worth.
-      if (earlier && block.type === "image") {
+      if (earlier && !limits.historyOnly && block.type === "image") {
         changed = true;
         return { type: "text", text: "[image from an earlier turn omitted]" };
       }
@@ -75,24 +81,32 @@ export function compactStaleToolResults<T extends TranscriptMessage>(
   });
 }
 
-/** Pi extension (opt-in): shorten consumed tool results before each model call. */
+/** Pi extension: shorten consumed tool results before each model call. */
 export function createStaleToolResultExtension(
   env: NodeJS.ProcessEnv = process.env
 ) {
-  const on = ["on", "1", "true", "yes"].includes(
-    env.THEBE_TOOL_RESULT_COMPACTION?.trim().toLowerCase() ?? ""
-  );
+  const mode = env.THEBE_TOOL_RESULT_COMPACTION?.trim().toLowerCase() || "auto";
+  const full = ["on", "1", "true", "yes"].includes(mode);
   return (pi: {
     on: (
       event: "context",
       handler: (event: { messages: any[] }) => unknown
     ) => unknown;
   }) => {
-    // Rewriting a result the provider has already seen changes the request prefix and loses its
-    // prompt cache from that point on, so this is opt-in.
-    if (!on) return;
+    // Keep the entire active turn cacheable. On the next turn large text changes
+    // once, then remains byte-stable throughout subsequent calls.
+    if (!full && mode !== "auto") return;
     pi.on("context", (event) => ({
-      messages: compactStaleToolResults(event.messages),
+      messages: compactStaleToolResults(
+        event.messages,
+        full
+          ? STALE_RESULT_CHARS
+          : {
+              ...STALE_RESULT_CHARS,
+              earlierTurn: 2400,
+              historyOnly: true,
+            }
+      ),
     }));
   };
 }

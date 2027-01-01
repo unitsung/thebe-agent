@@ -63,7 +63,7 @@ export function createSubagentApi(
     options,
     checkNotQuiesced,
     sessionOptions,
-    systemPrompt,
+    workerSystemPrompt,
     now,
     rejectPendingPermission,
     takeMandateDenial,
@@ -157,6 +157,7 @@ export function createSubagentApi(
       const homeTools = childOptions.customTools
         .filter(
           (tool) =>
+            !["memory", "session_search", "recall"].includes(tool.name) &&
             (wantsAllHomeTools || childTools.includes(tool.name)) &&
             (!profile.readOnly || !asksApproval.has(tool.name))
         )
@@ -172,6 +173,7 @@ export function createSubagentApi(
         profile.name === "goal-reviewer" || profile.name === "ticket-reviewer";
       const session: RuntimeSession = await options.runtime.createSession({
         ...childOptions,
+        recallMethods: undefined,
         requestFinalCorrection: reviewer
           ? async (answer) => {
               const correction = reviewerCorrection(answer);
@@ -203,7 +205,7 @@ export function createSubagentApi(
         inMemory: true,
         autoCompact: false,
         systemPrompt: [
-          systemPrompt,
+          workerSystemPrompt,
           `# One-shot subagent (${profile.name})`,
           "You receive one explicit task only. Do not assume or reconstruct any parent conversation context.",
           profile.systemPrompt,

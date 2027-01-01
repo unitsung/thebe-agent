@@ -78,6 +78,29 @@ export type SearchableTool = {
 };
 export type ToolMatch = { name: string; score: number; matched: number };
 
+// Search terms only. No alias can activate or execute a tool outside the filtered inventory.
+function discoveryAliases(query: string): string {
+  const aliases: [RegExp, string][] = [
+    [/下载|下載/, "download"],
+    [/容器/, "container"],
+    [/照片|相册|相簿/, "immich"],
+    [/文件|檔案/, "files"],
+    [/磁盘|空间|空間/, "storage"],
+    [/歌词|歌詞|音乐|音樂/, "music"],
+    [/字幕/, "subtitle"],
+    [/巡影/, "mediary"],
+    [/工单|工單/, "ticket"],
+    [/搜索|搜尋/, "search"],
+    [/列表|列出/, "list"],
+    [/状态|狀態/, "status"],
+    [/日志|日誌/, "logs"],
+  ];
+  return aliases
+    .filter(([pattern]) => pattern.test(query))
+    .map(([, keyword]) => keyword)
+    .join(" ");
+}
+
 /** BM25 over name, description and namespace, then the floor. Parameter text is left out on purpose. */
 export function rankTools(
   query: string,
@@ -86,7 +109,9 @@ export function rankTools(
 ): ToolMatch[] {
   const exact = tools.find((tool) => tool.name === query.trim());
   if (exact && limit > 0) return [{ name: exact.name, score: 1, matched: 1 }];
-  const queryTerms = [...new Set(tokenize(query))];
+  const queryTerms = [
+    ...new Set(tokenize(query + " " + discoveryAliases(query))),
+  ];
   if (queryTerms.length === 0 || tools.length === 0 || limit <= 0) return [];
   const counts = tools.map((tool) => {
     const map = new Map<string, number>();
@@ -339,7 +364,7 @@ export function createRelevantToolSearchExtension(
                   : `Loaded ${loaded.length} tool${loaded.length === 1 ? "" : "s"}. They are available from your next call:\n${loaded
                       .map(
                         (t) =>
-                          `- ${t.name}: ${t.description.trim().split(/\r?\n/)[0]}`
+                          `- ${t.name}: ${t.description.trim().split(/\r?\n/)[0]?.slice(0, 180)}`
                       )
                       .join("\n")}`,
             },

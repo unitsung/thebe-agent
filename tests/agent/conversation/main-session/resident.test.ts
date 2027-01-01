@@ -258,6 +258,11 @@ describe("resident main Session", () => {
             streaming: false,
           }) as never,
         setModel: async () => {},
+        getThinkingInfo: async () => ({
+          level: "off",
+          supportsThinking: false,
+          availableLevels: [],
+        }),
         setThinkingLevel: async () => ({ level: "off" }) as never,
       },
       prompts: {

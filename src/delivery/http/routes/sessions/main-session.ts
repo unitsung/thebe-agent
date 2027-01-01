@@ -49,7 +49,7 @@ export async function handleMainSessionRoutes(
           id: agent.mainSessionId,
           initialized: Boolean(session),
           ...(session ? { session } : {}),
-        });
+        }, 200, { "X-Thebe-Chat-Threads": "1", "Cache-Control": "no-store" });
       }
       return methodNotAllowed();
     }
@@ -95,9 +95,13 @@ export async function handleMainSessionRoutes(
         allowContext: true,
       });
       if (!parsed.ok) return promptBodyError(parsed);
+      const conversationId = new URL(request.url).searchParams.get("conversation");
+      if (conversationId !== null && !/^thebe-chat-[a-f0-9]{32}$/.test(conversationId))
+        return json({ error: "Invalid conversation" },400);
       const result = await agent.askMainSession(
         { text: parsed.text, files: parsed.files },
         {
+          ...(conversationId ? {conversationId} : {}),
           mode: parsed.mode,
           listingCards: acceptsListingCards(request),
           context: parsed.context,

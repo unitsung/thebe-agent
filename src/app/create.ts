@@ -653,9 +653,9 @@ export function createThebeApp(options: {
   const imAgent = {
     askMainSession: (
       input: string | PromptInput,
-      promptOptions?: { mode?: "prompt" | "followUp" }
+      promptOptions?: { mode?: "prompt" | "followUp"; conversationId?: string }
     ) => agent.askMainSession(input, promptOptions),
-    isMainSessionBusy: () => agent.isBusy(agent.mainSessionId),
+    isMainSessionBusy: (id?: string) => agent.isBusy(id ?? agent.mainSessionId),
     isMainSessionStreaming: () => agent.isStreaming(agent.mainSessionId),
   };
   const im = options.im

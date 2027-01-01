@@ -123,8 +123,31 @@ describe("createStaleToolResultExtension", () => {
     return handlers;
   };
 
-  it("is opt-in because rewriting sent results loses the prompt cache", () => {
-    expect(install({})).toHaveLength(0);
+  it("compresses large historical text once by default, preserving current results and recent evidence", () => {
+    const old = result(big(32));
+    const fresh = result(big(32));
+    const short = result(big(6));
+    const messages = [
+      turn("user"),
+      turn("assistant"),
+      old,
+      short,
+      turn("assistant"),
+      turn("user"),
+      turn("assistant"),
+      fresh,
+      turn("assistant"),
+    ];
+    const run = install({})[0]!;
+    const after = run({ messages }) as { messages: Msg[] };
+    expect(text(after.messages[2]!)).toContain("t0");
+    expect(text(after.messages[2]!).length).toBeLessThan(2600);
+    expect(after.messages[3]).toBe(short);
+    expect(after.messages[7]).toBe(fresh);
+    expect(text(old).length).toBeGreaterThan(9000);
+    expect(run(after)).toEqual(after);
+  });
+  it("respects an explicit opt-out", () => {
     expect(install({ THEBE_TOOL_RESULT_COMPACTION: "off" })).toHaveLength(0);
   });
 

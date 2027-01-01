@@ -502,7 +502,14 @@ describe("skills / MCP / resources / permission-mode product HTTP", () => {
         ];
       },
       async listServers() {
-        return [{ name: "notes", command: "notes-mcp", configSource: "env" }];
+        return [
+          {
+            name: "notes",
+            command: "notes-mcp",
+            configSource: "env",
+            exposure: "codemode",
+          },
+        ];
       },
       async setServerEnabled(name: string, enabled: boolean) {
         return {
@@ -532,6 +539,7 @@ describe("skills / MCP / resources / permission-mode product HTTP", () => {
         name: "notes",
         command: "notes-mcp",
         configSource: "env",
+        exposure: "codemode",
       }),
     ]);
     const tools = await json(

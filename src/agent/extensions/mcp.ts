@@ -153,6 +153,7 @@ export type HomelabCapability = {
 export type McpToolInfo = HomelabCapability;
 
 export type McpServerInfo = {
+  exposure?: McpServerRegistration["exposure"];
   removable?: boolean;
   name: string;
   configSource?: "config" | "env";

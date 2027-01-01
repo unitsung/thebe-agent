@@ -40,6 +40,8 @@ describe("relevant tool search", () => {
     expect(names("play music song")).toContain("navidrome_search");
     expect(names("recently added movies")).toEqual(["emby_search"]);
     expect(names("download progress")).toEqual(["download_status"]);
+    expect(names("下载状态")).toEqual(["download_status"]);
+    expect(names("搜索照片")[0]).toBe("immich_search");
   });
 
   it("returns nothing when a query only shares a word with a tool", () => {

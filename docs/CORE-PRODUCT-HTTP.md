@@ -628,6 +628,7 @@ true to restore its original access rules. See [ADR 0009](adr/0009-mcp-health.md
 
 ## MCP write approvals
 
+External MCP defaults to read-only. Explicit `on` delegates approval to the client.
 Set `THEBE_MCP_WRITES=approval` to hold external `/mcp` write calls until an
 operator decides them. Tokens scoped to `/mcp` cannot access these routes.
 Arguments are redacted in the operator view; an allow dispatches once. Pending
@@ -1249,9 +1250,16 @@ creating it. Before first use it returns
 accepts the normal prompt body (`text`, `files`, and `mode`) plus optional
 `model` and `thinking` selections, and lazily creates or resumes that Session.
 The selections are applied before the turn, including when lazily creating the
-Session; invalid selections return `400`. Its id cannot be overridden. The
+Session; invalid selections return `400`. Without a conversation parameter the id remains fixed. The
 first message labels it `kind: main` and `thebe.main: true`; later messages and
 Core recreation keep the same identity and runtime transcript.
+
+A server returning `X-Thebe-Chat-Threads: 1` on `GET /v1/main-session` accepts
+`?conversation=thebe-chat-<32 lowercase hex digits>` on message POSTs. Retain that id
+for follow-ups and log reads. Unsupported servers use the original main Session.
+App threads search App threads only. WeChat owner bindings use a separate internal
+conversation with no transcript search or paired App controls. The owner API can still
+administer all sessions. Interactive assistant turns refresh saved facts before generation.
 
 The main Session keeps custom instructions and memory but omits the worker's
 workspace, coding, acquisition and file output instructions. Its tool permissions

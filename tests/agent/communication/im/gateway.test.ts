@@ -32,7 +32,7 @@ afterEach(async () => {
 });
 
 class FakeAdapter implements ImAdapter {
-  readonly platform = "telegram" as const;
+  constructor(readonly platform: ImAdapter["platform"] = "telegram") {}
   readonly capabilities: ImCapabilities = {
     proactive: true,
     replyOnly: false,
@@ -95,11 +95,12 @@ class FakeAdapter implements ImAdapter {
 }
 
 type SetupOptions = {
+  platform?: "telegram" | "wechat";
   busy?: () => boolean;
   streaming?: () => boolean;
   ask?: (
     text: string,
-    options?: { mode?: "prompt" | "followUp" }
+    options?: { mode?: "prompt" | "followUp"; conversationId?: string }
   ) => Promise<{ text: string }>;
   credentials?: ImAdapterFactory["credentials"];
   validateCredentials?: ImAdapterFactory["validateCredentials"];
@@ -110,7 +111,7 @@ type SetupOptions = {
 function setup(options: SetupOptions = {}) {
   const adapters = new Map<string, FakeAdapter>();
   const factory: ImAdapterFactory = {
-    platform: "telegram",
+    platform: options.platform ?? "telegram",
     ...(options.credentials ? { credentials: options.credentials } : {}),
     ...(options.validateCredentials
       ? { validateCredentials: options.validateCredentials }
@@ -120,7 +121,7 @@ function setup(options: SetupOptions = {}) {
       : {}),
     ...(options.login ? { createLogin: () => options.login! } : {}),
     create: (input) => {
-      const adapter = new FakeAdapter();
+      const adapter = new FakeAdapter(options.platform);
       adapter.createdWithCursor = input.cursor;
       adapter.reportCursor = input.onCursor;
       adapters.set(input.account.id, adapter);
@@ -192,7 +193,7 @@ async function setupGateway(
     ...(options.busyConfig ? { busy: options.busyConfig } : {}),
   });
   const channel = await gateway.addChannel({
-    platform: "telegram",
+    platform: options.platform ?? "telegram",
     label: "Test Telegram",
     token: "test-token",
   });
@@ -408,6 +409,44 @@ describe("IM gateway", () => {
       replyTo: "7",
     });
     await gateway.stop();
+  });
+
+  it("keeps WeChat replies on one private owner thread and uses each incoming reply anchor", async () => {
+    const threads: (string | undefined)[] = [];
+    const { gateway, channel, adapter } = await setupGateway({
+      platform: "wechat",
+      ask: async (text, options) => {
+        threads.push(options?.conversationId);
+        return { text: "echo: " + text };
+      },
+    });
+    try {
+      const send = (id: string) =>
+        adapter.emit(
+          inbound({
+            platform: "wechat",
+            accountId: channel.id,
+            messageId: id,
+            updateId: id,
+            text: "你好",
+          })
+        );
+      await send("1");
+      await gateway.bind({
+        accountId: channel.id,
+        chat: { kind: "direct", id: "42", title: "@owner" },
+        role: "owner",
+      });
+      await send("2");
+      await waitFor(() => adapter.sent.length === 1);
+      await send("3");
+      await waitFor(() => adapter.sent.length === 2);
+      expect(threads[0]).toMatch(/^thebe-im-[a-f0-9]{32}$/);
+      expect(threads[1]).toBe(threads[0]);
+      expect(adapter.sent.map((a) => a.replyTo)).toEqual(["2", "3"]);
+    } finally {
+      await gateway.stop();
+    }
   });
 
   it("requires an observed chat and rejects a direct guest binding", async () => {

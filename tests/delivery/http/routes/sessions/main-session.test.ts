@@ -73,6 +73,25 @@ function open(
 }
 
 describe("main Session", () => {
+  it("keeps chat threads separate with the same isolated permissions and refuses arbitrary targets", async () => {
+    const {call,app,fake} = open();
+    const create = vi.spyOn(fake.runtime, "createSession");
+    const id = "thebe-chat-" + "a".repeat(32);
+    const send = (thread:string, text:string) => call("/v1/main-session/messages?conversation="+thread,{method:"POST",body:JSON.stringify({text})});
+    try {
+      expect((await send("thebe-main","reject")).status).toBe(400);
+      expect((await send("thebe-im-"+"b".repeat(32),"reject")).status).toBe(400);
+      fake.queueTurns([{kind:"text",text:"first"},{kind:"text",text:"second"}]);
+      expect(await send(id,"one")).toMatchObject({status:200,body:{thebeSessionId:id}});
+      expect(await send(id,"two")).toMatchObject({status:200,body:{thebeSessionId:id}});
+      expect(await app.agent.getMainSession()).toBeUndefined();
+      expect((await app.agent.loadMessages(id)).filter(m=>m.role==="user").map(m=>m.text)).toEqual(["one","two"]);
+      const opts = create.mock.calls[0]![0];
+      expect(opts.builtinTools).toEqual([]);
+      expect(opts.systemPrompt).toContain("Thebe main Session");
+      expect(opts.systemPrompt).not.toContain("THEBE_WORKSPACE_DIR");
+    } finally {await app.agent.quiesce();}
+  });
   it("opens a fresh Pi main session when the stored mapping belongs to retired DSH", async () => {
     const dir = await mkdtemp(join(tmpdir(), "thebe-retired-"));
     const file = join(dir, "thebe-main.json");
@@ -372,11 +391,16 @@ describe("main Session", () => {
     expect(fake.inboundToolResults().at(-1)?.text).toContain("film");
     const options = create.mock.calls[0]![0];
     expect(options.systemPrompt).not.toContain("check capacity");
+    expect(options.systemPrompt).not.toContain('<memory target=');
+    expect(options.recallMethods?.("hello")).toContain("中文");
+    notes.push("remembered note");
+    expect(options.recallMethods?.("hello")).toContain("remembered note");
+    notes.pop();
     notes.push("[method:storage] check capacity");
     expect(options.recallMethods?.("查大文件")).toContain("check capacity");
     notes.pop();
-    expect(options.recallMethods?.("查大文件")).toBe("");
-    expect(options.recallMethods?.("hello")).toBe("");
+    expect(options.recallMethods?.("查大文件")).not.toContain("check capacity");
+    expect(options.recallMethods?.("hello")).not.toContain("remembered note");
     expect(options.turnToolHints?.("查大文件和磁盘空间")).toEqual([
       "storage_space",
       "files_largest",
@@ -877,6 +901,25 @@ describe("main Session", () => {
     });
   });
 
+  it("filters channel history before browsing, reading a window or recalling an exact id", async () => {
+    const {app,fake}=open();
+    const create = vi.spyOn(fake.runtime, "createSession");
+    const chat = "thebe-chat-"+"b".repeat(32);
+    const im = "thebe-im-"+"c".repeat(32);
+    try {
+      fake.queueTurns([{kind:"text",text:"private reply"},{kind:"text",text:"web reply"},{kind:"tools",calls:[
+        {name:"session_search",args:{}},{name:"session_search",args:{sessionId:im,around:1}},
+        {name:"recall",args:{kind:"session",id:"thebe-main"}}
+      ]},{kind:"text",text:"done"}]);
+      await app.agent.askMainSession("private message",{conversationId:im});
+      expect(create.mock.calls[0]![0].customTools.map(t=>t.name)).not.toContain("session_search");
+      await app.agent.askMainSession("web secret");
+      await app.agent.askMainSession("lookup",{conversationId:chat});
+      const results=fake.inboundToolResults().map(r=>r.text).join(" ");
+      expect(results).not.toMatch(/private reply|private message|web secret|web reply/);
+      expect(results).toContain('"found":false');
+    } finally {await app.agent.quiesce();}
+  });
   it("recalls an earlier Core Session without taking over the active conversation", async () => {
     const { app, fake, call } = open();
     fake.queueTurns([{ kind: "text", text: "Use restic nightly." }]);

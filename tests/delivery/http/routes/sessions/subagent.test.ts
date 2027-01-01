@@ -578,6 +578,7 @@ describe("subagent/worker product HTTP", () => {
       },
       provider: provider(),
       mcp,
+      memoryStore: {load: () => ({user:["private-owner-note"],notes:[]}),save: async()=>{}},
       fullAccessAllowed: true,
     });
     const parent = await app.agent.createSession({ title: "parent" });
@@ -618,6 +619,9 @@ describe("subagent/worker product HTTP", () => {
     });
     await app.agent.waitSubagent(workerRun.runId);
     const workerOptions = captured.at(-1)!;
+    expect(workerOptions.systemPrompt).not.toContain("private-owner-note");
+    expect(workerOptions.recallMethods).toBeUndefined();
+    expect(workerOptions.customTools.map(t=>t.name)).not.toContain("memory");
     expect(workerOptions.mcp).toBeDefined();
     expect(workerOptions.mcp?.servers().map((s) => s.name)).toContain("radarr");
     expect(workerOptions.fullAccess?.()).toBe(false);

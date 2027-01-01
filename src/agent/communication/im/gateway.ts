@@ -48,10 +48,10 @@ import {
 export type ImGatewayAgent = {
   askMainSession(
     input: string | PromptInput,
-    options?: { mode?: "prompt" | "followUp" }
+    options?: { mode?: "prompt" | "followUp"; conversationId?: string }
   ): Promise<{ text: string }>;
   /** True while another turn holds the Main Session prompt lock. */
-  isMainSessionBusy?(): boolean;
+  isMainSessionBusy?(id?: string): boolean;
   /** True while the Main Session is streaming, so a follow-up can join that turn. */
   isMainSessionStreaming?(): boolean;
 };
@@ -557,9 +557,19 @@ export function createImGateway(options: ImGatewayOptions) {
       await reply(inbound, "This chat is no longer paired with Thebe.");
       return "done";
     }
+    const conversationId =
+      inbound.platform === "wechat"
+        ? "thebe-im-" +
+          createHash("sha256")
+            .update(
+              JSON.stringify([inbound.accountId, binding.id, binding.senderId])
+            )
+            .digest("hex")
+            .slice(0, 32)
+        : undefined;
     if (
       (inbound.media?.length ?? 0) > 0 &&
-      options.agent.isMainSessionBusy?.()
+      options.agent.isMainSessionBusy?.(conversationId)
     ) {
       return "busy";
     }
@@ -591,10 +601,12 @@ export function createImGateway(options: ImGatewayOptions) {
         : prepared.prompt;
     let result: { text: string };
     try {
-      if (options.agent.isMainSessionBusy?.()) {
+      if (options.agent.isMainSessionBusy?.(conversationId)) {
         return "busy";
       }
-      result = await options.agent.askMainSession(promptInput);
+      result = conversationId
+        ? await options.agent.askMainSession(promptInput, { conversationId })
+        : await options.agent.askMainSession(promptInput);
     } catch (error) {
       if (isSessionRunning(error)) return "busy";
       onError(error);

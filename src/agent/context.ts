@@ -4,6 +4,7 @@ import {
 } from "./conversation/prompt-runner.ts";
 import {
   buildSystemPrompt,
+  assistantPlaybooks,
   isolatedBasePrompt,
 } from "./conversation/system-prompt.ts";
 import { createHomelabTools } from "./tools/homelab-tools.ts";
@@ -584,6 +585,7 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
     return {
       model: sessionModel ?? options.model,
       mediaJournal: () =>
+        !explicitSessionId.startsWith("thebe-im-") &&
         !isChatOnly &&
         !session?.acpWorkspaceId &&
         explicitSessionId === permissionSessionId &&
@@ -626,19 +628,25 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
           }),
       builtinTools: effectiveBuiltinTools,
       turnToolHints: decoration?.turnToolHints,
-      ...(decoration?.interactiveTurn && memoryStore
+      ...(decoration?.interactiveTurn
         ? {
-            recallMethods: (prompt: string) =>
-              decoration.interactiveTurn?.()
-                ? recallMethods(memoryStore.load(), prompt)
-                : "",
+            recallMethods: (prompt: string) => {
+              if (!decoration.interactiveTurn?.()) return "";
+              const snapshot = memoryStore?.load();
+              return [
+                withUserInstructions("", settings.instructions()),
+                assistantPlaybooks(prompt),
+                snapshot && withMemory("", snapshot),
+                snapshot && recallMethods(snapshot, prompt),
+              ]
+                .filter(Boolean)
+                .join("\n")
+                .trim();
+            },
           }
         : {}),
       systemPrompt: decoration?.isolatedPrompt
-        ? [
-            currentSystemPrompt(isolatedBasePrompt(options.systemPrompt)),
-            decoration.isolatedPrompt,
-          ]
+        ? [isolatedBasePrompt(options.systemPrompt), decoration.isolatedPrompt]
             .filter(Boolean)
             .join("\n\n")
         : currentSystemPrompt(),
@@ -727,6 +735,7 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
     workspacePath,
     outputDirectory,
     builtinTools,
+    workerSystemPrompt: baseSystemPrompt,
     get systemPrompt() {
       return currentSystemPrompt();
     },

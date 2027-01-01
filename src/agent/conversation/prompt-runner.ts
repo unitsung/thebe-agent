@@ -1,3 +1,4 @@
+import { isAssistantSession } from "./main-session/identity.ts";
 import {
   asPromptInput,
   type NormalizedEvent,
@@ -268,7 +269,9 @@ export function createPromptRunner(dependencies: PromptDependencies) {
           );
         const timeout = guard.timeoutKind();
         if (timeout) throw streamTimeout(timeout);
-        if (mode === "prompt") autoSummary.schedule(sid);
+        // A browsing summary is a separate paid model call, unrelated to context compaction.
+        if (mode === "prompt" && !isAssistantSession(sid))
+          autoSummary.schedule(sid);
         return promptResult(opened.session, runEvents, sid);
       } catch (cause) {
         const timeout = guard.timeoutKind();
