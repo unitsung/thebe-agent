@@ -10,6 +10,11 @@ import {
 } from "../security/sandbox-settings.ts";
 import { httpError } from "../types.ts";
 import {
+  DEFAULT_IDENTITY,
+  languagePreference,
+  parseIdentity,
+} from "./identity.ts";
+import {
   checkAgentInstructions,
   clampStoredInstructions,
 } from "./instructions.ts";
@@ -69,6 +74,7 @@ export function loadAgentSettings(inputOptions: CreateThebeAgentOptions) {
   })();
 
   const sandbox = createSandboxSettings(storedSettings, options.settingsStore);
+  const identity = parseIdentity(storedSettings.identity);
   const settingSources: Record<
     Exclude<AgentSettingKey, "sandboxEnabled">,
     AgentSettingSource
@@ -84,6 +90,7 @@ export function loadAgentSettings(inputOptions: CreateThebeAgentOptions) {
     maxSubagentsPerParent:
       options.maxSubagentsPerParent === undefined ? "default" : "configured",
     instructions: options.instructions === undefined ? "default" : "configured",
+    identity: identity ? "configured" : "default",
     workspacePath:
       inputOptions.workspacePath || storedSettings.workspacePath
         ? "configured"
@@ -99,7 +106,14 @@ export function loadAgentSettings(inputOptions: CreateThebeAgentOptions) {
             ? "derived"
             : "default",
   };
-  return { options, workspacePath, outputDirectory, sandbox, settingSources };
+  return {
+    options,
+    workspacePath,
+    outputDirectory,
+    sandbox,
+    settingSources,
+    identity,
+  };
 }
 
 export function createSettingsService(
@@ -121,6 +135,7 @@ export function createSettingsService(
     loaded;
   const { autoSummary, permissions, audit, checkNotQuiesced } = dependencies;
   let instructions = clampStoredInstructions(options.instructions ?? "");
+  let identity = loaded.identity ?? DEFAULT_IDENTITY;
   let autoCompactOverride = options.autoCompact;
 
   function getAgentSettings(): AgentSettings {
@@ -146,6 +161,7 @@ export function createSettingsService(
       workspacePath,
       outputDirectory,
       instructions,
+      identity: { ...identity },
       sandboxEnabled: isolation.enabled,
       sandboxAllowedDomains: isolation.allowedDomains,
       sandboxDeniedDomains: isolation.deniedDomains,
@@ -156,6 +172,7 @@ export function createSettingsService(
         "autoSummary",
         "autoSummaryDelayMs",
         "instructions",
+        "identity",
         ...(isolation.mutable ? ["sandboxEnabled" as const] : []),
         "sandboxAllowedDomains",
         "sandboxDeniedDomains",
@@ -197,9 +214,27 @@ export function createSettingsService(
       if (!checked.ok) throw httpError(400, checked.message, "invalid_body");
       normalized.instructions = checked.value;
     }
+    if (patch.identity !== undefined) {
+      const checked = parseIdentity(patch.identity);
+      if (!checked)
+        throw httpError(400, "Invalid agent identity", "invalid_body");
+      normalized.identity = checked;
+    }
     const sandboxPatch = normalizeSandboxPatch(patch);
     await options.settingsStore?.save({ ...normalized, ...sandboxPatch });
     sandbox.apply(sandboxPatch);
+    if (normalized.identity) {
+      identity = normalized.identity;
+      settingSources.identity = "configured";
+      await audit?.append({
+        method: "settings.identity",
+        parameterHash: hashParameters({ identity }),
+        responseBytes: Buffer.byteLength(JSON.stringify(identity), "utf8"),
+        budgetConsumed: 0,
+        redactionFired: false,
+        result: "ok",
+      });
+    }
     const nextInstructions = normalized.instructions;
     if (nextInstructions !== undefined) {
       instructions = nextInstructions;
@@ -246,6 +281,7 @@ export function createSettingsService(
 
   return {
     instructions: () => instructions,
+    languagePreference: () => languagePreference(identity),
     autoCompactOverride: () => autoCompactOverride,
     setAutoCompact,
     setAutoSummaryEnabled,

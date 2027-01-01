@@ -635,6 +635,7 @@ export function createAgentContext(inputOptions: CreateThebeAgentOptions) {
               const snapshot = memoryStore?.load();
               return [
                 withUserInstructions("", settings.instructions()),
+                settings.languagePreference(),
                 assistantPlaybooks(prompt),
                 snapshot && withMemory("", snapshot),
                 snapshot && recallMethods(snapshot, prompt),

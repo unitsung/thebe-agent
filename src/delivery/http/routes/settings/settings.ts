@@ -9,6 +9,7 @@ import {
   parsePermissionMode,
 } from "../../../../agent/runtime/interface.ts";
 import { checkAgentInstructions } from "../../../../agent/settings/instructions.ts";
+import { parseIdentity } from "../../../../agent/settings/identity.ts";
 import type { AgentSettingsPatch } from "../../../../agent/settings/product.ts";
 import { parseNetworkHostList } from "../../../../agent/security/network-policy.ts";
 import {
@@ -134,6 +135,7 @@ export async function handleSettingsRoutes(
           "autoSummary",
           "autoSummaryDelayMs",
           "instructions",
+          "identity",
           "sandboxEnabled",
           "sandboxAllowedDomains",
           "sandboxDeniedDomains",
@@ -198,6 +200,11 @@ export async function handleSettingsRoutes(
           const checked = checkAgentInstructions(body.instructions);
           if (!checked.ok) return invalidBody(checked.message);
           patch.instructions = checked.value;
+        }
+        if (Object.prototype.hasOwnProperty.call(body, "identity")) {
+          const identity = parseIdentity(body.identity);
+          if (!identity) return invalidBody("Invalid agent identity");
+          patch.identity = identity;
         }
         if (Object.prototype.hasOwnProperty.call(body, "sandboxEnabled")) {
           if (typeof body.sandboxEnabled !== "boolean") {

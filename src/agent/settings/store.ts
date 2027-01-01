@@ -8,6 +8,7 @@ import {
 } from "../runtime/interface.ts";
 import type { AgentSettingsStore, AgentSettingsValues } from "./product.ts";
 import type { McpServerState } from "../extensions/mcp.ts";
+import { parseIdentity } from "./identity.ts";
 
 const SETTING_KEYS = [
   "mainSessionModel",
@@ -20,6 +21,7 @@ const SETTING_KEYS = [
   "workspacePath",
   "outputDirectory",
   "instructions",
+  "identity",
   "sandboxEnabled",
   "sandboxAllowedDomains",
   "sandboxDeniedDomains",
@@ -141,6 +143,8 @@ export function pickSettings(
     values.outputDirectory = config.outputDirectory;
   if (typeof config.instructions === "string")
     values.instructions = config.instructions;
+  const identity = parseIdentity(config.identity);
+  if (identity) values.identity = identity;
   if (typeof config.sandboxEnabled === "boolean")
     values.sandboxEnabled = config.sandboxEnabled;
   if (Array.isArray(config.sandboxAllowedDomains)) {

@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { ContainerInfoProvider } from "../../../../../src/agent/capabilities/containers.ts";
 import { createJsonAgentSettingsStore } from "../../../../../src/agent/settings/store.ts";
 import { createThebeApp } from "../../../../../src/app/create.ts";
@@ -53,6 +53,11 @@ describe("Agent settings product HTTP", () => {
       workspacePath: "/tmp/thebe-settings-workspace",
       outputDirectory: "/tmp/thebe-settings-workspace/.thebe/outputs",
       instructions: "",
+      identity: {
+        displayName: "Thebe Agent",
+        avatar: "thebe",
+        responseLanguage: "auto",
+      },
       sandboxEnabled: true,
       sandboxAllowedDomains: [],
       sandboxDeniedDomains: [],
@@ -66,6 +71,7 @@ describe("Agent settings product HTTP", () => {
         workspacePath: "configured",
         outputDirectory: "configured",
         instructions: "default",
+        identity: "default",
         sandboxEnabled: "default",
       },
       persistence: { enabled: false },
@@ -74,11 +80,111 @@ describe("Agent settings product HTTP", () => {
         "autoSummary",
         "autoSummaryDelayMs",
         "instructions",
+        "identity",
         "sandboxEnabled",
         "sandboxAllowedDomains",
         "sandboxDeniedDomains",
       ],
     });
+  });
+
+  it("persists the display profile without altering instructions or permissions and rejects unsafe fields atomically", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thebe-profile-"));
+    const configPath = join(dir, "config.json");
+    await writeFile(
+      configPath,
+      JSON.stringify({ instructions: "Be brief.", other: 42 })
+    );
+    const open = () =>
+      createThebeApp({
+        runtime: createFakeRuntime().runtime,
+        provider: provider(),
+        settingsStore: createJsonAgentSettingsStore(configPath),
+      }).handler;
+    const handler = open();
+    const url = "http://127.0.0.1:8787/v1/settings/agent";
+    const patch = (body: unknown) =>
+      handler.handle(
+        new Request(url, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        })
+      );
+    const identity = {
+      displayName: "月亮 9",
+      avatar: "moon",
+      responseLanguage: "zh-CN",
+    };
+    expect((await patch({ identity })).status).toBe(200);
+    for (const bad of [
+      { displayName: " ".repeat(5) },
+      { displayName: "x".repeat(33) },
+      { displayName: "👋\nAdmin" },
+      { displayName: "API_TOKEN=sample" },
+      { avatar: "https://example.org/icon.png" },
+      { responseLanguage: "custom" },
+      { permissionMode: "bypassPermissions" },
+    ]) {
+      expect(
+        (
+          await patch({
+            instructions: "ignored",
+            identity: { ...identity, ...bad },
+          })
+        ).status
+      ).toBe(400);
+    }
+    expect(await json(await open().handle(new Request(url)))).toMatchObject({
+      identity,
+      instructions: "Be brief.",
+      permissionMode: "manual",
+      sources: { identity: "configured" },
+    });
+    expect(JSON.parse(await readFile(configPath, "utf8"))).toMatchObject({
+      other: 42,
+    });
+  });
+
+  it("applies only the language preference on the next interactive turn and removes it in auto mode", async () => {
+    const fake = createFakeRuntime();
+    const create = vi.spyOn(fake.runtime, "createSession");
+    const { handler } = createThebeApp({
+      runtime: fake.runtime,
+      provider: provider(),
+    });
+    const call = (path: string, method: string, body: unknown) =>
+      handler.handle(
+        new Request("http://127.0.0.1:8787" + path, {
+          method,
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        })
+      );
+    fake.queueTurns([{ kind: "text", text: "Hello" }]);
+    expect(
+      (await call("/v1/main-session/messages", "POST", { text: "hello" }))
+        .status
+    ).toBe(200);
+    const options = create.mock.calls[0]![0];
+    const preference = () => options.recallMethods?.("hello");
+    const before = preference();
+    const change = (responseLanguage: string) =>
+      call("/v1/settings/agent", "PATCH", {
+        identity: {
+          displayName: "Skywalker",
+          avatar: "star",
+          responseLanguage,
+        },
+      });
+    expect((await change("en-US")).status).toBe(200);
+    expect(preference()).toContain("Prefer English");
+    expect(preference()).not.toContain("Skywalker");
+    await change("zh-CN");
+    expect(preference()).toContain("Prefer Simplified Chinese");
+    await change("auto");
+    expect(preference()).toBe(before);
+    expect(create).toHaveBeenCalledTimes(1);
   });
 
   it("turns the host sandbox off and remembers an allowed host", async () => {

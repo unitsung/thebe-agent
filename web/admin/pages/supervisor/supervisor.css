@@ -1,0 +1,78 @@
+.supervisor,
+.supervisor-dialog {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  overflow-wrap: anywhere;
+}
+.supervisor-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
+  gap: 16px;
+}
+.supervisor-grid .semi-card {
+  min-width: 0;
+}
+.supervisor > header,
+.supervisor-label,
+.supervisor-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.supervisor > header,
+.supervisor-row {
+  justify-content: space-between;
+}
+.supervisor > header strong {
+  font-size: 17px;
+}
+.supervisor .semi-card-body {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.supervisor .semi-card-body > .semi-button {
+  justify-self: start;
+}
+.supervisor small,
+.supervisor-dialog small {
+  font-size: 13px;
+  color: var(--semi-color-text-2);
+}
+.supervisor p,
+.supervisor-dialog p {
+  margin: 0;
+  line-height: 1.65;
+}
+.supervisor-instructions {
+  max-height: 140px;
+  white-space: pre-wrap;
+  overflow: auto;
+}
+.supervisor ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.supervisor li {
+  display: grid;
+  gap: 4px;
+  padding-block: 8px;
+}
+.supervisor li + li {
+  border-top: 1px solid var(--semi-color-border);
+}
+.supervisor li span {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.supervisor-dialog ul {
+  margin: 0;
+  padding-inline-start: 20px;
+  max-height: 28dvh;
+  overflow-y: auto;
+}

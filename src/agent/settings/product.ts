@@ -4,6 +4,7 @@ import type {
   RuntimeModelRef,
 } from "../runtime/interface.ts";
 import type { McpServerState } from "../extensions/mcp.ts";
+import type { AgentIdentity } from "./identity.ts";
 
 export const DEFAULT_AGENT_AUTO_COMPACT = true;
 export const DEFAULT_AGENT_AUTO_SUMMARY = true;
@@ -25,6 +26,7 @@ export const AGENT_SETTING_KEYS = [
   "workspacePath",
   "outputDirectory",
   "instructions",
+  "identity",
   "sandboxEnabled",
 ] as const;
 
@@ -46,6 +48,7 @@ export type AgentSettings = {
   outputDirectory?: string;
   /** The owner's standing instructions; empty when none are set. */
   instructions: string;
+  identity: AgentIdentity;
   /** Effective OS sandbox. False in a container, when `THEBE_SANDBOX=off`, or when turned off here. */
   sandboxEnabled: boolean;
   /** Hosts a remembered allow saved. Empty until the user allows one. */
@@ -61,6 +64,7 @@ export type AgentSettings = {
     | "autoSummary"
     | "autoSummaryDelayMs"
     | "instructions"
+    | "identity"
     | "sandboxEnabled"
     | "sandboxAllowedDomains"
     | "sandboxDeniedDomains"
@@ -74,6 +78,7 @@ export type AgentSettingsPatch = Partial<
     | "autoSummary"
     | "autoSummaryDelayMs"
     | "instructions"
+    | "identity"
     | "sandboxEnabled"
     | "sandboxAllowedDomains"
     | "sandboxDeniedDomains"
@@ -91,6 +96,7 @@ export type AgentSettingsValues = Partial<{
   workspacePath: string;
   outputDirectory: string;
   instructions: string;
+  identity: AgentIdentity;
   sandboxEnabled: boolean;
   sandboxAllowedDomains: string[];
   sandboxDeniedDomains: string[];

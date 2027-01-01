@@ -1,4 +1,9 @@
 import { PERMISSION_MODES } from "../../../../agent/runtime/interface.ts";
+import {
+  AGENT_AVATARS,
+  MAX_DISPLAY_NAME,
+  RESPONSE_LANGUAGES,
+} from "../../../../agent/settings/identity.ts";
 
 export function settingsSchemas() {
   return {
@@ -23,6 +28,27 @@ export function settingsSchemas() {
         },
       },
     },
+    AgentIdentity: {
+      type: "object",
+      additionalProperties: false,
+      required: ["displayName", "avatar", "responseLanguage"],
+      properties: {
+        displayName: {
+          type: "string",
+          minLength: 1,
+          maxLength: MAX_DISPLAY_NAME,
+          description:
+            "Display only. Use letters, numbers, spaces, simple punctuation or emoji. No credentials.",
+        },
+        avatar: { type: "string", enum: [...AGENT_AVATARS] },
+        responseLanguage: {
+          type: "string",
+          enum: [...RESPONSE_LANGUAGES],
+          description:
+            "Preferred language for interactive chat from the next turn. Auto adds no preference.",
+        },
+      },
+    },
     AgentSettings: {
       type: "object",
       required: [
@@ -33,6 +59,7 @@ export function settingsSchemas() {
         "maxSubagentConcurrency",
         "maxSubagentsPerParent",
         "instructions",
+        "identity",
         "sandboxEnabled",
         "sandboxAllowedDomains",
         "sandboxDeniedDomains",
@@ -60,6 +87,7 @@ export function settingsSchemas() {
         maxSubagentsPerParent: { type: "integer", minimum: 1, maximum: 16 },
         workspacePath: { type: "string" },
         outputDirectory: { type: "string" },
+        identity: { $ref: "#/components/schemas/AgentIdentity" },
         instructions: {
           type: "string",
           maxLength: 4096,
@@ -95,6 +123,7 @@ export function settingsSchemas() {
             "workspacePath",
             "outputDirectory",
             "instructions",
+            "identity",
             "sandboxEnabled",
           ],
           properties: {
@@ -134,6 +163,7 @@ export function settingsSchemas() {
               type: "string",
               enum: ["configured", "default", "environment", "derived"],
             },
+            identity: { type: "string", enum: ["configured", "default"] },
             sandboxEnabled: {
               type: "string",
               enum: ["configured", "default", "environment", "derived"],
@@ -156,6 +186,7 @@ export function settingsSchemas() {
               "autoSummary",
               "autoSummaryDelayMs",
               "instructions",
+              "identity",
               "sandboxEnabled",
               "sandboxAllowedDomains",
               "sandboxDeniedDomains",
@@ -248,6 +279,7 @@ export function settingsSchemas() {
           description:
             "At most 4096 UTF-8 bytes (400 over the limit). Empty clears them. Applies to sessions opened afterwards.",
         },
+        identity: { $ref: "#/components/schemas/AgentIdentity" },
         sandboxEnabled: { type: "boolean" },
         sandboxAllowedDomains: { type: "array", items: { type: "string" } },
         sandboxDeniedDomains: { type: "array", items: { type: "string" } },
