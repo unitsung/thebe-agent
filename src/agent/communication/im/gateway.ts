@@ -97,6 +97,7 @@ const BUSY_RETRY_MS = 1_000;
 const BUSY_TTL_MS = 10 * 60 * 1_000;
 const BUSY_NOTICE_MS = 5_000;
 const LOGIN_TTL_MS = 10 * 60 * 1_000;
+const LOGIN_RECEIPT_GRACE_MS = 2 * 60 * 1_000;
 const MAX_LOGINS = 5;
 const MAX_LOGIN_CONTENT = 32_768;
 const HELP_TEXT =
@@ -143,7 +144,7 @@ export function createImGateway(options: ImGatewayOptions) {
   const replyAnchors = new Map<string, ImReplyAnchor>();
   const logins = new Map<string, LoginSession>();
   // A phone can miss the confirming response while switching back from WeChat.
-  const confirmations = new Map<string, ImLoginView>();
+  const confirmations = new Map<string, { view: ImLoginView; until: number }>();
   const busyRetryMs = options.busy?.retryMs ?? BUSY_RETRY_MS;
   const busyTtlMs = options.busy?.ttlMs ?? BUSY_TTL_MS;
   const busyNoticeMs = options.busy?.noticeMs ?? BUSY_NOTICE_MS;
@@ -1134,15 +1135,20 @@ export function createImGateway(options: ImGatewayOptions) {
     return loginView(session, "pending", { content });
   }
 
+  function confirmedLogin(loginId: string): ImLoginView | undefined {
+    const confirmed = confirmations.get(loginId);
+    if (confirmed && confirmed.until > now().getTime()) return confirmed.view;
+    confirmations.delete(loginId);
+    return undefined;
+  }
+
   async function pollLogin(loginId: string): Promise<ImLoginView> {
     await awaitReady();
-    const confirmed = confirmations.get(loginId);
-    if (confirmed && Date.parse(confirmed.expiresAt) > now().getTime())
-      return confirmed;
-    confirmations.delete(loginId);
+    const confirmed = confirmedLogin(loginId);
+    if (confirmed) return confirmed;
     const session = logins.get(loginId);
     if (!session) {
-      throw new ImInputError("unknown IM login", 404, "not_found");
+      throw new ImInputError("unknown IM login", 404, "login_missing");
     }
     session.polling ??= checkLogin(session).finally(() => {
       session.polling = undefined;
@@ -1218,7 +1224,15 @@ export function createImGateway(options: ImGatewayOptions) {
       });
       if (confirmations.size >= MAX_LOGINS)
         confirmations.delete(confirmations.keys().next().value!);
-      confirmations.set(loginId, confirmed);
+      // A final platform poll can finish after the QR deadline. Keep only the
+      // receipt readable for a short grace period, never extend the challenge.
+      confirmations.set(loginId, {
+        view: confirmed,
+        until: Math.max(
+          Date.parse(confirmed.expiresAt),
+          now().getTime() + LOGIN_RECEIPT_GRACE_MS
+        ),
+      });
       return confirmed;
     }
     if (
@@ -1241,10 +1255,14 @@ export function createImGateway(options: ImGatewayOptions) {
     value: unknown
   ): Promise<ImLoginView> {
     await awaitReady();
+    const confirmed = confirmedLogin(loginId);
+    if (confirmed) return confirmed;
     const session = logins.get(loginId);
     if (!session) {
-      throw new ImInputError("unknown IM login", 404, "not_found");
+      throw new ImInputError("unknown IM login", 404, "login_missing");
     }
+    if (Date.parse(session.challenge.expiresAt) <= now().getTime())
+      return pollLogin(loginId);
     if (!session.adapter.submitCode) {
       throw new ImInputError(
         "this login does not use a verification code",
@@ -1285,7 +1303,8 @@ export function createImGateway(options: ImGatewayOptions) {
   function pruneLogins(): void {
     const at = now().getTime();
     for (const [id, session] of logins) {
-      if (Date.parse(session.challenge.expiresAt) > at) continue;
+      if (session.polling || Date.parse(session.challenge.expiresAt) > at)
+        continue;
       logins.delete(id);
       void session.adapter.cancel(session.challenge.id).catch(onError);
     }
@@ -1353,7 +1372,7 @@ export function createImGateway(options: ImGatewayOptions) {
     }
     runtimes.delete(channelId);
     for (const [id, receipt] of confirmations) {
-      if (receipt.accountId === channelId) confirmations.delete(id);
+      if (receipt.view.accountId === channelId) confirmations.delete(id);
     }
     await store.update((current) => {
       current.accounts = current.accounts.filter(
@@ -1476,7 +1495,7 @@ export function createImGateway(options: ImGatewayOptions) {
     });
   }
 
-  async function testChannel(channelId: string): Promise<ImSendResult> {
+  async function testChannel(channelId: string, bindingId?: string) {
     await awaitReady();
     const state = await store.read();
     const runtime = runtimes.get(channelId);
@@ -1486,12 +1505,21 @@ export function createImGateway(options: ImGatewayOptions) {
     if (!account) {
       throw new ImInputError("unknown IM channel", 404, "not_found");
     }
-    const binding = state.bindings.find(
+    const owners = state.bindings.filter(
       (entry) =>
         entry.accountId === channelId &&
         entry.role === "owner" &&
-        entry.chat.kind === "direct"
+        entry.chat.kind === "direct" &&
+        (bindingId === undefined || entry.id === bindingId)
     );
+    if (owners.length > 1) {
+      throw new ImInputError(
+        "select an owner binding for the test",
+        400,
+        "binding_required"
+      );
+    }
+    const [binding] = owners;
     if (!binding) {
       throw new ImInputError(
         "bind an owner chat before sending a test message",
@@ -1522,7 +1550,7 @@ export function createImGateway(options: ImGatewayOptions) {
         );
       }
     }
-    return send({
+    const result = await send({
       platform: account.platform,
       accountId: channelId,
       chat: {
@@ -1536,6 +1564,7 @@ export function createImGateway(options: ImGatewayOptions) {
       ...(anchor?.contextToken ? { contextToken: anchor.contextToken } : {}),
       idempotencyKey: `im-test:${randomUUID()}`,
     });
+    return { ...result, bindingId: binding.id, mode };
   }
 
   function replyWindowMsFor(

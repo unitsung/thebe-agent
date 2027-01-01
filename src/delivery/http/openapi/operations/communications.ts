@@ -325,10 +325,12 @@ export const communicationsOperations: Operation[] = [
   {
     method: "post",
     path: "/v1/im/channels/{channelId}/test",
-    summary: "Send a test message to the channel's bound owner chat",
+    summary: "Test a direct owner chat. Multiple owners require a bindingId.",
     tag: "system",
     parameters: [idParameter("channelId")],
-    responseSchema: "ImSendResult",
+    requestBody: { required: false },
+    requestSchema: "ImChannelTestRequest",
+    responseSchema: "ImChannelTestResult",
   },
   {
     method: "post",

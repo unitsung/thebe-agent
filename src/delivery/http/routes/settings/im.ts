@@ -55,10 +55,13 @@ export async function handleImRoutes(
     ) {
       const blocked = quiescedWrite(context);
       if (blocked) return blocked;
-      const result = await im.testChannel(parts[3]!);
+      const bindingId = await testRecipient(request);
+      const result = await im.testChannel(parts[3]!, bindingId);
       return json({
         ok: result.status === "sent",
         status: result.status,
+        bindingId: result.bindingId,
+        mode: result.mode,
         ...(result.status === "sent" && result.platformMessageId
           ? { platformMessageId: result.platformMessageId }
           : {}),
@@ -188,6 +191,32 @@ export async function handleImRoutes(
     }
     throw error;
   }
+}
+
+// Empty requests from existing clients can target a single owner. Never
+// downgrade malformed or unrecognized recipient input to an implicit send.
+async function testRecipient(request: Request): Promise<string | undefined> {
+  const text = await request.text();
+  if (!text.trim()) return undefined;
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    throw new ImInputError("invalid test request");
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body))
+    throw new ImInputError("expected a test request object");
+  if (Object.keys(body).length === 0) return undefined;
+  if (
+    Object.keys(body).length !== 1 ||
+    !("bindingId" in body) ||
+    typeof body.bindingId !== "string" ||
+    !body.bindingId.trim() ||
+    body.bindingId.length > 200
+  ) {
+    throw new ImInputError("expected a bindingId", 400, "invalid_binding");
+  }
+  return body.bindingId;
 }
 
 function methodNotAllowed(): Response {

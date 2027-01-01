@@ -236,6 +236,31 @@ export function messagingSchemas() {
         },
       },
     },
+    ImChannelTestRequest: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        bindingId: {
+          type: "string",
+          minLength: 1,
+          maxLength: 200,
+          description:
+            "ID of a direct owner binding on this account. Omit only for a single owner.",
+        },
+      },
+    },
+    ImChannelTestResult: {
+      allOf: [
+        { $ref: "#/components/schemas/ImSendResult" },
+        {
+          type: "object",
+          properties: {
+            bindingId: { type: "string" },
+            mode: { type: "string", enum: ["reply", "proactive"] },
+          },
+        },
+      ],
+    },
     ImSendRequest: {
       type: "object",
       required: ["accountId", "chat"],

@@ -61,6 +61,7 @@ class FakeAdapter implements ImAdapter {
 async function setup(
   options: {
     login?: ImLoginAdapter;
+    now?: () => Date;
     credentials?: ImAdapterFactory["credentials"];
   } = {}
 ) {
@@ -80,6 +81,7 @@ async function setup(
   const prompts: string[] = [];
   const gateway = createImGateway({
     dir,
+    ...(options.now ? { now: options.now } : {}),
     factories: [factory],
     agent: {
       async askMainSession(text: string) {
@@ -114,6 +116,59 @@ async function setup(
 }
 
 describe("IM HTTP routes", () => {
+  it("targets one owner binding and never silently chooses between recipients", async () => {
+    const { gateway, adapters, call } = await setup();
+    const channel = await gateway.addChannel({
+      platform: "telegram",
+      token: "test-token",
+    });
+    const adapter = adapters.get(channel.id)!;
+    const path = `/v1/im/channels/${channel.id}/test`;
+    const bindings: string[] = [];
+    for (const id of ["42", "43"]) {
+      const chat = { kind: "direct" as const, id };
+      await adapter.emit({
+        platform: "telegram",
+        accountId: channel.id,
+        chat,
+        sender: { id },
+        messageId: id,
+        updateId: id,
+        text: "observe",
+        receivedAt: new Date().toISOString(),
+      });
+      const bound = await gateway.bind({
+        accountId: channel.id,
+        chat,
+        role: "owner",
+      });
+      bindings.push(bound.id);
+    }
+    const before = adapter.sent.length;
+    for (const [body, code] of [
+      ["", "binding_required"],
+      ['{"bindingId":null}', "invalid_binding"],
+      ['{"bindingId":"missing"}', "no_binding"],
+    ] as const) {
+      const rejected = await call(path, { method: "POST", body });
+      expect(rejected.status).toBe(400);
+      expect(rejected.body.code).toBe(code);
+    }
+    expect(adapter.sent).toHaveLength(before);
+    const response = await call(path, {
+      method: "POST",
+      body: JSON.stringify({ bindingId: bindings[1] }),
+    });
+    expect(response.body).toMatchObject({
+      status: "sent",
+      bindingId: bindings[1],
+      mode: "proactive",
+    });
+    expect(adapter.sent).toHaveLength(before + 1);
+    expect(adapter.sent.at(-1)?.chat.id).toBe("43");
+    await gateway.stop();
+  });
+
   it("adds a channel, binds an owner chat, and sends a test message", async () => {
     const { gateway, adapters, call } = await setup();
     const created = await call("/v1/im/channels", {
@@ -398,6 +453,7 @@ describe("IM HTTP routes", () => {
   });
 
   it("runs a login and never returns the resulting credentials", async () => {
+    let clock = Date.now();
     let token = "";
     const login: ImLoginAdapter = {
       async begin() {
@@ -407,7 +463,7 @@ describe("IM HTTP routes", () => {
           platform: "telegram",
           kind: "qr",
           content: "qr-payload",
-          expiresAt: new Date(Date.now() + 60_000).toISOString(),
+          expiresAt: new Date(clock + 60_000).toISOString(),
         };
       },
       async poll() {
@@ -415,7 +471,10 @@ describe("IM HTTP routes", () => {
       },
       async cancel() {},
     };
-    const { gateway, call } = await setup({ login });
+    const { gateway, call } = await setup({
+      login,
+      now: () => new Date(clock),
+    });
     const started = await call("/v1/im/logins", {
       method: "POST",
       body: JSON.stringify({ platform: "telegram", label: "Phone" }),
@@ -437,9 +496,19 @@ describe("IM HTTP routes", () => {
     expect(channels.body.channels).toEqual([
       expect.objectContaining({ label: "Phone" }),
     ]);
+    clock += 61_000;
+    const replay = await call(`/v1/im/logins/${view.id}/code`, {
+      method: "POST",
+      body: JSON.stringify({ code: "1234" }),
+    });
+    expect(replay.body).toEqual(confirmed.body);
     expect((await call(`/v1/im/logins/${view.id}`)).body).toEqual(
       confirmed.body
     );
+    clock += 60_000;
+    const missing = await call(`/v1/im/logins/${view.id}`);
+    expect(missing.status).toBe(404);
+    expect(missing.body.code).toBe("login_missing");
     await gateway.stop();
   });
 
