@@ -461,7 +461,10 @@ describe("PiCodingAgentRuntime sessions", () => {
       const choices = await turn(request, code, "Which one?");
       expect(choices?.match(/thebe:library/g)).toHaveLength(2);
       expect(choices).toContain('"item_id":"43"');
-      expect(await turn(request, code, card)).toBe(card);
+      const wrapped =
+        'Which one?\n\n```thebe:library\n{"items":[{"item_id":"999"}]}\n```';
+      expect(await turn(request, code, wrapped)).toBe(choices);
+      expect(await turn(request, code, choices)).toBe(choices);
       expect(await turn("介绍一下 Sample", code)).toBe("done");
     } finally {
       await agent.deleteSession(thebeSessionId);

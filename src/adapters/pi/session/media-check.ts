@@ -151,10 +151,9 @@ function preserveMovieCard(pi: Pick<ExtensionAPI, "on">) {
       .map((p) => p.text)
       .join("");
     if (text.includes("thebe:library")) {
-      // Canonicalize a single model-written card against this exact tool
-      // result, including an interrupted closing fence. Keep choices intact.
-      if (cards.length !== 1 || text.split("thebe:library").length !== 2)
-        return;
+      // A single block can wrap a whole candidate array. The App needs
+      // one fence per verified choice so it cannot auto-open just one.
+      if (text.split("thebe:library").length !== 2) return;
       const canonical = text.replace(
         /^```thebe:library[ \t]*\r?\n[\s\S]*?(?:\r?\n```[ \t]*(?=\r?\n|$)|(?![\s\S]))/m,
         () => fence.trim()
