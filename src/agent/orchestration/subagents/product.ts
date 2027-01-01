@@ -26,6 +26,9 @@ export type ProductSubagentProfile = {
   scope: SubagentProfile["scope"];
   tools?: string[];
   maxTurns?: number;
+  maxTokens?: number;
+  model?: SubagentProfile["model"];
+  readOnly: boolean;
 };
 
 export function toProductWorker(run: SubagentRun): ProductWorker {
@@ -57,5 +60,8 @@ export function toProductSubagentProfile(
     scope: profile.scope,
     tools: profile.tools,
     maxTurns: profile.maxTurns,
+    maxTokens: profile.maxTokens,
+    model: profile.model,
+    readOnly: profile.readOnly === true,
   };
 }

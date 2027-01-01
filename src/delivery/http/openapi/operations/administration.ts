@@ -201,9 +201,18 @@ export const administrationOperations: Operation[] = [
     method: "post",
     path: "/v1/subagents/profiles",
     tag: "workers",
-    summary: "Create a local profile",
+    summary:
+      "Save a local expert profile with an optional per-run token budget",
     response: 201,
-    requestBody: { required: true },
+    requestSchema: "SaveExpertProfile",
+  },
+  {
+    method: "get",
+    path: "/v1/subagents/profiles/{name}",
+    tag: "workers",
+    summary: "Read an editable local profile and its instructions",
+    parameters: [idParameter("name")],
+    responseSchema: "ExpertProfileDetail",
   },
   {
     method: "delete",

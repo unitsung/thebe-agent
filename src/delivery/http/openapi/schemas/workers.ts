@@ -74,12 +74,54 @@ export function workersSchemas() {
         scope: { type: "string", enum: ["project", "global", "builtin"] },
         tools: { type: "array", items: { type: "string" } },
         maxTurns: { type: "integer" },
+        maxTokens: { type: "integer", minimum: 1 },
+        model: { $ref: "#/components/schemas/ExpertModel" },
+        readOnly: { type: "boolean" },
+      },
+    },
+    ExpertModel: {
+      type: "object",
+      required: ["providerId", "modelId"],
+      properties: {
+        providerId: { type: "string" },
+        modelId: { type: "string" },
+      },
+    },
+    ExpertProfileDetail: {
+      allOf: [
+        { $ref: "#/components/schemas/ProductSubagentProfile" },
+        {
+          type: "object",
+          required: ["systemPrompt"],
+          properties: { systemPrompt: { type: "string" } },
+        },
+      ],
+    },
+    SaveExpertProfile: {
+      type: "object",
+      required: ["name", "systemPrompt"],
+      properties: {
+        name: { type: "string", pattern: "^[a-z0-9][a-z0-9_-]{0,63}$" },
+        description: { type: "string" },
+        systemPrompt: { type: "string", minLength: 1 },
+        tools: { type: "array", items: { type: "string" } },
+        model: { $ref: "#/components/schemas/ExpertModel" },
+        allowWrites: { type: "boolean", default: false },
+        createOnly: { type: "boolean", default: false },
+        maxTurns: { type: "integer", minimum: 1 },
+        maxTokens: {
+          type: "integer",
+          minimum: 1,
+          description:
+            "Input, output and cache write tokens. Checked at each completed turn. A single turn can exceed the limit.",
+        },
       },
     },
     SubagentProfileList: {
       type: "object",
       required: ["profiles"],
       properties: {
+        expertSettings: { type: "integer", enum: [1] },
         profiles: {
           type: "array",
           items: { $ref: "#/components/schemas/ProductSubagentProfile" },

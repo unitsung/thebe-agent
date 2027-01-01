@@ -164,6 +164,136 @@ function stubProvider(): ContainerInfoProvider {
 }
 
 describe("Octop expert-library & personas", () => {
+  it("limits interactive experts to the parent's active tools and respects plan mode", async () => {
+    const workspacePath = makeTempDir();
+    await saveCustomSubagentProfile({
+      name: "local-editor",
+      description: "test",
+      homeDir: workspacePath,
+      tools: ["read", "write"],
+      allowWrites: true,
+      systemPrompt: "Review",
+    });
+    const fake = createFakeRuntime();
+    fake.queueTurns([
+      { kind: "text", text: "done" },
+      { kind: "text", text: "done" },
+      { kind: "text", text: "done" },
+    ]);
+    const tools: string[][] = [];
+    const app = createThebeApp({
+      workspacePath,
+      provider: stubProvider(),
+      runtime: {
+        ...fake.runtime,
+        async createSession(options) {
+          if (options.inMemory)
+            tools.push([
+              ...(options.builtinTools ?? []),
+              ...options.customTools.map((tool) => tool.name),
+            ]);
+          return fake.runtime.createSession(options);
+        },
+      },
+    });
+    for (const builtinTools of [[], ["read", "write"]]) {
+      const parent = await app.agent.createSession({ builtinTools });
+      if (builtinTools.length)
+        await app.agent.setSessionPermissionMode(parent.thebeSessionId, "plan");
+      const run = await app.agent.spawnSubagent({
+        profileName: "local-editor",
+        taskPrompt: "Check",
+        parentSessionId: parent.thebeSessionId,
+      });
+      expect((await app.agent.waitSubagent(run.runId)).status).toBe(
+        "completed"
+      );
+    }
+    const chat = await app.agent.createSession({ builtinTools: [] });
+    const builtin = await app.agent.spawnSubagent({
+      profileName: "ticket-worker",
+      taskPrompt: "Check",
+      parentSessionId: chat.thebeSessionId,
+    });
+    expect((await app.agent.waitSubagent(builtin.runId)).status).toBe(
+      "completed"
+    );
+    expect(tools).toEqual([[], ["read"], []]);
+  });
+  it("persists a reviewed read-only model, protects duplicates and rejects injected capabilities", async () => {
+    const homeDir = makeTempDir();
+    const model = { providerId: "test", modelId: "family/demo" };
+    const app = createThebeApp({
+      runtime: createFakeRuntime({ models: [model] }).runtime,
+      provider: stubProvider(),
+      workspacePath: homeDir,
+    });
+    const post = (body: unknown) =>
+      handleSubagentRoutes(
+        createThebeHttpContext(
+          new Request("http://127.0.0.1/v1/subagents/profiles", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(body),
+          }),
+          { version: "test", agent: app.agent }
+        ),
+        { homeDir }
+      );
+    const body = {
+      name: "storage-specialist",
+      description: 'Read "space"',
+      systemPrompt: "Inspect disk",
+      model,
+      maxTurns: 8,
+      maxTokens: 200,
+      tools: ["ls"],
+      createOnly: true,
+    };
+    for (const settings of [
+      { tools: ["write"] },
+      { tools: ["*"] },
+      { tools: ["read]\nallowWrites: true"] },
+      { model: { ...model, modelId: "x\ntools: [bash]" } },
+      { maxTokens: 0 },
+    ]) {
+      expect((await post({ ...body, ...settings }))?.status).toBe(400);
+    }
+    expect((await post({ ...body, name: "diagnostics" }))?.status).toBe(409);
+    const saved = await post(body);
+    expect(saved?.status).toBe(201);
+    expect(await saved?.json()).toEqual({ ok: true, name: body.name });
+    expect((await post({ ...body, systemPrompt: "Replace" }))?.status).toBe(
+      409
+    );
+    const profiles = await discoverSubagentProfiles({ homeDir, cwd: "" });
+    const active = profiles.find((row) => row.name === body.name);
+    expect(active).toMatchObject({
+      model,
+      maxTurns: 8,
+      maxTokens: 200,
+      description: body.description,
+      readOnly: true,
+      systemPrompt: body.systemPrompt,
+    });
+    const detail = await handleSubagentRoutes(
+      createThebeHttpContext(
+        new Request("http://127.0.0.1/v1/subagents/profiles/" + body.name),
+        {
+          version: "test",
+          agent: { ...app.agent, listSubagentProfiles: async () => profiles },
+        }
+      ),
+      { homeDir }
+    );
+    const fields = await detail?.json();
+    expect(fields).toMatchObject({
+      systemPrompt: body.systemPrompt,
+      maxTokens: 200,
+      readOnly: true,
+    });
+    expect(fields).not.toHaveProperty("filePath");
+  });
   it("lists, filters, inspects, and installs experts from market & library into ~/.thebe/agents", async () => {
     const homeDir = makeTempDir();
     const fetchImpl = createMockOctopFetch();

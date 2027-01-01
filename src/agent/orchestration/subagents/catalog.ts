@@ -12,6 +12,7 @@ export type SubagentProfile = {
   model?: RuntimeModelRef;
   tools?: string[];
   maxTurns?: number;
+  maxTokens?: number;
   /** Allow this role to request edit/write tools through normal approval. */
   allowWrites?: boolean;
   /** `*` in `tools` leaves out the tools that change something. */
@@ -28,6 +29,7 @@ export function parseSubagentFrontmatter(content: string): {
   model?: string;
   tools?: string[];
   maxTurns?: number;
+  maxTokens?: number;
   allowWrites?: boolean;
   inheritContext?: boolean;
   body: string;
@@ -43,6 +45,7 @@ export function parseSubagentFrontmatter(content: string): {
   let model: string | undefined;
   let tools: string[] | undefined;
   let maxTurns: number | undefined;
+  let maxTokens: number | undefined;
   let allowWrites: boolean | undefined;
   let inheritContext: boolean | undefined;
 
@@ -53,7 +56,16 @@ export function parseSubagentFrontmatter(content: string): {
     }
     const descMatch = line.match(/^description:\s*(.+)$/i);
     if (descMatch) {
-      description = descMatch[1]?.trim().replace(/^["']|["']$/g, "");
+      const raw = descMatch[1]?.trim() ?? "";
+      description = raw.replace(/^["']|["']$/g, "");
+      if (raw.startsWith('"')) {
+        try {
+          const decoded: unknown = JSON.parse(raw);
+          if (typeof decoded === "string") description = decoded;
+        } catch {
+          // Older hand-written descriptions may contain unescaped quotes.
+        }
+      }
     }
     const modelMatch = line.match(/^model:\s*(.+)$/i);
     if (modelMatch) {
@@ -72,6 +84,11 @@ export function parseSubagentFrontmatter(content: string): {
       const parsed = Number(maxTurnsMatch[1]?.trim());
       if (Number.isFinite(parsed)) maxTurns = parsed;
     }
+    const tokenMatch = line.match(/^maxTokens:\s*(.+)$/i);
+    if (tokenMatch) {
+      const parsed = Number(tokenMatch[1]);
+      if (Number.isSafeInteger(parsed) && parsed > 0) maxTokens = parsed;
+    }
     const inheritMatch = line.match(/^inheritContext:\s*(.+)$/i);
     if (inheritMatch) {
       inheritContext = inheritMatch[1]?.trim().toLowerCase() === "true";
@@ -88,6 +105,7 @@ export function parseSubagentFrontmatter(content: string): {
     model,
     tools,
     maxTurns,
+    maxTokens,
     allowWrites,
     inheritContext,
     body,
@@ -117,6 +135,8 @@ async function collectProfilesFromDir(
             model: parseModelRef(parsed.model),
             tools: parsed.tools,
             maxTurns: parsed.maxTurns,
+            maxTokens: parsed.maxTokens,
+            readOnly: parsed.allowWrites !== true,
             allowWrites: parsed.allowWrites,
             inheritContext: parsed.inheritContext,
             systemPrompt: parsed.body,

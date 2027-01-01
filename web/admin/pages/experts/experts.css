@@ -1,0 +1,67 @@
+.experts,
+.expert-sheet,
+.expert-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 14px;
+  overflow-wrap: anywhere;
+}
+.expert-info {
+  gap: 6px;
+  flex: 1 1 280px;
+  white-space: normal;
+}
+.expert-toolbar,
+.expert-row,
+.expert-event {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.expert-toolbar .semi-input-wrapper {
+  flex: 1 1 150px;
+}
+.expert-row {
+  padding: 6px 0;
+}
+.expert-text {
+  white-space: pre-wrap;
+  line-height: 1.65;
+}
+.expert-sheet .semi-select,
+.expert-sheet .semi-input-number {
+  width: 100%;
+}
+.expert-sheet .row-actions {
+  margin-top: 12px;
+}
+.expert-limits {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.expert-event {
+  justify-content: flex-start;
+  font-size: 13px;
+}
+.expert-event time {
+  color: var(--semi-color-text-2);
+  font-variant-numeric: tabular-nums;
+}
+.expert-preview {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+@media (max-width: 520px) {
+  .expert-row > .row-actions {
+    margin-inline-start: auto;
+  }
+  .expert-row > .semi-button {
+    margin-inline-start: auto;
+  }
+}

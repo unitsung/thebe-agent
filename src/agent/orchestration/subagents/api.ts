@@ -115,6 +115,7 @@ export function createSubagentApi(
     maxConcurrent: options.maxSubagentConcurrency,
     maxPerParent: options.maxSubagentsPerParent,
     createSession: async ({
+      background,
       canContinue,
       runId,
       parentSessionId,
@@ -123,12 +124,21 @@ export function createSubagentApi(
     }) => {
       const parent = await ctx.openSession(parentSessionId);
       const childModel = profile.model ?? parent.session.currentModel?.();
-      const wantsAllHomeTools = (profile.tools ?? []).includes("*");
+      const custom = profile.scope !== "builtin";
+      const readOnly =
+        profile.readOnly || ctx.modeFor(parentSessionId) === "plan";
+      // Scheduled built-in workers have their own Goal or Ticket mandate.
+      // Interactive launches (including built-ins) stay within the caller's tools.
+      const parentTools =
+        background && !custom ? undefined : new Set(parent.session.toolNames());
+      const wantsAllHomeTools =
+        parentTools?.size !== 0 && (profile.tools ?? []).includes("*");
       const childTools = (profile.tools ?? []).filter(
         (name) =>
           name !== "*" &&
+          (!parentTools || parentTools.has(name)) &&
           !RESERVED_SUBAGENT_TOOLS.has(name) &&
-          (profile.readOnly
+          (readOnly
             ? !READ_ONLY_EXCLUDED_TOOLS.has(name)
             : profile.allowWrites || !SUBAGENT_WRITE_TOOLS.has(name))
       );
@@ -158,8 +168,9 @@ export function createSubagentApi(
         .filter(
           (tool) =>
             !["memory", "session_search", "recall"].includes(tool.name) &&
+            (!parentTools || parentTools.has(tool.name)) &&
             (wantsAllHomeTools || childTools.includes(tool.name)) &&
-            (!profile.readOnly || !asksApproval.has(tool.name))
+            (!readOnly || !asksApproval.has(tool.name))
         )
         .map((tool) =>
           profile.directTools ? { ...tool, exposure: "direct" as const } : tool
@@ -192,9 +203,12 @@ export function createSubagentApi(
               return canContinue() ? correction : undefined;
             }
           : undefined,
-        ...(profile.readOnly && childOptions.mcp
+        ...(readOnly && childOptions.mcp
           ? { mcp: readOnlyMcpOptions(childOptions.mcp) }
           : {}),
+        // Custom experts may use only tools explicitly selected by the owner
+        // and available to the parent. Do not mount unrelated MCP or extensions.
+        ...(custom ? { mcp: undefined, enabledResources: [] } : {}),
         customTools: [
           ...homeTools,
           // The report tool is bound to this worker's Goal, so it exists only for a profile that lists it.
@@ -260,6 +274,7 @@ export function createSubagentApi(
   registerSubagentParentCanceller(subagentRuns.cancelForParent);
 
   async function spawnSubagentRun(spawn: {
+    requireReadOnly?: boolean;
     publishListing?: PublishListing;
     profileName: string;
     taskPrompt: string;
@@ -271,6 +286,12 @@ export function createSubagentApi(
     const profile = profiles.find((item) => item.name === spawn.profileName);
     if (!profile)
       throw httpError(404, `unknown subagent profile: ${spawn.profileName}`);
+    if (spawn.requireReadOnly && !profile.readOnly)
+      throw httpError(
+        403,
+        `expert profile ${profile.name} is not read-only`,
+        "expert_read_only_required"
+      );
     if (!spawn.taskPrompt.trim())
       throw new Error("subagent task cannot be empty");
     await lookup(spawn.parentSessionId);
@@ -337,19 +358,10 @@ export function createSubagentApi(
       status: SubagentRun["status"];
       text: string;
     }> {
-      const profiles = await discoverSubagentProfiles({ cwd: workspacePath });
-      const profile = profiles.find((item) => item.name === input.profileName);
-      if (!profile)
-        throw httpError(404, `unknown subagent profile: ${input.profileName}`);
-      if (!profile.readOnly)
-        throw httpError(
-          403,
-          `expert profile ${profile.name} is not read-only`,
-          "expert_read_only_required"
-        );
       const run = await spawnSubagentRun({
+        requireReadOnly: true,
         publishListing: input.publishListing,
-        profileName: profile.name,
+        profileName: input.profileName,
         taskPrompt: input.question,
         parentSessionId: input.parentSessionId,
       });

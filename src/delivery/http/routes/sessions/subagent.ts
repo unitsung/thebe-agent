@@ -22,6 +22,8 @@ import { json, readJson } from "../../http-helpers.ts";
 import { agentError, invalidBody, notFound } from "../../protocol/parsing.ts";
 import { PRODUCT_HTTP_PATH, PRODUCT_HTTP_SEGMENT } from "../../http-helpers.ts";
 import { workerEventStream } from "../../protocol/sse.ts";
+import { basename } from "node:path";
+import { expertName, validExpertModel, validExpertLimit, validExpertTools } from "../../../../agent/orchestration/subagents/expert-settings.ts";
 
 type Agent = NonNullable<ThebeHttpContext["agent"]>;
 
@@ -136,7 +138,14 @@ export async function handleSubagentRoutes(
       const profiles = (await agent.listSubagentProfiles()).map(
         toProductSubagentProfile
       );
-      return json({ profiles });
+      return json({ profiles, expertSettings: 1 });
+    }
+    if (request.method === "GET" && parts.length === 4 && parts[2] === PRODUCT_HTTP_SEGMENT.profiles) {
+      const name = parts[3] ?? "";
+      const profile = (await agent.listSubagentProfiles()).find(item => item.name === name);
+      if (!profile || profile.scope !== "global" || basename(profile.filePath) !== name + ".md" || !expertName.test(name))
+        return notFound("custom subagent profile not found");
+      return json({ ...toProductSubagentProfile(profile), systemPrompt:profile.systemPrompt },200,{"cache-control":"no-store"});
     }
     if (
       request.method === "POST" &&
@@ -154,23 +163,28 @@ export async function handleSubagentRoutes(
       if (!name || !systemPrompt) {
         return invalidBody("name and systemPrompt are required");
       }
-      const tools = Array.isArray(body.tools)
-        ? body.tools.filter((t): t is string => typeof t === "string")
-        : undefined;
-      const allowWrites =
-        typeof body.allowWrites === "boolean" ? body.allowWrites : false;
-      const maxTurns =
-        typeof body.maxTurns === "number" ? body.maxTurns : undefined;
+      const {tools = [], allowWrites = false, maxTurns, maxTokens, model, createOnly = false} = body;
+      if (typeof allowWrites !== "boolean" || typeof createOnly !== "boolean" ||
+          !validExpertTools(tools, allowWrites) ||
+          (maxTurns !== undefined && !validExpertLimit(maxTurns)) ||
+          (maxTokens !== undefined && !validExpertLimit(maxTokens)) ||
+          (model !== undefined && !validExpertModel(model)))
+        return invalidBody("Invalid expert settings");
+      const existing = (await agent.listSubagentProfiles()).find(item => item.name === name);
+      if (existing && (createOnly || existing.scope !== "global" || basename(existing.filePath) !== name+".md"))
+        return json({error:"Expert already exists"},409);
+      if (model && !(await agent.listModels()).some(item => item.providerId === model.providerId && item.modelId === model.modelId && item.available !== false))
+        return invalidBody("Expert model unavailable");
       const saved = await saveCustomSubagentProfile({
         name,
         description: description || name,
         systemPrompt,
         tools,
         allowWrites,
-        maxTurns,
+        maxTurns, maxTokens, model, createOnly,
         homeDir: options.homeDir,
       });
-      return json({ ok: true, ...saved }, 201);
+      return json({ ok: true, name:saved.name }, 201);
     }
     if (
       request.method === "DELETE" &&

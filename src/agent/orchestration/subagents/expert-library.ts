@@ -2,12 +2,21 @@ import { mkdir, unlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseSubagentFrontmatter } from "./catalog.ts";
+import { BUILTIN_SUBAGENT_PROFILES } from "./profiles.ts";
+import {
+  expertName,
+  validExpertModel,
+  validExpertLimit,
+  validExpertTools,
+} from "./expert-settings.ts";
+import { writeFileAtomic } from "../../../atomic-write.ts";
+import { httpError } from "../../types.ts";
+import type { RuntimeModelRef } from "../../runtime/interface.ts";
 
 const CACHE_TTL_MS = 5 * 60 * 1000;
 const FETCH_TIMEOUT_MS = 10_000;
 const DEFAULT_OCTOP_PORTAL_URL = "https://octop.cloud";
 const DEFAULT_OCTOP_REPO = "TencentCloud/Octop";
-const SLUG_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const OWNER_REPO_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 
 export type ExpertLibrarySource = "market" | "library";
@@ -150,7 +159,7 @@ function sanitizeSlug(raw: string): string {
     .replace(/[^a-z0-9_-]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 64);
-  if (!SLUG_RE.test(cleaned)) {
+  if (!expertName.test(cleaned)) {
     throw new Error("Invalid expert slug");
   }
   return cleaned;
@@ -501,14 +510,18 @@ export async function getOctopExpertDetail(options: {
   };
 }
 
-function serializeSubagentMarkdown(input: {
+type ProfileInput = {
   name: string;
   description: string;
   systemPrompt: string;
   tools?: string[];
   maxTurns?: number;
+  maxTokens?: number;
+  model?: RuntimeModelRef;
   allowWrites?: boolean;
-}): string {
+};
+
+function serializeSubagentMarkdown(input: ProfileInput): string {
   const safeDesc = input.description.replace(/\r?\n+/g, " ").trim();
   const lines = [
     "---",
@@ -521,6 +534,9 @@ function serializeSubagentMarkdown(input: {
   if (typeof input.maxTurns === "number" && Number.isInteger(input.maxTurns)) {
     lines.push(`maxTurns: ${input.maxTurns}`);
   }
+  if (input.model)
+    lines.push(`model: ${input.model.providerId}/${input.model.modelId}`);
+  if (input.maxTokens) lines.push(`maxTokens: ${input.maxTokens}`);
   if (typeof input.allowWrites === "boolean") {
     lines.push(`allowWrites: ${String(input.allowWrites)}`);
   }
@@ -528,16 +544,24 @@ function serializeSubagentMarkdown(input: {
   return lines.join("\n");
 }
 
-export async function saveCustomSubagentProfile(input: {
-  name: string;
-  description: string;
-  systemPrompt: string;
-  tools?: string[];
-  maxTurns?: number;
-  allowWrites?: boolean;
-  homeDir?: string;
-}): Promise<{ name: string; filePath: string }> {
-  const name = sanitizeSlug(input.name);
+export async function saveCustomSubagentProfile(
+  input: ProfileInput & {
+    createOnly?: boolean;
+    homeDir?: string;
+  }
+): Promise<{ name: string; filePath: string }> {
+  const name = input.name;
+  if (!expertName.test(name) || Object.hasOwn(BUILTIN_SUBAGENT_PROFILES, name))
+    throw httpError(400, "Invalid or reserved expert name");
+  if (!validExpertTools(input.tools ?? [], input.allowWrites === true))
+    throw httpError(400, "Unsupported expert tools");
+  if (
+    (input.maxTurns !== undefined && !validExpertLimit(input.maxTurns)) ||
+    (input.maxTokens !== undefined && !validExpertLimit(input.maxTokens))
+  )
+    throw httpError(400, "Expert limits must be positive integers");
+  if (input.model !== undefined && !validExpertModel(input.model))
+    throw httpError(400, "Invalid expert model");
   const prompt = input.systemPrompt.trim();
   if (!prompt) {
     throw new Error("systemPrompt is required");
@@ -546,14 +570,18 @@ export async function saveCustomSubagentProfile(input: {
   await mkdir(agentsDir, { recursive: true });
   const filePath = join(agentsDir, `${name}.md`);
   const content = serializeSubagentMarkdown({
-    name,
-    description: input.description || name,
-    systemPrompt: prompt,
-    tools: input.tools,
-    maxTurns: input.maxTurns,
-    allowWrites: input.allowWrites,
+    ...input,
+    allowWrites: input.allowWrites ?? false,
   });
-  await writeFile(filePath, content, { encoding: "utf8", mode: 0o600 });
+  try {
+    if (input.createOnly)
+      await writeFile(filePath, content, { flag: "wx", mode: 0o600 });
+    else await writeFileAtomic(filePath, content, { mode: 0o600 });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST")
+      throw httpError(409, "Expert already exists");
+    throw httpError(500, "Could not save expert");
+  }
   return { name, filePath };
 }
 
@@ -574,7 +602,8 @@ export async function installOctopExpert(options: {
     fetchImpl: options.fetchImpl,
   });
   const saved = await saveCustomSubagentProfile({
-    name: detail.slug,
+    name: sanitizeSlug(detail.slug),
+    createOnly: true,
     description: `${detail.label} — ${detail.description}`.slice(0, 180),
     systemPrompt: detail.systemPrompt,
     tools: options.tools,
@@ -592,7 +621,9 @@ export async function deleteCustomSubagentProfile(
   name: string,
   homeDir?: string
 ): Promise<boolean> {
-  const safeName = sanitizeSlug(name);
+  if (!expertName.test(name) || Object.hasOwn(BUILTIN_SUBAGENT_PROFILES, name))
+    throw httpError(400, "Invalid or reserved expert name");
+  const safeName = name;
   const filePath = join(
     homeDir ?? homedir(),
     ".thebe",
