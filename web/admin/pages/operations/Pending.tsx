@@ -445,6 +445,23 @@ export function PendingWork({
       >
         <div style={{ overflowWrap: "anywhere" }}>
           {target}
+          {decision && confirm && (
+            <p>
+              {zh
+                ? "会启动后台执行，可能消耗模型额度。"
+                : "This starts background work and may consume model credits."}
+            </p>
+          )}
+          {detail?.caller && (
+            <p>
+              {zh ? "发起人" : "Caller"} · {detail.caller}
+            </p>
+          )}
+          {detail?.sessionId && (
+            <p>
+              {t("Chat")} · {detail.sessionId}
+            </p>
+          )}
           <p>{detail?.id}</p>
           {resource && (
             <p>

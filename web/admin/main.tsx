@@ -155,6 +155,7 @@ function App() {
   const maintenance = t("Maintenance mode. Writes are paused.");
   const expired = t("Session expired. Sign in again.");
   const resetSession = useCallback((message = "") => {
+    setTicketId(undefined);
     generation.current++;
     forgetSession();
     setPendingSession(null);
@@ -498,6 +499,7 @@ function App() {
     function syncPage() {
       const next = fromHash(location.hash);
       if (!next) return;
+      setTicketId(undefined);
       clearMessages();
       if (accountMode) rememberSession(token, next);
       setSection(next);

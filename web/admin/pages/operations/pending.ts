@@ -15,7 +15,7 @@ type ProductPendingPermission = {
 };
 type CandidateView = Pick<
   Decision,
-  "id" | "intent" | "decidedAt" | "acceptedTicketId"
+  "id" | "intent" | "reason" | "decidedAt" | "acceptedTicketId"
 > & { candidate: boolean; dismissed: boolean; attachedTicketId?: string };
 type TicketTaskView = {
   ticket: { id: string; createdAt: string; title: string };
@@ -149,7 +149,10 @@ function project(source: Source, value: unknown): Pending | undefined {
         d.attachedTicketId
       )
         return;
-      return item(d.id, d.decidedAt, d.intent || "Decision", "Review required");
+      return {
+        ...item(d.id, d.decidedAt, d.intent || "Decision", "Review required"),
+        summary: d.reason,
+      };
     }
     case "tickets": {
       const task = value as TicketTaskView;
