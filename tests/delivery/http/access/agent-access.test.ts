@@ -36,6 +36,13 @@ function fixture() {
       token: createTokenVerifier({ configDir: dir, env: {} }),
       access: {
         dir,
+        directories: {
+          workspace: "/work",
+          outputs: "/files",
+          agent: "/agent",
+          sessions: "/sessions",
+          store: "/store",
+        },
         owner: () => readFileSync(tokenFilePath(dir), "utf8"),
         now: () => time,
       },
@@ -98,6 +105,29 @@ it("requires a Web session and current password and revokes all sessions on chan
     (await call("login", "", { ...credentials, password: body.newPassword }))
       .status
   ).toBe(200);
+});
+
+it("restricts the directory inventory to owner and Web sessions and only lists paths", async () => {
+  const { dir, owner, call } = fixture();
+  const paths = {
+    config: dir,
+    workspace: "/work",
+    outputs: "/files",
+    agent: "/agent",
+    sessions: "/sessions",
+    store: "/store",
+  };
+  expect((await call("directories")).status).toBe(401);
+  const result = await call("directories", owner);
+  expect(result.headers.get("cache-control")).toBe("no-store");
+  expect(await result.json()).toEqual(paths);
+  await call("account", owner, credentials);
+  const { token } = (await (await call("login", "", credentials)).json()) as {
+    token: string;
+  };
+  expect(await (await call("directories", token)).json()).toEqual(paths);
+  await call("logout", token, {});
+  expect((await call("directories", token)).status).toBe(401);
 });
 
 describe("Web first sign-in", () => {

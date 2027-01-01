@@ -3,6 +3,13 @@ import { type Operation, idParameter, queryParameter } from "../operation.ts";
 export const administrationOperations: Operation[] = [
   {
     method: "get",
+    path: "/v1/access/directories",
+    tag: "system",
+    summary:
+      "Show resolved server directories to the owner or an active Web session",
+  },
+  {
+    method: "get",
     path: "/v1/access",
     tag: "system",
     summary: "List paired phones and account enrollment status",

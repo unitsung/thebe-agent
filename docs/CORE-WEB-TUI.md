@@ -14,6 +14,11 @@ Choose a different password of at least 8 characters and confirm it. Core issues
 a Web session only after the change succeeds. It saves a password verifier and
 deletes the initial password file. Restarting Core preserves existing accounts.
 
+**System settings** also shows effective server directories, connection security
+and access key guidance. Container paths refer to the container filesystem.
+Review mounted volumes before moving files. Changing startup paths requires a
+restart and does not migrate existing files.
+
 Open **System settings → Web account → Change password** and enter your current
 password, then enter the new password twice. This signs out every Web session.
 

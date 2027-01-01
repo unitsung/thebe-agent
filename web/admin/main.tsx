@@ -63,6 +63,7 @@ import { AgentAccess } from "./pages/access/AgentAccess.tsx";
 import { Connectors } from "./pages/access/Connectors.tsx";
 import { Mcp } from "./pages/extensions/Mcp.tsx";
 import { Operations } from "./pages/operations/Operations.tsx";
+import { SystemSettings } from "./pages/access/SystemSettings.tsx";
 import { Audit } from "./pages/operations/Audit.tsx";
 import { Overview } from "./pages/Overview.tsx";
 import { Usage } from "./pages/usage/Usage.tsx";
@@ -879,6 +880,14 @@ function App() {
                 updatedAt={lastUpdated}
               />
             )}
+          {section === "System settings" && status && (
+            <SystemSettings
+              apiCall={apiCall}
+              security={status.security}
+              onNavigate={navigate}
+              updatedAt={lastUpdated}
+            />
+          )}
           {section === "Needs attention" && status && (
             <PendingWork apiCall={apiCall} updated={lastUpdated ?? undefined} />
           )}

@@ -18,6 +18,13 @@ import {
 
 export type AccessOptions = {
   dir: string;
+  directories?: {
+    workspace: string;
+    outputs: string;
+    agent: string;
+    sessions: string;
+    store: string;
+  };
   webOrigin?: string;
   owner: () => string | undefined;
   now?: () => number;
@@ -94,6 +101,7 @@ export async function prepareInitialWebAccount(dir: string, ownerKey: string) {
 
 export function createAgentAccess({
   dir,
+  directories,
   webOrigin,
   owner,
   now = Date.now,
@@ -158,6 +166,16 @@ export function createAgentAccess({
     if (!publicRoute && !isOwner && !verify(credential))
       return fail(caller ? 403 : 401, "Sign in as the owner");
     prune();
+    if (request.method === "GET" && action === "/directories") {
+      return reply({
+        config: dir,
+        workspace: directories?.workspace,
+        outputs: directories?.outputs,
+        agent: directories?.agent,
+        sessions: directories?.sessions,
+        store: directories?.store,
+      });
+    }
     if (request.method === "GET" && action === "") {
       const devices = readDeviceTokens(dir)
         .filter((d) => devicePattern.test(d.name))

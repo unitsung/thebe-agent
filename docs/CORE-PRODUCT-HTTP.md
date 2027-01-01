@@ -262,6 +262,10 @@ with those credentials and a different `newPassword` of at least 8 characters.
 Only the initial account accepts this field. After the change, the server returns
 a Web token and rejects the initial password.
 
+The owner key or a live Web session can GET `/v1/access/directories` to list
+resolved server paths for config, workspace, outputs, agent, sessions and store.
+The response contains no file contents, credentials or directory listings.
+
 An active Web session can POST `password` and `newPassword` to
 `/v1/access/password`. A successful change preserves the username and revokes
 all Web sessions and pending pairing codes. Sign in again with the new password.

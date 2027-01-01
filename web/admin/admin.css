@@ -84,6 +84,21 @@ body[theme-mode="dark"]
 .page-content .semi-collapse-header {
   border-radius: var(--semi-border-radius-medium);
 }
+.directory-list .semi-list-item {
+  padding-inline: 0;
+}
+.directory-row {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(190px, 28%) minmax(0, 1fr);
+  gap: 12px 28px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 740px) {
+  .directory-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .runtime-summary {
   display: flex;
   gap: 16px 24px;

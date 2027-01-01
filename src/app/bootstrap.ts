@@ -314,6 +314,13 @@ export async function bootstrapThebe(
     // `thebe token` commands apply without a restart.
     access: {
       dir: configDir,
+      directories: {
+        workspace: workspacePath,
+        outputs: outputDirectory,
+        agent: resolve(agentDir),
+        sessions: resolve(sessionDir),
+        store: resolve(agentStoreDir),
+      },
       webOrigin: options?.webOrigin,
       owner: tokenResolution.path
         ? fileTokenSource(tokenResolution.path)
