@@ -208,6 +208,17 @@ body {
   padding: 9px 0;
   gap: 8px;
 }
+.audit-method.semi-button {
+  justify-self: start;
+  padding-inline: 0;
+  max-width: 100%;
+}
+.audit-method .semi-button-content {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .event-text {
   min-width: 0;
   flex: 1;

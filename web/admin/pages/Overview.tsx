@@ -14,7 +14,7 @@ import {
   estimated,
   dollars,
 } from "./usage/costs.ts";
-import type { AuditPage } from "./operations/Audit.tsx";
+import { AuditDetails, type AuditPage } from "./operations/Audit.tsx";
 import { when } from "../shared/types.ts";
 import type { TokenUsageReport } from "../../../src/agent/observability/usage/types.ts";
 import { healthWarnings } from "../shared/types.ts";
@@ -317,9 +317,7 @@ export function Overview({
                 renderItem={(item: AuditPage["entries"][number]) => (
                   <List.Item key={item.id}>
                     <div className="event-text">
-                      <Typography.Text strong ellipsis={{ showTooltip: true }}>
-                        {item.method}
-                      </Typography.Text>
+                      <AuditDetails entry={item} />
                       <Typography.Text size="small" type="secondary">
                         {when(item.timestamp, language)}
                         {item.durationMs != null &&

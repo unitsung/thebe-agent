@@ -149,7 +149,8 @@ Account settings, phone pairing and connector codes open in separate dialogs.
   matches per current rule relative to the original assessment.
   Bypassing permissions requires confirmation. Use **Models** to change providers.
 - **Audit** filters read-only records by token identity, method and result. Use Next and
-  Previous to page through matches.
+  Previous to page through matches. Select a method here or in Overview to
+  inspect timing, source, response size, redaction status and the recorded summary.
 - **Needs attention** reads pending diagnosis approvals, runtime permissions,
   MCP writes, suggested decisions and tickets needing attention. Open a row
   to recheck its current state. Related requests retain their own approvals.
