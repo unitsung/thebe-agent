@@ -57,7 +57,7 @@ on the sign-in page or in the header. The browser remembers this choice.
 Use the grouped sidebar on desktop or the menu on mobile. Open a page directly
 with a fragment such as `/web/#/chat`. Back and forward switch pages.
 Press Ctrl+K or ⌘K to find a page in Chinese or English or search conversation
-titles. Use the arrow keys and Enter to open a result. Starred pages and recent
+titles, ticket titles and ticket IDs. Use the arrow keys and Enter to open a result. Starred pages and recent
 visits appear first. Conversation titles stay out of browser storage.
 After Core verifies access, navigation and chat can open while the server
 finishes loading optional device and extension lists.
@@ -96,6 +96,9 @@ Account settings, phone pairing and connector codes open in separate dialogs.
   Select a suggested question to edit it, quote a reply, or type `/` to find
   an enabled skill. Enter sends on desktop. Shift+Enter adds a line. On touch
   devices Enter inserts a newline. Ctrl+Enter or ⌘Enter sends.
+  Recognized background instructions and responses are collapsed. Expand
+  them to inspect the text. They are excluded from regeneration and Markdown
+  export. A pasted copy of an entire historical batch can also be collapsed.
   The main conversation shows live text and tool activity when the session log
   is available. Scroll up to pause automatic scrolling and use the down arrow
   to return to the latest message. Stop interrupts your active turn in that
@@ -146,6 +149,10 @@ Account settings, phone pairing and connector codes open in separate dialogs.
   fresh in-memory session without tools, installed packages or Agent memory.
   Its replies stay out of the shared conversation. Preview accepts UTF-8 text
   files up to 12 KiB each, with a 24 KiB limit for the combined prompt.
+  Use **@** to insert a ticket, expert or schedule ID into the draft.
+  The model receives the visible reference when you send. Selecting it does
+  not run a tool. Open **Chat usage and timing** for reported context use,
+  token counts and available timing and cost information.
   In regular chats, attach, paste or drop up to eight files. UTF-8 text, code
   and JSON are supported. PNG, JPEG, GIF and WebP require an image-capable
   model. Keep each file below 2 MB and the encoded request within 10 MiB.
@@ -195,11 +202,32 @@ Account settings, phone pairing and connector codes open in separate dialogs.
 - **Audit** filters read-only records by token identity, method and result. Use Next and
   Previous to page through matches. Select a method here or in Overview to
   inspect timing, source, response size, redaction status and the recorded summary.
+- **My Agent** shows active work, pending requests, upcoming jobs and daily
+  background token use. Edit the name and avatar displayed in chat, and set
+  the preferred reply language. Review the model, owner instructions and evaluation
+  mode here. A daily budget of zero pauses background model work. Interactive
+  chat stays available. To resume, set an explicit positive allowance.
+- **Task center** groups tickets, workers, background jobs, schedules and
+  inspections. Select a task for its source, recorded progress and available
+  actions. Creating a ticket starts work and can use model credits. Closing
+  the drawer or the page leaves background work running. After a lost
+  response, refresh and look for the original record before creating more work.
+- **Expert center** lists local experts and their runs. Create a read-only
+  expert, select tools and a model, and set a turn limit or token budget.
+  Review any requested write access. A child remains subject to the parent's
+  permissions. Opening the library contacts the external directory.
+- **Long-term memory** separates saved preferences and notes from temporary
+  context. Check the source and remaining space. Reopen a changed entry before
+  editing it again. Existing context may persist in a running conversation.
 - **Needs attention** reads pending diagnosis approvals, runtime permissions,
   MCP writes, suggested decisions and tickets needing attention. Open a row
   to recheck its current state. Related requests retain their own approvals.
   An unavailable source leaves other results visible. Access-denied sources
-  contribute no counts, previews or links. The overview has no write actions.
+  contribute no counts, previews or links. Review the target and confirm the
+  decision. The inbox checks the item again before submission. Permission
+  approval applies once. Return to the chat or task for its execution result.
+  Container actions report verification separately. If a response is missing,
+  inspect the actual state before acting again. The inbox never retries a write.
 - **Schedules** separates ordinary jobs from read-only inspections. Each list
   can be refreshed after an error. Select a configured instance, save and
   use **Run now** to check it. Manual checks can create tickets and send

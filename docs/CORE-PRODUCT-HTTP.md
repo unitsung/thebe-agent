@@ -23,6 +23,12 @@ current checkpoint progress, available controls, pending permissions and
 receipt. The receipt includes the latest Report and any open Attention. Use
 the same Ticket ID for reply, note, pause, resume, stop and retry.
 `GET /v1/tickets?view=execution` returns the same projection for the catalogue.
+For new delegations from an app conversation, `ticket.links.sourceSessionId`
+identifies the chat that requested the work. Core takes it from the tool's
+session. `links.legacyGoalId` identifies the executor. Older Tickets may
+omit the source. A requester of `chat` alone cannot identify a conversation.
+Direct chat delegation keys are scoped to the conversation. A delegation
+with an explicit trigger still deduplicates across chats by trigger ID.
 `GET /v1/tickets/{id}/log` returns buffered execution events indexed by
 Ticket ID. Request SSE with `Accept: text/event-stream` or `?follow=true`.
 Pass the returned `next` value to `?after=` to read newer events. SSE resumes
@@ -148,6 +154,15 @@ Sessions expose tools through the active runtime and its configured MCP
 integration. Existing approvals still gate execution. Skills
 remain metadata-first resources. This does not require an MCP server for built-in
 capabilities.
+
+The owner reads `GET /v1/subagents/profiles` for the roster. With
+`expertSettings: 1`, `GET /v1/subagents/profiles/{name}` also returns the
+instructions for an editable global profile. Save with `POST /v1/subagents/profiles`
+and set `createOnly: true` for a new profile. A collision returns 409.
+The optional `model` contains `providerId` and `modelId`. A per-run `maxTokens`
+budget counts input, output and cache writes at turn boundaries. A single
+turn can exceed the limit. Missing accounting prevents a budgeted run from
+continuing. Tool access remains constrained by the parent.
 
 Custom `.thebe/agents/*.md` profiles may declare `allowWrites: true` alongside
 `tools: [write, edit]`. The default remains false and writes still request parent
@@ -1241,6 +1256,12 @@ Fetch details through the existing
 
 `GET /v1/main-session/messages` returns the latest 50 matching user and assistant
 text messages in chronological order. Optional `q` matches text case-insensitively.
+The history reader marks resident batch prompts and their assistant responses
+with `background: true` before filtering or paging. Stored transcripts lack
+author metadata, so the reader recognizes the batch structure. Web keeps
+these rows collapsed and available for inspection, outside resend and export.
+Live main-session runtime events from a noninteractive prompt also carry
+`background: true` so Web can ignore them during a personal turn.
 Pass the response's optional `before` cursor with the same query for earlier
 messages. A stale cursor returns 409. Reading history never starts a conversation.
 
@@ -1266,9 +1287,16 @@ administer all sessions. Interactive assistant turns refresh saved facts before 
 
 With `chatTurns: true`, send a fresh 32-character lowercase hexadecimal
 `requestId` query parameter with each ordinary message POST. Core echoes it
-on success. A duplicate is rejected while in flight and for the most recent
+on success with `latencyMs` measured around the Core turn. A duplicate is
+rejected while in flight and for the most recent
 4,096 requests in this Core process. After disconnect or restart, check the
 transcript instead of repeating the POST.
+
+Main history labels recognized resident prompts and their replies with
+`background: true` before applying the search query and page cursor. The
+runtime stores plain text, so an exact copy of the batch format may receive
+the same display hint. The hint never authorizes execution. Live events from
+noninteractive main-session runs carry the flag separately.
 
 `GET /v1/main-session/turn` returns `sessionId` and either a null turn or
 `{turnId, requestId?, stopping}` for an interactive run. POST to the same URL
@@ -1438,7 +1466,23 @@ speaks both protocol eras:
 - **Audit**: each change records `settings.instructions` with the hash and byte size only, never the text.
 - Subagents use their own profile prompts and do not receive the owner instructions.
 
+### Agent identity
+
+`GET /v1/settings/agent` returns `identity`. If `mutable` includes `identity`,
+send the full object in `PATCH /v1/settings/agent`. Choose a display name
+(1–32 code points), one of the local avatars `thebe`, `star`, `moon` or `sun`,
+and a `responseLanguage` of `auto`, `zh-CN` or `en-US`. The language preference
+starts with the next interactive turn. The default `auto` adds no instruction.
+Display name and avatar do not confer permissions or change the Web login.
+
 ## Thebe Memory (2026-10-14)
+
+The owner API adds a per-target `revision` and a parallel `sources` array
+(`owner`, `tool`, or `unknown` for untracked entries). Send the selected target's
+revision as top-level `ifRevision` on `POST /v1/memory/operations`. Core checks
+it inside the write queue. A conflict returns 409 without applying the edit.
+Read the target again before deciding whether to resubmit. Older callers may
+omit this guard. Never expose secret-bearing legacy entries to the model.
 
 Short durable facts the model saves with the `memory` tool and the owner can read, edit and delete. Shaped after Hermes' memory (two stores, add / patch / remove, a size limit checked on the final result, frozen into the system prompt when a session starts) and Claude Code's rule to keep only what cannot be found again.
 
