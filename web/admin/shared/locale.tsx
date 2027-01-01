@@ -252,10 +252,6 @@ const chinese: Record<string, string> = {
   "Default permissions": "默认权限",
   Saved: "已保存",
   Save: "保存",
-  "Bypass permissions?": "确认绕过权限检查？",
-  "New sessions can run commands without approval, command guards or sandbox protection.":
-    "新会话可直接执行命令，无需审批，也不受命令防护或沙箱保护。",
-  "Enable bypass": "确认绕过",
   "Budget exhausted. Automatic work is paused.": "预算已耗尽，自动任务已暂停。",
   "Remaining tokens": "剩余 Token",
   Resets: "重置时间",

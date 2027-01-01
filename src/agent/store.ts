@@ -76,14 +76,12 @@ export type AgentSessionMeta = {
   shareMetadata?: Record<string, unknown>;
   rememberedPermissions?: Record<string, "allow" | "deny">;
   /**
-   * Session-scoped full-access preset: command guard and sandbox lifted for
-   * this conversation only. Only settable when the host allows it, and never
-   * inherited by subagents, schedules, background goals, or `/mcp` callers.
+   * Legacy approval override for this session. Never disables host isolation.
    */
   fullAccess?: boolean;
   /**
    * The permission mode this session set for itself; the host default applies when absent.
-   * `bypassPermissions` is only honoured while the host allows it.
+   * `bypassPermissions` applies to interactive turns only.
    */
   permissionMode?: import("./runtime/interface.ts").PermissionMode;
   builtinTools?: string[];
