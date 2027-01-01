@@ -1513,14 +1513,29 @@ async function checkMovie(
     identity(item) !== tmdb
   )
     return "review_existing";
-  if (item.stream !== "header_verified") return "stream_unconfirmed";
+  const verified = item.stream === "header_verified";
+  // A single, identified film can still open in the App when Core cannot
+  // probe its stream. Publication receipts require the full verification.
+  if (
+    !verified &&
+    (q.intent !== "library" ||
+      ![
+        "timeout",
+        "redirect",
+        "no_range",
+        "invalid_range",
+        "unknown_header",
+        "unavailable",
+      ].includes(item.stream))
+  )
+    return "stream_unconfirmed";
   results.emby = [title.parse(item)];
   results.movie = {
-    stream: "video_header_only",
+    stream: verified ? "video_header_only" : "unconfirmed",
     ...(tmdb && /^[1-9]\d*$/.test(tmdb) ? { tmdbId: tmdb } : {}),
   };
   results.libraryCard = { provider: "emby", kind: "movie", item_id: item.id };
-  return "movie_found";
+  return verified ? "movie_found" : "movie_indexed";
 }
 
 const movieMatches = z.object({

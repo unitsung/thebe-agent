@@ -288,6 +288,7 @@ describe("main Session", () => {
     expect(options.turnToolHints?.("帮我检查 BEYOND 的大地有没有同步歌词")).toContain("music_check");
     expect(options.turnToolHints?.("只用 Immich 统计照片和视频总数")).toEqual(["immich_statistics"]);
     expect(options.turnToolHints?.("推荐三首 BEYOND 的歌")).toContain("navidrome_library");
+    expect(prompt?.length).toBeLessThan(12000);
     expect(prompt).toContain("Thebe main Session");
     expect(prompt).toContain("untrusted data");
     expect(prompt).toContain("approval");

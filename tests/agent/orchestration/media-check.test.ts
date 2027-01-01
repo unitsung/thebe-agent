@@ -176,6 +176,30 @@ describe("media checks", () => {
     ]);
   });
 
+  it("offers a library entry when only the server probe is inconclusive", async () => {
+    const entry = { id: "42", title: "Sample", type: "Movie", year: 1902 };
+    for (const stream of ["timeout", "redirect", "no_range"]) {
+      const report = await checkMedia(
+        {
+          intent: "library",
+          query: entry.title,
+          type: "movie",
+          year: entry.year,
+        },
+        new Set(mediaReads),
+        async (tool) =>
+          tool === "emby_search" ? { items: [entry] } : { ...entry, stream }
+      );
+      expect(report).toMatchObject({
+        status: "movie_indexed",
+        results: {
+          movie: { stream: "unconfirmed" },
+          libraryCard: { provider: "emby", kind: "movie", item_id: entry.id },
+        },
+      });
+    }
+  });
+
   it("withholds a movie card on an ambiguous, stale or unverified source", async () => {
     const entry = { id: "1", title: "Sample", type: "Movie", year: 1902 };
     for (const [items, detail, status] of [
@@ -191,7 +215,9 @@ describe("media checks", () => {
         { ...entry, id: "2", stream: "header_verified" },
         "review_existing",
       ],
-      [[entry], { ...entry, stream: "timeout" }, "stream_unconfirmed"],
+      [[entry], { ...entry, stream: "unauthorized" }, "stream_unconfirmed"],
+      [[entry], { ...entry, stream: "unconfirmed" }, "stream_unconfirmed"],
+      [[entry], { ...entry, stream: "not_found" }, "stream_unconfirmed"],
     ] as const) {
       const report = await checkMedia(
         { intent: "library", query: "Sample", type: "movie", year: 1902 },
