@@ -51,7 +51,10 @@ import type {
 import { priorityForGoalNotice } from "../agent/communication/notifications/types.ts";
 import type { ChannelRef } from "../agent/events/sources/types.ts";
 import { createChannelNotificationAdapter } from "../plugins/communication/notifications/channel.ts";
-import { createImNotificationAdapter } from "../plugins/communication/notifications/im.ts";
+import {
+  createImNotificationAdapter,
+  createWechatNotificationAdapter,
+} from "../plugins/communication/notifications/im.ts";
 import { createImIntegration } from "./channels/im.ts";
 import type { ImGateway } from "../agent/communication/im/gateway.ts";
 import type { ImAdapterFactory } from "../agent/communication/im/types.ts";
@@ -673,7 +676,10 @@ export function createThebeApp(options: {
   void im?.start().catch(() => {});
   if (im) {
     // The IM gateway exists only after the agent, so add its notification transport once both exist.
-    imNotificationAdapters = [createImNotificationAdapter({ im })];
+    imNotificationAdapters = [
+      createImNotificationAdapter({ im }),
+      createWechatNotificationAdapter(im),
+    ];
     notifications.setAdapters(
       combineAdapters(options.notificationAdapters ?? [])
     );

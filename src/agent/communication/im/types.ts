@@ -184,6 +184,8 @@ export interface ImAdapter {
   stop(): Promise<void>;
   health(): Promise<ImHealth>;
   send(input: ImSendInput): Promise<ImSendResult>;
+  /** A private reply route for the login owner, independent of Main Session access. */
+  ownerNotificationRoute?(): { chat: ImChat; contextToken: string } | undefined;
   /** Download one inbound attachment for the Main Session. Core still enforces MIME and size. */
   fetchMedia?(input: ImMediaFetchInput): Promise<ImMediaFetchResult>;
   /** Withdraw an eligible platform message. Absent unless the platform truly supports recall. */
@@ -348,6 +350,7 @@ export type ImAdapterFactory = {
     cursor?: string;
     /** Called after an inbound update is accepted, so a restart resumes in the right place. */
     onCursor(cursor: string): void;
+    saveCredentials?(credentials: ImAdapterCredentials): Promise<void>;
     /** A safe, token-free diagnostic. */
     onError?(message: string): void;
     fetch?: typeof fetch;

@@ -35,6 +35,25 @@ function abortableNever(
 }
 
 describe("Weixin adapter", () => {
+  it("follows a Weixin QR host over HTTPS and rejects unrelated redirects", async () => {
+    const urls: string[] = [];
+    const login = createWechatLoginAdapter({
+      fetchImpl: async (input) => {
+        urls.push(String(input));
+        if (urls.length === 1) return json({ qrcode: "qr" });
+        return json({
+          status: "scaned_but_redirect",
+          redirect_host:
+            urls.length === 2 ? "ilinkai.weixin.qq.com" : "untrusted.example",
+        });
+      },
+      baseUrl: "https://example.test",
+    });
+    const challenge = await login.begin({ label: "WeChat" });
+    expect((await login.poll(challenge.id)).state).toBe("pending");
+    expect((await login.poll(challenge.id)).state).toBe("failed");
+    expect(urls[2]).toMatch(/^https:\/\/ilinkai\.weixin\.qq\.com\//);
+  });
   it("long-polls a text message, forwards context and replies in the same thread", async () => {
     let getUpdatesCalls = 0;
     let inboundSeen: ImInbound | undefined;

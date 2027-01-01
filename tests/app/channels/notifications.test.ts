@@ -102,7 +102,7 @@ describe("notification adapter catalog", () => {
     }
     expect(
       catalog
-        .filter((entry) => entry.id !== "im")
+        .filter((entry) => !["im", "wechat"].includes(entry.id))
         .every((entry) => entry.available)
     ).toBe(true);
     // The IM transport is registered only after the agent and gateway exist.
@@ -114,10 +114,10 @@ describe("notification adapter catalog", () => {
     const catalog = notificationChannels(adapters);
     expect(
       catalog
-        .filter((entry) => entry.id !== "im")
+        .filter((entry) => !["im", "wechat"].includes(entry.id))
         .every((entry) => entry.available)
     ).toBe(true);
-    expect(catalog).toHaveLength(28);
+    expect(catalog).toHaveLength(29);
   });
 
   it("registers webhook-address adapters without host credentials", () => {
@@ -180,7 +180,7 @@ describe("notification adapter catalog", () => {
       notifications,
       im: { env: {} },
     });
-    expect(events[0]).toBe("adapters:im");
+    expect(events[0]).toBe("adapters:im,wechat");
     expect(events.at(-1)).toBe("start");
     await app.im?.stop();
   });

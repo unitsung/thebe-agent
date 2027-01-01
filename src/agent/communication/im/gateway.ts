@@ -294,6 +294,15 @@ export function createImGateway(options: ImGatewayOptions) {
       adapter = factory.create({
         account: runtime.account,
         credentials: values,
+        ...(runtime.source === "settings"
+          ? {
+              saveCredentials: (next: ImAdapterCredentials) =>
+                store.setSecret(
+                  runtime.account.id,
+                  parseImCredentials(next, "adapter credentials")
+                ),
+            }
+          : {}),
         ...(cursor ? { cursor } : {}),
         onCursor: (next) => {
           const value: ImCursor = {
@@ -1566,6 +1575,29 @@ export function createImGateway(options: ImGatewayOptions) {
     unbind,
     testChannel,
     send: sendFromApi,
+    async notifyOwner(
+      platform: ImAccount["platform"],
+      accountId: string,
+      text: string,
+      idempotencyKey: string
+    ): Promise<ImSendResult> {
+      await awaitReady();
+      const runtime = runtimes.get(accountId);
+      if (!runtime || runtime.account.platform !== platform)
+        return { status: "discard", reason: "unknown_im_account" };
+      if (!runtime.account.enabled)
+        return { status: "discard", reason: "channel_disabled" };
+      const route = runtime.adapter?.ownerNotificationRoute?.();
+      if (!route) return { status: "discard", reason: "no_owner_context" };
+      return send({
+        platform,
+        accountId,
+        ...route,
+        mode: "reply",
+        text,
+        idempotencyKey,
+      });
+    },
     recall: recallFromApi,
     replyAnchor,
     capabilitiesFor(channelId: string): ImCapabilities | undefined {

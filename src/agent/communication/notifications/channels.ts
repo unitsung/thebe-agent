@@ -47,6 +47,23 @@ const CATALOG: readonly CatalogEntry[] = [
     ],
   },
   {
+    id: "wechat",
+    label: "WeChat ClawBot",
+    description:
+      "Send to the WeChat account that scanned the ClawBot login QR code.",
+    addressFields: [
+      {
+        key: "accountId",
+        label: "WeChat channel ID",
+        required: true,
+        kind: "text",
+        placeholder: "im-wechat-…",
+      },
+    ],
+    setup:
+      "Sign in through Messaging access, then send the bot a text message from WeChat.",
+  },
+  {
     id: "im",
     label: "Two-way IM",
     description:

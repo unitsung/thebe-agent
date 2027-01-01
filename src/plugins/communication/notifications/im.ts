@@ -6,6 +6,40 @@ import type {
   NotificationSendInput,
 } from "../../../agent/communication/notifications/types.ts";
 import type { ChannelRef } from "../../../agent/events/sources/types.ts";
+import { WECHAT_MAX_TEXT } from "../im/wechat/protocol.ts";
+
+export function createWechatNotificationAdapter(
+  im: ImGateway
+): NotificationAdapter {
+  return {
+    id: "wechat",
+    capabilities: {
+      proactive: true,
+      markdown: false,
+      maxTextLength: WECHAT_MAX_TEXT,
+    },
+    accepts: (channel) =>
+      channel.source === "wechat" && !!clean(channel.address?.accountId),
+    async send(input) {
+      const accountId = clean(input.target.channel.address?.accountId);
+      if (!accountId)
+        return { status: "discard", reason: "invalid_im_address" };
+      try {
+        await im.start();
+      } catch {
+        return { status: "retry", reason: "im_unavailable" };
+      }
+      return notificationResult(
+        await im.notifyOwner(
+          "wechat",
+          accountId,
+          formatImNotice(input, WECHAT_MAX_TEXT),
+          input.idempotencyKey
+        )
+      );
+    },
+  };
+}
 
 const FALLBACK_MAX_TEXT = 4_096;
 const FALLBACK_REPLY_WINDOW_MS = 5 * 60_000;

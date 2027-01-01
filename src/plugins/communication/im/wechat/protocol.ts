@@ -300,7 +300,7 @@ export async function getWechatQRCode(input: {
   const row = await request({
     baseUrl: input.baseUrl,
     endpoint: "ilink/bot/get_bot_qrcode?bot_type=3",
-    body: { local_token_list: [] },
+    body: { local_token_list: [], base_info: baseInfo() },
     fetchImpl: input.fetchImpl,
   });
   if (typeof row.qrcode !== "string" || !row.qrcode) {

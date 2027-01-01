@@ -172,6 +172,9 @@ On Operations, confirm before replacing unsaved settings.
   retry forward when available. Filter **Delivery history** by target
   and choose **Export JSON** to download all matching retained records
   without identifiers or message content. See [channel setup](configuration.en.md#multi-channel-notifications).
+  For **WeChat ClawBot**, select an existing channel or scan the sign-in QR code.
+  Send ClawBot a text from the scanning account before testing. This creates
+  an IM channel without granting access to the Main Session.
 - In **App push**, match the short registration ID when names repeat.
   Each row shows the latest test, alert and retained failure.
   Open **Delivery history** and select an event to inspect up to 20 recent

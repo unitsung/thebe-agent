@@ -44,9 +44,16 @@ export function createWechatLoginAdapter(input: {
       case "scaned":
         return { state: "scanned" };
       case "scaned_but_redirect": {
-        if (status.redirectHost?.trim()) {
-          session.baseUrl = status.redirectHost.trim().replace(/\/+$/, "");
+        const host = status.redirectHost
+          ?.trim()
+          .toLowerCase()
+          .replace(/^https:\/\//, "")
+          .replace(/\/$/, "");
+        if (!host || !/^(?:[a-z0-9-]+\.)+weixin\.qq\.com$/.test(host)) {
+          sessions.delete(session.qrcode);
+          return { state: "failed", detail: "Invalid Weixin login host" };
         }
+        session.baseUrl = "https://" + host;
         return {
           state: "pending",
           detail: "Switching to the Weixin redirect host",

@@ -23,6 +23,7 @@ import { AdminApiError, apiOrigin } from "../../shared/api.ts";
 import { testLinkOrigin } from "../../../../src/agent/communication/notifications/test-link.ts";
 import { useAdminLocale } from "../../shared/locale.tsx";
 import { ChannelHistory, DeliveryResult } from "./ChannelHistory.tsx";
+import { WechatAccount } from "./WechatAccount.tsx";
 
 const path = "/v1/notifications/";
 type Snapshot = {
@@ -449,22 +450,30 @@ function TargetForm({
             />
           </div>
         )}
-        {info.addressFields.map((field) => (
-          <label key={field.key}>
-            {t(field.label)}
-            {field.required ? " *" : ""}
-            <Input
-              aria-label={t(field.label)}
-              type={field.secret ? "password" : "text"}
-              autoComplete="off"
-              value={fields[field.key] ?? ""}
-              placeholder={field.placeholder}
-              onChange={(value) =>
-                setFields((values) => ({ ...values, [field.key]: value }))
-              }
-            />
-          </label>
-        ))}
+        {source === "wechat" && info.available ? (
+          <WechatAccount
+            api={apiCall}
+            value={fields.accountId}
+            onChange={(accountId) => setFields({ accountId })}
+          />
+        ) : (
+          info.addressFields.map((field) => (
+            <label key={field.key}>
+              {t(field.label)}
+              {field.required ? " *" : ""}
+              <Input
+                aria-label={t(field.label)}
+                type={field.secret ? "password" : "text"}
+                autoComplete="off"
+                value={fields[field.key] ?? ""}
+                placeholder={field.placeholder}
+                onChange={(value) =>
+                  setFields((values) => ({ ...values, [field.key]: value }))
+                }
+              />
+            </label>
+          ))
+        )}
         <div className="field-wide">
           <div className="row-actions">
             {(["daily", "weekly"] as const).map((period) => (

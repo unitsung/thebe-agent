@@ -61,16 +61,13 @@ export function wechatCursorIdentity(
     : undefined;
 }
 
-/**
- * Weixin ClawBot through Tencent's iLink HTTP protocol. It is reply-only by design: every outbound
- * message carries the `context_token` of the inbound turn it answers. The gateway never selects it
- * for proactive notices.
- */
+/** Replies require an inbound context. Only the QR owner's context can be reused for notices. */
 export function createWechatImAdapter(input: {
   account: ImAccount;
   credentials: ImAdapterCredentials;
   cursor?: string;
   onCursor(cursor: string): void;
+  saveCredentials?(credentials: ImAdapterCredentials): Promise<void>;
   onError?(message: string): void;
   fetch?: typeof fetch;
   now?: () => Date;
@@ -78,6 +75,8 @@ export function createWechatImAdapter(input: {
   const now = input.now ?? (() => new Date());
   const token = tokenOf(input.credentials);
   const baseUrl = resolveWechatBaseUrl(input.credentials);
+  const owner = input.credentials.userId?.trim();
+  let ownerContext = input.credentials.ownerContext?.trim();
   const capabilities: ImCapabilities = {
     proactive: false,
     replyOnly: true,
@@ -150,6 +149,22 @@ export function createWechatImAdapter(input: {
           if (active.signal.aborted) return;
           const message = parseMessage(raw, input.account.id);
           if (!message || !inbound) continue;
+          const context = message.contextToken?.trim();
+          if (
+            message.sender.id === owner &&
+            context &&
+            context !== ownerContext
+          ) {
+            try {
+              await input.saveCredentials?.({
+                ...input.credentials,
+                ownerContext: context,
+              });
+            } catch {
+              input.onError?.("Weixin notification context could not be saved");
+            }
+            ownerContext = context;
+          }
           try {
             await inbound(message);
           } catch (error) {
@@ -203,6 +218,11 @@ export function createWechatImAdapter(input: {
   return {
     platform: "wechat",
     capabilities,
+    ownerNotificationRoute() {
+      return owner && ownerContext
+        ? { chat: { kind: "direct", id: owner }, contextToken: ownerContext }
+        : undefined;
+    },
     async start() {
       if (loop) return;
       if (!token) {
@@ -274,13 +294,18 @@ export function createWechatImAdapter(input: {
             (error.status ?? 0) >= 500 ||
             error.status === undefined
           ) {
-            return { status: "retry", reason: error.message };
+            return { status: "retry", reason: "wechat_unavailable" };
           }
-          return { status: "discard", reason: error.message };
+          return {
+            status: "discard",
+            reason: error.code
+              ? "wechat_error_" + error.code
+              : "wechat_rejected",
+          };
         }
         return {
           status: "retry",
-          reason: error instanceof Error ? error.message : "Weixin send failed",
+          reason: "wechat_send_failed",
         };
       }
     },
@@ -314,6 +339,7 @@ export function createWechatFactory(
         },
         ...(createInput.cursor ? { cursor: createInput.cursor } : {}),
         onCursor: createInput.onCursor,
+        saveCredentials: createInput.saveCredentials,
         ...(createInput.onError ? { onError: createInput.onError } : {}),
         ...(createInput.fetch ? { fetch: createInput.fetch } : {}),
         ...(createInput.now ? { now: createInput.now } : {}),
