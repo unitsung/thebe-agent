@@ -12,6 +12,7 @@ import { compactTokens, validReport } from "./usage/costs.ts";
 import type { TokenUsageReport } from "../../../src/agent/observability/usage/types.ts";
 import { healthWarnings } from "../shared/types.ts";
 import {
+  Avatar,
   Banner,
   Empty,
   Spin,
@@ -116,25 +117,29 @@ export function Overview({
     {
       label: "Enabled schedules",
       value: counts.schedules,
-      icon: <IconCalendar />,
+      color: "blue",
+      icon: <IconCalendar size="large" />,
       section: "Schedules",
     },
     {
       label: "Enabled skills",
       value: counts.skills,
-      icon: <IconPuzzle />,
+      color: "purple",
+      icon: <IconPuzzle size="large" />,
       section: "Skills",
     },
     {
       label: "Enabled MCP servers",
       value: counts.servers,
-      icon: <IconServer />,
+      color: "cyan",
+      icon: <IconServer size="large" />,
       section: "MCP",
     },
     {
       label: "Paired push devices",
       value: counts.devices,
-      icon: <IconBell />,
+      color: "orange",
+      icon: <IconBell size="large" />,
       section: "App push",
     },
   ] as const;
@@ -142,19 +147,28 @@ export function Overview({
     <>
       <div className="metric-grid">
         {metrics.map((m) => (
-          <Card key={m.section} bodyStyle={{ padding: 14 }}>
+          <Card key={m.section} bodyStyle={{ padding: 0 }}>
             <Button
               type="tertiary"
               theme="borderless"
-              size="small"
-              icon={m.icon}
               onClick={() => onNavigate(m.section)}
             >
-              {t(m.label)}
+              <Avatar
+                size="small"
+                shape="circle"
+                alt=""
+                style={{
+                  backgroundColor: `rgba(var(--semi-${m.color}-5), 0.12)`,
+                  color: `rgb(var(--semi-${m.color}-6))`,
+                }}
+              >
+                {m.icon}
+              </Avatar>
+              <span className="metric-label">
+                {t(m.label)}
+                <strong>{m.value ?? "—"}</strong>
+              </span>
             </Button>
-            <Typography.Title heading={3} style={{ paddingInline: 8 }}>
-              {m.value ?? "—"}
-            </Typography.Title>
           </Card>
         ))}
       </div>

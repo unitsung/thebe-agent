@@ -67,6 +67,7 @@ export default function TokenChart({
                   center: ["50%", "41%"],
                   label: { show: false },
                   padAngle: 2,
+                  itemStyle: { borderRadius: 4 },
                   stillShowZeroSum: false,
                   data: categories.map(([key, name]) => ({
                     name: t(name),
@@ -91,12 +92,23 @@ export default function TokenChart({
                 splitNumber: 4,
                 splitLine: { lineStyle: { color: border } },
               },
-              series: categories.map(([key, name]) => ({
+              series: categories.map(([key, name], index) => ({
                 type: "bar",
                 name: t(name),
                 stack: "tokens",
                 barMaxWidth: 36,
-                data: report.history.map((h) => h[key]),
+                data: report.history.map((day) => {
+                  // Only the last nonempty segment forms the top of the stack.
+                  if (
+                    !day[key] ||
+                    categories.slice(index + 1).some(([next]) => day[next] > 0)
+                  )
+                    return day[key];
+                  return {
+                    value: day[key],
+                    itemStyle: { borderRadius: [5, 5, 0, 0] },
+                  };
+                }),
               })),
             }
       );

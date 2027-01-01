@@ -1,3 +1,47 @@
+/* Semi mounts menus and dialogs under body, outside the application shell. */
+body,
+body[theme-mode="dark"] {
+  --semi-border-radius-extra-small: 6px;
+  --semi-border-radius-small: 9px;
+  --semi-border-radius-medium: 14px;
+  --semi-border-radius-large: 20px;
+  --admin-canvas: #f5f7fb;
+}
+body[theme-mode="dark"] {
+  --admin-canvas: #111216;
+}
+.page-content:not(:has(.chat-workspace)) {
+  background: var(--admin-canvas);
+}
+.page-content .semi-card {
+  background-color: var(--semi-color-bg-1);
+  border-color: var(--semi-color-fill-0);
+  box-shadow: 0 2px 6px rgb(16 32 64 / 4%);
+}
+.page-content .semi-card-header {
+  border-bottom-color: var(--semi-color-fill-0);
+}
+.page-content .directory-card > .semi-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.page-content .semi-collapse {
+  background: var(--semi-color-bg-1);
+  border-radius: var(--semi-border-radius-medium);
+}
+.semi-sidesheet-right .semi-sidesheet-inner {
+  border-radius: var(--semi-border-radius-large) 0 0
+    var(--semi-border-radius-large);
+}
+@media (max-width: 600px) {
+  .page-content .semi-card > .semi-card-body {
+    padding: 14px;
+  }
+  .page-content .directory-card > .semi-card-body {
+    padding: 12px;
+  }
+}
 body {
   margin: 0;
   color: var(--semi-color-text-0);
@@ -18,7 +62,46 @@ body {
   min-width: 0;
 }
 .metric-grid .semi-button {
-  max-width: 100%;
+  width: 100%;
+  height: auto;
+  justify-content: flex-start;
+  padding: 16px;
+  text-align: start;
+  white-space: normal;
+  border-radius: var(--semi-border-radius-medium);
+}
+.metric-grid .semi-button-content {
+  gap: 12px;
+  justify-content: flex-start;
+}
+.metric-grid .semi-avatar {
+  flex-shrink: 0;
+}
+.metric-grid .metric-label {
+  display: grid;
+  gap: 3px;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.4;
+  color: var(--semi-color-text-2);
+}
+.metric-grid .metric-label strong {
+  color: var(--semi-color-text-0);
+  font-size: 26px;
+  line-height: 1.15;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 600px) {
+  .metric-grid .semi-button {
+    padding: 12px;
+  }
+  .metric-grid .semi-button-content {
+    gap: 8px;
+  }
+  .metric-grid .metric-label {
+    font-size: 12px;
+  }
 }
 @media (min-width: 1121px) {
   .page-content .overview-grid {
@@ -218,7 +301,7 @@ body {
 }
 .login-card.semi-card {
   margin-top: 24px;
-  border-radius: 18px;
+  border-radius: var(--semi-border-radius-large);
   box-shadow: var(--semi-shadow-elevated);
   padding: 8px;
   text-align: start;

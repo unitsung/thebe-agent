@@ -892,36 +892,42 @@ function App() {
             />
           )}
           {section === "Pi plugins" && (
-            <ExtensionDirectory
-              panel="Pi plugins"
-              action={action}
-              key={lastUpdated?.getTime()}
-              apiCall={apiCall}
-              disabled={
-                busy ||
-                refreshing ||
-                status?.version.quiesced === true ||
-                !!restartMode
-              }
-            />
+            <Card className="directory-card">
+              <ExtensionDirectory
+                panel="Pi plugins"
+                action={action}
+                key={lastUpdated?.getTime()}
+                apiCall={apiCall}
+                disabled={
+                  busy ||
+                  refreshing ||
+                  status?.version.quiesced === true ||
+                  !!restartMode
+                }
+              />
+            </Card>
           )}
           {section === "Skills" && status?.skills && (
-            <Skills
-              skills={status.skills}
-              apiCall={apiCall}
-              action={action}
-              busy={busy}
-            />
+            <Card className="directory-card">
+              <Skills
+                skills={status.skills}
+                apiCall={apiCall}
+                action={action}
+                busy={busy}
+              />
+            </Card>
           )}
           {section === "MCP" && status?.servers && (
-            <Mcp
-              refresh={refresh}
-              servers={status.servers}
-              machineServices={status.machineServices}
-              apiCall={apiCall}
-              action={action}
-              busy={busy}
-            />
+            <Card className="directory-card">
+              <Mcp
+                refresh={refresh}
+                servers={status.servers}
+                machineServices={status.machineServices}
+                apiCall={apiCall}
+                action={action}
+                busy={busy}
+              />
+            </Card>
           )}
           {status &&
             ((section === "Schedules" && status.schedules === null) ||
