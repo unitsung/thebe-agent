@@ -18,6 +18,7 @@ import {
   IconStarStroked,
 } from "@douyinfe/semi-icons";
 import { useAdminLocale } from "../shared/locale.tsx";
+import type { AdminApi } from "../shared/types.ts";
 import logo from "../thebe-icon.svg?no-inline";
 import { icons } from "./icons.tsx";
 import {
@@ -27,7 +28,7 @@ import {
   sectionKey,
   type AdminSection,
 } from "./routes.ts";
-import { Spotlight, type ChatSearch } from "./Spotlight.tsx";
+import { Spotlight, searchPlaceholder, type ChatSearch } from "./Spotlight.tsx";
 import { Guide } from "./Guide.tsx";
 import "./shell.css";
 
@@ -56,6 +57,8 @@ export function Workbench({
   navigate,
   actions,
   chats,
+  apiCall,
+  openTasks,
   firstLogin,
   children,
 }: {
@@ -63,10 +66,12 @@ export function Workbench({
   navigate: (page: AdminSection) => void;
   actions: ReactNode;
   chats: ChatSearch;
+  apiCall: AdminApi;
+  openTasks: (id: string) => void;
   firstLogin: boolean;
   children: ReactNode;
 }) {
-  const { t } = useAdminLocale();
+  const { t, language } = useAdminLocale();
   const [mobile, setMobile] = useState(false);
   const [search, setSearch] = useState(false);
   const [guide, setGuide] = useState(
@@ -116,7 +121,13 @@ export function Workbench({
         e.preventDefault();
         if (
           guide ||
-          (document.querySelector(".semi-modal-wrap, .semi-sidesheet") &&
+          (Array.from(
+            document.querySelectorAll(".semi-modal-wrap, .semi-sidesheet")
+          ).some(
+            (panel) =>
+              panel.getClientRects().length &&
+              getComputedStyle(panel).visibility !== "hidden"
+          ) &&
             !mobile &&
             !search)
         )
@@ -198,7 +209,7 @@ export function Workbench({
           aria-label={t("Search workbench")}
           onClick={() => setSearch(true)}
         >
-          <span>{t("Search pages, settings and chats")}</span>
+          <span>{searchPlaceholder(language)}</span>
           <kbd>{/Mac/i.test(navigator.platform) ? "⌘ K" : "Ctrl K"}</kbd>
         </Button>
         <Space spacing="tight">
@@ -263,6 +274,12 @@ export function Workbench({
       {search && (
         <Spotlight
           chats={chats}
+          apiCall={apiCall}
+          openTasks={(id) => {
+            setMobile(false);
+            setSearch(false);
+            openTasks(id);
+          }}
           go={go}
           recent={recent.filter((k) => k !== section)}
           favorites={favorites}

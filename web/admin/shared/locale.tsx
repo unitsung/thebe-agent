@@ -55,6 +55,10 @@ const chinese: Record<string, string> = {
   "System theme": "跟随系统",
   "Token mix": "Token 构成",
   "Needs attention": "待我处理",
+  "Task center": "任务中心",
+  "My Agent": "我的 Agent",
+  "Expert center": "专家中心",
+  "Long-term memory": "长期记忆",
   "Operations reports": "运维报表",
   "Send operation totals at 00:00 UTC daily or on Mondays. Quiet hours apply.":
     "每天或每周一 UTC 00:00 发送运维统计，遵守免打扰时段。",

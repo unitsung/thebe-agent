@@ -1,27 +1,17 @@
 import type { AdminApi, Json } from "../../shared/types.ts";
 import { AdminApiError } from "../../shared/api.ts";
 import type { Decision } from "../../../../src/agent/events/eval/types.ts";
-type ActivityFeedItem = {
-  type: string;
-  id: string;
-  approval: {
-    status: string;
-    resource: { name?: string; kind: string };
-    createdAt: string;
-  };
-};
+import type { ActivityRecord } from "../../../../src/agent/activity/types.ts";
+import type { McpApprovalView } from "../../../../src/agent/control/mcp-approvals.ts";
+type ActivityFeedItem = { type: string; id: string; approval: ActivityRecord };
 type ProductPendingPermission = {
   id: string;
   requestedAt: string;
   toolName: string;
   risk?: string;
-};
-type McpApprovalView = {
-  id: string;
-  status: string;
-  expiresAt: string;
-  createdAt: string;
-  tool: string;
+  sessionId?: string;
+  argsSummary?: string;
+  reason?: string;
 };
 type CandidateView = Pick<
   Decision,
@@ -51,6 +41,15 @@ export type Pending = {
   target: string;
   risk: string;
   related: string[];
+  summary?: string;
+  sessionId?: string;
+  expiresAt?: string;
+  caller?: string;
+  hasArgs?: boolean;
+  action?: Pick<
+    ActivityRecord,
+    "resource" | "actionId" | "diagnosisRunId" | "idempotencyKey"
+  >;
 };
 function project(source: Source, value: unknown): Pending | undefined {
   const item = (
@@ -65,22 +64,81 @@ function project(source: Source, value: unknown): Pending | undefined {
       const row = value as ActivityFeedItem;
       if (row.type !== "approval" || row.approval.status !== "pending") return;
       const { resource, createdAt } = row.approval;
-      return item(row.id, createdAt, resource.name || resource.kind, "Restart");
+      const {
+        actionId,
+        idempotencyKey,
+        diagnosisRunId,
+        summary,
+        inspectionClosed,
+      } = row.approval;
+      if (inspectionClosed) return;
+      const {
+        id,
+        kind,
+        name,
+        instanceId,
+        provider,
+        environmentId,
+        endpointId,
+      } = resource;
+      return {
+        ...item(
+          row.id,
+          createdAt,
+          name || kind,
+          actionId === "container_start"
+            ? "Start"
+            : actionId === "container_restart"
+              ? "Restart"
+              : "Review required"
+        ),
+        summary,
+        action: {
+          actionId,
+          idempotencyKey,
+          diagnosisRunId,
+          resource: {
+            id,
+            kind,
+            name,
+            instanceId,
+            provider,
+            environmentId,
+            endpointId,
+          },
+        },
+      };
     }
     case "permissions": {
       const p = value as ProductPendingPermission;
-      return item(
-        p.id,
-        p.requestedAt,
-        p.toolName,
-        p.risk === "high" ? "High risk" : "Permission"
-      );
+      return {
+        ...item(
+          p.id,
+          p.requestedAt,
+          p.toolName,
+          p.risk === "high" ? "High risk" : "Permission"
+        ),
+        sessionId: p.sessionId,
+        hasArgs: !!p.argsSummary?.trim(),
+        summary: [p.reason, p.argsSummary].filter(Boolean).join("\n"),
+      };
     }
     case "mcp-approvals": {
       const m = value as McpApprovalView;
-      if (m.status !== "pending" || Date.parse(m.expiresAt) <= Date.now())
+      if (m.status !== "pending" || !(Date.parse(m.expiresAt) > Date.now()))
         return;
-      return item(m.id, m.createdAt, m.tool, "Write");
+      return {
+        ...item(
+          m.id,
+          m.createdAt,
+          m.tool,
+          m.caller?.irreversible ? "High risk" : "Write"
+        ),
+        caller: m.caller?.name,
+        expiresAt: m.expiresAt,
+        hasArgs: !!m.argsSummary?.trim(),
+        summary: [m.detailSummary, m.argsSummary].filter(Boolean).join("\n"),
+      };
     }
     case "decisions": {
       const d = value as CandidateView;
@@ -110,6 +168,14 @@ function project(source: Source, value: unknown): Pending | undefined {
     }
   }
 }
+function validId(id: string) {
+  return (
+    typeof id === "string" &&
+    !!id.trim() &&
+    ![".", ".."].includes(id) &&
+    !/[\\/]/.test(id)
+  );
+}
 export const pendingKey = (p: Pending) => p.source + "/" + p.id;
 export const detailPath = (p: Pending) =>
   "/v1/" +
@@ -136,7 +202,7 @@ export async function loadPending(api: AdminApi) {
             const record = project(source, value);
             if (
               record &&
-              typeof record.id === "string" &&
+              validId(record.id) &&
               typeof record.target === "string" &&
               typeof record.at === "string"
             )
@@ -181,6 +247,7 @@ export async function loadPending(api: AdminApi) {
 
 export async function readPending(api: AdminApi, row: Pending) {
   try {
+    if (!validId(row.id)) return;
     const result = await readPage(api, detailPath(row));
     const current = project(row.source, result);
     return current && current.id === row.id ? current : undefined;

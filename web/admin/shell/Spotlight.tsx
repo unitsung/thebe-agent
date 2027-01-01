@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Button,
   Empty,
@@ -11,49 +11,77 @@ import { IconSearch, IconStar, IconHistory } from "@douyinfe/semi-icons";
 import { useAdminLocale } from "../shared/locale.tsx";
 import { searchPages, type AdminSection } from "./routes.ts";
 import { icons } from "./icons.tsx";
+import type { AdminApi } from "../shared/types.ts";
+import {
+  matchingTickets,
+  ticketIndex,
+  searchIndex,
+  type SearchRow,
+} from "./ticket-search.ts";
 
-type Conversation = { id: string; title: string };
 export type ChatSearch = {
-  load: (signal: AbortSignal) => Promise<Conversation[]>;
+  load: (signal: AbortSignal) => Promise<SearchRow[]>;
   select: (id: string) => void;
 };
+export const searchPlaceholder = (language: string) =>
+  language === "zh-CN"
+    ? "搜索页面、会话和工单"
+    : "Search pages, chats and tickets";
+
+function useSearchIndex(enabled: boolean, load: ChatSearch["load"]) {
+  const [index, setIndex] = useState<{
+    owner: typeof load;
+    rows: SearchRow[];
+    failed: boolean;
+  }>();
+  const current = index?.owner === load ? index : undefined;
+  useEffect(() => {
+    if (!enabled || current) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    load(signal)
+      .then((rows) => {
+        if (!signal.aborted) setIndex({ owner: load, rows, failed: false });
+      })
+      .catch(() => {
+        if (!signal.aborted) setIndex({ owner: load, rows: [], failed: true });
+      });
+    return () => controller.abort();
+  }, [enabled, load, current]);
+  return { index: current, retry: () => setIndex(undefined) };
+}
 
 // Port of the desktop Spotlight keyboard and search behavior.
 export function Spotlight({
   chats,
+  apiCall,
+  openTasks,
   onClose,
   go,
   recent,
   favorites,
 }: {
   chats: ChatSearch;
+  apiCall: AdminApi;
+  openTasks: (id: string) => void;
   onClose: () => void;
   go: (section: AdminSection) => void;
   recent: AdminSection[];
   favorites: AdminSection[];
 }) {
-  const { t } = useAdminLocale();
+  const { t, language } = useAdminLocale();
   const [query, setQuery] = useState("");
-  const [selectedIndex, setSelectedIndex] = useState(0);
+  const [selectedId, select] = useState<string>();
   const itemRefs = useRef<Array<HTMLDivElement | null>>([]);
-  const [rows, setRows] = useState<Conversation[]>();
-  const [failed, setFailed] = useState(false);
   const term = query.trim().toLowerCase();
   const searching = !!term;
-  useEffect(() => {
-    if (!searching || rows) return;
-    const controller = new AbortController();
-    setFailed(false);
-    chats
-      .load(controller.signal)
-      .then((value) => {
-        if (!controller.signal.aborted) setRows(value);
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setFailed(true);
-      });
-    return () => controller.abort();
-  }, [chats, searching, rows]);
+  const chatResults = useSearchIndex(searching, chats.load);
+  const loadTickets = useCallback(
+    (signal: AbortSignal) => ticketIndex(apiCall, signal),
+    [apiCall]
+  );
+  const ticketResults = useSearchIndex(searching, loadTickets);
+  const pending = searching && (!chatResults.index || !ticketResults.index);
   const filtered: {
     id: string;
     key: AdminSection;
@@ -72,10 +100,10 @@ export function Spotlight({
     })
   );
   if (term)
-    for (const row of rows ?? []) {
+    for (const row of chatResults.index?.rows ?? []) {
       if (row.title.toLowerCase().includes(term))
         filtered.push({
-          id: row.id,
+          id: "chat:" + row.id,
           key: "Chat",
           title: row.title,
           group: t("Chat"),
@@ -86,20 +114,35 @@ export function Spotlight({
           },
         });
     }
+  for (const row of matchingTickets(ticketResults.index?.rows ?? [], term)) {
+    filtered.push({
+      id: "ticket:" + row.id,
+      key: "Task center",
+      title: row.title,
+      group: t("Ticket") + " · " + row.id.slice(-6),
+      page: false,
+      open: () => openTasks(row.id),
+    });
+  }
+  const selectedIndex = searchIndex(filtered, selectedId);
+  const first = filtered[0]?.id;
+  useEffect(() => {
+    if (!selectedId && first) select(first);
+  }, [selectedId, first]);
   useEffect(() => {
     itemRefs.current[selectedIndex]?.scrollIntoView({ block: "nearest" });
   }, [selectedIndex, query]);
   function handleKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
-    if (!filtered.length) return;
-    if (event.key === "ArrowDown") {
+    if (!filtered.length || event.nativeEvent.isComposing) return;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
-      setSelectedIndex((prev) => (prev + 1) % filtered.length);
-    } else if (event.key === "ArrowUp") {
-      event.preventDefault();
-      setSelectedIndex(
-        (prev) => (prev - 1 + filtered.length) % filtered.length
+      const next = searchIndex(
+        filtered,
+        selectedId,
+        event.key === "ArrowDown" ? 1 : -1
       );
-    } else if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+      select(filtered[next]?.id);
+    } else if (event.key === "Enter") {
       event.preventDefault();
       const target = filtered[selectedIndex] ?? filtered[0];
       target?.open();
@@ -120,28 +163,45 @@ export function Spotlight({
         size="large"
         autoFocus
         showClear
-        placeholder={t("Search pages, settings and chats")}
+        placeholder={searchPlaceholder(language)}
         aria-label={t("Search workbench")}
         value={query}
         onChange={(value) => {
           setQuery(value);
-          setSelectedIndex(0);
+          select(undefined);
         }}
         onKeyDown={handleKeyDown}
       />
       <div className="workbench-results">
-        {searching &&
-          !rows &&
-          (failed ? (
+        {pending && <Spin />}
+        {searching && chatResults.index?.failed && (
+          <div>
             <Typography.Text type="warning">
               {t("Conversation search unavailable")}
             </Typography.Text>
-          ) : (
-            <Spin />
-          ))}
-        {filtered.length === 0 && rows && (
-          <Empty description={t("No matching items")} />
+            <Button onClick={chatResults.retry} theme="borderless">
+              {t("Retry")}
+            </Button>
+          </div>
         )}
+        {searching && ticketResults.index?.failed && (
+          <div>
+            <Typography.Text type="warning">
+              {language === "zh-CN"
+                ? "工单搜索暂不可用"
+                : "Ticket search unavailable"}
+            </Typography.Text>
+            <Button onClick={ticketResults.retry} theme="borderless">
+              {t("Retry")}
+            </Button>
+          </div>
+        )}
+        {filtered.length === 0 &&
+          !pending &&
+          !ticketResults.index?.failed &&
+          !chatResults.index?.failed && (
+            <Empty description={t("No matching items")} />
+          )}
         {filtered.map(({ id, key, title, group, page, open }, index) => (
           <div
             key={id}
@@ -150,6 +210,8 @@ export function Spotlight({
             }}
           >
             <Button
+              data-result-id={id}
+              aria-current={selectedIndex === index}
               block
               type={selectedIndex === index ? "primary" : "tertiary"}
               theme={selectedIndex === index ? "light" : "borderless"}

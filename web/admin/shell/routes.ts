@@ -1,7 +1,16 @@
 export const pages = [
   ["Overview", "overview", "Workbench", "首页 仪表盘 dashboard home"],
   ["Chat", "chat", "Workbench", "对话 消息 会话 conversations assistant"],
+  ["Task center", "tasks", "Workbench", "任务 工单 tickets workers"],
   ["Needs attention", "pending", "Workbench", "审批 收件箱 inbox approvals"],
+  [
+    "My Agent",
+    "agent",
+    "Agent",
+    "主管 指令 自主 策略 预算 supervisor autonomy",
+  ],
+  ["Expert center", "experts", "Agent", "专家 子代理 subagents"],
+  ["Long-term memory", "memory", "Agent", "长期记忆 偏好 习惯 notes"],
   ["Providers & models", "models", "Agent", "模型 服务商 keys provider api"],
   ["Skills", "skills", "Extensions", "技能 skills.sh"],
   ["Pi plugins", "plugins", "Extensions", "插件 npm extensions"],

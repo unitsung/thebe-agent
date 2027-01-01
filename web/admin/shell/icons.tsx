@@ -1,5 +1,9 @@
 import {
   IconHome,
+  IconUserCircle,
+  IconList,
+  IconUserGroup,
+  IconBook,
   IconComment,
   IconInbox,
   IconAIStrokedLevel1,
@@ -19,7 +23,11 @@ import {
 import type { AdminSection } from "./routes.ts";
 export const icons: Record<AdminSection, React.ReactElement> = {
   Overview: <IconHome size="large" />,
+  "My Agent": <IconUserCircle size="large" />,
   Chat: <IconComment size="large" />,
+  "Task center": <IconList size="large" />,
+  "Expert center": <IconUserGroup size="large" />,
+  "Long-term memory": <IconBook size="large" />,
   "Needs attention": <IconInbox size="large" />,
   "Providers & models": <IconAIStrokedLevel1 size="large" />,
   Skills: <IconPuzzle size="large" />,

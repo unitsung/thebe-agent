@@ -50,6 +50,8 @@ import {
 import { followMainSession } from "./pages/chat/stream.ts";
 import {
   chatRows,
+  mainId,
+  isChat,
   supportsChats,
   sessionLabels,
 } from "./pages/chat/sessions/core.ts";
@@ -91,6 +93,18 @@ import {
 } from "./shared/status.ts";
 import type { AdminApi } from "./shared/types.ts";
 
+const Supervisor = lazy(async () => ({
+  default: (await import("./pages/supervisor/Supervisor.tsx")).Supervisor,
+}));
+const Tasks = lazy(async () => ({
+  default: (await import("./pages/tasks/Tasks.tsx")).Tasks,
+}));
+const Experts = lazy(async () => ({
+  default: (await import("./pages/experts/Experts.tsx")).Experts,
+}));
+const Memory = lazy(async () => ({
+  default: (await import("./pages/memory/Memory.tsx")).Memory,
+}));
 const AgentChat = lazy(async () => ({
   default: (await import("./pages/chat/AgentChat.tsx")).AgentChat,
 }));
@@ -106,6 +120,8 @@ type LoginFields = {
 function App() {
   const { language, setLanguage, t } = useAdminLocale();
   const [pendingSession, setPendingSession] = useState(readSession);
+  const [ticketId, setTicketId] = useState<string>();
+  const [ticketOpen, setTicketOpen] = useState(0);
   const [retry, setRetry] = useState(0);
   const [token, setToken] = useState("");
   const [accountMode, setAccountMode] = useState(true);
@@ -295,7 +311,19 @@ function App() {
     setNotice("");
     setWarning("");
   }
+  const paused = (status ?? core)?.version.quiesced === true || !!restartMode;
+  function openChat(id: string) {
+    if (id !== mainId && !isChat(id)) return;
+    chats.select(id);
+    navigate("Chat");
+  }
+  function openTasks(id?: string) {
+    setTicketOpen((n) => n + 1);
+    navigate("Task center");
+    setTicketId(id);
+  }
   function navigate(next: AdminSection) {
+    setTicketId(undefined);
     clearMessages();
     if (accountMode) rememberSession(token, next);
     if (location.hash !== toHash(next))
@@ -738,6 +766,8 @@ function App() {
 
   return (
     <Workbench
+      apiCall={apiCall}
+      openTasks={openTasks}
       section={section}
       navigate={navigate}
       firstLogin={firstLogin}
@@ -837,9 +867,7 @@ function App() {
               skills={status?.skills ?? []}
               apiCall={apiCall}
               updatedAt={lastUpdated}
-              paused={
-                (status ?? core)?.version.quiesced === true || !!restartMode
-              }
+              paused={paused}
             />
           </Suspense>
         )}
@@ -925,7 +953,45 @@ function App() {
           />
         )}
         {section === "Needs attention" && status && (
-          <PendingWork apiCall={apiCall} updated={lastUpdated ?? undefined} />
+          <PendingWork
+            apiCall={apiCall}
+            updated={lastUpdated ?? undefined}
+            paused={paused}
+            openChat={openChat}
+            openTasks={openTasks}
+          />
+        )}
+        {status && (
+          <Suspense fallback={<Spin />}>
+            {section === "My Agent" && (
+              <Supervisor
+                apiCall={apiCall}
+                paused={paused}
+                openTasks={() => openTasks()}
+                openPending={() => navigate("Needs attention")}
+              />
+            )}
+            {section === "Task center" && (
+              <Tasks
+                key={ticketOpen}
+                apiCall={apiCall}
+                paused={paused}
+                openChat={openChat}
+                openPending={() => navigate("Needs attention")}
+                ticketId={ticketId}
+              />
+            )}
+            {section === "Expert center" && (
+              <Experts
+                apiCall={apiCall}
+                paused={paused}
+                openTasks={() => openTasks()}
+              />
+            )}
+            {section === "Long-term memory" && (
+              <Memory apiCall={apiCall} paused={paused} />
+            )}
+          </Suspense>
         )}
         {section === "Schedules" && status && <Reports apiCall={apiCall} />}
         {section === "Schedules" && status && (
