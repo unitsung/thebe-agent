@@ -140,6 +140,9 @@ Account settings, phone pairing and connector codes open in separate dialogs.
   command also shows the budget status.
 - **Operations** edits the daily background token limit (zero pauses automatic work),
   alert ratios in (0, 1], Eval mode and rules, agent defaults and permissions.
+  Full access is session-only. The TUI asks before enabling it for the current session.
+  System settings show the execution environment, shell file and network scope, and
+  missing dependencies. Container mount and egress restrictions require operator verification.
   In **Eval policy**, choose **Chat model** for boolean answers from a general
   model or **Decision model** for probabilities. Enter `provider/model` and
   save to enable optional [rule comparisons](CORE-PRODUCT-HTTP.md#optional-classifier-comparisons).

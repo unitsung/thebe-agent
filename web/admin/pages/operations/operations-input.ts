@@ -64,12 +64,11 @@ export const permissionLabels: Record<string, string> = {
   manual: "Manual (ask each time)",
   auto: "Auto (model decides)",
   acceptEdits: "Allow edits",
-  bypassPermissions: "Full Access",
 };
 export const permissionModes = Object.keys(permissionLabels);
 export function permissionChange(mode: string) {
   if (!permissionModes.includes(mode)) throw new Error("Invalid mode");
-  return { mode, confirm: mode === "bypassPermissions" };
+  return { mode };
 }
 
 export type AuditFilters = { identity: string; method: string; result: string };

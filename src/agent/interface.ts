@@ -261,8 +261,7 @@ export type CreateThebeAgentOptions = {
    */
   remoteBashAllowed?: boolean;
   /**
-   * Host gate for write tools over `/mcp`. Defaults to `THEBE_MCP_WRITES`; on unless the host
-   * sets it to `off`.
+   * Host gate for write tools over `/mcp`. Reads only unless the host explicitly allows writes.
    */
   mcpWritesAllowed?: boolean;
   /**

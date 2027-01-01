@@ -58,6 +58,21 @@ export function SystemSettings({
   const workspace = isolation?.workspace as Json | undefined;
   const sandbox = isolation?.sandbox as Json | undefined;
   const unavailable = t("Unavailable");
+  const container = isolation?.inContainer;
+  const osMode = sandbox?.mode === "os";
+  const ready =
+    osMode && sandbox?.verified === true && sandbox?.enforced === true;
+  const blocked =
+    osMode && sandbox?.verified === true && sandbox?.enforced === false;
+  const external =
+    container === true
+      ? text(
+          "由容器配置决定，未验证",
+          "Defined by container configuration, unverified"
+        )
+      : sandbox?.mode === "off"
+        ? text("未启用系统沙箱", "OS sandbox disabled")
+        : unavailable;
   const flag = (value: unknown, enabledGood = true) =>
     typeof value !== "boolean" ? (
       unavailable
@@ -174,8 +189,43 @@ export function SystemSettings({
                   value: flag(workspace?.confinesEscapes),
                 },
                 {
-                  key: text("系统沙箱", "OS sandbox"),
-                  value: flag(sandbox?.enforced),
+                  key: text("运行环境", "Environment"),
+                  value:
+                    container === true
+                      ? text("容器", "Container")
+                      : container === false
+                        ? text("宿主机", "Host")
+                        : unavailable,
+                },
+                {
+                  key: text("命令沙箱", "Command sandbox"),
+                  value: ready
+                    ? text("依赖检查通过", "Dependencies available")
+                    : blocked
+                      ? text(
+                          "缺少依赖，命令已阻止",
+                          "Missing dependencies, commands blocked"
+                        )
+                      : external,
+                },
+                {
+                  key: text("命令文件访问", "Shell file access"),
+                  value: ready
+                    ? text(
+                        "写入限工作区和临时目录，读取范围更广",
+                        "Writes limited to workspace and temporary directories. Reads are broader."
+                      )
+                    : blocked
+                      ? text("已阻止", "Blocked")
+                      : external,
+                },
+                {
+                  key: text("命令联网", "Shell network"),
+                  value: ready
+                    ? text("按域名授权", "Domain access rules")
+                    : blocked
+                      ? text("已阻止", "Blocked")
+                      : external,
                 },
                 {
                   key: text("远程命令", "Remote Bash"),
@@ -188,6 +238,15 @@ export function SystemSettings({
                 { key: "OAuth", value: flag(security?.oauthEnabled) },
               ]}
             />
+            {blocked && (
+              <Banner
+                type="warning"
+                description={text(
+                  "请在宿主机检查系统沙箱依赖。聊天和已授权的服务查询仍可用。",
+                  "Check OS sandbox dependencies on the host. Chat and authorized service queries remain available."
+                )}
+              />
+            )}
             {workspace?.exists === false && (
               <Banner
                 type="warning"

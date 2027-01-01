@@ -26,8 +26,7 @@ export type PendingPermission = {
 export function createPermissionControl(input: {
   initialMode?: PermissionMode;
   preflight(
-    request: PermissionRequest,
-    fullAccess?: boolean
+    request: PermissionRequest
   ): PermissionPreflightDecision | Promise<PermissionPreflightDecision>;
   workspaceReadTools: readonly string[];
   /** The mode one session has set for itself (or that the host default grants it), if any. */
@@ -82,7 +81,9 @@ export function createPermissionControl(input: {
     result: "allow" | "deny" | "expired" | "cancelled"
   ): Promise<void>;
 }) {
-  let mode: PermissionMode = input.initialMode ?? "manual";
+  const hostMode = (value?: PermissionMode): PermissionMode =>
+    !value || value === "bypassPermissions" ? "manual" : value;
+  let mode = hostMode(input.initialMode);
   const nonInteractiveRuns = new Set<string>();
   const pendingPermissions = new Map<string, PendingPermission>();
   const mandateDenials = new Map<string, MandateDenial>();
@@ -116,7 +117,7 @@ export function createPermissionControl(input: {
     return mode;
   }
   function setPermissionMode(value: PermissionMode): void {
-    mode = value;
+    mode = hostMode(value);
   }
 
   function hasPendingFor(thebeSessionId: string): boolean {
@@ -219,7 +220,7 @@ export function createPermissionControl(input: {
         const thebeSessionId = sessionOf();
         const effective = modeOf();
         const bypass = effective === "bypassPermissions";
-        const policy = await input.preflight(request, bypass);
+        const policy = await input.preflight(request);
         if (policy === "deny") return deny(thebeSessionId, request);
         const remembered = await rememberedFor(thebeSessionId, request);
         if (remembered === "deny") return deny(thebeSessionId, request);
@@ -228,9 +229,7 @@ export function createPermissionControl(input: {
             ? deny(thebeSessionId, request)
             : "ask";
         }
-        // Bypass lifts the command guard and the sandbox; an explicit remembered
-        // denial and the workspace boundary still win, and a turn nobody is watching
-        // is still held to its Ticket's Mandate.
+        // Bypass changes approval prompts only. Host policy and the mandate still apply.
         if (bypass) {
           if (await bypassLeavesTheMandate(thebeSessionId, request))
             return deny(thebeSessionId, request);
@@ -250,14 +249,14 @@ export function createPermissionControl(input: {
         const covered =
           thebeSessionId &&
           (await input.mandateAllows?.(thebeSessionId, request)) === true;
+        const unattended = await noOneIsThere(thebeSessionId);
+        if (unattended && !covered) return deny(thebeSessionId, request);
         if (covered && effective !== "auto") return "allow";
         if (
           effective === "acceptEdits" &&
           (await input.autoApprove?.(request)) === true
         )
           return "allow";
-        const unattended = await noOneIsThere(thebeSessionId);
-        if (unattended && !covered) return deny(thebeSessionId, request);
         if (
           effective === "auto" &&
           thebeSessionId &&

@@ -17,7 +17,7 @@ describe("buildIsolationReport", () => {
     expect(report.sandbox.mode).toBe("off");
     expect(report.sandbox.enforced).toBe(false);
     expect(report.sandbox.fallback).toBe(false);
-    expect(report.sandbox.verified).toBe(true);
+    expect(report.sandbox.verified).toBe(false);
     expect(report.sandbox.reason).toBeUndefined();
     expect(report.commandGuard).toBe(true);
     expect(report.sandbox).not.toHaveProperty("backends");
@@ -77,6 +77,8 @@ describe("buildIsolationReport", () => {
       workspacePath: dir,
       inContainer: true,
     });
+    expect(container.inContainer).toBe(true);
+    expect(container.sandbox.verified).toBe(false);
     expect(container.sandbox.mode).toBe("off");
     expect(container.sandbox.enforced).toBe(false);
   });

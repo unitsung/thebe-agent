@@ -18,7 +18,8 @@ const PERMISSION_MODE_SUMMARY: Record<PermissionMode, string> = {
   auto: "the model reviews each action and asks when unsure",
   acceptEdits:
     "edits inside the workspace and sandboxed commands run without asking",
-  bypassPermissions: "nothing asks; the command guard and sandbox are lifted",
+  bypassPermissions:
+    "skip ordinary approvals in this session, keeping command guards and sandbox",
 };
 import type { ThemeName } from "../theme.ts";
 import {
@@ -38,7 +39,7 @@ async function confirmBypass(host: SlashHost): Promise<boolean> {
     [
       { label: "Cancel", value: "cancel" },
       {
-        label: "Turn on bypassPermissions (no sandbox, no command guard)",
+        label: "Turn on bypassPermissions (current session only)",
         value: "bypass",
       },
     ],
@@ -87,6 +88,22 @@ export async function handleSystemCommand(
       return false;
     }
   };
+  const applyMode = async (mode: PermissionMode) => {
+    if (mode === "bypassPermissions") {
+      await agent.setSessionPermissionMode(await host.ensureSession(), mode);
+    } else if (
+      host.sessionId &&
+      !(await agent.sessionPermissionMode(host.sessionId)).inherited
+    ) {
+      await agent.setSessionPermissionMode(host.sessionId, mode);
+    } else {
+      await agent.updatePermissionMode(mode);
+    }
+  };
+  const activeMode = async () =>
+    host.sessionId
+      ? (await agent.sessionPermissionMode(host.sessionId)).mode
+      : agent.permissionMode();
   switch (name) {
     case "permissions": {
       const applyPermissionMode = async (
@@ -94,14 +111,14 @@ export async function handleSystemCommand(
       ): Promise<void> => {
         if (
           mode === "bypassPermissions" &&
-          agent.permissionMode() !== "bypassPermissions" &&
+          (await activeMode()) !== "bypassPermissions" &&
           !(await confirmBypass(host))
         ) {
           host.notice("bypassPermissions left off");
           return;
         }
         try {
-          await agent.updatePermissionMode(mode);
+          await applyMode(mode);
           host.notice(
             `permission mode: ${permissionModeLabel(mode)} — ${PERMISSION_MODE_SUMMARY[mode]}`
           );
@@ -124,7 +141,7 @@ export async function handleSystemCommand(
         }
         break;
       }
-      const current = agent.permissionMode();
+      const current = await activeMode();
       const selected = await attachSelectList(
         host.tui,
         PERMISSION_MODES.map((mode) => ({
@@ -252,7 +269,7 @@ export async function handleSystemCommand(
         theme: host.currentTheme,
         thinking: host.currentThinking,
         tuiMode: host.tui.mode,
-        permissionMode: agent.permissionMode(),
+        permissionMode: await activeMode(),
         sandboxEnabled: agentSettings.sandboxEnabled,
         autoCompact: agentSettings.autoCompact,
         autoSummary: agent.autoSummaryEnabled(),
@@ -286,13 +303,13 @@ export async function handleSystemCommand(
             const mode = parseTuiPermissionMode(value) ?? "manual";
             if (
               mode === "bypassPermissions" &&
-              agent.permissionMode() !== "bypassPermissions" &&
+              (await activeMode()) !== "bypassPermissions" &&
               !(await confirmBypass(host))
             ) {
               host.notice("bypassPermissions left off");
             } else {
               try {
-                await agent.updatePermissionMode(mode);
+                await applyMode(mode);
                 host.notice(
                   `permission mode: ${permissionModeLabel(mode)} — ${PERMISSION_MODE_SUMMARY[mode]}`
                 );

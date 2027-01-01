@@ -129,7 +129,7 @@ export EDITOR=vim
 
 `autoSummaryDelayMs` 的单位是毫秒。建议设置为 `60000` 或 `120000`，表示用户停止操作 1 或 2 分钟后生成自动摘要。
 
-`permissionMode` 是新会话的默认权限模式：`plan`、`manual`、`auto`、`acceptEdits` 或 `bypassPermissions`（见下文“权限模式”）。运行中也可以使用 `/permissions` 或设置菜单修改。
+`permissionMode` 是新会话的默认权限模式：`plan`、`manual`、`auto` 或 `acceptEdits`（见下文“权限模式”）。运行中也可以使用 `/permissions` 或设置菜单修改。
 
 `maxSubagentConcurrency` 和 `maxSubagentsPerParent` 分别控制全局 child 并发数和单个父会话的并发数；它们只限制一次性 in-memory subagent，不影响普通会话。数值会被限制在 1–16。单个 profile 的 `maxTurns` 是正整数，Core 不设固定上限；它只是单次 child 的 turn 预算，达到后由 Goal 继续验证并进入下一 checkpoint，而不是把整项任务判死。总并发大于 1 时，Core 固定保留 1 个槽位给人工请求，后台 Goal worker/reviewer 最多使用其余槽位；总并发为 1 时没有单独的后台容量。
 
@@ -157,7 +157,7 @@ export THEBE_OUTPUT_DIR=/path/to/project/.thebe/outputs
 - `THEBE_AGENT_DIR` 指定 Pi 设置、模型配置和凭据的存放目录。自定义 THEBE_CONFIG_DIR 时，请同时显式设置 THEBE_AGENT_DIR，确保终端与服务端使用同一个目录。服务端默认为 `~/.thebe/agent`。
 - `THEBE_AGENT_STORE_DIR` 单独改变 Thebe 的会话与 Goal/子代理元数据目录；不存储 Pi transcript。
 - `THEBE_WORKSPACE_DIR` 在未设置配置文件 `workspacePath` 时提供 Thebe 文件工具和 TUI 的工作区；两者都未设置时 Thebe 拒绝启动，不会回退到进程启动目录。
-- `THEBE_TOOL_RESULT_COMPACTION` 可选，默认关闭。设为 `on` 时，每次调用模型前把模型已经据以回答过的工具结果缩短（本轮约 3000 字符，更早的轮次约 1200 字符，更早轮次的图片会被去掉）；模型最后一条消息之后新到的结果保持完整，会话记录不变。它减小输入，但会改写服务商已经见过的文本，从改写处起丢失提示缓存命中，所以只在输入体积比缓存复用更重要时开启。
+- `THEBE_TOOL_RESULT_COMPACTION` 默认为 `auto`。仅缩短历史轮次中超过 4000 字符的工具文本至约 2400 字符，保留当前轮和原始记录。`off` 关闭，`on` 还会压缩本轮已用结果并去除历史图片。
 - `THEBE_OUTPUT_DIR` 设置用户明确要求保存生成文档时的默认目录；配置文件中的 `outputDirectory` 优先级更高。
 - `THEBE_SESSION_DIR` 设置 Pi 运行时保存会话 transcript 的目录，默认 `~/.thebe/sessions`。容器镜像里它位于 `HOME`（`/data/home`）之下，随 `/data` 卷保留。
 - Eval 的 `auto` 不是环境变量，是策略里的接单模式：默认 `observe`，只记录「本来会做什么」，不动手；选了 `auto` 才行动。规则就是授权，没有名单：规则判断「值得」，Core 就生成一张工单（Ticket），交给执行器（能用 Core 的全部家庭运维工具，不带 shell 和文件编辑，怎么做自己规划；它的 reviewer 只拿不改东西的工具）。工单的范围（Mandate）从事件涉及的资源推出，不是模型说了算。写操作逐次判断：落在范围内的服务上、且不是不可逆（`DELETE`、`deleteFiles` 之类，用网关同一个分类器）就直接执行，否则立刻被拒、工单转给你，不会挂起等审批。能改策略的只有 App 和你自己的令牌，`/mcp` 令牌够不到。
@@ -187,7 +187,7 @@ export THEBE_OUTPUT_DIR=/path/to/project/.thebe/outputs
   - 准入结果随 Trigger 持久化；工单范围（Mandate）和 Core 的审批检查仍是授权边界，来源身份不能扩大范围。
   - 两个适配器目前只有模拟 API 的自动化测试；接入生产账号前，先在测试 Core 上验证凭据和网络。
 
-- `THEBE_MCP_WRITES` 决定经 `/mcp` 连接的 agent 能否调用写工具：`container_restart`、Navidrome 歌单写操作、服务商 MCP 的写工具，以及已配置服务 API 的预览加确认调用。**默认开启。** 设为 `off`（或 `deny`/`false`/`0`/`no`）可让 `/mcp` 变成只读，客户端无法自己改这一项。设为 `approval`（或 `ask`/`review`）则每次外部写入都要由人决定：调用先返回 `pending_approval` 且不产生副作用；操作员用完整访问 token 查看 `GET /v1/mcp-approvals`，再用 `POST /v1/mcp-approvals/{id}/resolve` 允许或拒绝。仅限 `/mcp` 的令牌无法访问审批接口。允许后 Core 重新检查写入仍启用、发起令牌和权限仍有效，再只执行一次。请求默认十分钟过期，可用 `THEBE_MCP_APPROVAL_TTL_MS` 调整；Core 重启中断的执行会标为 `unknown`，应先检查目标服务。Ticket 工具和服务 API 预览不进入此队列，真正执行的 `service_confirm` 会进入。服务 API 的预览令牌仍在五分钟后或 Core 重启时失效，失效后需要重新预览并提交。默认模式下调用方自行决定是否询问用户。每个工具都带 `readOnlyHint` 和 `destructiveHint`，要不要问用户由调用方 agent 和它的客户端决定。服务商 MCP 的工具只要权限不是 `read` 就算写操作；`read` 只来自你在 `.thebe/mcp.json` 里为该服务器列出的 `readTools`，或服务器级的 `permission: "read"`，服务器自己声明的 `readOnlyHint` 不算。重启会留下普通回执，其审批来源为 `mcp_client`，每次写操作都记入审计日志。
+- `THEBE_MCP_WRITES` 决定经 `/mcp` 连接的 agent 能否调用写工具：`container_restart`、Navidrome 歌单写操作、服务商 MCP 的写工具，以及已配置服务 API 的预览加确认调用。**默认只读，未识别的值也只读。** `on`、`allow`、`true`、`1`、`yes` 显式开启。设为 `off`（或 `deny`/`false`/`0`/`no`）可让 `/mcp` 变成只读，客户端无法自己改这一项。设为 `approval`（或 `ask`/`review`）则每次外部写入都要由人决定：调用先返回 `pending_approval` 且不产生副作用；操作员用完整访问 token 查看 `GET /v1/mcp-approvals`，再用 `POST /v1/mcp-approvals/{id}/resolve` 允许或拒绝。仅限 `/mcp` 的令牌无法访问审批接口。允许后 Core 重新检查写入仍启用、发起令牌和权限仍有效，再只执行一次。请求默认十分钟过期，可用 `THEBE_MCP_APPROVAL_TTL_MS` 调整；Core 重启中断的执行会标为 `unknown`，应先检查目标服务。Ticket 工具和服务 API 预览不进入此队列，真正执行的 `service_confirm` 会进入。服务 API 的预览令牌仍在五分钟后或 Core 重启时失效，失效后需要重新预览并提交。设为 `on` 时调用方自行决定是否询问用户。每个工具都带 `readOnlyHint` 和 `destructiveHint`，要不要问用户由调用方 agent 和它的客户端决定。服务商 MCP 的工具只要权限不是 `read` 就算写操作；`read` 只来自你在 `.thebe/mcp.json` 里为该服务器列出的 `readTools`，或服务器级的 `permission: "read"`，服务器自己声明的 `readOnlyHint` 不算。重启会留下普通回执，其审批来源为 `mcp_client`，每次写操作都记入审计日志。
 - `THEBE_AUDIT_PATH` 设置只追加的审计日志（JSON 行：方法、参数哈希、结果、耗时；不含参数和输出内容）。默认是 agent store 目录下的 `audit.jsonl`，可由 `GET /v1/audit` 读取。
 
 ## OpenList STRM 修复 provider
@@ -538,7 +538,7 @@ export NAVIDROME_FALLBACK_URL=https://music.example.com
 标题、艺术家、专辑和可选歌词。Core 不负责播放；客户端消费队列后用
 自己的播放器、Now Playing 和远程控制实现。歌单创建、更新和删除属于写能力，
 只能通过 Agent 会话的运行时审批执行，capability invoke 返回 403；经 `/mcp` 调用时，
-只要主机没有设置 `THEBE_MCP_WRITES=off` 就允许。Navidrome 密码只保留在 Core adapter 内，不会进入工具参数或 capability
+需要主机显式开启 MCP 写入。Navidrome 密码只保留在 Core adapter 内，不会进入工具参数或 capability
 metadata。
 
 ### 推荐 skill 与模型上下文预算
@@ -701,7 +701,7 @@ export THEBE_DOCKER_PROXY_URL=http://127.0.0.1:2375   # 代理根地址，必须
 - 存储系统识别：ZFS / Btrfs / EXT4（含 xfs/f2fs）/ NTFS / NFS，判定结果会带在 `storageSystem` 上。
 - 工作区越界：写工作区外路径、或 `rm/mv/cp/chmod/chown` 等改动工作区外路径，都会升级为 `dangerous`。
 - 直接打 Docker Engine API 的调用（`curl --unix-socket /var/run/docker.sock ... /containers/create`、podman remote）走 `docker-api-guard.ts`：`HostConfig.Privileged=true`、`Binds` 里的宿主根 / `docker.sock`、`CapAdd: SYS_ADMIN|ALL`、`/volumes/prune` 与 `/system/prune` 一律 `critical`（策略拒绝）；`/containers/create` 的 body 解析不出来时降级为 `dangerous`（转人工）而不是放行。
-- 这层守卫始终开启；只有 `bypassPermissions`（见下）能为单个会话关掉它。
+- 这层守卫始终开启，完全访问也保留。
 
 ## 多通道通知
 
@@ -836,30 +836,26 @@ Auto 使用当前会话模型发起一次额外复核，计入 Token 用量。�
 | `manual`            | 工作区内的读取                                                      | `bash`、`write`、`edit`、记忆写入和各服务的写工具，每次都问                   |
 | `auto`              | 工作区内的读取和模型复核通过的操作                                  | 无法确认时交给用户                                                            |
 | `acceptEdits`       | 工作区内的 `write`/`edit`（不含 `.git`），以及有沙箱隔离时的 `bash` | 命令守卫标出的、工作区外的路径、没有沙箱时的 `bash`、`memory`、MCP 与服务写入 |
-| `bypassPermissions` | Full Access 免常规审批，关闭命令守卫和沙箱                          | 保留明确拒绝、任务授权边界和需要人工确认的一次性预览                          |
+| `bypassPermissions` | Full Access 免常规审批，保留命令守卫和沙箱                          | 保留明确拒绝、任务授权边界和需要人工确认的一次性预览                          |
 
 `acceptEdits` 照 Codex 的“按需询问 + 受限沙箱”：能让命令不问就执行的是沙箱，而不是一张“安全命令”清单，
 所以没有沙箱时命令照常询问。有沙箱时，`tree-sitter-bash` 读不懂的脚本、或含有强制 `rm`（照 Codex 的检查，穿过 `sudo`、`env`、`trap`、`bash -c` 也能找到）的脚本，同样会询问。`.git` 与 Codex 的工作区可写沙箱一样保持只读。
 
 - 宿主默认值来自 `config.json` 的 `permissionMode`（默认 `manual`）。单个会话用 `PUT /v1/session/{id}/permissions`（`{"mode": "plan"}`；`{"mode": null}` 回到宿主默认值）设自己的模式，同一路径的 `GET` 返回它当前所处的模式。
 - 子代理、定时任务、后台目标、`/mcp` 调用方和非交互轮次取宿主默认值，不取会话自己设的模式。
-- 记住的拒绝、脱敏和审计在所有模式下都生效。除 `bypassPermissions` 外，`critical` 命令在所有模式下都被拒绝。
+- 记住的拒绝、脱敏和审计在所有模式下都生效。`critical` 命令在所有模式下都被拒绝。
 - `POST /v1/session/{id}/full-access` 带 `{"enabled": true|false}` 仍可用，等于开关 `bypassPermissions`。
 
 ### `bypassPermissions`
 
-按会话生效，也可以写成宿主默认。为一个会话同时关闭命令守卫、操作系统沙箱和工具审批，脱敏与审计照旧。
-
-不需要环境变量。`THEBE_FULL_ACCESS` 忽略，等同未设置：它不会让进程以 bypass 启动。在 TUI 的 `/permissions` 或设置菜单里选它，或在图形客户端的 Agent 设置里选它，都会先确认。确认后的宿主默认会保存到 `config.json`，定时任务、子代理、后台目标和 `/mcp` 用的是宿主默认，不继承某个会话自己开的 bypass。
-
-模型会读到不可信内容（网页、工具输出、外部 MCP），该模式下一条误判的命令可能损坏宿主数据，只在需要时开启。完全访问在下一条命令生效，不必新开会话。
+仅限明确启用的交互会话。旧的全局完全访问默认值回退为手动审批。TUI 在当前会话确认后启用，后台任务、子任务和外部 MCP 不继承。系统沙箱、命令守卫和一次性强制确认继续生效。
 
 ## 命令沙箱
 
 沙箱的运行方式取决于部署环境。
 
 - **容器部署**（发布形态）：检测到 `/.dockerenv` 或 `/run/.containerenv` 就不启动嵌套的宿主沙箱。不要设置 `THEBE_SANDBOX`，也不要在容器里再套 bubblewrap 或虚拟机。
-- **Pi 宿主运行时**：Pi 使用固定版本的 `@anthropic-ai/sandbox-runtime`（Seatbelt / bubblewrap）。TUI 设置和图形客户端可关闭宿主默认沙箱，关闭前会确认；`THEBE_SANDBOX=off` 和容器部署会强制关闭。完全访问同样会拿掉沙箱。
+- **Pi 宿主运行时**：Pi 使用固定版本的 `@anthropic-ai/sandbox-runtime`（Seatbelt / bubblewrap）。TUI 设置和图形客户端可关闭宿主默认沙箱，关闭前会确认；`THEBE_SANDBOX=off` 和容器部署会强制关闭。完全访问不改变沙箱。
 
 `os`、`auto`、`vm`、`gondolin`、`bwrap`、`docker`、`seatbelt` 以及任何其它值都当作没设置：宿主仍用 OS 沙箱，容器里仍关闭。不再映射，也不再因此启动失败。
 

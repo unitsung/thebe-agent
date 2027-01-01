@@ -228,6 +228,12 @@ export function createSettingsService(
     value: PermissionMode
   ): Promise<PermissionMode> {
     checkNotQuiesced();
+    if (value === "bypassPermissions")
+      throw httpError(
+        400,
+        "Full access requires an interactive session.",
+        "invalid_body"
+      );
     await options.settingsStore?.save({ permissionMode: value });
     setPermissionMode(value);
     return permissions.permissionMode();

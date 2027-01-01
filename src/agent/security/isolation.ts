@@ -16,6 +16,7 @@ import {
  */
 export type IsolationReport = {
   runtimeId: string | null;
+  inContainer: boolean;
   commandGuard: boolean;
   workspace: {
     path: string | null;
@@ -77,6 +78,7 @@ export function buildIsolationReport(
     );
   }
   return {
+    inContainer,
     runtimeId: options.runtimeId ?? null,
     commandGuard: settings.commandGuard,
     workspace: {
@@ -89,7 +91,7 @@ export function buildIsolationReport(
       mode,
       enforced,
       fallback: false,
-      verified: true,
+      verified: dependencies !== undefined,
       ...(reason ? { reason } : {}),
     },
     dockerGuard: settings.dockerGuard,

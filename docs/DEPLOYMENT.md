@@ -573,7 +573,7 @@ docker compose exec thebe-core node dist/token.js create "Cleaner" --scope mcp:i
 The agent sends it as `Authorization: Bearer <token>` (or `X-Thebe-Token`). A scoped token is refused
 everywhere except `/mcp` (`403 token_scope`), so it cannot open a session, change settings or run an
 action. A write tool called with a read-only token fails at once and says which scope to grant;
-nothing waits for approval. `mcp:write` still obeys `THEBE_MCP_WRITES=off`.
+nothing waits for approval. Even `mcp:write` requires explicit host opt-in. Upgrades without `THEBE_MCP_WRITES` become read-only. Set `approval` for review or `on` to delegate consent to the client.
 
 Every `/mcp` call is audited under the token's name: `GET /v1/audit?identity=Claude%20Code` lists what that agent
 did and what it was refused (`result: "denied"`). A scoped token may make 120 calls a minute; past that a call fails

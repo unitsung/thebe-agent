@@ -153,16 +153,12 @@ it("saves Auto independently of Manual and Full Access", () => {
   expect(permissionLabels.auto).toBe("Auto (model decides)");
   expect(permissionChange("manual")).toEqual({
     mode: "manual",
-    confirm: false,
   });
-  expect(permissionChange("auto")).toEqual({ mode: "auto", confirm: false });
+  expect(permissionChange("auto")).toEqual({ mode: "auto" });
 });
-it("requires explicit confirmation to save bypass mode", () => {
-  expect(permissionChange("bypassPermissions")).toEqual({
-    mode: "bypassPermissions",
-    confirm: true,
-  });
-  expect(permissionChange("plan").confirm).toBe(false);
+it("does not offer full access as a host default", () => {
+  expect(() => permissionChange("bypassPermissions")).toThrow();
+  expect(permissionChange("plan")).toEqual({ mode: "plan" });
   expect(() => permissionChange("full-access")).toThrow();
 });
 it("encodes audit filters and opaque pagination without empty criteria", () => {

@@ -75,8 +75,7 @@ function createCommandPolicy(
   }
 
   const preflight = async (
-    request: PermissionRequest,
-    fullAccess = false
+    request: PermissionRequest
   ): Promise<PermissionPreflightDecision> => {
     if (
       request.toolName === "read" &&
@@ -97,7 +96,7 @@ function createCommandPolicy(
         }
       }
     }
-    if (hostSecurity.commandGuard && !fullAccess) {
+    if (hostSecurity.commandGuard) {
       const guarded = commandGuardPreflight(
         request.toolName,
         request.args,

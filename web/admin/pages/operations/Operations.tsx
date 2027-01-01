@@ -17,7 +17,6 @@ import {
   Banner,
   Button,
   Card,
-  Modal,
   Form,
 } from "@douyinfe/semi-ui-19";
 import { errorMessage } from "../../shared/api.ts";
@@ -147,19 +146,7 @@ function Panel({
           break;
         }
         case "Default permissions": {
-          const { mode, confirm } = permissionChange(field("mode"));
-          if (confirm)
-            Modal.confirm({
-              title: t("Bypass permissions?"),
-              content: t(
-                "New sessions can run commands without approval, command guards or sandbox protection."
-              ),
-              okType: "danger",
-              okText: t("Enable bypass"),
-              cancelText: t("Cancel"),
-              onOk: () => save({ mode }),
-            });
-          else void save({ mode });
+          void save(permissionChange(field("mode")));
           break;
         }
       }
@@ -339,9 +326,7 @@ function Panel({
         );
       case "Default permissions":
         return (
-          <Tag color={value.mode === "bypassPermissions" ? "red" : "blue"}>
-            {t(permissionLabels[String(value.mode)]!)}
-          </Tag>
+          <Tag color="blue">{t(permissionLabels[String(value.mode)]!)}</Tag>
         );
     }
   }

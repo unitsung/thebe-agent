@@ -635,9 +635,12 @@ describe("Thebe agent", () => {
     const thebe = createThebeAgent({
       runtime: fake.runtime,
       provider: emptyProvider(),
-      permissionMode: "bypassPermissions",
       pipeline: { storage, transfer },
     });
+    await thebe.setSessionFullAccess(
+      (await thebe.createSession()).thebeSessionId,
+      true
+    );
 
     const parseToolPayload = <T>(msg: { text: string }): T => {
       const match = msg.text.match(

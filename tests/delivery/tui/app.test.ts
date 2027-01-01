@@ -947,7 +947,10 @@ describe("Thebe TUI agent slash commands", () => {
       confirm.handleInput("\x1b[B");
       confirm.handleInput("\r");
       await confirmPromise;
-      expect(agent.permissionMode()).toBe("bypassPermissions");
+      expect(agent.permissionMode()).toBe("manual");
+      expect(
+        (await agent.sessionPermissionMode(agent.lastThebeSessionId()!)).mode
+      ).toBe("bypassPermissions");
     } finally {
       if (previousConfigDir === undefined) delete process.env.THEBE_CONFIG_DIR;
       else process.env.THEBE_CONFIG_DIR = previousConfigDir;

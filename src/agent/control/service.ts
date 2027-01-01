@@ -462,7 +462,7 @@ export function createControlApi(
     if (!ctx.mcpWritesAllowed) {
       throw httpError(
         403,
-        `${name} changes things, and this Core host has turned off writes over /mcp (THEBE_MCP_WRITES=off)`,
+        `${name} changes things, and this Core host has not enabled writes over /mcp (THEBE_MCP_WRITES)`,
         "mcp_writes_not_enabled"
       );
     }

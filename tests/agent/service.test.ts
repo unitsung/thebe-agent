@@ -1821,9 +1821,11 @@ describe("Thebe agent service (fake runtime)", () => {
       permissionMode: "bypassPermissions",
       fullAccessAllowed: true,
     });
-    const result = await agent.send("run bash");
+    expect(agent.permissionMode()).toBe("manual");
+    const interactive = await agent.createSession();
+    await agent.setSessionFullAccess(interactive.thebeSessionId, true);
+    const result = await agent.send("run bash", interactive.thebeSessionId);
     expect(result.text).toBe("after");
-    expect(agent.permissionMode()).toBe("bypassPermissions");
     expect(agent.pendingPermissionIds()).toHaveLength(0);
 
     const denied = createFakeRuntime();
@@ -1903,8 +1905,8 @@ describe("Thebe agent service (fake runtime)", () => {
 
     await agent.setSessionFullAccess(first.thebeSessionId, true);
     expect(await firstHandler.preflight!(request)).toBe("allow");
-    // The command guard is lifted for the enabled session only.
-    expect(await firstHandler.preflight!(critical)).toBe("allow");
+    // Host restrictions also apply in the enabled session.
+    expect(await firstHandler.preflight!(critical)).toBe("deny");
     expect(await secondHandler.preflight!(request)).toBe("ask");
     expect((await agent.getSession(first.thebeSessionId)).permissionMode).toBe(
       "bypassPermissions"

@@ -17,11 +17,15 @@ function control(
   mandates: Record<string, Pick<TicketMandate, "scope">>,
   unattended: string[] = [],
   refusals: Record<string, string> = {},
-  review?: Parameters<typeof createPermissionControl>[0]["review"]
+  review?: Parameters<typeof createPermissionControl>[0]["review"],
+  fullAccessSession?: string
 ) {
   return createPermissionControl({
     review,
+    sessionMode: (id) =>
+      id && id === fullAccessSession ? "bypassPermissions" : undefined,
     initialMode: "manual",
+    autoApprove: async (req) => req.toolName === "write",
     // The workspace policy asks about every tool that is not a read in the workspace.
     preflight: async () => "ask" as const,
     workspaceReadTools: ["read", "ls", "find", "grep"],
@@ -42,6 +46,16 @@ function control(
 }
 
 describe("permission modes", () => {
+  it("does not auto-approve edits outside an unattended mandate", async () => {
+    const permissions = control({ job: { scope: [] } }, ["job"]);
+    permissions.setPermissionMode("acceptEdits");
+    expect(
+      await permissions.permissionHandler("job").preflight(request("write"))
+    ).toBe("deny");
+    expect(
+      await permissions.permissionHandler("chat").preflight(request("write"))
+    ).toBe("allow");
+  });
   it("reviews each Auto call and never promotes an earlier decision to a standing grant", async () => {
     const permissions = control({}, [], {}, async (_, call) =>
       call.toolName === "mcp_connect" ? "allow" : "ask"
@@ -54,7 +68,7 @@ describe("permission modes", () => {
     expect(await handler.preflight(request("bash"))).toBe("ask");
     expect(await handler.preflight({ ...connect, oneShot: true })).toBe("ask");
     permissions.setPermissionMode("bypassPermissions");
-    expect(await handler.preflight(request("bash"))).toBe("allow");
+    expect(await handler.preflight(request("bash"))).toBe("ask");
   });
 
   it("asks on review failure and cannot expand an unattended Ticket's scope", async () => {
@@ -181,8 +195,7 @@ describe("a write inside a Ticket's Mandate", () => {
   });
 
   it("keeps bypass for the person's own interactive session", async () => {
-    const permissions = control({ goal1: covered });
-    permissions.setPermissionMode("bypassPermissions");
+    const permissions = control({}, [], {}, undefined, "chat");
     const handler = permissions.permissionHandler("chat");
     expect(await handler.preflight(request("bash"))).toBe("allow");
     expect(await handler.request({ ...request("bash") })).toBe("allow");

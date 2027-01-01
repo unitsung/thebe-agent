@@ -1587,7 +1587,12 @@ describe("PiCodingAgentRuntime sessions", () => {
       permissionMode: "bypassPermissions",
       fullAccessAllowed: true,
     });
-    const result = await agent.send("check environment");
+    const interactive = await agent.createSession();
+    await agent.setSessionFullAccess(interactive.thebeSessionId, true);
+    const result = await agent.send(
+      "check environment",
+      interactive.thebeSessionId
+    );
     const output = agent.messages().find((m) => m.role === "tool")?.text;
     expect(output).toContain("API_TOKEN=***REDACTED***");
     expect(
@@ -1619,6 +1624,7 @@ describe("PiCodingAgentRuntime sessions", () => {
     });
     const session = await agent.createSession();
 
+    await agent.setSessionFullAccess(session.thebeSessionId, true);
     await expect(
       agent.send("start a background task", session.thebeSessionId)
     ).resolves.toMatchObject({
@@ -1672,6 +1678,7 @@ describe("PiCodingAgentRuntime sessions", () => {
     const session = await firstAgent.createSession();
     let taskId: string | undefined;
     try {
+      await firstAgent.setSessionFullAccess(session.thebeSessionId, true);
       await firstAgent.send("start a background task", session.thebeSessionId);
       const started = await firstAgent.listBackgroundTasks(
         session.thebeSessionId
@@ -1754,7 +1761,7 @@ describe("PiCodingAgentRuntime sessions", () => {
   });
 
   it.skipIf(coreRunsInContainer() || osSandboxDependencies().errors.length > 0)(
-    "lifts the OS sandbox for a session under the full-access preset",
+    "retains the OS sandbox for a session under the full-access preset",
     async () => {
       const previousSandbox = process.env.THEBE_SANDBOX;
       delete process.env.THEBE_SANDBOX;
@@ -1806,7 +1813,7 @@ describe("PiCodingAgentRuntime sessions", () => {
           fauxAssistantMessage("done"),
         ]);
         await agent.send("write outside again", session.thebeSessionId);
-        expect(existsSync(target)).toBe(true);
+        expect(existsSync(target)).toBe(false);
       } finally {
         await rm(target, { force: true });
         await disposeOsSandbox();

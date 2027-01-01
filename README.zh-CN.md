@@ -125,7 +125,7 @@ npm run build
 
 stdio 服务器从 stdin 逐行读取 JSON-RPC，向 stdout 写入协议消息，向 stderr 写入日志。它与 `/mcp` 共用工具可见性、写权限、不可逆操作检查、审计和停机流程。
 
-经 `/mcp` 或 stdio 连接的 Agent 可以调用写工具（重启容器、改歌单、服务商 MCP 的写工具）。这条路径上 Thebe Agent 不会阻塞等待交互审批：每个工具都带 `readOnlyHint` 和 `destructiveHint`，要不要先问用户由调用方 Agent 和客户端决定，每次写操作都会记入审计日志。设置 `THEBE_MCP_WRITES=off` 可将 `/mcp` 设为只读。若希望按最小权限授权，可单独签发 scoped token：`thebe token create <名字> --scope mcp:read`（或 `mcp:write` / `mcp:irreversible`），该 token 仅可用于 `/mcp`，也支持 `Authorization: Bearer <token>`，并可重复 `--scope` 组合细粒度权限：
+外部 MCP 默认只读。设 `THEBE_MCP_WRITES=approval` 可由管理员逐项审批，只有信任调用端时才建议设为 `on`。若希望按最小权限授权，可单独签发 scoped token：`thebe token create <名字> --scope mcp:read`（或 `mcp:write` / `mcp:irreversible`），该 token 仅可用于 `/mcp`，也支持 `Authorization: Bearer <token>`，并可重复 `--scope` 组合细粒度权限：
 
 ```bash
 thebe token create "媒体只读" --scope mcp:read \

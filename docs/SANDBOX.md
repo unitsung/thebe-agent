@@ -38,5 +38,8 @@ curl -s -H "X-Thebe-Token: $THEBE_TOKEN" \
   http://127.0.0.1:8787/v1/system/isolation
 ```
 
-The report includes `runtimeId`, `sandbox.mode` (`off` or `os`), and any
-known relaxed boundary.
+The report includes `runtimeId`, `inContainer`, `sandbox.mode` (`off` or `os`)
+and known relaxed boundaries. `sandbox.verified` reports whether OS dependencies
+were checked. It does not verify container mounts or egress. The Web system settings
+show which protection layer applies and whether commands are blocked. Session
+approval modes cannot switch the command guard or OS sandbox off.

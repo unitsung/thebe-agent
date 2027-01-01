@@ -7,8 +7,7 @@ import type { DockerProxyPolicy } from "./commands/docker-api-guard.ts";
  * blocks privileged containers, host-root and docker.sock mounts and volume
  * pruning. The sandbox is not a menu: a container runs without one, a host
  * uses the OS sandbox unless Agent settings turn it off. `THEBE_SANDBOX=off`
- * and a container force it off. A session lifts all of it only through
- * `bypassPermissions`.
+ * and a container force it off. Session permission modes never disable these protections.
  */
 export type SandboxMode = "off" | "os";
 

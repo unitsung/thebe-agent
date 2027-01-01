@@ -189,7 +189,6 @@ export function createSessionBashOperations(
   const currentState = () => args.getState?.() ?? fallbackState;
   const permission =
     args.permissionHandler ?? createDynamicPermissionPort(currentState);
-  const fullAccessActive = () => currentState().create.fullAccess?.() === true;
   const localBash = sdk.createLocalBashOperations();
 
   async function askForNetworkHost(
@@ -218,7 +217,7 @@ export function createSessionBashOperations(
   }
 
   // Pi's spawn hook is synchronous, and wrapWithSandbox is not, so the wrap
-  // lives in exec. The hook only strips secrets. Full access, a container,
+  // lives in exec. The hook only strips secrets. A container,
   // THEBE_SANDBOX=off and a saved sandbox off skip the wrap per command; a
   // missing dependency throws inside the wrap and the command is not run bare.
   const confinedBash = {
@@ -233,8 +232,7 @@ export function createSessionBashOperations(
       }
     ) {
       return (async () => {
-        const sandboxed =
-          !fullAccessActive() && resolveHostSecurity().sandboxMode !== "off";
+        const sandboxed = resolveHostSecurity().sandboxMode !== "off";
         const decisions = new Map<string, Promise<NetworkDecision>>();
         const release = sandboxed
           ? trackSandboxedCommand((params) => {

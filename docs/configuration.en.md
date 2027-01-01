@@ -89,9 +89,9 @@ export THEBE_OUTPUT_DIR=/path/to/project/.thebe/outputs
 - `THEBE_WORKSPACE_DIR`: the workspace for file tools and the TUI when `workspacePath` is not set in the config file. If neither is set, Core refuses to start; it never falls back to the process working directory.
 - `THEBE_OUTPUT_DIR`: the default directory for generated documents the user explicitly asks to save. `outputDirectory` in the config file takes precedence.
 - `THEBE_SESSION_DIR`: where the Pi runtime keeps session transcripts. Defaults to `~/.thebe/sessions`. The container image keeps it under `HOME` (`/data/home`), so it survives with the `/data` volume.
-- `THEBE_MCP_WRITES`: whether an agent connected over `/mcp` may call write tools: `container_restart`, the Navidrome playlist writes, a provider MCP server's write tools, and the preview-and-confirm calls of a configured service API. **On by default.** Set `off` (or `deny`/`false`/`0`/`no`) to make `/mcp` read-only; a client cannot change this for itself. Set `approval` (or `ask`/`review`) to require a person to decide each external write. The call returns `pending_approval` without a side effect; an operator with a full-access token lists it at `GET /v1/mcp-approvals` and allows or denies it at `POST /v1/mcp-approvals/{id}/resolve`. Tokens scoped to `/mcp` cannot access the approval API. Before an allow, Core rechecks that writes remain enabled and the requesting credential and grants are still valid, then dispatches once. Requests expire after ten minutes by default; `THEBE_MCP_APPROVAL_TTL_MS` changes the timeout. A write interrupted by a Core restart is marked `unknown` and must be checked at the external service. Ticket tools and service API previews are not held; the executing `service_confirm` is. Service API preview tokens still expire after five minutes or a Core restart. After expiry, preview and submit the write again. In the default mode, the calling agent and its client decide whether to ask. Each tool carries `readOnlyHint` and `destructiveHint`, and asking the user is up to the calling agent and its client. A provider MCP server's tool counts as a write unless its permission is `read`, which Core takes from the `readTools` you list for that server in `.thebe/mcp.json` or from a server-level `permission: "read"` — not from the server's own `readOnlyHint`. A restart leaves a normal receipt whose approval source is `mcp_client`, and every write is written to the audit log.
+- `THEBE_MCP_WRITES`: whether an agent connected over `/mcp` may call write tools: `container_restart`, the Navidrome playlist writes, a provider MCP server's write tools, and the preview-and-confirm calls of a configured service API. **Read-only by default, including unknown values.** Enable with `on`, `allow`, `true`, `1` or `yes`. Set `off` (or `deny`/`false`/`0`/`no`) to make `/mcp` read-only; a client cannot change this for itself. Set `approval` (or `ask`/`review`) to require a person to decide each external write. The call returns `pending_approval` without a side effect; an operator with a full-access token lists it at `GET /v1/mcp-approvals` and allows or denies it at `POST /v1/mcp-approvals/{id}/resolve`. Tokens scoped to `/mcp` cannot access the approval API. Before an allow, Core rechecks that writes remain enabled and the requesting credential and grants are still valid, then dispatches once. Requests expire after ten minutes by default; `THEBE_MCP_APPROVAL_TTL_MS` changes the timeout. A write interrupted by a Core restart is marked `unknown` and must be checked at the external service. Ticket tools and service API previews are not held; the executing `service_confirm` is. Service API preview tokens still expire after five minutes or a Core restart. After expiry, preview and submit the write again. With `on`, the calling agent and its client decide whether to ask. Each tool carries `readOnlyHint` and `destructiveHint`, and asking the user is up to the calling agent and its client. A provider MCP server's tool counts as a write unless its permission is `read`, which Core takes from the `readTools` you list for that server in `.thebe/mcp.json` or from a server-level `permission: "read"` — not from the server's own `readOnlyHint`. A restart leaves a normal receipt whose approval source is `mcp_client`, and every write is written to the audit log.
 - `THEBE_AUDIT_PATH`: the append-only audit log (JSON lines: method, parameter hash, result, duration; no arguments or output). Defaults to `audit.jsonl` in the agent store directory. `GET /v1/audit` reads it back.
-- `THEBE_TOOL_RESULT_COMPACTION` (optional, off by default): set `on` to shorten, before each model call, tool results the model has already answered from (to about 3000 characters in the same turn, about 1200 from earlier turns; images from earlier turns are dropped). Results that arrived after the model's last message stay whole and the session record is unchanged. It lowers input size but rewrites text the provider has already seen, which forfeits prompt-cache hits from that point, so enable it only when input size matters more than cache reuse.
+- `THEBE_TOOL_RESULT_COMPACTION` defaults to `auto`. Prior tool text over 4,000 characters is shortened to about 2,400. The current turn and stored history stay intact. `off` disables this. `on` also shortens consumed results in the current turn and removes old images.
 
 ## Managing settings
 
@@ -156,7 +156,7 @@ file contents.
 ```
 
 - `autoSummaryDelayMs` is in milliseconds; `60000` or `120000` summarizes after the user has been idle for one or two minutes.
-- `permissionMode` is the host default for new sessions: `plan`, `manual`, `auto`, `acceptEdits`, or `bypassPermissions` (see [Permission modes](#permission-modes)). You can also change it at runtime with `/permissions` or the settings menu.
+- `permissionMode` is the host default for new sessions: `plan`, `manual`, `auto`, or `acceptEdits` (see [Permission modes](#permission-modes)). You can also change it at runtime with `/permissions` or the settings menu.
 - `maxSubagentConcurrency` and `maxSubagentsPerParent` cap global child concurrency and per-parent concurrency for one-shot in-memory subagents (clamped to 1 to 16). A profile's `maxTurns` is a positive integer with no fixed upper bound; it is the turn budget for one child, and reaching it moves the Goal to verification and the next checkpoint instead of failing the whole task. Normal sessions are unaffected. When total concurrency is above 1, Core reserves one slot for a person's request; background Goal workers and reviewers may use only the remaining slots. At 1 there is no separate background capacity.
 - `watchdog` values are milliseconds; non-positive values fall back to the defaults. Core scans every 60 seconds. A Goal with no semantic progress gets one read-only status check after 30 minutes and is paused into `person / stalled` after 60. A worker or reviewer with no activity for 10 minutes is cancelled and retried once; another 10 minutes without activity pauses the Goal. Each intervention writes `watchdog.status_check`, `watchdog.retry_worker`, or `watchdog.pause` to the audit log and records the latest state on the Goal's `watchdog` field. `goalSecondMs` cannot be shorter than `goalFirstMs`.
 - At startup, non-null `workspacePath` and `outputDirectory` values must be strings. Core names the invalid field and stops if either has the wrong type. Invalid optional booleans, watchdog timings, and provider endpoints are ignored individually, preserving valid settings.
@@ -738,7 +738,7 @@ lyrics, and the playback queue. `navidrome_queue` returns uniform song entries
 Core does not play audio, the client does. Creating, updating, and deleting
 playlists are writes and can only run through an agent session's runtime
 approval; capability invoke returns 403, and `/mcp` allows them only when the
-host has not set `THEBE_MCP_WRITES=off`. The password stays inside
+host has explicitly enabled MCP writes. The password stays inside
 the adapter.
 
 For the model, library, search, and artist tools return compact observations:
@@ -908,7 +908,7 @@ Before approval, `bash`, `write`, and `edit` pass through a command risk guard
 - Storage systems recognized: ZFS, Btrfs, EXT4 (including xfs and f2fs), NTFS, NFS; the result carries a `storageSystem` field.
 - Workspace escapes: writing outside the workspace, or `rm`/`mv`/`cp`/`chmod`/`chown` on paths outside it, is raised to `dangerous`.
 - Direct calls to the Docker Engine API (`curl --unix-socket /var/run/docker.sock ... /containers/create`, podman remote) go through `docker-api-guard.ts`: `HostConfig.Privileged=true`, `Binds` with the host root or `docker.sock`, `CapAdd: SYS_ADMIN|ALL`, and `/volumes/prune` or `/system/prune` are always `critical`. If the `/containers/create` body cannot be parsed, it is downgraded to `dangerous` (human review), not allowed.
-- The guard is always on. Only `bypassPermissions` (below) lifts it, for one session.
+- The guard is always on. Session modes preserve it.
 
 ## Permission modes
 
@@ -922,7 +922,7 @@ Auto makes an additional metered call to the current model for each action needi
 | `manual`            | Reads inside the workspace                                                                                     | `bash`, `write`, `edit`, memory and write tools of services are asked each time                                         |
 | `auto`              | Workspace reads and actions approved by model review                                                           | Uncertain actions require approval                                                                                      |
 | `acceptEdits`       | `write` and `edit` inside the workspace (never `.git`), and `bash` when a sandbox that confines it is in place | Anything the command guard flags, paths outside the workspace, `bash` with no sandbox, `memory`, MCP and service writes |
-| `bypassPermissions` | Full Access skips ordinary prompts and lifts the command guard and sandbox                                     | Explicit denials, Ticket limits and mandatory one-shot previews remain                                                  |
+| `bypassPermissions` | Full Access skips ordinary prompts in one interactive session                                                  | Explicit denials, Ticket limits and mandatory one-shot previews remain                                                  |
 
 `acceptEdits` follows Codex's on-request policy with a restricted sandbox: the sandbox, not a list of
 "safe" commands, is what makes running a command without asking acceptable, so with no sandbox
@@ -932,23 +932,19 @@ workspace-write sandbox.
 
 - The host default comes from `permissionMode` in `config.json` (default `manual`). A session can set its own with `PUT /v1/session/{id}/permissions` (`{"mode": "plan"}`; `{"mode": null}` returns to the host default), and `GET` on the same path says which mode it runs in.
 - A subagent, a scheduled occurrence, a background goal, an `/mcp` caller and a non-interactive turn take the host default, not the session's own mode.
-- A remembered denial, redaction and the audit log apply in every mode. `critical` commands are refused in every mode except `bypassPermissions`.
+- A remembered denial, redaction and the audit log apply in every mode. `critical` commands are refused in every mode.
 - `POST /v1/session/{id}/full-access` with `{"enabled": true|false}` still works and is `bypassPermissions` on or off.
 
 ### `bypassPermissions`
 
-Session-scoped, and it can also be the host default. It lifts the command guard, the OS sandbox and tool approval, and leaves redaction and audit in place.
-
-No environment variable is required. `THEBE_FULL_ACCESS` is ignored, the same as leaving it unset: it does not start the process in bypass. Choosing it with `/permissions` or the settings menu in the TUI, or in a graphical client's Agent settings, asks first. A confirmed host default is saved in `config.json`. Schedules, subagents, background goals and `/mcp` use the host default; they do not inherit bypass that one session turned on for itself.
-
-The model reads untrusted content (web pages, tool output, remote MCP), so in this mode a mistaken command can damage the host: use it only when needed. Full access applies on the next command; a new session is not required.
+Enable explicitly for one interactive session. A legacy host default of full access falls back to manual approval. Background work, subagents and external MCP clients do not inherit the session override. Critical denials and required one-shot confirmations remain in force.
 
 ## Command sandbox
 
 The deployment determines which sandbox runs.
 
 - **Container deployment** (the release shape): `/.dockerenv` or `/run/.containerenv` means no sandbox is started. Leave `THEBE_SANDBOX` unset. Do not nest bubblewrap or a VM inside the container.
-- **Pi host install**: Pi uses the pinned `@anthropic-ai/sandbox-runtime` (Seatbelt on macOS, bubblewrap on Linux). The TUI settings menu and a graphical client's Agent settings can turn it off, and both ask first; the command guard stays on. That is not bypass. `THEBE_SANDBOX=off` and a container force it off. Full access (`bypassPermissions`, confirmed in the TUI or a graphical client) also lifts the sandbox.
+- **Pi host install**: Pi uses the pinned `@anthropic-ai/sandbox-runtime` (Seatbelt on macOS, bubblewrap on Linux). The TUI settings menu and a graphical client's Agent settings can turn it off, and both ask first; the command guard stays on. That is not bypass. `THEBE_SANDBOX=off` and a container force it off. Session permissions preserve the sandbox.
 
 `os`, `auto`, `vm`, `gondolin`, `bwrap`, `docker`, `seatbelt` and any other value are ignored, the same as leaving the variable unset: a host still uses the OS sandbox, and a container still stays off. They are not mapped, and they do not fail startup.
 

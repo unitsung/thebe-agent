@@ -17,8 +17,8 @@ import {
  * are passed to `wrapWithSandbox` because a later `initialize` does not replace
  * the running config.
  *
- * The release container does not call this. `THEBE_SANDBOX=off`, a saved
- * sandbox off, and a session's full access skip the wrap in the Pi adapter;
+ * The release container does not call this. `THEBE_SANDBOX=off` and a saved
+ * sandbox off skip the wrap in the Pi adapter.
  * this module always confines. A host that matches neither list asks.
  */
 

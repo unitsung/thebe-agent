@@ -572,6 +572,7 @@ describe("Thebe HTTP handler", () => {
     const app = createThebeApp({
       runtime: createFakeRuntime().runtime,
       provider: provider(),
+      mcpWritesAllowed: true,
       strmRepairProvider: {
         service: "openlist",
         async repair(input) {
@@ -638,6 +639,7 @@ describe("Thebe HTTP handler", () => {
     const app = createThebeApp({
       runtime: createFakeRuntime().runtime,
       provider: provider(),
+      mcpWritesAllowed: true,
       strmRepairProvider: {
         service: "openlist",
         async repair() {
