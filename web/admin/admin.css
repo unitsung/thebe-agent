@@ -1,10 +1,10 @@
 /* Semi mounts menus and dialogs under body, outside the application shell. */
 body,
 body[theme-mode="dark"] {
-  --semi-border-radius-extra-small: 6px;
-  --semi-border-radius-small: 12px;
-  --semi-border-radius-medium: 20px;
-  --semi-border-radius-large: 24px;
+  --semi-border-radius-extra-small: 4px;
+  --semi-border-radius-small: 7px;
+  --semi-border-radius-medium: 12px;
+  --semi-border-radius-large: 16px;
   --admin-canvas: #f7f7fb;
   --admin-accent: 98, 84, 206;
   --semi-color-primary: rgb(var(--admin-accent));
@@ -23,7 +23,7 @@ body[theme-mode="dark"] {
   --admin-shadow: none;
 }
 body .semi-button {
-  border-radius: var(--semi-border-radius-full);
+  border-radius: var(--semi-border-radius-small);
 }
 body
   .semi-button:not(
@@ -45,7 +45,7 @@ body[theme-mode="dark"]
   padding-inline: 14px;
 }
 .admin-nav .semi-navigation-item {
-  border-radius: var(--semi-border-radius-full);
+  border-radius: var(--semi-border-radius-small);
   padding-inline: 16px;
   margin-bottom: 5px;
   color: var(--semi-color-text-1);
@@ -99,7 +99,7 @@ body[theme-mode="dark"]
     background: var(--semi-color-bg-1);
   }
   .page-content:not(:has(.chat-workspace)) {
-    border-start-start-radius: 28px;
+    border-start-start-radius: var(--semi-border-radius-large);
     padding: 26px clamp(24px, 3vw, 52px) 42px;
     gap: 20px;
   }
