@@ -68,6 +68,8 @@ export type TicketOrigin = {
 };
 
 export type TicketLinks = {
+  /** Originating app conversation, separate from execution and recall sessions. */
+  sourceSessionId?: string;
   /** The Goal that carries the work out. Its id is the session id. */
   legacyGoalId?: string;
   /** The caller's stable key for a delegated request. */

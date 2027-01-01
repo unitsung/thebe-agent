@@ -106,6 +106,10 @@ export function ticketsSchemas() {
           required: ["sessionIds"],
           properties: {
             legacyGoalId: { type: "string" },
+            sourceSessionId: {
+              type: "string",
+              description: "App conversation that delegated the Ticket.",
+            },
             sessionIds: { type: "array", items: { type: "string" } },
             decisionId: {
               type: "string",

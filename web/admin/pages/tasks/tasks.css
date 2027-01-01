@@ -1,0 +1,115 @@
+.task-stack {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 16px;
+}
+.tasks-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 165px auto;
+  gap: 12px;
+}
+.tasks-list > div {
+  border-top: 1px solid var(--semi-color-border);
+}
+.tasks-list .task-row {
+  width: 100%;
+  height: auto;
+  padding: 14px 10px;
+  text-align: left;
+}
+.task-row .semi-button-content {
+  display: flex;
+  gap: 16px;
+  width: 100%;
+  min-width: 0;
+  justify-content: space-between;
+  align-items: center;
+}
+.task-copy,
+.task-meta {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 5px;
+  align-items: flex-start;
+  color: var(--semi-color-text-2);
+  font-size: 13px;
+  font-weight: 400;
+}
+.task-copy {
+  flex: 1;
+}
+.task-copy > * {
+  display: block;
+  width: 100%;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.task-copy strong {
+  color: var(--semi-color-text-0);
+  font-size: 15px;
+}
+.task-meta {
+  align-items: flex-end;
+}
+.task-detail {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  color: var(--semi-color-text-0);
+}
+.task-detail dl {
+  margin: 0;
+  display: grid;
+  gap: 10px;
+}
+.task-detail dl > div {
+  display: grid;
+  grid-template-columns: minmax(90px, 28%) minmax(0, 1fr);
+  gap: 8px;
+}
+.task-detail dd {
+  margin: 0;
+}
+.task-detail dt,
+.task-event time {
+  color: var(--semi-color-text-2);
+}
+.task-event {
+  margin-top: 10px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--semi-color-fill-0);
+}
+.task-event > div {
+  margin-top: 5px;
+}
+@media (max-width: 840px) {
+  .tasks-filters {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .tasks-filters .semi-input-wrapper {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 640px) {
+  .tasks-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .task-row .semi-button-content {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .task-meta {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+  }
+  .tasks-list .task-row {
+    padding: 14px 0;
+  }
+}

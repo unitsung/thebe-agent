@@ -1,4 +1,8 @@
 import type { McpCaller } from "../../interface.ts";
+import {
+  MAIN_SESSION_ID,
+  isIndependentChat,
+} from "../../conversation/main-session/identity.ts";
 import { fenceToolOutput } from "../../security/session-policies.ts";
 import type { ProductPendingPermission } from "../../security/permissions.ts";
 import type { TriggerStore } from "../../events/sources/store.ts";
@@ -153,6 +157,7 @@ type SessionPort = {
 };
 
 type DelegationOrigin = {
+  sourceSessionId?: string;
   requester: string;
   requestIdNamespace: string;
   ticketKind: string;
@@ -173,7 +178,9 @@ const MAIN_SESSION_DELEGATION_ORIGIN: DelegationOrigin = {
   labelNamespace: "mainSession",
 };
 
-export type TicketInvocationSource = "mcp" | "main-session";
+export type TicketInvocationSource =
+  | "mcp"
+  | { kind: "main-session"; sessionId: string };
 
 export function createTicketControlApi(options: {
   store: TicketStore;
@@ -783,9 +790,14 @@ export function createTicketControlApi(options: {
       );
     }
     const requester = origin.requester;
+    // Keep existing main chat keys and deduplicate an explicit trigger across chats.
+    const scope =
+      origin.sourceSessionId && isIndependentChat(origin.sourceSessionId)
+        ? origin.sourceSessionId
+        : requester;
     const requestId = sourceTrigger
       ? key(origin.requestIdNamespace, "trigger", sourceTrigger.id)
-      : key(origin.requestIdNamespace, requester, idempotencyKey);
+      : key(origin.requestIdNamespace, scope, idempotencyKey);
     const createdAt = sourceTrigger?.at ?? options.now().toISOString();
     const thread = sourceTrigger?.threads[0] ?? requester;
     const ticketId = directTicketId({
@@ -881,6 +893,7 @@ export function createTicketControlApi(options: {
         title: task.slice(0, 120),
         requester,
         goalId: session.thebeSessionId,
+        sourceSessionId: origin.sourceSessionId,
         sessionIds: [session.thebeSessionId],
         ...(threads ? { subscriptions: threads } : {}),
         ...(sourceTrigger ? { triggers: [sourceTrigger] } : {}),
@@ -1265,9 +1278,14 @@ export function createTicketControlApi(options: {
         return ticket;
       }
       case TICKET_DELEGATE_TOOL_NAME:
-        return source === "main-session"
-          ? delegateFrom(input, MAIN_SESSION_DELEGATION_ORIGIN)
-          : delegate(input, caller);
+        if (source === "mcp") return delegate(input, caller);
+        return delegateFrom(input, {
+          ...MAIN_SESSION_DELEGATION_ORIGIN,
+          ...(source.sessionId === MAIN_SESSION_ID ||
+          isIndependentChat(source.sessionId)
+            ? { sourceSessionId: source.sessionId }
+            : {}),
+        });
       case TICKET_REPLY_TOOL_NAME:
         return reply(input);
       case TICKET_NOTE_TOOL_NAME:

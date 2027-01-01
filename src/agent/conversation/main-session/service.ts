@@ -294,7 +294,7 @@ export function createMainSessionApi(dependencies: MainSessionDependencies) {
             writes: true,
             irreversible: true,
           },
-          "main-session"
+          { kind: "main-session", sessionId }
         );
         return {
           content: [{ type: "text" as const, text: JSON.stringify(result) }],

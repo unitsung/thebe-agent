@@ -1391,6 +1391,10 @@ describe("main Session", () => {
     expect(ticket?.links.requestId).toMatch(/^[a-f0-9]{32}$/);
     const goalId = ticket?.links.legacyGoalId;
     expect(goalId).toBeDefined();
+    expect(ticket?.links).toMatchObject({
+      sourceSessionId: "thebe-main",
+      sessionIds: [goalId],
+    });
     await expect(app.agent.getSession(goalId!)).resolves.toMatchObject({
       labels: {
         ticketRequester: "chat",
@@ -1399,6 +1403,75 @@ describe("main Session", () => {
         mainSessionRequestId: ticket?.links.requestId,
       },
     });
+  });
+
+  it("keeps delegation keys and persisted source links scoped to the initiating chat", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thebe-ticket-source-"));
+    const { app, fake, call } = open(dir);
+    const chat = "thebe-chat-" + "a".repeat(32);
+    const messages = "/v1/main-session/messages";
+    try {
+      for (const session of ["thebe-main", chat, chat]) {
+        fake.queueTurns([
+          {
+            kind: "tools",
+            calls: [
+              {
+                name: "ticket_delegate",
+                args: {
+                  task: "Check backups",
+                  idempotencyKey: "check-backups",
+                  sourceSessionId: "thebe-chat-" + "f".repeat(32),
+                  observe: true,
+                  maxIterations: 1,
+                },
+              },
+            ],
+          },
+        ]);
+        const response = call(
+          session === chat ? messages + "?conversation=" + chat : messages,
+          { method: "POST", body: JSON.stringify({ text: "Check backups" }) }
+        );
+        await vi.waitFor(() => {
+          expect(app.agent.pendingPermissionIds()).toHaveLength(1);
+        });
+        const [permission] = app.agent.pendingPermissionIds();
+        await call(`/v1/permissions/${permission}/resolve`, {
+          method: "POST",
+          body: JSON.stringify({ response: "allow" }),
+        });
+        expect((await response).status).toBe(200);
+        const ticket = (await app.agent.listTickets()).find(
+          (row) => row.links.sourceSessionId === session
+        );
+        expect(ticket?.links.legacyGoalId).toBeTruthy();
+        await app.agent.stopGoal(ticket!.links.legacyGoalId!);
+        await app.agent.waitGoal(ticket!.links.legacyGoalId!);
+      }
+      await app.agent.quiesce();
+      const restored = open(dir);
+      try {
+        const result = await restored.call("/v1/tickets?view=execution");
+        expect(result.body.tickets).toHaveLength(2);
+        expect(result.body.tickets).toEqual(
+          expect.arrayContaining(
+            [chat, "thebe-main"].map((sourceSessionId) =>
+              expect.objectContaining({
+                ticket: expect.objectContaining({
+                  links: expect.objectContaining({ sourceSessionId }),
+                }),
+              })
+            )
+          )
+        );
+      } finally {
+        await restored.app.agent.quiesce();
+      }
+    } finally {
+      await app.agent.quiesce();
+      await rm(dir, { recursive: true, force: true, maxRetries: 3 });
+    }
   });
 
   it("restores the same Session and transcript after Core recreation", async () => {

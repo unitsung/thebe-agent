@@ -92,6 +92,7 @@ export type TicketStore = {
     title: string;
     requester: string;
     goalId?: string;
+    sourceSessionId?: string;
     sessionIds?: string[];
     subscriptions?: string[];
     /** Source events explicitly routed to this direct Ticket by the Main Session. */
@@ -452,6 +453,9 @@ export function createTicketStore(options: {
           channels: channelsFor(input.triggers ?? []),
           assignments: [],
           links: {
+            ...(input.sourceSessionId
+              ? { sourceSessionId: input.sourceSessionId }
+              : {}),
             ...(input.goalId ? { legacyGoalId: input.goalId } : {}),
             ...(input.idempotencyKey
               ? { requestId: input.idempotencyKey }
