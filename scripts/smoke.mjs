@@ -456,6 +456,23 @@ export async function main(argv = process.argv.slice(2)) {
           asset.headers["content-type"]?.includes("javascript"),
           "bundle content type is not JavaScript"
         );
+        // Pages load on demand, so the templates ship in a chunk the entry imports.
+        const chunks = new Set(
+          [...asset.text.matchAll(/assets\/([\w.-]+\.js)/g)].map(
+            (match) => match[1]
+          )
+        );
+        let shipped = asset.text;
+        for (const chunk of chunks) {
+          const loaded = await request(first.baseUrl, {
+            path: "/web/assets/" + chunk,
+          });
+          assert(
+            loaded.status === 200,
+            `chunk ${chunk} status ${loaded.status}`
+          );
+          shipped += loaded.text;
+        }
         for (const name of [
           "media-acquire",
           "library-lookup",
@@ -463,7 +480,7 @@ export async function main(argv = process.argv.slice(2)) {
           "photo-find",
         ]) {
           assert(
-            asset.text.includes("name: " + name),
+            shipped.includes("name: " + name),
             "missing Web skill template: " + name
           );
         }
