@@ -8,17 +8,15 @@ import {
 it("matches local terms against distinct tickets without admitting session ids, receipts or invalid paths", async () => {
   const id = "a".repeat(32);
   const ticket = { id, title: "检查 Backup", private: "credentials" };
-  const api = vi
-    .fn()
-    .mockResolvedValue({
-      tickets: [
-        { ticket, receipt: { summary: "private" } },
-        { ticket },
-        { ticket: { id: "thebe-main", title: "Chat" } },
-        { ticket: { id: "../other", title: "Bad" } },
-        { ticket: { id: "b".repeat(32), title: "Run checks" } },
-      ],
-    });
+  const api = vi.fn().mockResolvedValue({
+    tickets: [
+      { ticket, receipt: { summary: "private" } },
+      { ticket },
+      { ticket: { id: "thebe-main", title: "Chat" } },
+      { ticket: { id: "../other", title: "Bad" } },
+      { ticket: { id: "b".repeat(32), title: "Run checks" } },
+    ],
+  });
   const rows = await ticketIndex(api, new AbortController().signal);
   expect(matchingTickets(rows, "   ")).toEqual([]);
   expect(matchingTickets(rows, "工单  backup")).toEqual([

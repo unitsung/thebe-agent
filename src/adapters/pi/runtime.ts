@@ -248,7 +248,8 @@ export async function createPiCodingAgentRuntime(
 
   return {
     runtimeId: PI_RUNTIME_ID,
-    translator: (selection) => quiesced ? undefined : translator(modelRuntime, selection),
+    translator: (selection) =>
+      quiesced ? undefined : translator(modelRuntime, selection),
     async classify(input) {
       if (quiesced || input.signal.aborted) return {};
       return classify(modelRuntime, input);

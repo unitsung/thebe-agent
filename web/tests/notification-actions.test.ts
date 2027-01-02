@@ -39,16 +39,13 @@ const preview = {
 };
 
 it("checks only routing until confirmation and ties the live test to reviewed recipients", async () => {
-  const api = vi
-    .fn()
-    .mockResolvedValueOnce(preview)
-    .mockResolvedValueOnce({
-      targetId: "ops",
-      status: "sent",
-      ok: true,
-      eventId: "e",
-      recorded: true,
-    });
+  const api = vi.fn().mockResolvedValueOnce(preview).mockResolvedValueOnce({
+    targetId: "ops",
+    status: "sent",
+    ok: true,
+    eventId: "e",
+    recorded: true,
+  });
   const request = await prepareTest(api, settings, target, true);
   expect(request).toEqual({
     requestId: expect.stringMatching(/^[a-f0-9]{32}$/),
