@@ -98,6 +98,7 @@ import type { EvalUnavailableNotice } from "./events/eval/service.ts";
 import type {
   BackgroundBudgetNotice,
   BackgroundBudgetSummary,
+  BackgroundBudgetUpdate,
 } from "./observability/usage/budget.ts";
 import type {
   AgentArtifact,
@@ -214,7 +215,7 @@ export type CreateThebeAgentOptions = {
   onCostAlert?: (
     notice: import("./communication/notifications/types.ts").Notification
   ) => Promise<void> | void;
-  /** Called once per UTC day when autonomous model work exhausts its token budget. */
+  /** Called once per server-local day when autonomous model work exhausts its token budget. */
   onBackgroundBudgetPaused?: (
     notice: BackgroundBudgetNotice
   ) => Promise<void> | void;
@@ -230,7 +231,7 @@ export type CreateThebeAgentOptions = {
   onProactiveMessage?: (
     notice: import("./conversation/main-session/proactive.ts").ProactiveNotice
   ) => Promise<void> | void;
-  /** Tokens autonomous work may use per UTC day. Default: one million; zero pauses it. */
+  /** Tokens autonomous work may use per server-local day. Default: one million; zero pauses it. */
   dailyBackgroundTokenBudget?: number;
   /** Maximum word/token limit for proactive messages (default: 100). */
   maxProactiveWords?: number;
@@ -367,8 +368,13 @@ export interface ThebeAgent {
   /** The one durable entry point; undefined until the person first speaks to it. */
   getMainSession(): Promise<MainSessionInfo | undefined>;
   getMainSessionModel(): Promise<RuntimeModelRef | undefined>;
-  translationTarget(): Promise<(RuntimeModelRef & {origin: string}) | undefined>;
-  translateLines(body: Record<string, unknown>, signal: AbortSignal): Promise<{lines: string[]}>;
+  translationTarget(): Promise<
+    (RuntimeModelRef & { origin: string }) | undefined
+  >;
+  translateLines(
+    body: Record<string, unknown>,
+    signal: AbortSignal
+  ): Promise<{ lines: string[] }>;
   setMainSessionModel(model: RuntimeModelRef): Promise<void>;
   /** Start or resume the main Session and send it one person-facing turn. */
   askMainSession(
@@ -818,10 +824,9 @@ export interface ThebeAgent {
   recordBackgroundUsage?(
     input: import("./observability/usage/budget.ts").RecordBackgroundUsageInput
   ): Promise<boolean>;
-  /** Set the autonomous token budget. The owner's normal chat never uses this budget. */
-  setDailyBackgroundTokenBudget(
-    dailyTokens?: number,
-    thresholds?: number[]
+  /** Set the daily, weekly and monthly autonomous token budgets. The owner's chat never uses them. */
+  setBackgroundTokenBudget(
+    update: BackgroundBudgetUpdate
   ): Promise<BackgroundBudgetSummary>;
   /** Accept or ignore the one-time budget suggestion. */
   resolveBackgroundBudgetSuggestion(

@@ -307,7 +307,7 @@ export function createEvalService(options: {
       await record({
         outcome: "unavailable",
         gate: true,
-        reason: "today's background token budget is spent",
+        reason: "the background token budget is spent",
         unavailableReason: "daily_budget",
       });
       return;
@@ -376,7 +376,7 @@ export function createEvalService(options: {
           verdict.matchedRuleIds.includes(rule.id)
         ),
         ...(verdict.intent ? { intent: verdict.intent } : {}),
-        reason: "today's background token budget is spent",
+        reason: "the background token budget is spent",
         unavailableReason: "daily_budget",
       });
       return;
@@ -560,7 +560,7 @@ function unavailableMessage(decision: Decision): string {
     return "Automatic event checks reached their hourly limit. They will try again after the hour.";
   }
   if (reason === "daily_budget") {
-    return "Automatic work paused after using today's background token budget. It will resume tomorrow.";
+    return "Automatic work paused because the background token budget is spent. It resumes when that day, week or month resets.";
   }
   if (reason === "unparseable_reply") {
     return "The model did not return a usable assessment, so automatic event checks need attention.";

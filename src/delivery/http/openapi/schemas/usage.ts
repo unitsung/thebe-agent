@@ -125,7 +125,21 @@ export function usageSchemas() {
           type: "integer",
           minimum: 0,
           description:
-            "Autonomous input + output + cache-write tokens per UTC day. Zero pauses autonomous work.",
+            "Autonomous input + output + cache-write tokens per server-local calendar day. Zero pauses autonomous work.",
+        },
+        weeklyTokens: {
+          type: "integer",
+          nullable: true,
+          minimum: 0,
+          description:
+            "Limit per server-local calendar week, starting Monday. Null removes the limit; zero pauses autonomous work.",
+        },
+        monthlyTokens: {
+          type: "integer",
+          nullable: true,
+          minimum: 0,
+          description:
+            "Limit per server-local calendar month. Null removes the limit; zero pauses autonomous work.",
         },
         thresholds: {
           type: "array",
@@ -200,7 +214,7 @@ export function usageSchemas() {
     TokenAttribution: {
       type: "object",
       description:
-        "Independent breakdown of current UTC totals for one dimension. At most 1,024 distinct IDs are retained per day for 365 days. Never add totals across dimensions.",
+        "Independent breakdown of current server-local day totals for one dimension. At most 1,024 distinct IDs are retained per day for 365 days. Never add totals across dimensions.",
       required: ["rows", "other", "truncated"],
       properties: {
         rows: {
@@ -259,7 +273,7 @@ export function usageSchemas() {
         previous: {
           type: "object",
           description:
-            "Preceding equal UTC window when both fit 365-day retention.",
+            "Preceding equal calendar window when both fit 365-day retention.",
           required: ["from", "to", "totals"],
           properties: {
             from: { type: "string", format: "date" },
@@ -339,6 +353,27 @@ export function usageSchemas() {
         },
       },
     },
+    BackgroundBudgetPeriod: {
+      type: "object",
+      required: [
+        "period",
+        "start",
+        "limit",
+        "used",
+        "remaining",
+        "resetsAt",
+        "paused",
+      ],
+      properties: {
+        period: { type: "string", enum: ["day", "week", "month"] },
+        start: { type: "string", format: "date" },
+        limit: { type: "integer", nullable: true },
+        used: { type: "integer" },
+        remaining: { type: "integer", nullable: true },
+        resetsAt: { type: "string", format: "date-time" },
+        paused: { type: "boolean" },
+      },
+    },
     BackgroundBudgetSummary: {
       type: "object",
       required: ["generatedAt", "day", "budget", "usage", "history"],
@@ -349,18 +384,40 @@ export function usageSchemas() {
           type: "object",
           required: [
             "dailyTokens",
+            "weeklyTokens",
+            "monthlyTokens",
             "remainingTokens",
             "paused",
             "resetsAt",
+            "periods",
             "thresholds",
             "notifiedThresholds",
           ],
           properties: {
             dailyTokens: { type: "integer" },
-            remainingTokens: { type: "integer" },
-            paused: { type: "boolean" },
-            resetsAt: { type: "string", format: "date-time" },
+            weeklyTokens: { type: "integer", nullable: true },
+            monthlyTokens: { type: "integer", nullable: true },
+            remainingTokens: {
+              type: "integer",
+              description: "Smallest remainder across the configured limits.",
+            },
+            paused: {
+              type: "boolean",
+              description: "True when any configured limit is spent.",
+            },
+            resetsAt: {
+              type: "string",
+              format: "date-time",
+              description:
+                "When paused, the reset that lets work resume; otherwise the next local midnight.",
+            },
+            pausedPeriod: { type: "string", enum: ["day", "week", "month"] },
             pausedNotice: { type: "string" },
+            periods: {
+              type: "array",
+              description: "Day, week and month in that order.",
+              items: { $ref: "#/components/schemas/BackgroundBudgetPeriod" },
+            },
             thresholds: {
               type: "array",
               items: { type: "number" },

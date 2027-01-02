@@ -1,15 +1,12 @@
 import type { NotificationService } from "../communication/notifications/service.ts";
 import type { OperationsReport, ReportPeriod } from "./report-schema.ts";
+import { localDay, startOfDay } from "./local-day.ts";
 
-const day = 86400000;
 function describe(report: OperationsReport) {
   const { current: c, previous: p } = report;
   const change = c.anomalies - p.anomalies;
   return [
-    c.start.slice(0, 10) +
-      " – " +
-      new Date(Date.parse(c.end) - 1).toISOString().slice(0, 10) +
-      " UTC",
+    localDay(c.start) + " – " + localDay(Date.parse(c.end) - 1),
     "Inspections " +
       c.inspections +
       " · passed " +
@@ -46,8 +43,8 @@ export function createReportDelivery(options: {
   async function due() {
     const { targets, updatedAt } = await options.notifications.settings();
     const now = options.now();
-    const midnight = Math.floor(now.getTime() / day) * day;
-    const week = midnight - ((now.getUTCDay() + 6) % 7) * day;
+    const midnight = startOfDay(now);
+    const week = startOfDay(now, -((now.getDay() + 6) % 7));
     for (const period of ["daily", "weekly"] as const) {
       const boundary = period === "daily" ? midnight : week;
       if (
@@ -63,7 +60,7 @@ export function createReportDelivery(options: {
       )
         continue;
       await options.notifications.notify({
-        id: "operations-" + period + "-" + report.current.start.slice(0, 10),
+        id: "operations-" + period + "-" + localDay(report.current.start),
         category: "completed",
         priority: "normal",
         reportPeriod: period,
@@ -82,7 +79,8 @@ export function createReportDelivery(options: {
     const schedule = (failed: boolean) => {
       running = undefined;
       if (!active) return;
-      const remaining = day - (options.now().getTime() % day);
+      const at = options.now();
+      const remaining = startOfDay(at, 1) - at.getTime();
       timer = setTimeout(tick, failed ? Math.min(remaining, 60000) : remaining);
       timer.unref();
     };

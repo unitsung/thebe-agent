@@ -8,6 +8,7 @@ import {
   type CostBudget,
   type ModelPrice,
 } from "./types.ts";
+import { localDay } from "../local-day.ts";
 
 // Preserve the original nine-column usage table for other processes still writing to it.
 export function initCosts(db: DatabaseSync) {
@@ -167,7 +168,7 @@ export function claimAlert(
 ): { notice: Notification; lease: string } | undefined {
   const { month, monthlyUsd, status, estimatedUsd, unpricedRuns } = readBudget(
     db,
-    createdAt.slice(0, 10)
+    localDay(createdAt)
   );
   db.prepare("DELETE FROM cost_delivery WHERE month < ?").run(month);
   if (monthlyUsd === null || (status !== "warning" && status !== "exceeded")) {
@@ -216,7 +217,7 @@ export function claimAlert(
         : "Monthly model budget warning",
       body:
         month +
-        " UTC · Estimated $" +
+        " · Estimated $" +
         estimatedUsd.toLocaleString("en-US", { maximumSignificantDigits: 6 }) +
         " of $" +
         monthlyUsd +

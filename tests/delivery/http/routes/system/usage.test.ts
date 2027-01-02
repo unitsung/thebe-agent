@@ -444,6 +444,57 @@ describe("background usage routes", () => {
     expect(accepted.body.suggestion.status).toBe("accepted");
   });
 
+  it("sets, reports and clears weekly and monthly budgets", async () => {
+    const { app } = await setup();
+    const put = (body: unknown) =>
+      call(app, "/v1/usage/budget", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    // The seed spent 10..150 tokens from 10-01 to 10-15; the clock is Friday 10-16.
+    const updated = await put({ weeklyTokens: 10_000, monthlyTokens: 1_200 });
+    expect(updated.status).toBe(200);
+    expect(updated.body.budget).toMatchObject({
+      dailyTokens: 1_000,
+      weeklyTokens: 10_000,
+      monthlyTokens: 1_200,
+      remainingTokens: 0,
+      paused: true,
+      pausedPeriod: "month",
+      resetsAt: "2026-11-01T00:00:00.000Z",
+      periods: [
+        { period: "day", limit: 1_000, used: 0, paused: false },
+        { period: "week", limit: 10_000, used: 540, remaining: 9_460 },
+        { period: "month", limit: 1_200, used: 1_200, paused: true },
+      ],
+    });
+
+    const cleared = await put({ monthlyTokens: null });
+    expect(cleared.body.budget).toMatchObject({
+      weeklyTokens: 10_000,
+      monthlyTokens: null,
+      remainingTokens: 1_000,
+      paused: false,
+      periods: [
+        {},
+        {},
+        { limit: null, used: 1_200, remaining: null, paused: false },
+      ],
+    });
+
+    for (const invalid of [
+      { weeklyTokens: -1 },
+      { weeklyTokens: 1.5 },
+      { monthlyTokens: "100" },
+      { monthlyTokens: Number.MAX_SAFE_INTEGER + 1 },
+      { dailyTokens: null },
+      {},
+    ]) {
+      expect((await put(invalid)).status).toBe(400);
+    }
+  });
+
   it("validates writes and does not allow reads to resolve a suggestion", async () => {
     const { app } = await setup();
     expect(

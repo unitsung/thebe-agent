@@ -6,13 +6,13 @@ import type {
   ReportPeriod,
 } from "./report-schema.ts";
 import { inspectionStatus } from "../orchestration/schedules/recipe-schema.ts";
+import { startOfDay } from "./local-day.ts";
 
 const inspection = z.object({
   status: inspectionStatus,
   checked: z.int().nonnegative(),
   anomalies: z.int().nonnegative(),
 });
-const day = 86400000;
 const iso = (time: number) => new Date(time).toISOString();
 
 function bucket(start: number, end: number): ReportBucket {
@@ -37,18 +37,20 @@ export async function buildOperationsReport(
   offset: number
 ): Promise<OperationsReport> {
   const weekly = period === "weekly";
-  const duration = weekly ? 7 * day : day;
-  const today = Math.floor(now.getTime() / day) * day;
-  const start =
-    today -
-    (weekly ? ((now.getUTCDay() + 6) % 7) * day : 0) -
-    offset * duration;
-  const end = Math.min(now.getTime() + 1, start + duration);
-  const first = start - 6 * duration;
-  const trend = Array.from({ length: 7 }, (_, i) =>
-    bucket(first + i * duration, Math.min(end, first + (i + 1) * duration))
+  // Calendar arithmetic, so a period stays on local midnight across DST.
+  const size = weekly ? 7 : 1;
+  const back = weekly ? (now.getDay() + 6) % 7 : 0;
+  const start = startOfDay(now, -(back + offset * size));
+  const boundary = (periods: number) => startOfDay(start, periods * size);
+  const end = Math.min(now.getTime() + 1, boundary(1));
+  const starts = Array.from({ length: 7 }, (_, i) => boundary(i - 6));
+  const first = starts[0]!;
+  const trend = starts.map((from, i) =>
+    bucket(from, Math.min(end, boundary(i - 5)))
   );
-  const previous = bucket(start - duration, end - duration);
+  const previousStart = boundary(-1);
+  const previousEnd = previousStart + (end - start);
+  const previous = bucket(previousStart, previousEnd);
   let earliest = Infinity;
   let skipped = 0;
   const seen = new Set<string>();
@@ -61,10 +63,9 @@ export async function buildOperationsReport(
     if (time > now.getTime()) return;
     earliest = Math.min(earliest, time);
     if (time < first || time >= end || seen.has(record.id)) return;
-    const point = trend[Math.floor((time - first) / duration)]!;
+    const point = trend[starts.findLastIndex((from) => time >= from)]!;
     const targets = [point];
-    if (time >= start - duration && time < end - duration)
-      targets.push(previous);
+    if (time >= previousStart && time < previousEnd) targets.push(previous);
     switch (record.method) {
       case "schedule.inspect": {
         let result;

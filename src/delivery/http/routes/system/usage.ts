@@ -6,6 +6,7 @@ import {
 import { json, readJson } from "../../http-helpers.ts";
 import { agentError, invalidBody } from "../../protocol/parsing.ts";
 import { PRODUCT_HTTP_PATH } from "../../http-helpers.ts";
+import { parseBudgetUpdate } from "../../../../agent/observability/usage/budget.ts";
 
 export async function handleUsageRoutes(
   context: ThebeHttpContext
@@ -71,43 +72,8 @@ export async function handleUsageRoutes(
       return methodNotAllowed("Use PUT to set the background token budget");
     }
     try {
-      const body = await readJson(request);
-      if (
-        body.dailyTokens !== undefined &&
-        (typeof body.dailyTokens !== "number" ||
-          !Number.isSafeInteger(body.dailyTokens) ||
-          body.dailyTokens < 0)
-      ) {
-        return invalidBody("dailyTokens must be a non-negative integer");
-      }
-      let thresholds: number[] | undefined;
-      if (body.thresholds !== undefined) {
-        if (!Array.isArray(body.thresholds)) {
-          return invalidBody(
-            "thresholds must be an array of numbers greater than 0 and at most 1"
-          );
-        }
-        thresholds = [];
-        for (const item of body.thresholds) {
-          if (
-            typeof item !== "number" ||
-            !Number.isFinite(item) ||
-            item <= 0 ||
-            item > 1
-          ) {
-            return invalidBody(
-              "thresholds items must be numbers greater than 0 and at most 1"
-            );
-          }
-          thresholds.push(item);
-        }
-      }
-      if (body.dailyTokens === undefined && thresholds === undefined) {
-        return invalidBody("dailyTokens or thresholds required");
-      }
-      return json(
-        await agent.setDailyBackgroundTokenBudget(body.dailyTokens, thresholds)
-      );
+      const update = parseBudgetUpdate(await readJson(request));
+      return json(await agent.setBackgroundTokenBudget(update));
     } catch (error) {
       return agentError(error);
     }

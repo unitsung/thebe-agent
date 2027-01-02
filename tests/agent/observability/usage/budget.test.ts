@@ -1,4 +1,4 @@
-import { mkdtemp, readFile } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -352,14 +352,216 @@ describe("background token budget", () => {
     expect(reopenedThresholdNotices[0]!.threshold).toBe(0.7);
   });
 
-  it("supports dynamically updating thresholds via setThresholds and setDailyTokens", async () => {
+  it("supports dynamically updating thresholds with and without a new limit", async () => {
     const f = await setup({ dailyTokens: 1_000 });
 
-    const updated = await f.service.setThresholds([0.25, 0.75]);
+    const updated = await f.service.setLimits({ thresholds: [0.25, 0.75] });
     expect(updated.budget.thresholds).toEqual([0.25, 0.75]);
 
-    const updatedWithBudget = await f.service.setDailyTokens(2_000, [0.4, 0.8]);
+    const updatedWithBudget = await f.service.setLimits({
+      dailyTokens: 2_000,
+      thresholds: [0.4, 0.8],
+    });
     expect(updatedWithBudget.budget.dailyTokens).toBe(2_000);
     expect(updatedWithBudget.budget.thresholds).toEqual([0.4, 0.8]);
+  });
+});
+
+const spend = (id: string, input: number) => ({
+  id,
+  input,
+  output: 0,
+  cacheWrite: 0,
+});
+
+// START is Thursday 2026-10-01; its week runs from Monday 09-28 to Sunday 10-04.
+describe("weekly and monthly background budgets", () => {
+  it("sums calendar weeks and months from daily rows and gates on the tightest limit", async () => {
+    const f = await setup({ dailyTokens: 1_000 });
+    for (const day of ["09-27", "09-28", "09-30"]) {
+      await f.service.record({
+        ...spend(day, 100),
+        at: `2026-${day}T12:00:00Z`,
+      });
+    }
+    await f.service.record(spend("today", 300));
+    const { budget } = await f.service.setLimits({
+      weeklyTokens: 900,
+      monthlyTokens: 5_000,
+    });
+    expect(budget).toMatchObject({
+      dailyTokens: 1_000,
+      weeklyTokens: 900,
+      monthlyTokens: 5_000,
+      remainingTokens: 400,
+      paused: false,
+      resetsAt: "2026-10-02T00:00:00.000Z",
+    });
+    expect(budget.periods).toEqual([
+      {
+        period: "day",
+        start: "2026-10-01",
+        limit: 1_000,
+        used: 300,
+        remaining: 700,
+        resetsAt: "2026-10-02T00:00:00.000Z",
+        paused: false,
+      },
+      {
+        period: "week",
+        start: "2026-09-28",
+        limit: 900,
+        used: 500,
+        remaining: 400,
+        resetsAt: "2026-10-05T00:00:00.000Z",
+        paused: false,
+      },
+      {
+        period: "month",
+        start: "2026-10-01",
+        limit: 5_000,
+        used: 300,
+        remaining: 4_700,
+        resetsAt: "2026-11-01T00:00:00.000Z",
+        paused: false,
+      },
+    ]);
+  });
+
+  it("stays paused past the next day while the week is spent and resumes on Monday", async () => {
+    const f = await setup({ dailyTokens: 100 });
+    await f.service.setLimits({ weeklyTokens: 100 });
+    await f.service.record(spend("all", 100));
+
+    expect(f.notices.map((notice) => notice.id)).toEqual([
+      "background-budget-paused-2026-10-01",
+      "background-budget-week-paused-2026-09-28",
+    ]);
+    for (const notice of f.notices) {
+      expect(notice.message).toContain("next Monday (2026-10-05)");
+      expect(notice.message).not.toContain("tomorrow");
+    }
+
+    f.advance(DAY);
+    expect(await f.service.exhausted()).toBe(true);
+    expect((await f.service.summary()).budget).toMatchObject({
+      remainingTokens: 0,
+      paused: true,
+      pausedPeriod: "week",
+      resetsAt: "2026-10-05T00:00:00.000Z",
+      pausedNotice:
+        "Automatic work is paused until next Monday (2026-10-05) because this week's budget is spent. Your chat is not limited.",
+    });
+    expect(f.notices).toHaveLength(2);
+
+    f.setNow(Date.parse("2026-10-05T00:00:01Z"));
+    expect(await f.service.exhausted()).toBe(false);
+  });
+
+  it("reports the month when it is spent and resets on the first", async () => {
+    const f = await setup({ dailyTokens: 1_000 });
+    await f.service.setLimits({ monthlyTokens: 100 });
+    await f.service.record(spend("all", 100));
+    expect((await f.service.summary()).budget).toMatchObject({
+      paused: true,
+      pausedPeriod: "month",
+      resetsAt: "2026-11-01T00:00:00.000Z",
+    });
+    expect(f.notices).toHaveLength(1);
+    expect(f.notices[0]).toMatchObject({
+      id: "background-budget-month-paused-2026-10",
+      period: "month",
+    });
+    expect(f.notices[0]!.message).toContain("this month's 100-token budget");
+    expect(f.notices[0]!.message).toContain("on 2026-11-01");
+
+    f.setNow(Date.parse("2026-11-01T00:00:01Z"));
+    expect(await f.service.exhausted()).toBe(false);
+  });
+
+  it("announces each period threshold once, across days and restarts", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thebe-budget-periods-"));
+    const first = await setup({ dir, dailyTokens: 10_000 });
+    await first.service.setLimits({
+      weeklyTokens: 1_000,
+      monthlyTokens: 2_000,
+    });
+    await first.service.record(spend("one", 500));
+    expect(first.thresholdNotices.map((notice) => notice.id)).toEqual([
+      "background-budget-week-threshold-2026-09-28-50",
+    ]);
+    expect(first.thresholdNotices[0]!.title).toBe(
+      "Weekly background budget at 50%"
+    );
+
+    const notices: BackgroundBudgetNotice[] = [];
+    let now = START + DAY;
+    const reopened = createBackgroundBudgetService({
+      dir,
+      now: () => new Date(now),
+      onNotice: (notice) => {
+        notices.push(notice);
+      },
+    });
+    await reopened.record(spend("two", 100));
+    expect(notices).toEqual([]);
+    await reopened.record(spend("three", 400));
+    expect(notices.map((notice) => notice.id)).toEqual([
+      "background-budget-week-threshold-2026-09-28-80",
+      "background-budget-week-threshold-2026-09-28-90",
+      "background-budget-week-paused-2026-09-28",
+      "background-budget-month-threshold-2026-10-50",
+    ]);
+
+    // A new week announces again; the month has already announced its 50%.
+    notices.length = 0;
+    now = Date.parse("2026-10-05T12:00:00Z");
+    await reopened.record(spend("four", 500));
+    expect(notices.map((notice) => notice.id)).toEqual([
+      "background-budget-week-threshold-2026-10-05-50",
+    ]);
+  });
+
+  it("clears a limit with null and loads a ledger written before weekly budgets", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "thebe-budget-legacy-"));
+    await writeFile(
+      join(dir, "ledger.json"),
+      JSON.stringify({
+        version: 1,
+        startedAt: "2026-09-01T00:00:00.000Z",
+        dailyTokens: 700,
+        days: {
+          "2026-09-29": { input: 40, output: 10, counted: 50, recordedIds: [] },
+        },
+      })
+    );
+    const f = await setup({ dir });
+    expect((await f.service.summary()).budget).toMatchObject({
+      dailyTokens: 700,
+      weeklyTokens: null,
+      monthlyTokens: null,
+      remainingTokens: 700,
+      periods: [
+        { used: 0 },
+        { limit: null, used: 50, remaining: null, paused: false },
+        { limit: null, used: 0, remaining: null, paused: false },
+      ],
+    });
+
+    await f.service.setLimits({ weeklyTokens: 0 });
+    expect(await f.service.exhausted()).toBe(true);
+    expect((await f.service.summary()).budget.pausedNotice).toContain(
+      "weekly budget is 0"
+    );
+    expect(f.allNotices).toEqual([]);
+
+    const cleared = await f.service.setLimits({ weeklyTokens: null });
+    expect(cleared.budget).toMatchObject({
+      weeklyTokens: null,
+      paused: false,
+    });
+    await expect(
+      f.service.setLimits({ monthlyTokens: -1 })
+    ).rejects.toMatchObject({ status: 400 });
   });
 });

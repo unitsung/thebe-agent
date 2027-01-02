@@ -28,6 +28,7 @@ import {
   type LookupUsageTicket,
   type UsageOrigin,
 } from "./attribution.ts";
+import { localDay, startOfDay } from "../local-day.ts";
 
 const empty = (): TokenTotals => ({
   runs: 0,
@@ -258,7 +259,7 @@ export function createTokenUsage(
     try {
       if (!entries.length) return;
       const at = now().toISOString();
-      const day = at.slice(0, 10);
+      const day = localDay(at);
       const keys = await attributionKeys(origin, lookupTicket);
       const alert = withDatabase((db) => {
         const groups = groupUsage(db, day, scope, entries);
@@ -326,17 +327,14 @@ export function createTokenUsage(
       );
     const date = now();
     const history = Array.from({ length: days }, (_, i) => ({
-      day: new Date(date.getTime() - (days - i - 1) * 86400000)
-        .toISOString()
-        .slice(0, 10),
+      day: localDay(startOfDay(date, i + 1 - days)),
       ...empty(),
     }));
     const byDay = new Map(history.map((row) => [row.day, row]));
     const models = new Map<string, RuntimeModelRef & TokenTotals>();
     const providers = new Map<string, TokenTotals & { providerId: string }>();
     const totals = empty();
-    const ago = (n: number) =>
-      new Date(date.getTime() - n * 86400000).toISOString().slice(0, 10);
+    const ago = (n: number) => localDay(startOfDay(date, -n));
     const previous =
       2 * days <= 365
         ? { from: ago(2 * days - 1), to: ago(days), totals: empty() }
@@ -400,7 +398,7 @@ export function createTokenUsage(
   function setCostBudget(input: unknown) {
     return withDatabase((db) => {
       saveBudget(db, input);
-      return readBudget(db, now().toISOString().slice(0, 10));
+      return readBudget(db, localDay(now()));
     }, true);
   }
   function setModelPrice(input: unknown) {

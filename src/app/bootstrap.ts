@@ -572,7 +572,7 @@ function readPackageVersion(fromDir: string): string {
 }
 
 /**
- * `THEBE_BACKGROUND_TOKEN_BUDGET`: autonomous input + output + cache-write tokens per UTC day.
+ * `THEBE_BACKGROUND_TOKEN_BUDGET`: autonomous input + output + cache-write tokens per server-local day.
  * Unset or invalid keeps one million; `0` pauses autonomous model work.
  */
 export function parseDailyBackgroundTokenBudget(

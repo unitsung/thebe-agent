@@ -641,15 +641,7 @@ export function createThebeAgent(options: CreateThebeAgentOptions): ThebeAgent {
     },
     getBackgroundBudgetSummary: () => backgroundBudget.summary(),
     recordBackgroundUsage: (input) => backgroundBudget.record(input),
-    setDailyBackgroundTokenBudget: (dailyTokens, thresholds) => {
-      if (dailyTokens !== undefined) {
-        return backgroundBudget.setDailyTokens(dailyTokens, thresholds);
-      }
-      if (thresholds !== undefined) {
-        return backgroundBudget.setThresholds(thresholds);
-      }
-      return backgroundBudget.summary();
-    },
+    setBackgroundTokenBudget: (update) => backgroundBudget.setLimits(update),
     resolveBackgroundBudgetSuggestion: (action) =>
       backgroundBudget.resolveSuggestion(action),
     async listDecisions(query) {

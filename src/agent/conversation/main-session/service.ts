@@ -527,7 +527,7 @@ export function createMainSessionApi(dependencies: MainSessionDependencies) {
     if (background && (await backgroundBudget.exhausted())) {
       throw httpError(
         409,
-        "today's background token budget is spent",
+        "the background token budget is spent",
         "background_budget_spent"
       );
     }

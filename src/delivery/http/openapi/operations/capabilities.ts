@@ -29,7 +29,7 @@ export const capabilitiesOperations: Operation[] = [
     method: "get",
     path: PRODUCT_HTTP_PATH.tokenUsage,
     summary:
-      "Read recorded model usage by UTC day and provider/model, including chat and background work",
+      "Read recorded model usage by server-local day and provider/model, including chat and background work",
     tag: "metrics",
     parameters: [
       queryParameter("days", {
@@ -45,7 +45,7 @@ export const capabilitiesOperations: Operation[] = [
     method: "put",
     path: PRODUCT_HTTP_PATH.costBudget,
     summary:
-      "Set a UTC monthly USD alert budget or disable with monthlyUsd null. Does not pause work.",
+      "Set a monthly (server-local) USD alert budget or disable with monthlyUsd null. Does not pause work.",
     tag: "metrics",
     requestBody: { required: true },
     requestSchema: "CostBudgetUpdate",
@@ -64,14 +64,15 @@ export const capabilitiesOperations: Operation[] = [
   {
     method: "get",
     path: PRODUCT_HTTP_PATH.usageSummary,
-    summary: "Read today's autonomous token usage and durable daily budget",
+    summary:
+      "Read autonomous token usage and the daily, weekly and monthly budgets",
     tag: "metrics",
     responseSchema: "BackgroundBudgetSummary",
   },
   {
     method: "put",
     path: PRODUCT_HTTP_PATH.backgroundBudget,
-    summary: "Set the autonomous daily token budget",
+    summary: "Set the autonomous daily, weekly and monthly token budgets",
     tag: "metrics",
     requestBody: { required: true },
     requestSchema: "BackgroundBudgetUpdate",

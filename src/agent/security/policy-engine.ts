@@ -1,4 +1,5 @@
 import { CONTAINER_TOOL_NAMES } from "../capabilities/containers.ts";
+import { localDay } from "../observability/local-day.ts";
 
 const LOGS_DAILY_LIMIT = 1000;
 
@@ -116,7 +117,7 @@ export function createPolicyEngine(options: {
       if (name !== "container_logs") {
         return { ok: true, budgetConsumed: 0 };
       }
-      const day = options.now().toISOString().slice(0, 10);
+      const day = localDay(options.now());
       const key = `${day}:${callerId}`;
       const used = logsByDayAndCaller.get(key) ?? 0;
       if (used >= LOGS_DAILY_LIMIT) {

@@ -218,7 +218,7 @@ export function createScheduleApi(options: {
       await save({
         ...advance(row),
         lastError:
-          "Occurrence skipped because today's background token budget is spent.",
+          "Occurrence skipped because the background token budget is spent.",
       });
       return;
     }

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { writeFileAtomic } from "../../../atomic-write.ts";
 import type { ThebeSessionContext } from "../../runtime/interface.ts";
 import { httpError } from "../../types.ts";
+import { localDay, startOfDay } from "../local-day.ts";
 
 export const DEFAULT_DAILY_BACKGROUND_TOKEN_BUDGET = 1_000_000;
 export const DEFAULT_BUDGET_ALERT_THRESHOLDS = [0.5, 0.8, 0.9, 1.0];
@@ -12,6 +13,20 @@ export const BACKGROUND_BUDGET_HISTORY_DAYS = 30;
 const STORED_DAYS = 400;
 const MAX_RECORDED_IDS_PER_DAY = 5_000;
 const DAY_MS = 86_400_000;
+const PERIODS = ["day", "week", "month"] as const;
+const PERIOD_WORDS = {
+  day: { owner: "today's", adjective: "daily", title: "Background budget" },
+  week: {
+    owner: "this week's",
+    adjective: "weekly",
+    title: "Weekly background budget",
+  },
+  month: {
+    owner: "this month's",
+    adjective: "monthly",
+    title: "Monthly background budget",
+  },
+};
 
 export type BackgroundUsageTokens = {
   input: number;
@@ -25,9 +40,34 @@ export type BackgroundUsageTokens = {
   cost: number;
 };
 
+/** Weeks start on Monday. All periods follow the server-local calendar. */
+export type BackgroundBudgetPeriod = (typeof PERIODS)[number];
+
+export type BackgroundBudgetPeriodStatus = {
+  period: BackgroundBudgetPeriod;
+  /** First local calendar day of the period. */
+  start: string;
+  /** Null means the period has no limit. */
+  limit: number | null;
+  used: number;
+  remaining: number | null;
+  resetsAt: string;
+  paused: boolean;
+};
+
+export type BackgroundBudgetUpdate = {
+  dailyTokens?: number;
+  /** Null removes the limit. */
+  weeklyTokens?: number | null;
+  /** Null removes the limit. */
+  monthlyTokens?: number | null;
+  thresholds?: number[];
+};
+
 export type BackgroundBudgetNotice = {
   id: string;
   day: string;
+  period: BackgroundBudgetPeriod;
   at: string;
   title?: string;
   threshold?: number;
@@ -49,9 +89,16 @@ export type BackgroundBudgetSummary = {
   day: string;
   budget: {
     dailyTokens: number;
+    weeklyTokens: number | null;
+    monthlyTokens: number | null;
+    /** The smallest remainder across the configured limits. */
     remainingTokens: number;
     paused: boolean;
+    /** When paused, the reset that lets work resume; otherwise the next local midnight. */
     resetsAt: string;
+    /** The exhausted period that keeps work paused the longest. */
+    pausedPeriod?: BackgroundBudgetPeriod;
+    periods: BackgroundBudgetPeriodStatus[];
     thresholds: number[];
     notifiedThresholds: number[];
     pausedNotice?: string;
@@ -75,8 +122,12 @@ type LedgerState = {
   version: 1;
   startedAt: string;
   dailyTokens: number;
+  weeklyTokens?: number;
+  monthlyTokens?: number;
   thresholds?: number[];
   days: Record<string, StoredDay>;
+  /** Thresholds already announced, keyed by `week:<start>` or `month:<start>`. */
+  periodNotices?: Record<string, number[]>;
   suggestion?: StoredSuggestion;
 };
 
@@ -100,11 +151,7 @@ export type BackgroundBudgetService = {
     at?: string;
   }): Promise<boolean>;
   summary(): Promise<BackgroundBudgetSummary>;
-  setDailyTokens(
-    dailyTokens: number,
-    thresholds?: number[]
-  ): Promise<BackgroundBudgetSummary>;
-  setThresholds(thresholds: number[]): Promise<BackgroundBudgetSummary>;
+  setLimits(update: BackgroundBudgetUpdate): Promise<BackgroundBudgetSummary>;
   resolveSuggestion(
     action: "accept" | "ignore"
   ): Promise<BackgroundBudgetSummary>;
@@ -199,69 +246,91 @@ export function createBackgroundBudgetService(options: {
   }
 
   function currentDay(): string {
-    return utcDay(options.now());
+    return localDay(options.now());
+  }
+
+  function limitOf(period: BackgroundBudgetPeriod): number | null {
+    if (period === "day") return state!.dailyTokens;
+    return (
+      (period === "week" ? state!.weeklyTokens : state!.monthlyTokens) ?? null
+    );
+  }
+
+  function periodStatus(
+    period: BackgroundBudgetPeriod,
+    day: string
+  ): BackgroundBudgetPeriodStatus {
+    const { start, end } = periodRange(period, day);
+    let used = 0;
+    for (const [key, row] of Object.entries(state!.days)) {
+      if (key >= start && key < end) used += row.counted;
+    }
+    const limit = limitOf(period);
+    const now = options.now();
+    return {
+      period,
+      start,
+      limit,
+      used,
+      remaining: limit === null ? null : Math.max(0, limit - used),
+      resetsAt: new Date(
+        startOfDay(now, daysBetween(localDay(now), end))
+      ).toISOString(),
+      paused: limit !== null && used >= limit,
+    };
+  }
+
+  function periodStatuses(): BackgroundBudgetPeriodStatus[] {
+    const day = currentDay();
+    return PERIODS.map((period) => periodStatus(period, day));
   }
 
   async function thresholdNoticesIfNeeded(
     day: string
   ): Promise<BackgroundBudgetNotice[]> {
     const row = dayState(day);
-    if (state!.dailyTokens <= 0) return [];
-    const ratio = row.counted / state!.dailyTokens;
+    row.notifiedThresholds ??= row.notifiedAt ? [1.0] : [];
     const notices: BackgroundBudgetNotice[] = [];
     const activeThresholds =
       state!.thresholds ?? DEFAULT_BUDGET_ALERT_THRESHOLDS;
     const at = options.now().toISOString();
-    row.notifiedThresholds ??= row.notifiedAt ? [1.0] : [];
+    const blocked = blockingPeriod(periodStatuses());
 
-    for (const threshold of activeThresholds) {
-      if (ratio >= threshold && !row.notifiedThresholds.includes(threshold)) {
-        row.notifiedThresholds.push(threshold);
-        if (threshold >= 1.0) {
-          row.notifiedAt = at;
-          notices.push({
-            id: `background-budget-paused-${day}`,
+    for (const period of PERIODS) {
+      // A backdated record still belongs to its own day, but only the running week
+      // and month can pause work now.
+      const status = periodStatus(
+        period,
+        period === "day" ? day : currentDay()
+      );
+      const { limit, used, start } = status;
+      if (limit === null || limit <= 0) continue;
+      const ratio = used / limit;
+      const key = `${period}:${start}`;
+      const sent =
+        period === "day"
+          ? row.notifiedThresholds
+          : [...(state!.periodNotices?.[key] ?? [])];
+      const due = activeThresholds.filter(
+        (threshold) => ratio >= threshold && !sent.includes(threshold)
+      );
+      const alreadyPaused =
+        sent.includes(1.0) || (period === "day" && !!row.notifiedAt);
+      if (ratio >= 1.0 && !alreadyPaused && !due.includes(1.0)) due.push(1.0);
+      if (due.length === 0) continue;
+
+      sent.push(...due);
+      if (period !== "day") (state!.periodNotices ??= {})[key] = sent;
+      for (const threshold of due) {
+        if (threshold >= 1.0 && period === "day") row.notifiedAt = at;
+        notices.push(
+          budgetNotice(status, threshold, {
             day,
             at,
-            threshold,
-            title: "Background work paused",
-            message: `Automatic work is paused because today's ${state!.dailyTokens.toLocaleString(
-              "en-US"
-            )}-token budget is spent. It resumes tomorrow; your chat is not limited.`,
-          });
-        } else {
-          const pct = Math.round(threshold * 100);
-          notices.push({
-            id: `background-budget-threshold-${day}-${pct}`,
-            day,
-            at,
-            threshold,
-            title: `Background budget at ${pct}%`,
-            message: `Automatic work has reached ${pct}% of today's ${state!.dailyTokens.toLocaleString(
-              "en-US"
-            )}-token budget (${row.counted.toLocaleString("en-US")} tokens used${
-              pct >= 90 ? ", approaching the daily limit" : ""
-            }).`,
-          });
-        }
+            blocked: blocked ?? status,
+          })
+        );
       }
-    }
-
-    if (ratio >= 1.0 && !row.notifiedAt) {
-      row.notifiedAt = at;
-      if (!row.notifiedThresholds.includes(1.0)) {
-        row.notifiedThresholds.push(1.0);
-      }
-      notices.push({
-        id: `background-budget-paused-${day}`,
-        day,
-        at,
-        threshold: 1.0,
-        title: "Background work paused",
-        message: `Automatic work is paused because today's ${state!.dailyTokens.toLocaleString(
-          "en-US"
-        )}-token budget is spent. It resumes tomorrow; your chat is not limited.`,
-      });
     }
 
     if (notices.length > 0) {
@@ -299,7 +368,7 @@ export function createBackgroundBudgetService(options: {
   async function ensureSuggestion(): Promise<void> {
     if (state!.suggestion) return;
     const today = currentDay();
-    const startDay = utcDay(new Date(state!.startedAt));
+    const startDay = localDay(new Date(state!.startedAt));
     if (daysBetween(startDay, today) < BACKGROUND_BUDGET_SUGGESTION_AFTER_DAYS)
       return;
     const observed = Array.from(
@@ -325,10 +394,10 @@ export function createBackgroundBudgetService(options: {
 
   function summary(): BackgroundBudgetSummary {
     const now = options.now();
-    const day = utcDay(now);
+    const day = localDay(now);
     const row = state!.days[day];
-    const usage = usageOf(row);
-    const paused = usage.counted >= state!.dailyTokens;
+    const periods = periodStatuses();
+    const blocked = blockingPeriod(periods);
     const activeThresholds =
       state!.thresholds ?? DEFAULT_BUDGET_ALERT_THRESHOLDS;
     const history = Array.from(
@@ -343,21 +412,26 @@ export function createBackgroundBudgetService(options: {
       day,
       budget: {
         dailyTokens: state!.dailyTokens,
-        remainingTokens: Math.max(0, state!.dailyTokens - usage.counted),
-        paused,
-        resetsAt: `${addDays(day, 1)}T00:00:00.000Z`,
+        weeklyTokens: limitOf("week"),
+        monthlyTokens: limitOf("month"),
+        remainingTokens: Math.min(
+          ...periods.flatMap((status) => status.remaining ?? [])
+        ),
+        paused: !!blocked,
+        resetsAt: (blocked ?? periods[0]!).resetsAt,
+        periods,
         thresholds: activeThresholds,
         notifiedThresholds: row?.notifiedThresholds
           ? [...row.notifiedThresholds]
           : [],
-        ...(paused
+        ...(blocked
           ? {
-              pausedNotice:
-                "Automatic work is paused until tomorrow. Your chat is not limited.",
+              pausedPeriod: blocked.period,
+              pausedNotice: pausedNotice(blocked),
             }
           : {}),
       },
-      usage,
+      usage: usageOf(row),
       history,
       ...(state!.suggestion
         ? { suggestion: publicSuggestion(state!.suggestion) }
@@ -370,6 +444,10 @@ export function createBackgroundBudgetService(options: {
     for (const day of Object.keys(state!.days)) {
       if (day < oldest) delete state!.days[day];
     }
+    for (const key of Object.keys(state!.periodNotices ?? {})) {
+      if (key.slice(key.indexOf(":") + 1) < oldest)
+        delete state!.periodNotices![key];
+    }
   }
 
   async function recordUsage(
@@ -377,7 +455,7 @@ export function createBackgroundBudgetService(options: {
   ): Promise<boolean> {
     return serial(async () => {
       const at = input.at ?? options.now().toISOString();
-      const day = utcDay(new Date(at));
+      const day = localDay(new Date(at));
       const row = dayState(day);
       if (row.recordedIds.includes(input.id)) return false;
       const inputTokens = tokenCount(input.input);
@@ -408,10 +486,9 @@ export function createBackgroundBudgetService(options: {
   return {
     async exhausted() {
       return serial(async () => {
-        const day = currentDay();
-        const notices = await thresholdNoticesIfNeeded(day);
+        const notices = await thresholdNoticesIfNeeded(currentDay());
         await notifyAll(notices);
-        return dayState(day).counted >= state!.dailyTokens;
+        return periodStatuses().some((status) => status.paused);
       });
     },
 
@@ -442,34 +519,29 @@ export function createBackgroundBudgetService(options: {
       });
     },
 
-    async setDailyTokens(dailyTokens, thresholds) {
-      const normalized = normalizeDailyTokens(dailyTokens);
-      const normalizedThresholds =
-        thresholds !== undefined ? normalizeThresholds(thresholds) : undefined;
+    async setLimits(update) {
+      const next = parseBudgetUpdate(update);
       return serial(async () => {
-        state!.dailyTokens = normalized;
-        if (normalizedThresholds !== undefined) {
-          state!.thresholds = normalizedThresholds;
+        if (next.dailyTokens !== undefined) {
+          state!.dailyTokens = next.dailyTokens;
+        }
+        if (next.weeklyTokens !== undefined) {
+          state!.weeklyTokens = next.weeklyTokens ?? undefined;
+        }
+        if (next.monthlyTokens !== undefined) {
+          state!.monthlyTokens = next.monthlyTokens ?? undefined;
+        }
+        if (next.thresholds !== undefined) {
+          state!.thresholds = next.thresholds;
         }
         if (
           state!.suggestion &&
           state!.suggestion.status === "pending" &&
-          normalized === state!.suggestion.dailyTokens
+          next.dailyTokens === state!.suggestion.dailyTokens
         ) {
           state!.suggestion.status = "accepted";
           state!.suggestion.resolvedAt = options.now().toISOString();
         }
-        await persist();
-        const notices = await thresholdNoticesIfNeeded(currentDay());
-        await notifyAll(notices);
-        return summary();
-      });
-    },
-
-    async setThresholds(thresholds) {
-      const normalizedThresholds = normalizeThresholds(thresholds);
-      return serial(async () => {
-        state!.thresholds = normalizedThresholds;
         await persist();
         const notices = await thresholdNoticesIfNeeded(currentDay());
         await notifyAll(notices);
@@ -561,6 +633,13 @@ function parseState(
     };
   }
   const suggestion = parseSuggestion(input.suggestion);
+  const periodNotices = Object.fromEntries(
+    Object.entries(input.periodNotices ?? {}).flatMap(([key, sent]) =>
+      /^(week|month):\d{4}-\d{2}-\d{2}$/.test(key) && Array.isArray(sent)
+        ? [[key, sent.filter((t) => typeof t === "number")]]
+        : []
+    )
+  );
   const thresholds = Array.isArray(input.thresholds)
     ? normalizeThresholds(input.thresholds)
     : fallbackThresholds;
@@ -571,8 +650,15 @@ function parseState(
       input.dailyTokens === undefined
         ? fallbackDailyTokens
         : normalizeDailyTokens(input.dailyTokens),
+    ...(isTokenLimit(input.weeklyTokens)
+      ? { weeklyTokens: input.weeklyTokens }
+      : {}),
+    ...(isTokenLimit(input.monthlyTokens)
+      ? { monthlyTokens: input.monthlyTokens }
+      : {}),
     thresholds,
     days,
+    periodNotices,
     ...(suggestion ? { suggestion } : {}),
   };
 }
@@ -635,6 +721,38 @@ function usageOf(row: StoredDay | undefined): BackgroundUsageTokens {
   };
 }
 
+/** Validates an owner's budget change from any entry point. */
+export function parseBudgetUpdate(input: unknown): BackgroundBudgetUpdate {
+  const body = (input ?? {}) as Record<string, unknown>;
+  const update: BackgroundBudgetUpdate = {};
+  if (body.dailyTokens !== undefined) {
+    update.dailyTokens = normalizeDailyTokens(body.dailyTokens);
+  }
+  for (const key of ["weeklyTokens", "monthlyTokens"] as const) {
+    const value = body[key];
+    if (value === undefined) continue;
+    if (value !== null && !isTokenLimit(value)) {
+      throw httpError(
+        400,
+        `${key} must be a non-negative integer or null`,
+        "invalid_body"
+      );
+    }
+    update[key] = value;
+  }
+  if (body.thresholds !== undefined) {
+    update.thresholds = normalizeThresholds(body.thresholds);
+  }
+  if (Object.keys(update).length === 0) {
+    throw httpError(
+      400,
+      "dailyTokens, weeklyTokens, monthlyTokens or thresholds required",
+      "invalid_body"
+    );
+  }
+  return update;
+}
+
 export function normalizeThresholds(value: unknown): number[] {
   if (!Array.isArray(value)) {
     throw httpError(
@@ -662,15 +780,117 @@ export function normalizeThresholds(value: unknown): number[] {
   return [...new Set(thresholds)].sort((left, right) => left - right);
 }
 
+function isTokenLimit(value: unknown): value is number {
+  return Number.isSafeInteger(value) && (value as number) >= 0;
+}
+
 function normalizeDailyTokens(value: unknown): number {
-  if (!Number.isSafeInteger(value) || (value as number) < 0) {
+  if (!isTokenLimit(value)) {
     throw httpError(
       400,
       "dailyTokens must be a non-negative integer",
       "invalid_body"
     );
   }
-  return value as number;
+  return value;
+}
+
+function periodRange(period: BackgroundBudgetPeriod, day: string) {
+  if (period === "day") return { start: day, end: addDays(day, 1) };
+  const date = new Date(`${day}T00:00:00.000Z`);
+  if (period === "week") {
+    const start = addDays(day, -((date.getUTCDay() + 6) % 7));
+    return { start, end: addDays(start, 7) };
+  }
+  const next = Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1);
+  return {
+    start: `${day.slice(0, 7)}-01`,
+    end: new Date(next).toISOString().slice(0, 10),
+  };
+}
+
+/** A zero limit never resets by itself; otherwise the latest reset decides when work resumes. */
+function blockingPeriod(
+  periods: BackgroundBudgetPeriodStatus[]
+): BackgroundBudgetPeriodStatus | undefined {
+  let blocked: BackgroundBudgetPeriodStatus | undefined;
+  for (const status of periods) {
+    if (!status.paused) continue;
+    if (
+      !blocked ||
+      status.limit === 0 ||
+      (blocked.limit !== 0 && status.resetsAt >= blocked.resetsAt)
+    ) {
+      blocked = status;
+    }
+  }
+  return blocked;
+}
+
+function resumesAt(status: BackgroundBudgetPeriodStatus): string {
+  if (status.period === "day") return "tomorrow";
+  const day = localDay(status.resetsAt);
+  return status.period === "week" ? `next Monday (${day})` : `on ${day}`;
+}
+
+function pausedNotice(blocked: BackgroundBudgetPeriodStatus): string {
+  const { owner, adjective } = PERIOD_WORDS[blocked.period];
+  if (blocked.limit === 0) {
+    return `Automatic work is paused because the ${adjective} budget is 0. Your chat is not limited.`;
+  }
+  if (blocked.period === "day") {
+    return "Automatic work is paused until tomorrow. Your chat is not limited.";
+  }
+  const until =
+    blocked.period === "week" ? resumesAt(blocked) : localDay(blocked.resetsAt);
+  return `Automatic work is paused until ${until} because ${owner} budget is spent. Your chat is not limited.`;
+}
+
+function budgetNotice(
+  status: BackgroundBudgetPeriodStatus,
+  threshold: number,
+  context: {
+    day: string;
+    at: string;
+    blocked: BackgroundBudgetPeriodStatus;
+  }
+): BackgroundBudgetNotice {
+  const { period, used, start } = status;
+  const { day, at, blocked } = context;
+  const words = PERIOD_WORDS[period];
+  const limit = status.limit!.toLocaleString("en-US");
+  const prefix =
+    period === "day" ? "background-budget" : `background-budget-${period}`;
+  const key =
+    period === "day" ? day : period === "week" ? start : start.slice(0, 7);
+  const base = { day, period, at, threshold };
+  if (threshold >= 1.0) {
+    const spent = `Automatic work is paused because ${words.owner} ${limit}-token budget is spent.`;
+    const other = PERIOD_WORDS[blocked.period];
+    const resume =
+      blocked.limit === 0
+        ? `It stays paused while the ${other.adjective} budget is 0`
+        : blocked.period === period
+          ? `It resumes ${resumesAt(blocked)}`
+          : `The ${other.adjective} budget is also spent, so it resumes ${resumesAt(blocked)}`;
+    return {
+      ...base,
+      id: `${prefix}-paused-${key}`,
+      title: "Background work paused",
+      message: `${spent} ${resume}; your chat is not limited.`,
+    };
+  }
+  const pct = Math.round(threshold * 100);
+  return {
+    ...base,
+    id: `${prefix}-threshold-${key}-${pct}`,
+    title: `${words.title} at ${pct}%`,
+    message: `Automatic work has reached ${pct}% of ${words.owner} ${limit}-token budget (${used.toLocaleString(
+      "en-US"
+    )} tokens used${
+      pct >= 90 ? `, approaching the ${words.adjective} limit` : ""
+    }).`,
+  };
 }
 
 function tokenCount(value: unknown): number {
@@ -688,10 +908,6 @@ function nearestRank(values: number[], fraction: number): number {
   const sorted = [...values].sort((left, right) => left - right);
   const rank = Math.max(1, Math.ceil(fraction * sorted.length));
   return sorted[rank - 1] ?? 0;
-}
-
-function utcDay(date: Date): string {
-  return date.toISOString().slice(0, 10);
 }
 
 function addDays(day: string, amount: number): string {

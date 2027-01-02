@@ -258,7 +258,7 @@ describe("resident main Session integration", () => {
       expect(reply.text).toBe("Your chat still works.");
       expect(state.backgroundPrompts()).toEqual([]);
 
-      await state.agent.setDailyBackgroundTokenBudget(1_000_000);
+      await state.agent.setBackgroundTokenBudget({ dailyTokens: 1_000_000 });
       await vi.waitFor(() => {
         expect(state.backgroundPrompts()).toHaveLength(1);
       });
@@ -286,7 +286,7 @@ describe("resident main Session integration", () => {
         ).toBe(true);
       });
 
-      await state.agent.setDailyBackgroundTokenBudget(0);
+      await state.agent.setBackgroundTokenBudget({ dailyTokens: 0 });
       await emitContainerChanges(state.world, ["emby"]);
       await vi.waitFor(async () => {
         expect(
@@ -327,7 +327,7 @@ describe("resident main Session integration", () => {
     let third: Awaited<ReturnType<typeof harness>> | undefined;
     try {
       await initializeMainSession(first.fake, first.agent);
-      await first.agent.setDailyBackgroundTokenBudget(0);
+      await first.agent.setBackgroundTokenBudget({ dailyTokens: 0 });
       await emitContainerChanges(first.world, ["emby"]);
       await vi.waitFor(async () => {
         expect(
@@ -344,7 +344,7 @@ describe("resident main Session integration", () => {
         { kind: "text", text: "Recovered the event." },
       ]);
       second = await harness(undefined, first.state);
-      await second.agent.setDailyBackgroundTokenBudget(1_000_000);
+      await second.agent.setBackgroundTokenBudget({ dailyTokens: 1_000_000 });
       await second.agent.askMainSession("Continue after restart.");
       await vi.waitFor(() => {
         expect(first.backgroundPrompts()).toHaveLength(1);

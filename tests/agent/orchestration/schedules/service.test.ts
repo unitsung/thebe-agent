@@ -216,7 +216,7 @@ describe("durable Goal schedules", () => {
     expect(await f.api.getSchedule(schedule.id)).toMatchObject({
       enabled: true,
       lastError:
-        "Occurrence skipped because today's background token budget is spent.",
+        "Occurrence skipped because the background token budget is spent.",
     });
 
     await f.api.runSchedule(schedule.id);

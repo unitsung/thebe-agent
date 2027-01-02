@@ -223,7 +223,7 @@ describe("listenThebeHttp", () => {
       await app.agent.deleteSession(session.thebeSessionId);
 
       // Enqueue a failed push notification so pushNotifier arms its retry backoff timer.
-      await app.agent.setDailyBackgroundTokenBudget?.(100);
+      await app.agent.setBackgroundTokenBudget?.({ dailyTokens: 100 });
       await app.agent.recordBackgroundUsage?.({
         id: "budget-hit",
         input: 60,

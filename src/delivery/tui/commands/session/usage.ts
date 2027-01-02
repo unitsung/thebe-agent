@@ -143,7 +143,7 @@ export async function handleUsageCommand(
     chalk.cyan(
       "─── Token & Usage Details ──────────────────────────────────────"
     ),
-    chalk.bold("All sessions (UTC, including background work):"),
+    chalk.bold("All sessions (including background work):"),
     ...(aggregate?.map(([label, rows]) => {
       const count = rows.reduce((sum, row) => sum + row.total, 0);
       const cost = rows.reduce((sum, row) => sum + row.cost, 0);
@@ -154,7 +154,7 @@ export async function handleUsageCommand(
       return `  ${label.padEnd(8)} ${count.toLocaleString()} tokens · ${estimated(cost, missing)}`;
     }) ?? ["  Usage history unavailable"]),
     budget?.monthlyUsd
-      ? `  Monthly budget (${budget.month} UTC) · ${estimated(budget.estimatedUsd, budget.unpricedRuns)} / $${budget.monthlyUsd} · ${budget.status} (alerts only)`
+      ? `  Monthly budget (${budget.month}) · ${estimated(budget.estimatedUsd, budget.unpricedRuns)} / $${budget.monthlyUsd} · ${budget.status} (alerts only)`
       : undefined,
     "",
     chalk.bold("Session Info:"),

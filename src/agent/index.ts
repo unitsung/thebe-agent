@@ -217,6 +217,9 @@ export type {
 } from "./observability/usage/types.ts";
 export type {
   BackgroundBudgetNotice,
+  BackgroundBudgetPeriod,
+  BackgroundBudgetPeriodStatus,
+  BackgroundBudgetUpdate,
   BackgroundBudgetSuggestion,
   BackgroundBudgetSummary,
   BackgroundUsageTokens,

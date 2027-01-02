@@ -120,7 +120,7 @@ export function createThebeApp(options: {
   sourceAdapters?: readonly Source[];
   /** Host supplied reply channels for Ticket notices, matching `ChannelRef.source`. */
   channelAdapters?: readonly ChannelAdapter[];
-  /** Autonomous model tokens per UTC day; see `CreateThebeAgentOptions.dailyBackgroundTokenBudget`. */
+  /** Autonomous model tokens per server-local day; see `CreateThebeAgentOptions.dailyBackgroundTokenBudget`. */
   dailyBackgroundTokenBudget?: number;
   /** Maximum word/token limit for proactive messages (default: 100). */
   maxProactiveWords?: number;
