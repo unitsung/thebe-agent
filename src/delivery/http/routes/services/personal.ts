@@ -4,13 +4,11 @@ import type {
   CloudSaverShareFile,
 } from "../../../../app/services/personal-service.ts";
 import {
+  MediaryError,
   resolvePersonalServices,
+  type MediaryAdapter,
   type ResolvePersonalServicesOptions,
 } from "../../../../app/services/personal-service.ts";
-import {
-  MediaryError,
-  type MediaryAdapter,
-} from "../../../../plugins/integrations/personal/mediary.ts";
 import { redactToolOutput } from "../../../../agent/security/redaction.ts";
 import { quiescedWrite, type ThebeHttpContext } from "../../context.ts";
 import { json, PRODUCT_HTTP_PATH, readJson } from "../../http-helpers.ts";

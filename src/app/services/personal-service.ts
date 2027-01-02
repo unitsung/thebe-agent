@@ -8,12 +8,17 @@ import {
   type CloudSaverCloudType,
   type CloudSaverShareFile,
 } from "../../plugins/integrations/personal/cloudsaver.ts";
-import { MediaryAdapter } from "../../plugins/integrations/personal/mediary.ts";
+import {
+  MediaryAdapter,
+  MediaryError,
+} from "../../plugins/integrations/personal/mediary.ts";
 import { QMediaSyncAdapter } from "../../plugins/integrations/personal/qmediasync.ts";
 import { QuarkAutoSaveAdapter } from "../../plugins/integrations/personal/quark-autosave.ts";
 import { loadIntegrationsConfig } from "../config/integrations-config.ts";
 
 export type { ArrServiceKind, CloudSaverCloudType, CloudSaverShareFile };
+export { MediaryError };
+export type { MediaryAdapter };
 
 export type ResolvePersonalServicesOptions = {
   configPath?: string;
