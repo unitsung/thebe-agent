@@ -1,4 +1,5 @@
 import type { AdminApi, Json } from "../../shared/types.ts";
+import { budgetPeriods } from "../../shared/budget.ts";
 import { MAX_AGENT_INSTRUCTIONS_BYTES } from "../../../../src/agent/settings/instructions.ts";
 import {
   parseIdentity,
@@ -17,7 +18,7 @@ const paths = {
   budget: "/v1/usage/summary",
   model: "/v1/main-session/model",
 };
-export type Setting = keyof typeof paths;
+export type Setting = Exclude<keyof typeof paths, "budget">;
 export const modes = ["off", "observe", "auto"] as const;
 export type Mode = (typeof modes)[number];
 const validMode = (mode: unknown): mode is Mode =>
@@ -50,20 +51,42 @@ function profile(data: Json) {
 }
 
 function budget(data: Json) {
-  const { dailyTokens, remainingTokens, resetsAt, paused } = field(data.budget);
-  const { counted } = field(data.usage);
+  const {
+    dailyTokens,
+    weeklyTokens,
+    monthlyTokens,
+    remainingTokens,
+    resetsAt,
+    paused,
+    pausedPeriod,
+    periods: rows,
+  } = field(data.budget);
+  const periods = budgetPeriods(rows);
   if (
+    !periods ||
     !count(dailyTokens) ||
     !count(remainingTokens) ||
-    !count(counted) ||
     typeof paused !== "boolean" ||
     typeof resetsAt !== "string" ||
     !Number.isFinite(Date.parse(resetsAt)) ||
-    remainingTokens !== Math.max(0, dailyTokens - counted) ||
-    paused !== (remainingTokens === 0)
+    dailyTokens !== periods[0].limit ||
+    weeklyTokens !== periods[1].limit ||
+    monthlyTokens !== periods[2].limit ||
+    remainingTokens !==
+      Math.min(...periods.flatMap((row) => row.remaining ?? [])) ||
+    paused !== periods.some((row) => row.paused)
   )
     return incompatible();
-  return { dailyTokens, remainingTokens, resetsAt, paused, counted };
+  return {
+    dailyTokens,
+    weeklyTokens: periods[1].limit,
+    monthlyTokens: periods[2].limit,
+    remainingTokens,
+    resetsAt,
+    paused,
+    pausedPeriod: periods.find((row) => row.period === pausedPeriod),
+    periods,
+  };
 }
 
 function policy(data: Json) {
@@ -216,9 +239,68 @@ export function valueFor(state: SupervisorState, key: Setting) {
       return state.instructions?.instructions ?? "";
     case "policy":
       return state.policy?.acceptMode ?? "";
-    case "budget":
-      return String(state.budget?.dailyTokens ?? "");
   }
+}
+export type BudgetDraft = { daily: string; weekly: string; monthly: string };
+export type BudgetChange = {
+  dailyTokens?: number;
+  weeklyTokens?: number | null;
+  monthlyTokens?: number | null;
+};
+const limitText = (limit: number | null | undefined) =>
+  limit === null || limit === undefined ? "" : String(limit);
+export function budgetDraft(state: SupervisorState): BudgetDraft {
+  return {
+    daily: limitText(state.budget?.dailyTokens),
+    weekly: limitText(state.budget?.weeklyTokens),
+    monthly: limitText(state.budget?.monthlyTokens),
+  };
+}
+/** The limits the draft would change, or nothing when it is invalid or unchanged. */
+export function budgetChange(state: SupervisorState, draft: BudgetDraft) {
+  const current = state.budget;
+  if (!current) return;
+  const change: BudgetChange = {};
+  for (const [input, key] of [
+    ["daily", "dailyTokens"],
+    ["weekly", "weeklyTokens"],
+    ["monthly", "monthlyTokens"],
+  ] as const) {
+    const text = draft[input];
+    // Only the longer periods may be left blank, which removes their limit.
+    const blank = text === "" && key !== "dailyTokens";
+    if (!blank && !(/^(0|[1-9]\d*)$/.test(text) && count(Number(text)))) return;
+    const next = blank ? null : Number(text);
+    if (next !== current[key]) Object.assign(change, { [key]: next });
+  }
+  return Object.keys(change).length ? change : undefined;
+}
+export async function saveBudget(
+  api: AdminApi,
+  state: SupervisorState,
+  draft: BudgetDraft,
+  signal: AbortSignal
+) {
+  const change = budgetChange(state, draft);
+  if (!change) throw new Changed();
+  signal.throwIfAborted();
+  const old = budget(await api(paths.budget));
+  signal.throwIfAborted();
+  if (
+    old.dailyTokens !== state.budget?.dailyTokens ||
+    old.weeklyTokens !== state.budget.weeklyTokens ||
+    old.monthlyTokens !== state.budget.monthlyTokens ||
+    old.paused !== state.budget.paused
+  )
+    throw new Changed();
+  const updated = budget(await api("/v1/usage/budget", "PUT", change));
+  if (
+    Object.entries(change).some(
+      ([key, limit]) => updated[key as keyof BudgetChange] !== limit
+    )
+  )
+    return incompatible();
+  return { ...state, budget: updated };
 }
 export function instructionDraft(value: string) {
   const text = value.replace(/\r\n?/g, "\n").trim();
@@ -247,8 +329,6 @@ export function validChange(
         draft.text !== state.instructions.instructions
       );
     }
-    case "budget":
-      return /^(0|[1-9]\d*)$/.test(value) && count(Number(value));
     case "policy":
       return (
         !!state.policy?.modes.some((mode) => mode === value) &&
@@ -281,20 +361,6 @@ export async function saveSetting(
       const updated = profile(await api(path, "PATCH", { instructions }));
       if (updated.instructions !== instructions) return incompatible();
       return { ...state, instructions: updated };
-    }
-    case "budget": {
-      const old = budget(current);
-      if (
-        old.dailyTokens !== state.budget?.dailyTokens ||
-        old.paused !== state.budget.paused
-      )
-        throw new Changed();
-      const dailyTokens = Number(value);
-      const updated = budget(
-        await api("/v1/usage/budget", "PUT", { dailyTokens })
-      );
-      if (updated.dailyTokens !== dailyTokens) return incompatible();
-      return { ...state, budget: updated };
     }
     case "policy": {
       const old = policy(current);

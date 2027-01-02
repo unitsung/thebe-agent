@@ -1,15 +1,15 @@
+import { useTablePaging } from "../../shared/Pager.tsx";
 import { PageAction, PageActions } from "../../shell/PageActions.tsx";
 import { useState } from "react";
+import { ExtensionIcon } from "../extensions/ExtensionDetails.tsx";
 import {
   Banner,
   Button,
   Empty,
   Input,
   Tabs,
-  Select,
   Table,
   Tag,
-  Typography,
 } from "@douyinfe/semi-ui-19";
 import {
   IconEdit,
@@ -19,25 +19,19 @@ import {
   IconRefresh,
   IconSearch,
 } from "@douyinfe/semi-icons";
-import {
-  pathName,
-  when,
-  type AdminApi,
-  type Json,
-} from "../../shared/types.ts";
+import { when, type AdminApi, type Json } from "../../shared/types.ts";
 import {
   activeRun,
   catalog,
-  listings,
   profilesPath,
   root,
   worker,
   type Profile,
-  type Listing,
   type Worker,
 } from "./contracts.ts";
 import { ExpertPanel, LoadFailure, Status, type Panel } from "./Panels.tsx";
 import { useExpertCopy, useRead } from "./request.ts";
+import { compactTokens } from "../usage/costs.ts";
 import "./experts.css";
 
 function workers(data: Json) {
@@ -57,9 +51,9 @@ export function Experts({
   paused: boolean;
   openTasks: () => void;
 }) {
-  const { copy, t, zh, language } = useExpertCopy();
+  const { copy, t, language } = useExpertCopy();
+  const paging = useTablePaging();
   const [tab, select] = useState("profiles");
-  const [source, setSource] = useState("market");
   const [query, search] = useState("");
   const [panel, show] = useState<Panel>();
   const [receipt, record] = useState("");
@@ -70,14 +64,7 @@ export function Experts({
     workers,
     needsUpdate
   );
-  const params = "?source=" + source + "&locale=" + (zh ? "zh" : "en");
-  const directory = useRead(
-    apiCall,
-    tab === "library" ? root + "/library" + params : "",
-    listings
-  );
-  const current =
-    tab === "profiles" ? profiles : tab === "runs" ? runList : directory;
+  const current = tab === "runs" ? runList : profiles;
   const blocked = paused || !profiles.data?.supported;
   const match = (...items: string[]) =>
     items
@@ -86,7 +73,7 @@ export function Experts({
       .includes(query.trim().toLocaleLowerCase());
   const common = {
     size: "small" as const,
-    pagination: { pageSize: 8, showTotal: false },
+    pagination: paging(),
     loading: !current.data && !current.error,
     showHeader: false,
     empty: (
@@ -96,12 +83,12 @@ export function Experts({
             ? t("No matching items")
             : tab === "runs"
               ? copy("No runs yet.", "还没有运行记录。")
-              : copy("No experts available.", "暂无可用专家。")
+              : copy("No experts available.", "暂无子代理。")
         }
       />
     ),
   };
-  const placeholder = copy("Search experts or tasks", "搜索专家或任务");
+  const placeholder = copy("Search experts or tasks", "搜索子代理或任务");
   function refresh() {
     profiles.reload();
     if (tab !== "profiles") current.reload();
@@ -116,9 +103,8 @@ export function Experts({
           search("");
         }}
         tabList={[
-          { itemKey: "profiles", tab: copy("Experts", "我的专家") },
+          { itemKey: "profiles", tab: copy("Profiles", "子代理配置") },
           { itemKey: "runs", tab: copy("Runs", "运行记录") },
-          { itemKey: "library", tab: copy("Library", "专家库") },
         ]}
       />
       <PageActions>
@@ -130,7 +116,7 @@ export function Experts({
         <PageAction
           id="experts-new"
           icon={<IconPlus />}
-          label={copy("New expert", "新建专家")}
+          label={copy("New expert", "新建子代理")}
           disabled={blocked}
           onClick={() => show({ kind: "editor" })}
         />
@@ -148,17 +134,9 @@ export function Experts({
           closeIcon={null}
           description={copy(
             "Update Core to configure and run experts here.",
-            "请升级 Core 以在此配置并运行专家。"
+            "请升级 Core 以在此配置并运行子代理。"
           )}
         />
-      )}
-      {tab === "library" && (
-        <Typography.Text type="secondary">
-          {copy(
-            "Octop templates are external. Review their instructions before saving a local copy.",
-            "Octop 模板来自外部。保存本地副本前请检查指令。"
-          )}
-        </Typography.Text>
       )}
       <div className="expert-toolbar">
         <Input
@@ -170,17 +148,6 @@ export function Experts({
           aria-label={placeholder}
           placeholder={placeholder}
         />
-        {tab === "library" && (
-          <Select
-            value={source}
-            aria-label={copy("Catalog", "目录")}
-            onChange={(v) => setSource(String(v))}
-            optionList={[
-              { value: "market", label: "Octop Market" },
-              { value: "library", label: copy("Role library", "角色库") },
-            ]}
-          />
-        )}
       </div>
       {Boolean(profiles.error) && (
         <LoadFailure error={profiles.error} reload={profiles.reload} />
@@ -189,7 +156,7 @@ export function Experts({
         <LoadFailure error={current.error} reload={current.reload} />
       )}
       {!current.error && (
-        <div className="table-wrap">
+        <div className="card-grid">
           {tab === "profiles" ? (
             <Table<Profile>
               {...common}
@@ -204,58 +171,76 @@ export function Experts({
                 {
                   dataIndex: "name",
                   render: (_, p) => (
-                    <div className="expert-row expert-profile">
-                      <div className="expert-info">
-                        <div className="row-actions">
-                          <Typography.Text strong>{p.name}</Typography.Text>
-                          <Tag>{t(p.scope)}</Tag>
-                          <Tag color={p.readOnly ? "green" : "orange"}>
-                            {p.readOnly
-                              ? copy("Read-only", "只读")
-                              : copy("Check permissions", "需核对权限")}
-                          </Tag>
+                    <div className="entity">
+                      <div className="entity-head">
+                        <ExtensionIcon name={p.name} />
+                        <div className="entity-title">
+                          <strong>{p.name}</strong>
+                          <div className="entity-tags">
+                            <Tag>{t(p.scope)}</Tag>
+                            <Tag color={p.readOnly ? "green" : "orange"}>
+                              {p.readOnly
+                                ? copy("Read-only", "只读")
+                                : copy("Check permissions", "需核对权限")}
+                            </Tag>
+                          </div>
                         </div>
-                        <span>{p.description}</span>
-                        <span className="row-secondary">
+                      </div>
+                      <p className="entity-desc" title={p.description}>
+                        {p.description}
+                      </p>
+                      {p.tools?.length ? (
+                        <div className="entity-chips">
+                          {p.tools.slice(0, 5).map((tool) => (
+                            <span key={tool}>{tool}</span>
+                          ))}
+                          {p.tools.length > 5 && (
+                            <span title={p.tools.slice(5).join(", ")}>
+                              +{p.tools.length - 5}
+                            </span>
+                          )}
+                        </div>
+                      ) : null}
+                      <div className="entity-foot">
+                        <span className="entity-meta">
                           {p.model
                             ? p.model.providerId + " / " + p.model.modelId
-                            : copy("Parent model", "沿用父会话模型")}{" "}
-                          · {p.maxTurns ?? 5} {copy("turns", "轮")}{" "}
-                          {p.maxTokens && " · " + p.maxTokens + " tokens"}
+                            : copy("Parent model", "沿用父会话模型")}
+                          {" · " + (p.maxTurns ?? 5) + " "}
+                          {copy("turns", "轮")}
+                          {p.maxTokens &&
+                            " · " + compactTokens(p.maxTokens) + " Token"}
                         </span>
-                        {p.tools?.length ? (
-                          <span className="row-secondary">
-                            {p.tools.join(" · ")}
-                          </span>
-                        ) : null}
-                      </div>
-                      <div className="row-actions">
-                        {p.scope === "global" && (
+                        <div className="row-actions">
+                          {p.scope === "global" && (
+                            <Button
+                              theme="borderless"
+                              type="tertiary"
+                              icon={<IconEdit />}
+                              aria-label={t("Edit") + " " + p.name}
+                              title={t("Edit")}
+                              disabled={!profiles.data?.supported}
+                              onClick={() =>
+                                show({ kind: "editor", name: p.name })
+                              }
+                            />
+                          )}
                           <Button
-                            theme="borderless"
-                            type="tertiary"
-                            icon={<IconEdit />}
-                            aria-label={t("Edit") + " " + p.name}
-                            title={t("Edit")}
-                            disabled={!profiles.data?.supported}
-                            onClick={() =>
-                              show({ kind: "editor", name: p.name })
-                            }
-                          />
-                        )}
-                        <PageAction
-                          disabled={blocked}
-                          icon={<IconPlay />}
-                          label={copy("Run", "运行") + " · " + p.name}
-                          onClick={() => show({ kind: "run", profile: p })}
-                        />
+                            disabled={blocked}
+                            icon={<IconPlay />}
+                            aria-label={copy("Run", "运行") + " · " + p.name}
+                            onClick={() => show({ kind: "run", profile: p })}
+                          >
+                            {copy("Run", "运行")}
+                          </Button>
+                        </div>
                       </div>
                     </div>
                   ),
                 },
               ]}
             />
-          ) : tab === "runs" ? (
+          ) : (
             <Table<Worker>
               {...common}
               rowKey="runId"
@@ -269,67 +254,32 @@ export function Experts({
                 {
                   dataIndex: "runId",
                   render: (_, row) => (
-                    <div className="expert-row">
-                      <div className="expert-info">
-                        <div className="row-actions">
-                          <Typography.Text strong>
-                            {row.profileName}
-                          </Typography.Text>
-                          <Status run={row} />
+                    <div className="entity">
+                      <div className="entity-head">
+                        <ExtensionIcon name={row.profileName} />
+                        <div className="entity-title">
+                          <strong>{row.profileName}</strong>
+                          <div className="entity-tags">
+                            <Status run={row} />
+                          </div>
                         </div>
-                        <span className="expert-preview">{row.task}</span>
-                        <span className="row-secondary">
+                      </div>
+                      <p className="entity-desc" title={row.task}>
+                        {row.task}
+                      </p>
+                      <div className="entity-foot">
+                        <span className="entity-meta">
                           {when(row.createdAt, language)} · {row.turns} /{" "}
                           {row.maxTurns} {copy("turns", "轮")}
                         </span>
+                        <PageAction
+                          icon={<IconChevronRight />}
+                          label={t("Details") + " · " + row.profileName}
+                          onClick={() =>
+                            show({ kind: "receipt", id: row.runId })
+                          }
+                        />
                       </div>
-                      <PageAction
-                        icon={<IconChevronRight />}
-                        label={t("Details") + " · " + row.profileName}
-                        onClick={() => show({ kind: "receipt", id: row.runId })}
-                      />
-                    </div>
-                  ),
-                },
-              ]}
-            />
-          ) : (
-            <Table<Listing>
-              {...common}
-              rowKey="id"
-              key={source + query}
-              dataSource={
-                directory.data?.filter((row) =>
-                  match(row.label, row.slug, row.description)
-                ) ?? []
-              }
-              columns={[
-                {
-                  dataIndex: "label",
-                  render: (_, row) => (
-                    <div className="expert-row">
-                      <div className="expert-info">
-                        <Typography.Text strong>{row.label}</Typography.Text>
-                        <span>{row.description}</span>
-                      </div>
-                      <Button
-                        disabled={blocked || row.installed}
-                        onClick={() =>
-                          show({
-                            kind: "editor",
-                            source:
-                              root +
-                              "/library/detail" +
-                              params +
-                              "&id=" +
-                              pathName(row.id),
-                          })
-                        }
-                      >
-                        {row.installed
-                          ? copy("Installed", "已安装")
-                          : copy("Review", "检查模板")}
-                      </Button>
                     </div>
                   ),
                 },
@@ -356,7 +306,7 @@ export function Experts({
               select("profiles");
               search("");
               profiles.reload();
-              record(copy("Expert settings updated.", "专家配置已更新。"));
+              record(copy("Expert settings updated.", "子代理配置已更新。"));
             }
           }}
         />

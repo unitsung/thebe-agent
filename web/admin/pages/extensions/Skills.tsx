@@ -1,19 +1,20 @@
 import "./directory.css";
-import { useCompactTable } from "../../shared/useCompactTable.ts";
 import { PageAction, PageActions } from "../../shell/PageActions.tsx";
 import { errorMessage } from "../../shared/api.ts";
-import { ExtensionDirectory } from "./ExtensionDirectory.tsx";
+import { CardList } from "../../shared/CardList.tsx";
+import { EntityCard } from "../../shared/EntityCard.tsx";
+import { LineTabs } from "../../shared/LineTabs.tsx";
+import { useTaskLabels } from "../tasks/labels.ts";
 import { availableTemplates } from "./skill-templates.ts";
-import { useMemo, useRef, useState } from "react";
+import { SkillLibrary } from "./SkillLibrary.tsx";
+import { ExpertTemplates } from "./ExpertTemplates.tsx";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Banner,
-  SideSheet,
   Button,
-  Empty,
   Space,
   Input,
   Modal,
-  Table,
   Tag,
   Form,
 } from "@douyinfe/semi-ui-19";
@@ -26,7 +27,6 @@ import {
   IconPause,
   IconEdit,
   IconDelete,
-  IconGlobe,
 } from "@douyinfe/semi-icons";
 import type { AdminAction, AdminApi, Skill } from "../../shared/types.ts";
 import { pathName } from "../../shared/types.ts";
@@ -38,13 +38,19 @@ export function Skills({
   apiCall,
   action,
   busy,
+  subagents,
 }: {
   skills: Skill[];
   apiCall: AdminApi;
   action: AdminAction;
   busy: boolean;
+  /** The delegated-worker profiles and runs, shown as the last tab. */
+  subagents: ReactNode;
 }) {
   const { t } = useAdminLocale();
+  const { copy } = useTaskLabels();
+  const [tab, setTab] = useState("mine");
+  const [searched, setSearched] = useState("");
   const [editing, setEditing] = useState<
     { mode: "edit"; name: string } | { mode: "import" } | null
   >(null);
@@ -54,7 +60,6 @@ export function Skills({
   const [content, setContent] = useState("");
   const [search, setSearch] = useState("");
   const [detail, setDetail] = useState<Skill>();
-  const [directory, showDirectory] = useState(false);
   const [loadError, setLoadError] = useState("");
   const visibleSkills = useMemo(() => {
     const normalized = search.trim().toLocaleLowerCase();
@@ -62,7 +67,8 @@ export function Skills({
       (skill) =>
         !normalized ||
         skill.name.toLocaleLowerCase().includes(normalized) ||
-        skill.description.toLocaleLowerCase().includes(normalized)
+        skill.description.toLocaleLowerCase().includes(normalized) ||
+        skill.title?.toLocaleLowerCase().includes(normalized)
     );
   }, [search, skills]);
 
@@ -125,53 +131,32 @@ export function Skills({
     if (saved) setEditing(null);
   }
 
-  const compact = useCompactTable(820);
-  const [summary, status, meta, actions] = [
-    {
-      title: t("Skill"),
-      dataIndex: "name",
-      render: (_value: unknown, skill: Skill) => (
-        <div className="extension-summary">
-          <ExtensionIcon name={skill.name} />
-          <div>
-            <Button
-              className="extension-name"
-              theme="borderless"
-              size="small"
-              htmlType="button"
-              onClick={() => setDetail(skill)}
-            >
-              {skill.name}
-            </Button>
-            <span className="row-secondary">{skill.description}</span>
-          </div>
-        </div>
-      ),
-    },
-    {
-      title: <span style={{ whiteSpace: "nowrap" }}>{t("Scope")}</span>,
-      width: 110,
-      dataIndex: "scope",
-      render: (_value: unknown, skill: Skill) => (
-        <span style={{ whiteSpace: "nowrap" }}>{t(skill.scope)}</span>
-      ),
-    },
-    {
-      title: t("State"),
-      width: 105,
-      dataIndex: "enabled",
-      render: (_value: unknown, skill: Skill) => (
-        <Tag color={skill.enabled ? "green" : "grey"}>
-          {skill.enabled ? t("Enabled") : t("Disabled")}
-        </Tag>
-      ),
-    },
-    {
-      title: t("Actions"),
-      dataIndex: "name",
-      width: 174,
-      render: (_value: unknown, skill: Skill) => (
-        <div className="row-actions">
+  const card = (skill: Skill) => (
+    <EntityCard
+      key={skill.name}
+      icon={
+        <ExtensionIcon
+          name={skill.kind === "expert" ? "expert" : skill.name}
+          source={skill.sourceUrl}
+        />
+      }
+      title={skill.title ?? skill.name}
+      subtitle={skill.title ? skill.name : t(skill.scope)}
+      description={skill.description}
+      onOpen={() => setDetail(skill)}
+      tags={
+        <>
+          <Tag color={skill.enabled ? "green" : "grey"}>
+            {skill.enabled ? t("Enabled") : t("Disabled")}
+          </Tag>
+          {skill.title && <Tag>{t(skill.scope)}</Tag>}
+          {skill.kind === "expert" && (
+            <Tag color="violet">{copy("专家", "Expert")}</Tag>
+          )}
+        </>
+      }
+      actions={
+        <>
           <Button
             disabled={busy}
             size="small"
@@ -224,19 +209,28 @@ export function Skills({
               })
             }
           />
-        </div>
-      ),
-    },
-  ] as const;
+        </>
+      }
+    />
+  );
+
+  const board =
+    tab === "recommended" ||
+    tab === "popular" ||
+    tab === "weekly" ||
+    tab === "new"
+      ? tab
+      : undefined;
 
   return (
-    <>
+    <div className="library-page">
       {detail && (
         <ExtensionDetails
           item={{
-            label: detail.name,
+            label: detail.title ?? detail.name,
             description: detail.description,
             skill: detail.name,
+            source: detail.sourceUrl,
             state: detail.enabled ? "Enabled" : "Disabled",
             tags: [t(detail.scope)],
           }}
@@ -244,52 +238,69 @@ export function Skills({
           close={() => setDetail(undefined)}
         />
       )}
-      <div className="toolbar">
-        <div>
-          <p>
-            {t(
-              "Built in skills are read only. Only editable skills can be changed or removed."
-            )}
-          </p>
-          <span>
-            {t("Total")}: {visibleSkills.length}
-          </span>
-        </div>
-        <div className="toolbar-controls">
-          <Input
-            prefix={<IconSearch aria-hidden="true" />}
-            showClear
-            value={search}
-            placeholder={t("Search skills")}
-            onChange={setSearch}
-            aria-label={t("Search skills")}
+      <LineTabs
+        activeKey={tab}
+        onChange={(key) => {
+          setTab(key);
+          setSearch("");
+          setSearched("");
+        }}
+        tabList={[
+          {
+            itemKey: "mine",
+            tab: copy("我的技能", "My skills") + " · " + skills.length,
+          },
+          { itemKey: "recommended", tab: copy("推荐", "Recommended") },
+          { itemKey: "popular", tab: copy("热门", "Popular") },
+          { itemKey: "weekly", tab: copy("本周热门", "This week") },
+          { itemKey: "new", tab: copy("新上榜", "New") },
+          { itemKey: "experts", tab: copy("专家模板", "Experts") },
+          { itemKey: "subagents", tab: copy("子代理", "Subagents") },
+        ]}
+      />
+      {tab === "mine" && (
+        <PageActions>
+          {templates.length > 0 && (
+            <PageAction
+              label={t("Thebe skill templates")}
+              icon={<IconTemplate />}
+              onClick={() => setTemplates(true)}
+            />
+          )}
+          <PageAction
+            label={t("Import skill")}
+            disabled={busy}
+            onClick={() =>
+              startImport(
+                "---\nname: new-skill\ndescription: Describe this skill\n---\n\nInstructions go here.\n"
+              )
+            }
+            icon={<IconPlus />}
           />
-          <PageActions>
-            {templates.length > 0 && (
-              <PageAction
-                label={t("Thebe skill templates")}
-                icon={<IconTemplate />}
-                onClick={() => setTemplates(true)}
-              />
-            )}
-            <PageAction
-              label="skills.sh"
-              icon={<IconGlobe />}
-              onClick={() => showDirectory(true)}
-            />
-            <PageAction
-              label={t("Import skill")}
-              disabled={busy}
-              onClick={() =>
-                startImport(
-                  "---\nname: new-skill\ndescription: Describe this skill\n---\n\nInstructions go here.\n"
+        </PageActions>
+      )}
+      {tab !== "subagents" && (
+        <Input
+          className="library-search"
+          prefix={<IconSearch aria-hidden="true" />}
+          showClear
+          value={search}
+          aria-label={t("Search skills")}
+          placeholder={
+            board
+              ? copy(
+                  "搜索 skills.sh，回车确认",
+                  "Search skills.sh, press Enter"
                 )
-              }
-              icon={<IconPlus />}
-            />
-          </PageActions>
-        </div>
-      </div>
+              : t("Search skills")
+          }
+          onChange={(value) => {
+            setSearch(value);
+            if (!value) setSearched("");
+          }}
+          onEnterPress={() => setSearched(search.trim())}
+        />
+      )}
       {templates.length > 0 && (
         <Modal
           width="min(480px,94vw)"
@@ -319,22 +330,6 @@ export function Skills({
           </div>
         </Modal>
       )}
-      {directory && (
-        <SideSheet
-          title="skills.sh"
-          width="min(520px,100vw)"
-          visible
-          onCancel={() => showDirectory(false)}
-        >
-          <ExtensionDirectory
-            panel="Skills"
-            installedSkills={skills.map((s) => s.name)}
-            apiCall={apiCall}
-            disabled={busy}
-            action={action}
-          />
-        </SideSheet>
-      )}
       {loadError && (
         <Banner
           fullMode={false}
@@ -344,52 +339,34 @@ export function Skills({
           onClose={() => setLoadError("")}
         />
       )}
-      <div className="table-wrap">
-        <Table
+      {tab === "mine" && (
+        <CardList
           key={search}
-          className="skills-table"
-          showHeader={!compact && visibleSkills.length > 0}
-          scroll={
-            !compact && visibleSkills.length
-              ? { x: "max(100%, 680px)" }
-              : undefined
-          }
-          rowKey="name"
-          columns={
-            compact
-              ? [
-                  {
-                    dataIndex: "name",
-                    render: (_: unknown, skill: Skill) => (
-                      <div className="compact-directory-entry">
-                        <div>{summary.render(null, skill)}</div>
-                        <div className="row-actions">
-                          {status.render(null, skill)}
-                          {meta.render(null, skill)}
-                          {actions.render(null, skill)}
-                        </div>
-                      </div>
-                    ),
-                  },
-                ]
-              : [summary, status, meta, actions]
-          }
-          dataSource={visibleSkills}
-          loading={busy}
-          pagination={
-            visibleSkills.length > 6
-              ? { pageSize: 6, showTotal: !compact }
-              : false
-          }
-          empty={
-            <Empty
-              description={
-                skills.length ? t("No matching items") : t("No skills found.")
-              }
-            />
-          }
+          rows={visibleSkills}
+          render={card}
+          empty={skills.length ? t("No matching items") : t("No skills found.")}
         />
-      </div>
+      )}
+      {board && (
+        <SkillLibrary
+          board={board}
+          query={searched}
+          skills={skills}
+          apiCall={apiCall}
+          action={action}
+          busy={busy}
+        />
+      )}
+      {tab === "experts" && (
+        <ExpertTemplates
+          query={search.trim()}
+          skills={skills}
+          apiCall={apiCall}
+          action={action}
+          busy={busy}
+        />
+      )}
+      {tab === "subagents" && subagents}
       <Modal
         centered
         visible={Boolean(editing)}
@@ -449,6 +426,6 @@ export function Skills({
           </Form>
         )}
       </Modal>
-    </>
+    </div>
   );
 }

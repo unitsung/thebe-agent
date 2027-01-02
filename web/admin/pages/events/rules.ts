@@ -9,6 +9,7 @@ import type {
   PolicyRule,
 } from "../../../../src/agent/events/eval/types.ts";
 import type { Json, AdminApi } from "../../shared/types.ts";
+import { budgetPeriods } from "../../shared/budget.ts";
 import { field } from "../tasks/catalog.ts";
 
 export type Copy = (zh: string, en: string) => string;
@@ -94,8 +95,13 @@ export async function saveRules(
   return next;
 }
 
-function budget(json: Json) {
-  const { dailyTokens, remainingTokens, paused } = field(json.budget);
+function budget(json: Json): {
+  dailyTokens: number;
+  remainingTokens: number;
+  paused: boolean;
+  periods?: ReturnType<typeof budgetPeriods>;
+} {
+  const { dailyTokens, remainingTokens, paused, periods } = field(json.budget);
   if (
     !valid(dailyTokens) ||
     !valid(remainingTokens) ||
@@ -103,7 +109,12 @@ function budget(json: Json) {
     paused !== (remainingTokens === 0)
   )
     throw new Error("Incompatible response");
-  return { dailyTokens, remainingTokens, paused };
+  return {
+    dailyTokens,
+    remainingTokens,
+    paused,
+    periods: budgetPeriods(periods),
+  };
 }
 
 function sources(json: Json) {

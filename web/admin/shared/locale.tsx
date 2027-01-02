@@ -57,11 +57,10 @@ const chinese: Record<string, string> = {
   "Needs attention": "待我处理",
   "Task center": "任务中心",
   "My Agent": "我的 Agent",
-  "Expert center": "专家中心",
   "Long-term memory": "长期记忆",
   "Operations reports": "运维报表",
-  "Send operation totals at 00:00 UTC daily or on Mondays. Quiet hours apply.":
-    "每天或每周一 UTC 00:00 发送运维统计，遵守免打扰时段。",
+  "Send operation totals at 00:00 (server local time) daily or on Mondays. Quiet hours apply.":
+    "每天或每周一服务器本地时间 00:00 发送运维统计，遵守免打扰时段。",
   "Reports require normal priority and the completed category.":
     "报表需要接收普通优先级的完成类通知。",
   "Daily report": "日报",
@@ -401,11 +400,7 @@ const chinese: Record<string, string> = {
     "HTTP 会明文传输令牌。在共享网络上请使用 HTTPS。",
   "Switch language": "切换语言",
   Overview: "运行概览",
-  Resources: "资源管理",
-  Files: "文件管理",
-  Downloads: "下载中心",
-  "Hosts & services": "主机与服务",
-  "Media lookup": "媒体查询",
+  "Media center": "影音中心",
   Usage: "用量统计",
   "Date range": "统计周期",
   Today: "今天",

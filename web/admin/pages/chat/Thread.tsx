@@ -321,6 +321,7 @@ const Messages = memo(function Messages({
         if (m.background) return <BackgroundMessage key={m.id} message={m} />;
         return m.role === "user" ? (
           <article className="chat-user" key={m.id} aria-label={t("You")}>
+            <header aria-hidden="true">{t("You")}</header>
             <div className="chat-text">{m.text}</div>
             <div className="chat-actions">
               <CopyButton label="Copy message" text={m.text} />

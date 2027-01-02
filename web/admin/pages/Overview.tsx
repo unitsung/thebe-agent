@@ -181,7 +181,7 @@ export function Overview({
                 {[
                   [t("Estimated cost"), estimated(totals, language, t)],
                   [
-                    t("Month to date") + " · UTC",
+                    t("Month to date"),
                     budget.unpricedRuns && !budget.estimatedUsd
                       ? t("Price unknown")
                       : dollars(budget.estimatedUsd, language) +
@@ -327,7 +327,7 @@ export function Overview({
           ) : (
             <>
               <Typography.Title heading={4} title={String(report.totals.total)}>
-                {compactTokens(report.totals.total)} tokens
+                {compactTokens(report.totals.total)} Token
               </Typography.Title>
               <Suspense fallback={<Spin />}>
                 <TokenChart report={report} />

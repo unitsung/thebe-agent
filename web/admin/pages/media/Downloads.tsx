@@ -7,7 +7,6 @@ import {
   Checkbox,
   Input,
   Modal,
-  Pagination,
   Progress,
   Select,
   Space,
@@ -25,6 +24,7 @@ import {
   IconRefresh,
   IconSearch,
 } from "@douyinfe/semi-icons";
+import { Pager, usePageSize } from "../../shared/Pager.tsx";
 import { useAdminLocale } from "../../shared/locale.tsx";
 import type { AdminApi } from "../../shared/types.ts";
 import { MediaHandoff } from "./MediaHandoff.tsx";
@@ -140,7 +140,7 @@ export function Downloads({ apiCall, paused, onPair }: ResourceProps) {
         (!filter.engine || filter.engine === row.engine) &&
         row.name.toLowerCase().includes(filter.query.trim().toLowerCase())
     ) ?? [];
-  const size = 12;
+  const size = usePageSize();
   const page = Math.min(
     filter.page,
     Math.max(1, Math.ceil(rows.length / size))
@@ -259,8 +259,8 @@ export function Downloads({ apiCall, paused, onPair }: ResourceProps) {
                       "OpenList accepts submissions. Check progress in OpenList."
                     )
                   : copy(
-                      "请在服务连接中配置下载器。",
-                      "Configure a downloader in service connections."
+                      "请在“系统设置 → 服务连接”中配置下载器。",
+                      "Configure a downloader under System settings → Services."
                     )
               }
             />
@@ -387,14 +387,11 @@ export function Downloads({ apiCall, paused, onPair }: ResourceProps) {
                   </Card>
                 );
               })}
-              {rows.length > size && (
-                <Pagination
-                  total={rows.length}
-                  pageSize={size}
-                  currentPage={page}
-                  onPageChange={(page) => edit({ page })}
-                />
-              )}
+              <Pager
+                page={page}
+                total={rows.length}
+                onChange={(page) => edit({ page })}
+              />
             </>
           )}
           {change && (

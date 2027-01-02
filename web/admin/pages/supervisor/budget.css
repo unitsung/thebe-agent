@@ -1,0 +1,32 @@
+.budget-periods {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.budget-period {
+  flex: 1 1 140px;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: var(--semi-border-radius-medium);
+  overflow-wrap: anywhere;
+}
+.budget-period-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  min-height: 20px;
+}
+.budget-period strong {
+  font-size: 15px;
+}
+.budget-period small {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--semi-color-text-2);
+}

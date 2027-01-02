@@ -1,5 +1,9 @@
+import { ExtensionIcon } from "./ExtensionDetails.tsx";
 import "./directory.css";
-import { useCompactTable } from "../../shared/useCompactTable.ts";
+import { Pager, usePageSize } from "../../shared/Pager.tsx";
+import { CardList } from "../../shared/CardList.tsx";
+import { EntityCard } from "../../shared/EntityCard.tsx";
+import { brandInName } from "../../shared/brand-icons.tsx";
 import { PageAction, PageActions } from "../../shell/PageActions.tsx";
 import { LineTabs } from "../../shared/LineTabs.tsx";
 import { httpUrl } from "../../shared/validation.ts";
@@ -11,7 +15,6 @@ import {
 import { useEffect, useMemo, useState } from "react";
 import {
   Button,
-  Pagination,
   TabPane,
   List,
   SideSheet,
@@ -21,7 +24,6 @@ import {
   Form,
   Input,
   Modal,
-  Table,
   Tag,
 } from "@douyinfe/semi-ui-19";
 import {
@@ -44,6 +46,7 @@ import type {
 } from "../../shared/types.ts";
 import { pathName } from "../../shared/types.ts";
 import { useAdminLocale } from "../../shared/locale.tsx";
+import { formatDateTime } from "../../shared/format.ts";
 
 function PagedList<T>({
   dataSource,
@@ -52,20 +55,18 @@ function PagedList<T>({
   dataSource: T[];
 }) {
   const [page, setPage] = useState(1);
-  const current = Math.min(page, Math.max(1, Math.ceil(dataSource.length / 6)));
+  const size = usePageSize();
+  const current = Math.min(
+    page,
+    Math.max(1, Math.ceil(dataSource.length / size))
+  );
   return (
     <List
       {...props}
-      dataSource={dataSource.slice((current - 1) * 6, current * 6)}
+      dataSource={dataSource.slice((current - 1) * size, current * size)}
       footer={
-        dataSource.length > 6 && (
-          <Pagination
-            size="small"
-            total={dataSource.length}
-            pageSize={6}
-            currentPage={current}
-            onPageChange={setPage}
-          />
+        dataSource.length > 0 && (
+          <Pager page={current} total={dataSource.length} onChange={setPage} />
         )
       }
     />
@@ -96,7 +97,7 @@ export function Mcp({
   action: AdminAction;
   busy: boolean;
 }) {
-  const { t, language } = useAdminLocale();
+  const { t } = useAdminLocale();
   const [tools, setTools] = useState<McpTool[] | null>();
   const [probes, setProbes] = useState<MachineService[]>([]);
   useEffect(() => {
@@ -205,36 +206,13 @@ export function Mcp({
     }
   }
 
-  const compact = useCompactTable(820);
   const checkLabel = (server: McpServer) =>
     t(
       services.find((row) => row.id === `mcp:${server.name}`)?.check
         ? "Recheck"
         : "Test connection"
     );
-  const [summary, status, meta, actions] = [
-    {
-      title: t("Server"),
-      dataIndex: "name",
-      render: (_value: unknown, server: McpServer) => (
-        <>
-          <span className="row-primary">{server.name}</span>
-          <span className="row-secondary">
-            {server.url ?? server.command ?? t("Configured by environment")}
-          </span>
-          <span className="row-secondary">
-            {server.command ? "stdio" : "HTTP"}
-            {server.configSource &&
-              " · " +
-                t(
-                  server.configSource === "config"
-                    ? "Configuration file"
-                    : "Environment"
-                )}
-          </span>
-        </>
-      ),
-    },
+  const [status, actions] = [
     {
       title: t("Connection"),
       dataIndex: "status",
@@ -257,14 +235,6 @@ export function Mcp({
           </Tag>
         );
       },
-    },
-    {
-      title: t("Discovered tools"),
-      dataIndex: "toolCount",
-      width: 130,
-      render: (_value: unknown, server: McpServer) =>
-        tools?.filter((tool) => tool.serverName === server.name).length ??
-        t("Unavailable"),
     },
     {
       title: t("Actions"),
@@ -365,8 +335,6 @@ export function Mcp({
     },
   ] as const;
 
-  const pagination =
-    filteredServers.length > 6 ? { pageSize: 6, showTotal: !compact } : false;
   const empty = <Empty description={t("No matching items")} />;
   return (
     <>
@@ -477,47 +445,56 @@ export function Mcp({
             </>
           }
         >
-          <Table
+          <CardList
             key={search}
-            size="small"
-            showHeader={!compact && filteredServers.length > 0}
-            scroll={
-              !compact && filteredServers.length
-                ? { x: "max(100%,680px)" }
-                : undefined
-            }
-            rowKey="name"
-            columns={
-              compact
-                ? [
-                    {
-                      dataIndex: "name",
-                      render: (_: unknown, server: McpServer) => (
-                        <div className="compact-directory-entry">
-                          <div>{summary.render(null, server)}</div>
-                          <div className="row-actions">
-                            {status.render(null, server)}
-                            <span>
-                              {meta.title} · {meta.render(null, server)}
-                            </span>
-                            {actions.render(null, server)}
-                          </div>
-                        </div>
+            rows={filteredServers}
+            empty={t(
+              servers.length
+                ? "No matching items"
+                : "No MCP servers configured."
+            )}
+            render={(server) => {
+              const pack =
+                /(?:^|\s)((?:@[\w.-]+\/)?[\w.-]*(?:mcp|server-)[\w.-]*)/.exec(
+                  server.command ?? ""
+                )?.[1];
+              const brand = brandInName(server.name + " " + (pack ?? ""));
+              return (
+                <EntityCard
+                  key={server.name}
+                  icon={
+                    <ExtensionIcon
+                      name={"mcp " + server.name}
+                      brand={brand ?? (pack ? undefined : "mcp")}
+                      source={pack ? "npm:" + pack : undefined}
+                    />
+                  }
+                  title={server.name}
+                  subtitle={
+                    server.url ??
+                    server.command ??
+                    t("Configured by environment")
+                  }
+                  description={[
+                    server.command ? "stdio" : "HTTP",
+                    server.configSource &&
+                      t(
+                        server.configSource === "config"
+                          ? "Configuration file"
+                          : "Environment"
                       ),
-                    },
+                    t("Discovered tools") +
+                      " " +
+                      (tools?.filter((tool) => tool.serverName === server.name)
+                        .length ?? t("Unavailable")),
                   ]
-                : [summary, status, meta, actions]
-            }
-            dataSource={filteredServers}
-            loading={busy}
-            pagination={pagination}
-            empty={
-              servers.length ? (
-                empty
-              ) : (
-                <Empty description={t("No MCP servers configured.")} />
-              )
-            }
+                    .filter(Boolean)
+                    .join(" · ")}
+                  tags={status.render(null, server)}
+                  actions={actions.render(null, server)}
+                />
+              );
+            }}
           />
         </TabPane>
         <TabPane itemKey="checks" tab={t("Connection checks")}>
@@ -543,8 +520,7 @@ export function Mcp({
                         {t(connectionStatus(status))}
                         {check && typeof check.checkedAt === "string" && (
                           <small>
-                            {t("Checked")}:{" "}
-                            {new Date(check.checkedAt).toLocaleString(language)}
+                            {t("Checked")}: {formatDateTime(check.checkedAt)}
                             {typeof check.durationMs === "number" &&
                               ` · ${check.durationMs} ms`}
                           </small>

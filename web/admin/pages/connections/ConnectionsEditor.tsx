@@ -1,17 +1,19 @@
 import { useState } from "react";
 import {
   Banner,
+  Button,
   Card,
   Empty,
   Input,
   Modal,
   Select,
-  Space,
   Tag,
   TextArea,
 } from "@douyinfe/semi-ui-19";
 import {
   IconPlus,
+  IconChevronDown,
+  IconChevronUp,
   IconDelete,
   IconEdit,
   IconPulse,
@@ -19,7 +21,10 @@ import {
 } from "@douyinfe/semi-icons";
 import { PageAction, PageActions } from "../../shell/PageActions.tsx";
 import { useTaskLabels } from "../tasks/labels.ts";
-import type { MachineProps } from "./Machines.tsx";
+import type { ConnectionProps } from "./Connections.tsx";
+import { ExtensionIcon } from "../extensions/ExtensionDetails.tsx";
+import { EntityCard } from "../../shared/EntityCard.tsx";
+import { recommended, serviceAbout, serviceName } from "./names.ts";
 import {
   applyConfig,
   configPatch,
@@ -30,7 +35,7 @@ import {
   type Edit,
   type Connection,
   type Draft,
-} from "./MachinesConfig.ts";
+} from "./config.ts";
 
 type Editor = { item: Connection; action: Edit; create: boolean };
 const blank: Connection = {
@@ -45,18 +50,19 @@ const blank: Connection = {
   fields: [],
   needsRestart: false,
 };
-export function MachinesEditor({
+export function ConnectionsEditor({
   config,
   api,
   busy,
   paused,
   perform,
   filter,
-}: MachineProps & { config: Config }) {
+}: ConnectionProps & { config: Config }) {
   const { copy, t } = useTaskLabels();
   const [draft, setDraft] = useState<Editor>();
   const [values, fill] = useState<Draft>({});
   const [error, fail] = useState(false);
+  const [all, showAll] = useState(false);
   const editing = draft?.item,
     storage = config.tab === "storage";
   function edit(item: Connection, action: Edit = "save", create = false) {
@@ -80,12 +86,22 @@ export function MachinesEditor({
   };
   const add = copy("添加存储", "Add storage");
   const test = copy("测试连接", "Test connection");
-  const items = config.items.filter((item) =>
-    [item.id, item.type, item.source]
+  const matching = config.items.filter((item) =>
+    [item.id, serviceName(item.id), item.type, item.source]
       .join(" ")
       .toLocaleLowerCase()
       .includes(filter)
   );
+  // Configured and recommended services first; the rest stay folded away.
+  const main = (item: Connection) =>
+    storage || item.source !== "none" || recommended.has(item.id);
+  const folded = filter ? 0 : matching.filter((item) => !main(item)).length;
+  const items = storage
+    ? matching
+    : [
+        ...matching.filter(main),
+        ...(all || filter ? matching.filter((item) => !main(item)) : []),
+      ];
   const label = copy("服务地址", "Service URL");
   const labels = {
     username: copy("用户名", "Username"),
@@ -171,33 +187,35 @@ export function MachinesEditor({
             }
           />
         ) : (
-          items.map((item) => {
-            const editable = config.writable && item.source !== "env";
-            return (
-              <article key={item.id} className="machine-line">
-                <div>
-                  <Space wrap>
-                    <strong>{item.id}</strong>
-                    {storage && <Tag>{item.type}</Tag>}
-                    {storage && config.defaultId === item.id && (
-                      <Tag color="blue">{copy("默认", "Default")}</Tag>
-                    )}
-                    <Tag color={item.source === "none" ? "grey" : "green"}>
-                      {item.source === "none"
-                        ? copy("未配置", "Not configured")
-                        : item.source === "env"
-                          ? copy("环境变量", "Environment")
-                          : copy("已配置", "Configured")}
-                    </Tag>
-                  </Space>
-                  {item.address && <small>{new URL(item.address).host}</small>}
-                  {item.type === "local" && (
-                    <small>
-                      {copy("根目录", "Roots")} · {item.roots.length}
-                    </small>
+          <div className="entity-grid">
+            {items.map((item) => {
+              const editable = config.writable && item.source !== "env";
+              const bare =
+                !storage &&
+                item.source === "config" &&
+                item.fields.length > 0 &&
+                !item.stored.length &&
+                !item.username;
+              const tags = (
+                <>
+                  {storage && <Tag>{item.type}</Tag>}
+                  {storage && config.defaultId === item.id && (
+                    <Tag color="blue">{copy("默认", "Default")}</Tag>
                   )}
-                </div>
-                <div className="row-actions">
+                  <Tag color={item.source === "none" ? "grey" : "green"}>
+                    {item.source === "none"
+                      ? copy("未配置", "Not configured")
+                      : item.source === "env"
+                        ? copy("环境变量", "Environment")
+                        : copy("已配置", "Configured")}
+                  </Tag>
+                  {bare && (
+                    <Tag color="orange">{copy("缺账号/密钥", "No key")}</Tag>
+                  )}
+                </>
+              );
+              const actions = (
+                <>
                   {item.source !== "none" && (
                     <PageAction
                       label={test + " · " + item.id}
@@ -240,10 +258,43 @@ export function MachinesEditor({
                       onClick={() => edit(item, "delete")}
                     />
                   )}
-                </div>
-              </article>
-            );
-          })
+                </>
+              );
+              return (
+                <EntityCard
+                  key={item.id}
+                  icon={<ExtensionIcon name={item.id} brand={item.id} />}
+                  title={storage ? item.id : serviceName(item.id)}
+                  subtitle={
+                    item.address
+                      ? new URL(item.address).host
+                      : item.type === "local"
+                        ? copy("根目录", "Roots") + " · " + item.roots.length
+                        : copy("尚未填写地址", "No address yet")
+                  }
+                  description={
+                    storage ? undefined : copy(...serviceAbout(item.id))
+                  }
+                  tags={tags}
+                  actions={actions}
+                />
+              );
+            })}
+          </div>
+        )}
+        {folded > 0 && (
+          <Button
+            theme="borderless"
+            icon={all ? <IconChevronUp /> : <IconChevronDown />}
+            onClick={() => showAll(!all)}
+          >
+            {all
+              ? copy("收起未配置的服务", "Hide other services")
+              : copy(
+                  `显示其他 ${folded} 个未配置服务`,
+                  `Show ${folded} more services`
+                )}
+          </Button>
         )}
       </Card>
       {draft && editing && (
@@ -252,7 +303,7 @@ export function MachinesEditor({
           maskClosable={false}
           width="min(510px,94vw)"
           title={
-            <span className="machine-name">
+            <span className="connection-name">
               {draft.create ? add : titles[draft.action] + " · " + editing.id}
             </span>
           }
@@ -266,7 +317,7 @@ export function MachinesEditor({
           okButtonProps={{ disabled: blocked || !valid }}
           onOk={() => void save()}
         >
-          <div className="machine-detail">
+          <div className="connection-detail">
             {draft.action === "save" ? (
               <>
                 {draft.create && (
@@ -343,12 +394,27 @@ export function MachinesEditor({
                     </label>
                     {editing.fields.map((key) => (
                       <label key={key}>
-                        {labels[key]}{" "}
+                        {editing.id === "mediary" && key === "token"
+                          ? copy("代理令牌", "Agent token")
+                          : labels[key]}{" "}
                         {editing.stored.includes(key) && (
                           <Tag>{copy("已设置", "Set")}</Tag>
                         )}
                         <Input
                           aria-label={labels[key]}
+                          placeholder={
+                            editing.id !== "mediary"
+                              ? undefined
+                              : key === "token"
+                                ? copy(
+                                    "订阅和片库需要：MEDIA_TRACK_AGENT_TOKEN",
+                                    "For library and orders: MEDIA_TRACK_AGENT_TOKEN"
+                                  )
+                                : copy(
+                                    "巡影设置了访问密码才需要",
+                                    "Only if Mediary has an access password"
+                                  )
+                          }
                           disabled={blocked}
                           mode={secretField(key) ? "password" : undefined}
                           autoComplete={

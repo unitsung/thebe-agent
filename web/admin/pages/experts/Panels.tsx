@@ -88,7 +88,7 @@ export function ExpertPanel(props: Props) {
       ? panel.profile.name
       : panel.kind === "receipt"
         ? copy("Run receipt", "执行回执")
-        : panel.name || copy("New expert", "新建专家");
+        : panel.name || copy("New expert", "新建子代理");
   function dismiss() {
     if (action.busy) return;
     if (!changed) return close();
@@ -144,7 +144,7 @@ export function ExpertPanel(props: Props) {
             }
             remove={() =>
               Modal.confirm({
-                title: copy("Delete this expert?", "删除这位专家？"),
+                title: copy("Delete this expert?", "删除这个子代理？"),
                 content: panel.name,
                 okType: "danger",
                 okText: t("Remove"),
@@ -304,7 +304,7 @@ function Editor({
         <Form.Input
           field="name"
           initValue={draft?.name}
-          label={copy("Expert ID", "专家标识")}
+          label={copy("Expert ID", "子代理标识")}
           disabled={!!panel.name}
           maxLength={64}
           validate={(value) =>
@@ -460,11 +460,11 @@ function Launch({
           profile.readOnly
             ? copy(
                 "Read-only. The expert receives your task without parent history.",
-                "只读。专家只接收本次任务，不读取父会话记录。"
+                "只读。子代理只接收本次任务，不读取父会话记录。"
               )
             : copy(
                 "This profile can request changes. Review the tools and choose the parent for approvals.",
-                "此专家可以请求更改。请检查工具并选择用于审批的父会话。"
+                "此子代理可以请求更改。请检查工具并选择用于审批的父会话。"
               )
         }
       />
@@ -502,7 +502,7 @@ function Launch({
           theme="solid"
           disabled={locked}
         >
-          {copy("Run expert", "运行专家")}
+          {copy("Run expert", "运行子代理")}
         </Button>
       </Form>
     </>
@@ -613,7 +613,7 @@ function Receipt({
           <time>{when(item.at, language)}</time>
           <span>
             {item.title === "token_budget"
-              ? copy("Tokens", "Token 用量")
+              ? copy("Token use", "Token 用量")
               : item.title}
             {item.detail && " · " + item.detail}
           </span>

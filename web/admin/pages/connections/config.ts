@@ -1,6 +1,6 @@
 import type { AdminApi, Json } from "../../shared/types.ts";
 import { field, string } from "../tasks/catalog.ts";
-import { Changed, safe, UnknownResult } from "./MachinesData.ts";
+import { Changed, safe, UnknownResult } from "./errors.ts";
 
 export type SettingsTab = "storage" | "integrations";
 type Secret = "apiKey" | "token" | "secret" | "password";
@@ -15,10 +15,11 @@ const credentials: Key[] = ["username", "password"];
 const tokenOrLogin: Key[] = [...credentials, "token"];
 // Only show single-service forms advertised by the running Core.
 const settings: Record<string, Key[]> = {
+  mediary: ["token", "password"],
+  cloudsaver: tokenOrLogin,
   qbittorrent: credentials,
   aria2: ["secret"],
   prowlarr: ["apiKey"],
-  cloudsaver: tokenOrLogin,
   webSearch: [],
   sqmusic: credentials,
   netease: [],
@@ -275,6 +276,31 @@ export async function applyConfig(
     )
       throw new UnknownResult();
   }
+  return saved.restartRequired === true;
+}
+/** Save the address of newly found services, without credentials. */
+export async function addServices(
+  api: AdminApi,
+  config: Config,
+  found: { service: string; url: string }[]
+) {
+  const services: Json = {};
+  for (const { service, url } of found) {
+    const item = config.items.find((row) => row.id === service);
+    if (item?.source !== "none" || services[service]) continue;
+    const address = endpoint(url);
+    if (!address) throw new Changed();
+    services[service] = { baseUrl: address };
+  }
+  const ids = Object.keys(services);
+  if (!config.writable || !ids.length) throw new Changed();
+  const saved = await api("/v1/settings/integrations", "PUT", {
+    revision: config.revision,
+    services,
+  });
+  const sources = field(saved.serviceSources);
+  if (!string(saved.revision) || ids.some((id) => sources[id] !== "config"))
+    throw new UnknownResult();
   return saved.restartRequired === true;
 }
 export async function testConfig(

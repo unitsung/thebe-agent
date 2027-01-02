@@ -29,7 +29,7 @@
   grid-template-columns: repeat(4, minmax(0, 1fr));
   background: var(--semi-color-bg-1);
   border-radius: var(--semi-border-radius-medium);
-  box-shadow: var(--admin-shadow);
+  border: 1px solid var(--semi-color-border);
   padding: 20px 0;
   gap: 20px 0;
   font-variant-numeric: tabular-nums;

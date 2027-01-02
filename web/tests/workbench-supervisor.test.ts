@@ -3,7 +3,10 @@ import {
   Changed,
   loadSupervisor,
   saveSetting,
+  saveBudget,
   saveIdentity,
+  budgetChange,
+  budgetDraft,
   validIdentity,
   validChange,
 } from "../admin/pages/supervisor/agent-state.ts";
@@ -23,15 +26,37 @@ const policy = {
   modes: ["off", "observe", "auto"],
   rules: [{ text: "Watch disk space" }],
 };
-function budget(dailyTokens: number) {
+function budget(
+  dailyTokens: number,
+  weeklyTokens: number | null = null,
+  monthlyTokens: number | null = null
+) {
+  const periods = (
+    [
+      ["day", dailyTokens],
+      ["week", weeklyTokens],
+      ["month", monthlyTokens],
+    ] as const
+  ).map(([period, limit]) => ({
+    period,
+    limit,
+    used: 2,
+    remaining: limit === null ? null : Math.max(0, limit - 2),
+    resetsAt: "2027-02-03T00:00:00Z",
+    paused: limit !== null && limit <= 2,
+  }));
   return {
     budget: {
       dailyTokens,
-      remainingTokens: Math.max(0, dailyTokens - 2),
-      paused: dailyTokens <= 2,
+      weeklyTokens,
+      monthlyTokens,
+      remainingTokens: Math.min(
+        ...periods.flatMap((row) => row.remaining ?? [])
+      ),
+      paused: periods.some((row) => row.paused),
       resetsAt: "2027-02-03T00:00:00Z",
+      periods,
     },
-    usage: { counted: 2 },
   };
 }
 async function setup(profile: Record<string, unknown> = instructions) {
@@ -66,8 +91,14 @@ async function setup(profile: Record<string, unknown> = instructions) {
     "/v1/activity?source=background_task&limit=100": { items: [] },
   };
   const api = vi.fn(async (path: string, method?: string, body?: unknown) => {
-    if (method === "PUT" && path === "/v1/usage/budget")
-      return budget((body as { dailyTokens: number }).dailyTokens);
+    if (method === "PUT" && path === "/v1/usage/budget") {
+      const next = {
+        ...(data["/v1/usage/summary"] as unknown as ReturnType<typeof budget>)
+          .budget,
+        ...(body as object),
+      };
+      return budget(next.dailyTokens, next.weeklyTokens, next.monthlyTokens);
+    }
     if (method === "PUT" && path === "/v1/policy")
       return { ...policy, revision: 3, acceptMode: "auto" };
     if (method === "PUT" && path === "/v1/main-session/model") return { model };
@@ -117,18 +148,45 @@ it("groups active and upcoming work, flags missing inbox data and reuses the tic
     api.mock.calls.filter(([path]) => path === "/v1/tickets?view=execution")
   ).toHaveLength(1);
 });
-it("only writes the chosen limit, preserves thresholds, and requires a fresh budget before a change", async () => {
+it("only writes the changed limits and requires a fresh budget before a change", async () => {
   const { api, state, data, signal } = await setup();
-  for (const input of ["", "-1", "1.2", "1e3", "9007199254740992"])
-    expect(validChange(state, "budget", input)).toBe(false);
-  const paused = await saveSetting(api, state, "budget", "0", signal);
+  const draft = budgetDraft(state);
+  expect(draft).toEqual({ daily: "30", weekly: "", monthly: "" });
+  expect(budgetChange(state, draft)).toBeUndefined();
+  for (const daily of ["", "-1", "1.2", "1e3", "9007199254740992"])
+    expect(budgetChange(state, { ...draft, daily })).toBeUndefined();
+  expect(budgetChange(state, { ...draft, weekly: "x" })).toBeUndefined();
+  const longer = await saveBudget(
+    api,
+    state,
+    { ...draft, weekly: "100", monthly: "400" },
+    signal
+  );
+  expect(longer.budget).toMatchObject({
+    weeklyTokens: 100,
+    monthlyTokens: 400,
+    remainingTokens: 28,
+  });
+  expect(api).toHaveBeenLastCalledWith("/v1/usage/budget", "PUT", {
+    weeklyTokens: 100,
+    monthlyTokens: 400,
+  });
+  data["/v1/usage/summary"] = budget(30, 100, 400);
+  const paused = await saveBudget(
+    api,
+    longer,
+    { ...budgetDraft(longer), daily: "0", monthly: "" },
+    signal
+  );
   expect(paused.budget?.paused).toBe(true);
+  expect(paused.budget?.pausedPeriod).toBeUndefined();
   expect(api).toHaveBeenLastCalledWith("/v1/usage/budget", "PUT", {
     dailyTokens: 0,
+    monthlyTokens: null,
   });
   data["/v1/usage/summary"] = budget(12);
   await expect(
-    saveSetting(api, paused, "budget", "40", signal)
+    saveBudget(api, paused, { ...budgetDraft(paused), daily: "40" }, signal)
   ).rejects.toThrow(Changed);
   expect(api).toHaveBeenLastCalledWith("/v1/usage/summary");
 });

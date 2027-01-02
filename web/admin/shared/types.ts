@@ -4,6 +4,7 @@ import type {
   HomelabCapability,
   McpServerInfo,
 } from "../../../src/agent/extensions/mcp.ts";
+import { formatDateTime } from "./format.ts";
 
 export type Json = Record<string, unknown>;
 export type Skill = {
@@ -12,6 +13,9 @@ export type Skill = {
   scope: string;
   editable: boolean;
   enabled: boolean;
+  title?: string;
+  kind?: "expert";
+  sourceUrl?: string;
 };
 export type Schedule = GoalSchedule;
 export type McpTool = Pick<
@@ -65,10 +69,8 @@ export type AdminAction = (
 ) => Promise<boolean>;
 
 export const pathName = (name: string) => encodeURIComponent(name);
-export const when = (value?: string, language = "zh-CN") =>
-  value && Number.isFinite(Date.parse(value))
-    ? new Date(value).toLocaleString(language)
-    : "—";
+export const when = (value?: string, _language?: string) =>
+  formatDateTime(value);
 
 export function expiryDelay(expiresAt: string, now = Date.now()) {
   const expiresMs = Date.parse(expiresAt);

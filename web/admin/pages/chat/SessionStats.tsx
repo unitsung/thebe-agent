@@ -62,7 +62,7 @@ export function SessionStats({
   }, [open, apiCall, sessionId, revision, running]);
 
   const number = (n?: number) =>
-    n?.toLocaleString(language) ?? t("Unavailable");
+    n === undefined ? t("Unavailable") : compactTokens(n);
   const tokens = (n?: number) =>
     n === undefined ? (
       number(n)
@@ -132,7 +132,7 @@ export function SessionStats({
             <>
               <Typography.Text strong>
                 {zh ? "上下文估算" : "Estimated context"} · {tokens(usage.used)}{" "}
-                / {tokens(usage.max)} tokens
+                / {tokens(usage.max)} Token
               </Typography.Text>
               <Progress percent={usage.percent} showInfo />
               {usage.nearThreshold && (

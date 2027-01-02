@@ -7,7 +7,6 @@ import {
   Select,
   Tabs,
   Spin,
-  Space,
   Table,
   Empty,
   SideSheet,
@@ -20,12 +19,11 @@ import {
   IconClose,
   IconRefresh,
   IconDownload,
-  IconChevronLeft,
-  IconChevronRight,
 } from "@douyinfe/semi-icons";
 import type { AuditPage } from "./audit-export.ts";
 import type { AgentArtifact } from "../../../../src/agent/activity/artifacts/types.ts";
 import { PageActions, PageAction } from "../../shell/PageActions.tsx";
+import { CursorPager, setPageSize, usePageSize } from "../../shared/Pager.tsx";
 import { saveBlob } from "../../shared/download.ts";
 import type { AdminApi } from "../../shared/types.ts";
 import { when } from "../../shared/types.ts";
@@ -42,6 +40,7 @@ import {
 import { useCompactTable } from "../../shared/useCompactTable.ts";
 import "./audit.css";
 import { ReceiptDetails } from "./ReceiptDetails.tsx";
+import { formatDay } from "../../shared/format.ts";
 export type { AuditPage };
 
 export function AuditDetails({
@@ -135,7 +134,7 @@ export function Audit({ apiCall }: { apiCall: AdminApi }) {
   const { language } = useAdminLocale();
   const [receipts, setReceipts] = useState(false);
   return (
-    <>
+    <section className="page-panel">
       <Tabs
         type="line"
         activeKey={receipts ? "receipts" : "audit"}
@@ -152,7 +151,7 @@ export function Audit({ apiCall }: { apiCall: AdminApi }) {
         ]}
       />
       <LogView key={String(receipts)} apiCall={apiCall} receipts={receipts} />
-    </>
+    </section>
   );
 }
 
@@ -170,9 +169,10 @@ function LogView({
   const [filters, apply] = useState(blankFilters);
   const [cursors, setCursors] = useState<string[]>([]);
   const [offset, setOffset] = useState(0);
+  const size = usePageSize();
   const query = useMemo(
-    () => ({ apiCall, filters, cursors, receipts }),
-    [apiCall, filters, cursors, receipts]
+    () => ({ apiCall, filters, cursors, receipts, size }),
+    [apiCall, filters, cursors, receipts, size]
   );
   const [response, setResponse] = useState<{
     query: typeof query;
@@ -182,13 +182,13 @@ function LogView({
   }>();
   useEffect(() => {
     let current = true;
-    void apiCall(logPath(filters, receipts, cursors.at(-1)))
+    void apiCall(logPath(filters, receipts, cursors.at(-1), size))
       .then((data) => {
         if (!current) return;
         setResponse(
           receipts
             ? { query, artifacts: operationRecords(data, filters) }
-            : { query, page: auditRecords(data, cursors, filters) }
+            : { query, page: auditRecords(data, cursors, filters, size) }
         );
       })
       .catch((error) => {
@@ -205,15 +205,15 @@ function LogView({
     return () => {
       current = false;
     };
-  }, [query, apiCall, cursors, receipts, filters]);
+  }, [query, apiCall, cursors, receipts, filters, size]);
   const result = response?.query === query ? response : undefined;
   const page = result?.page;
-  const start = offset * 25;
-  const rows = result?.artifacts?.slice(start, start + 25);
+  const start = offset * size;
+  const rows = result?.artifacts?.slice(start, start + size);
   const count = rows?.length ?? page?.entries.length ?? 0;
   const index = receipts ? offset : cursors.length;
   const next = receipts
-    ? (result?.artifacts?.length ?? 0) > start + 25
+    ? (result?.artifacts?.length ?? 0) > start + size
     : !!page?.nextCursor;
   const dirty = Object.keys(blankFilters).some(
     (key) =>
@@ -230,7 +230,7 @@ function LogView({
     const name =
       (receipts ? "operation-receipts" : "audit") +
       "-" +
-      new Date().toISOString().slice(0, 10) +
+      formatDay(new Date()) +
       "-" +
       (index + 1) +
       ".csv";
@@ -328,8 +328,8 @@ function LogView({
               ? "按 ID 精确匹配，最多显示最近 100 份已保存的回执。"
               : "Exact IDs. Up to the latest 100 stored receipts."
             : zh
-              ? "精确匹配。时间按本地时区显示，CSV 使用 UTC。"
-              : "Exact matches. Times are local. CSV uses UTC."}
+              ? "精确匹配。时间按本地时区显示和导出。"
+              : "Exact matches. Times are shown and exported in local time."}
       </Typography.Text>
       {!result ? (
         <Spin />
@@ -491,37 +491,36 @@ function LogView({
             </div>
           )}
           {(!!index || !!count) && (
-            <Space>
-              <Button
-                theme="borderless"
-                icon={<IconChevronLeft />}
-                title={t("Previous")}
-                aria-label={t("Previous")}
-                disabled={!index || dirty}
-                onClick={() =>
-                  receipts
-                    ? setOffset(offset - 1)
-                    : setCursors(cursors.slice(0, -1))
-                }
-              />
-              <Typography.Text type="secondary" size="small">
-                {zh
+            <CursorPager
+              pageSize={size}
+              onSizeChange={(next) => {
+                setPageSize(next);
+                setCursors([]);
+                setOffset(0);
+              }}
+              label={
+                zh
                   ? "第 " + (index + 1) + " 页 · " + count + " 条"
-                  : "Page " + (index + 1) + " · " + count + " records"}
-              </Typography.Text>
-              <Button
-                theme="borderless"
-                icon={<IconChevronRight />}
-                title={t("Next")}
-                aria-label={t("Next")}
-                disabled={!next || dirty}
-                onClick={() => {
-                  if (receipts) setOffset(offset + 1);
-                  else if (page?.nextCursor)
-                    setCursors([...cursors, page.nextCursor]);
-                }}
-              />
-            </Space>
+                  : "Page " + (index + 1) + " · " + count + " records"
+              }
+              onPrevious={
+                !index || dirty
+                  ? undefined
+                  : () =>
+                      receipts
+                        ? setOffset(offset - 1)
+                        : setCursors(cursors.slice(0, -1))
+              }
+              onNext={
+                !next || dirty
+                  ? undefined
+                  : () => {
+                      if (receipts) setOffset(offset + 1);
+                      else if (page?.nextCursor)
+                        setCursors([...cursors, page.nextCursor]);
+                    }
+              }
+            />
           )}
         </>
       )}

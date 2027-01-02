@@ -1,3 +1,4 @@
+import { useTablePaging } from "../../shared/Pager.tsx";
 import { saveBlob } from "../../shared/download.ts";
 import { exportUsage, spikes } from "./analytics.ts";
 import { Breakdown } from "./Breakdown.tsx";
@@ -172,6 +173,7 @@ function Report({
   price: (key: string) => void;
 }) {
   const { language, t } = useAdminLocale();
+  const paging = useTablePaging();
   const { totals, history, models, providers, previous } = report;
   const [selected, setSelected] = useState(history.length - 1);
   const day = history[selected] ?? history.at(-1)!;
@@ -214,7 +216,7 @@ function Report({
       {previous && (
         <div className="usage-comparison">
           <strong>
-            {t("Previous period")} · {previous.from} – {previous.to} UTC
+            {t("Previous period")} · {previous.from} – {previous.to}
           </strong>
           <span>
             {t("Total tokens")} · {tokens(previous.totals.total)} (
@@ -260,7 +262,7 @@ function Report({
             />
           )}
           <div className="usage-insights">
-            <Card title={t("Daily usage") + " · UTC"}>
+            <Card title={t("Daily usage")}>
               {history.length > 1 && (
                 <Select
                   aria-label={zh ? "趋势指标" : "Trend metric"}
@@ -280,7 +282,7 @@ function Report({
                 />
               )}
               <div>
-                <strong>{day.day}</strong> · {tokens(day.total)} tokens ·{" "}
+                <strong>{day.day}</strong> · {tokens(day.total)} Token ·{" "}
                 {money(day)}
               </div>
               {history.length > 1 && (
@@ -343,7 +345,7 @@ function Report({
               <Table
                 scroll={models.length ? { x: "max(100%, 890px)" } : undefined}
                 dataSource={models}
-                pagination={models.length > 10 ? { pageSize: 10 } : false}
+                pagination={paging(models.length)}
                 rowKey={(row) =>
                   JSON.stringify([row?.providerId, row?.modelId])
                 }

@@ -11,12 +11,13 @@ export const pageSize = 10;
 export async function readHistory(
   api: AdminApi,
   targetId: string,
-  offset: number
+  offset: number,
+  limit = pageSize
 ): Promise<{ items: ChannelDelivery[]; next?: number }> {
   const query = new URLSearchParams({
     transport: "channel",
     offset: String(offset),
-    limit: String(pageSize),
+    limit: String(limit),
   });
   if (targetId) query.set("targetId", targetId);
   const { items, nextOffset } = await api("/v1/notifications/history?" + query);
@@ -33,7 +34,7 @@ export async function readHistory(
     throw new Error("Invalid channel history");
   return {
     items,
-    next: nextOffset === offset + pageSize ? nextOffset : undefined,
+    next: nextOffset === offset + limit ? nextOffset : undefined,
   };
 }
 

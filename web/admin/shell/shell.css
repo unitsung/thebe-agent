@@ -56,7 +56,9 @@
   top: 60px;
   overflow-y: auto;
   height: calc(100dvh - 60px);
-  scrollbar-width: thin;
+}
+.admin-shell .workbench-side:not(:hover)::-webkit-scrollbar-thumb {
+  background-color: transparent;
 }
 .admin-shell .workbench-side.compact {
   width: 64px;
@@ -206,4 +208,33 @@
   .workbench-brand h5 {
     display: none;
   }
+}
+
+/* The collapsed rail: centred icons, a rule between groups, no gutter. */
+.admin-shell .workbench-side.compact {
+  scrollbar-width: none;
+}
+.admin-shell .workbench-side.compact::-webkit-scrollbar {
+  display: none;
+}
+.compact .workbench-nav.semi-navigation {
+  width: 64px;
+  padding: 8px 12px 20px;
+}
+.compact .workbench-nav .semi-navigation-item-normal {
+  width: 40px;
+  height: 40px;
+  margin: 0 0 4px;
+}
+.compact .workbench-nav .nav-group-start {
+  position: relative;
+  margin-top: 13px;
+}
+.compact .workbench-nav .nav-group-start::before {
+  content: "";
+  position: absolute;
+  top: -9px;
+  left: 8px;
+  right: 8px;
+  border-top: 1px solid var(--semi-color-border);
 }

@@ -3,6 +3,7 @@ import type { AgentArtifact } from "../../../../src/agent/activity/artifacts/typ
 import type { Json } from "../../shared/types.ts";
 import { csv } from "../../shared/csv.ts";
 import { auditPath, type AuditFilters } from "./operations-input.ts";
+import { localIso } from "../../shared/format.ts";
 
 type AuditRecord = Pick<CoreAuditRecord, "id" | "timestamp" | "method"> &
   Partial<CoreAuditRecord>;
@@ -20,7 +21,8 @@ export const blankFilters: LogFilters = {
 export function logPath(
   filters: LogFilters,
   receipts: boolean,
-  cursor?: string
+  cursor?: string,
+  limit = 25
 ) {
   const session = filters.sessionId.trim();
   if (receipts) {
@@ -33,7 +35,7 @@ export function logPath(
     return "/v1/artifacts?" + params;
   }
   return (
-    auditPath(filters, cursor) +
+    auditPath(filters, cursor, limit) +
     (session ? "&sessionId=" + encodeURIComponent(session) : "")
   );
 }
@@ -49,12 +51,13 @@ function optionalText(row: Json, keys: string[]) {
 export function auditRecords(
   data: Json,
   cursors: string[],
-  filters: LogFilters
+  filters: LogFilters,
+  limit = 25
 ): AuditPage {
   const { entries, nextCursor } = data;
   if (
     !Array.isArray(entries) ||
-    entries.length > 25 ||
+    entries.length > limit ||
     !entries.every(
       (row): row is AuditRecord =>
         object(row) &&
@@ -186,7 +189,7 @@ export function auditCsv(rows: AuditRecord[]) {
       "redactionFired",
     ],
     ...rows.map((r) => [
-      r.timestamp,
+      localIso(r.timestamp),
       r.method,
       r.result ?? "",
       r.durationMs ?? "",
@@ -213,7 +216,7 @@ export function receiptCsv(rows: AgentArtifact[]) {
       "sizeBytes",
     ],
     ...rows.map((r) => [
-      r.createdAt,
+      localIso(r.createdAt),
       r.artifactId,
       r.sessionId ?? "",
       r.runId ?? "",

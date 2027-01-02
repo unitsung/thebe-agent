@@ -86,9 +86,6 @@ export function Workbench({
   const [compact, setCompact] = useState(
     () => readList("nav")[0] === "compact"
   );
-  const [expandChat, setExpandChat] = useState(false);
-  const inChat = section === "Chat";
-  const rail = inChat ? !expandChat : compact;
   const favorite = favorites.includes(section);
   const group = pages.find(([key]) => key === section)![2];
   function go(key: AdminSection) {
@@ -101,10 +98,9 @@ export function Workbench({
       [section, ...prev.filter((key) => key !== section)].slice(0, 5)
     );
     setClosed((prev) => prev.filter((key) => key !== group));
-    if (!inChat) setExpandChat(false);
     window.scrollTo(0, 0);
     document.title = t(section) + " · Thebe Web";
-  }, [section, group, inChat, t]);
+  }, [section, group, t]);
   useEffect(() => saveList("closed", closed), [closed]);
   useEffect(() => saveList("favorites", favorites), [favorites]);
   useEffect(() => saveList("recent", recent), [recent]);
@@ -149,7 +145,7 @@ export function Workbench({
     window.addEventListener("keydown", keyDown);
     return () => window.removeEventListener("keydown", keyDown);
   }, [guide, mobile, search]);
-  const toggle = rail ? t("Expand navigation") : t("Collapse navigation");
+  const toggle = compact ? t("Expand navigation") : t("Collapse navigation");
   const mark = t(favorite ? "Remove favorite" : "Add favorite");
   const navItem = (key: AdminSection) => ({
     itemKey: key,
@@ -173,7 +169,13 @@ export function Workbench({
       }
       items={
         narrow
-          ? pages.map(([key]) => navItem(key))
+          ? pages.map(([key, , group], index) => ({
+              ...navItem(key),
+              className:
+                index && pages[index - 1]![2] !== group
+                  ? "nav-group-start"
+                  : undefined,
+            }))
           : groups.map((g) => ({
               itemKey: g,
               text: t(g),
@@ -205,9 +207,7 @@ export function Workbench({
               type="tertiary"
               aria-label={toggle}
               icon={<IconSidebar size="large" />}
-              onClick={() =>
-                inChat ? setExpandChat(!expandChat) : setCompact(!compact)
-              }
+              onClick={() => setCompact(!compact)}
             />
           </Tooltip>
         </div>
@@ -267,9 +267,9 @@ export function Workbench({
       )}
       <Layout className="admin-body">
         <Layout.Sider
-          className={"admin-sider workbench-side" + (rail ? " compact" : "")}
+          className={"admin-sider workbench-side" + (compact ? " compact" : "")}
         >
-          {nav(rail)}
+          {nav(compact)}
         </Layout.Sider>
         {children}
       </Layout>

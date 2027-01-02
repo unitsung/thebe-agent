@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Card, Table, Tabs, Typography } from "@douyinfe/semi-ui-19";
+import { useTablePaging } from "../../shared/Pager.tsx";
 import { useAdminLocale } from "../../shared/locale.tsx";
 import type {
   TokenUsageReport,
@@ -14,6 +15,7 @@ export function Breakdown({
 }) {
   const { t, language } = useAdminLocale(),
     zh = language === "zh-CN";
+  const paging = useTablePaging();
   const labels = zh
     ? ["会话", "任务", "专家", "规则"]
     : ["Session", "Task", "Expert", "Rule"];
@@ -41,9 +43,7 @@ export function Breakdown({
         scroll={{ x: "max(100%, 620px)" }}
         rowKey="id"
         size="small"
-        pagination={
-          rows.length + (other.runs ? 1 : 0) > 8 ? { pageSize: 8 } : false
-        }
+        pagination={paging(rows.length + (other.runs ? 1 : 0))}
         dataSource={[
           ...rows,
           ...(other.runs ? [{ ...other, id: zh ? "其他" : "Other" }] : []),

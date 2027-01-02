@@ -1,5 +1,6 @@
+import { ExtensionIcon } from "./ExtensionDetails.tsx";
 import "./directory.css";
-import { useCompactTable } from "../../shared/useCompactTable.ts";
+import { useTablePaging } from "../../shared/Pager.tsx";
 import { useState, useEffect } from "react";
 import {
   Banner,
@@ -28,8 +29,8 @@ export function Acp({
   apiCall: AdminApi;
   updatedAt: Date | null;
 }) {
-  const compact = useCompactTable(820);
   const { language, t } = useAdminLocale();
+  const paging = useTablePaging();
   const [workspace, setWorkspace] = useState("");
   const [sessions, setSessions] = useState<AcpSession[]>();
   const [error, setError] = useState("");
@@ -94,54 +95,29 @@ export function Acp({
           <Banner type="danger" description={t(error)} />
         ) : (
           <Table
+            className="card-grid"
             rowKey="thebeSessionId"
-            scroll={
-              !compact && sessions?.length
-                ? { x: "max(100%, 640px)" }
-                : undefined
-            }
             dataSource={sessions ?? []}
             loading={!sessions}
-            pagination={
-              sessions && sessions.length > 10 ? { pageSize: 10 } : false
-            }
-            showHeader={!compact && Boolean(sessions?.length)}
-            columns={
-              compact
-                ? [
-                    {
-                      dataIndex: "thebeSessionId",
-                      render: (id: string, row: AcpSession) => (
-                        <div className="compact-directory-entry">
-                          <strong>{row.title || "—"}</strong>
-                          <Typography.Text copyable>{id}</Typography.Text>
-                          <Typography.Text type="secondary">
-                            {when(row.lastActiveAt, language)}
-                          </Typography.Text>
-                        </div>
-                      ),
-                    },
-                  ]
-                : [
-                    {
-                      title: "ID",
-                      dataIndex: "thebeSessionId",
-                      render: (id: string) => (
-                        <Typography.Text copyable>{id}</Typography.Text>
-                      ),
-                    },
-                    {
-                      title: t("Name"),
-                      dataIndex: "title",
-                      render: (title?: string) => title || "—",
-                    },
-                    {
-                      title: t("Last active"),
-                      dataIndex: "lastActiveAt",
-                      render: (time?: string) => when(time, language),
-                    },
-                  ]
-            }
+            pagination={paging(sessions?.length ?? 0)}
+            showHeader={false}
+            columns={[
+              {
+                dataIndex: "thebeSessionId",
+                render: (id: string, row: AcpSession) => (
+                  <div className="compact-directory-entry">
+                    <div className="entity-head">
+                      <ExtensionIcon name={row.title || id} />
+                      <strong>{row.title || "—"}</strong>
+                    </div>
+                    <Typography.Text copyable>{id}</Typography.Text>
+                    <Typography.Text type="secondary">
+                      {t("Last active")} · {when(row.lastActiveAt, language)}
+                    </Typography.Text>
+                  </div>
+                ),
+              },
+            ]}
             empty={<Empty description={t("No ACP sessions yet.")} />}
           />
         )}

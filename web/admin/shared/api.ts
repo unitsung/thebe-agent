@@ -37,8 +37,17 @@ export async function request(
     method,
     cache: "no-store",
     redirect: "error",
+    // Indexer and cloud drive searches answer far slower than other reads.
     ...(method === "GET" || path === "/v1/system/restart"
-      ? { signal: AbortSignal.timeout(20000) }
+      ? {
+          signal: AbortSignal.timeout(
+            /^\/v1\/(resources\/search|personal\/(cloudsaver|mediary)\/)/.test(
+              path
+            )
+              ? 65000
+              : 20000
+          ),
+        }
       : {}),
     headers: {
       "X-Thebe-Token": token,
@@ -68,6 +77,19 @@ export async function request(
     throw new Error("The server returned an invalid response");
   }
   return data as Json;
+}
+
+/** Images need the token header, which an <img> element cannot send. */
+export async function requestImage(token: string, path: string): Promise<Blob> {
+  const response = await fetch(apiOrigin() + path, {
+    redirect: "error",
+    signal: AbortSignal.timeout(20000),
+    headers: { "X-Thebe-Token": token },
+  });
+  if (!response.ok) {
+    throw new AdminApiError(response.status, "Image unavailable");
+  }
+  return response.blob();
 }
 
 export function errorMessage(value: unknown): string {

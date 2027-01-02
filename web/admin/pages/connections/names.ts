@@ -1,0 +1,51 @@
+const names: Record<string, string> = {
+  mediary: "巡影",
+  cloudsaver: "CloudSaver",
+  qbittorrent: "qBittorrent",
+  aria2: "aria2",
+  prowlarr: "Prowlarr",
+  webSearch: "Web search",
+  sqmusic: "SQMusic",
+  netease: "NetEase Music",
+  autobangumi: "AutoBangumi",
+  qmediasync: "QMediaSync",
+  quarkAutoSave: "Quark auto-save",
+  radarr: "Radarr",
+  sonarr: "Sonarr",
+  seerr: "Seerr",
+  proxmox: "Proxmox",
+  portainer: "Portainer",
+  beszel: "Beszel",
+  unifi: "UniFi",
+  pihole: "Pi-hole",
+  adguard: "AdGuard Home",
+};
+export const serviceName = (id: string) => names[id] ?? id;
+const about: Record<string, [string, string]> = {
+  mediary: [
+    "影视找片、订阅与片库",
+    "Find, follow and collect films and series",
+  ],
+  cloudsaver: ["网盘资源搜索与转存", "Search and save cloud drive shares"],
+  qbittorrent: ["BT 下载器", "BitTorrent downloader"],
+  aria2: ["多协议下载器", "Multi-protocol downloader"],
+  prowlarr: ["索引器聚合搜索", "Indexer manager and search"],
+  webSearch: ["联网搜索", "Web search for the assistant"],
+  sqmusic: ["音乐搜索与下载", "Music search and download"],
+  netease: ["网易云音乐接口", "NetEase Cloud Music API"],
+  autobangumi: ["番剧自动订阅", "Automatic anime subscriptions"],
+  qmediasync: ["网盘媒体同步", "Cloud drive media sync"],
+  quarkAutoSave: ["夸克网盘自动转存", "Quark drive auto-save"],
+  radarr: ["电影订阅与管理", "Movie collection manager"],
+  sonarr: ["剧集订阅与管理", "Series collection manager"],
+  seerr: ["影视点播请求", "Media requests"],
+  proxmox: ["虚拟化平台监控", "Virtualisation host status"],
+  portainer: ["容器管理", "Container management"],
+  beszel: ["服务器性能监控", "Server monitoring"],
+  unifi: ["网络设备管理", "Network devices"],
+  pihole: ["DNS 广告拦截", "DNS ad blocking"],
+  adguard: ["DNS 广告拦截", "DNS ad blocking"],
+};
+export const serviceAbout = (id: string) => about[id] ?? ["", ""];
+/** Shown even before they are set up: the default movie sources. */
+export const recommended = new Set(["mediary", "cloudsaver"]);

@@ -14,6 +14,7 @@ import {
 } from "../../../../src/agent/observability/report-schema.ts";
 import type { AdminApi } from "../../shared/types.ts";
 import { useAdminLocale } from "../../shared/locale.tsx";
+import { formatDay } from "../../shared/format.ts";
 
 const metrics = {
   inspections: "Inspection runs",
@@ -110,11 +111,8 @@ export function Reports({ apiCall }: { apiCall: AdminApi }) {
             <>
               <p>
                 <strong>
-                  {data.current.start.slice(0, 10)} –{" "}
-                  {new Date(Date.parse(data.current.end) - 1)
-                    .toISOString()
-                    .slice(0, 10)}{" "}
-                  UTC
+                  {formatDay(data.current.start)} –{" "}
+                  {formatDay(Date.parse(data.current.end) - 1)}
                 </strong>{" "}
                 ·{" "}
                 <a
@@ -122,7 +120,7 @@ export function Reports({ apiCall }: { apiCall: AdminApi }) {
                     "operations-" +
                     period +
                     "-" +
-                    data.current.start.slice(0, 10) +
+                    formatDay(data.current.start) +
                     ".json"
                   }
                   href={
@@ -136,7 +134,7 @@ export function Reports({ apiCall }: { apiCall: AdminApi }) {
               {data.coverage === "partial" && (
                 <p role="status">
                   {t("Incomplete history. Missing records can lower totals.")}{" "}
-                  {t("Retained from")} {data.retainedFrom?.slice(0, 10)} ·{" "}
+                  {t("Retained from")} {formatDay(data.retainedFrom)} ·{" "}
                   {t("Skipped entries")} {data.skipped}
                 </p>
               )}
@@ -163,12 +161,12 @@ export function Reports({ apiCall }: { apiCall: AdminApi }) {
               <h4>{t("Anomalies across seven periods")}</h4>
               {data.trend.map((point) => (
                 <div key={point.start} className="report-point">
-                  <span>{point.start.slice(0, 10)}</span>
+                  <span>{formatDay(point.start)}</span>
                   <meter
                     min={0}
                     max={Math.max(1, ...data.trend.map((p) => p.anomalies))}
                     value={point.anomalies}
-                    aria-label={point.start.slice(0, 10) + " " + t("Anomalies")}
+                    aria-label={formatDay(point.start) + " " + t("Anomalies")}
                   />
                   <span>{point.inspections ? point.anomalies : "—"}</span>
                 </div>

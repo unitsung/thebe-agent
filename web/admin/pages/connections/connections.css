@@ -1,0 +1,57 @@
+.connection-page,
+.connection-detail {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.connection-detail {
+  gap: 12px;
+  max-height: max(140px, calc(100dvh - 220px));
+  overflow: auto;
+}
+.connection-search {
+  max-width: 240px;
+}
+.connection-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-block: 10px;
+}
+.connection-line + .connection-line {
+  border-top: 1px solid var(--semi-color-border);
+}
+.connection-page small,
+.connection-detail small {
+  display: block;
+  color: var(--semi-color-text-2);
+  margin-block: 4px;
+}
+.connection-name {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.connection-page .semi-card,
+.connection-line > * {
+  min-width: 0;
+}
+@media (pointer: coarse) {
+  .connection-line .semi-button {
+    min-height: 38px;
+    min-width: 38px;
+  }
+}
+.connection-host {
+  width: 220px;
+}
+.connection-hint {
+  display: block;
+  margin-top: 8px;
+}
+.connection-found {
+  margin-top: 16px;
+}

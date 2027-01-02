@@ -15,7 +15,6 @@ import {
   SideSheet,
   Modal,
   Banner,
-  Pagination,
   Empty,
   Spin,
   List,
@@ -29,6 +28,7 @@ import {
   type Source,
 } from "./pending.ts";
 import { PageAction, PageActions } from "../../shell/PageActions.tsx";
+import { Pager, usePageSize } from "../../shared/Pager.tsx";
 import { useAdminLocale } from "../../shared/locale.tsx";
 import { when, type AdminApi } from "../../shared/types.ts";
 
@@ -160,7 +160,7 @@ export function PendingWork({
         .toLowerCase()
         .includes(query.toLowerCase().trim())
   );
-  const size = 12;
+  const size = usePageSize();
   const current = Math.min(page, Math.max(1, Math.ceil(rows.length / size)));
   const decision = detail?.source === "decisions";
   const yes = decision
@@ -282,7 +282,7 @@ export function PendingWork({
             }
           />
         ) : (
-          <List>
+          <List className="card-list">
             {rows.slice((current - 1) * size, current * size).map((row) => (
               <List.Item
                 key={pendingKey(row)}
@@ -332,14 +332,7 @@ export function PendingWork({
             ))}
           </List>
         )}
-        {rows.length > size && (
-          <Pagination
-            total={rows.length}
-            pageSize={size}
-            currentPage={current}
-            onPageChange={changePage}
-          />
-        )}
+        <Pager page={current} total={rows.length} onChange={changePage} />
       </Card>
       <SideSheet
         closeOnEsc={!busy && confirm === undefined}

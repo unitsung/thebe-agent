@@ -1,0 +1,115 @@
+.entity-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  align-content: start;
+  gap: 14px;
+}
+.entity-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 16px;
+  background: var(--semi-color-bg-1);
+  border: 1px solid var(--semi-color-border);
+  border-radius: 14px;
+  box-shadow: 0 1px 3px rgb(28 31 35 / 7%);
+  transition:
+    border-color 0.2s,
+    box-shadow 0.2s;
+}
+.entity-card:hover {
+  border-color: rgba(var(--admin-accent), 0.55);
+  box-shadow: 0 8px 22px rgb(44 36 94 / 10%);
+}
+.entity-card-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.entity-card-title {
+  flex: 1;
+  min-width: 0;
+}
+.entity-card-title > :is(strong, button),
+.entity-card-title > small {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.entity-card-title > :is(strong, button) {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--semi-color-text-0);
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 22px;
+  text-align: start;
+}
+.entity-card-title > button {
+  cursor: pointer;
+}
+.entity-card-title > button:is(:hover, :focus-visible) {
+  color: var(--semi-color-primary);
+}
+.entity-card-title > small {
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  line-height: 18px;
+}
+.entity-card-desc {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  height: 40px;
+  margin: 0;
+  color: var(--semi-color-text-1);
+  font-size: 13px;
+  line-height: 20px;
+}
+.entity-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid var(--semi-color-border);
+}
+.entity-card-tags {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.entity-card-tags > * {
+  flex: none;
+}
+.entity-card-foot > .row-actions {
+  flex: none;
+  flex-wrap: nowrap;
+  gap: 2px;
+}
+
+/* A brand's own artwork sits on a white tile, whatever the theme. */
+.extension-icon.brand {
+  overflow: hidden;
+  background: #fff;
+  border: 1px solid var(--semi-color-border);
+}
+.extension-icon.brand > img {
+  width: 26px;
+  height: 26px;
+  object-fit: contain;
+}

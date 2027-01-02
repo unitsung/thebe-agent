@@ -72,7 +72,7 @@ Cancel discards the draft. Failed saves leave the editor open for corrections.
 Account settings, phone pairing and connector codes open in separate dialogs.
 
 - **Overview** shows seven days of estimated spending and metered runs, the
-  month-to-date estimate in UTC and the five latest audit events with outcomes
+  month-to-date estimate and the five latest audit events with outcomes
   across the last 50 retained records. Switch the line chart between cost and runs.
   Days with only unpriced runs leave gaps in the cost line. It also shows the token
   split, Core version, runtime and system status, redacted security
@@ -192,7 +192,7 @@ Account settings, phone pairing and connector codes open in separate dialogs.
   output root (default `.thebe/outputs`) and leave missing folders untouched.
   The client launches an installed `thebe-acp` locally.
 - **Usage** shows recorded tokens, metered runs, cache hit rate and estimated USD
-  cost for today or the last 7 or 30 UTC days. Select a day in the chart to inspect
+  cost for today or the last 7 or 30 days. Select a day in the chart to inspect
   uncached input, output, cache reads and writes. The model table covers the whole
   selected period. Compare providers with the previous period, configure
   fallback prices per million tokens with the pencil beside each model for future runs and set
@@ -215,10 +215,12 @@ Account settings, phone pairing and connector codes open in separate dialogs.
 - **Audit** filters read-only records by token identity, method and result. Use Next and
   Previous to page through matches. Select a method here or in Overview to
   inspect timing, source, response size, redaction status and the recorded summary.
-- **My Agent** shows active work, pending requests, upcoming jobs and daily
-  background token use. Edit the name and avatar displayed in chat, and set
+- **My Agent** shows active work, pending requests, upcoming jobs and today's,
+  this week's and this month's background token use. Edit the name and avatar displayed in chat, and set
   the preferred reply language. Review the model, owner instructions and evaluation
-  mode here. A daily budget of zero pauses background model work. Interactive
+  mode here. Set daily, weekly and monthly limits in one dialog; a blank weekly or
+  monthly limit is unlimited, any spent limit pauses background work, and a
+  limit of zero pauses it. Interactive
   chat stays available. To resume, set an explicit positive allowance.
 - **Task center** groups tickets, workers, background jobs, schedules and
   inspections. Select a task for its source, recorded progress and available
@@ -226,11 +228,11 @@ Account settings, phone pairing and connector codes open in separate dialogs.
   the conversation, related ticket and pending approvals. Creating a ticket starts work and can use model credits. Closing
   the drawer or the page leaves background work running. After a lost
   response, refresh and look for the original record before creating more work.
-- **Expert center** lists local experts and their runs. Create a read-only
-  expert, select tools and a model, and set a turn limit or token budget.
+- **Skills → Subagents** lists local subagents and their runs. Create a read-only
+  subagent, select tools and a model, and set a turn limit or token budget.
   On phones, editor actions stay at the bottom while you scroll. The list icon
   in a run receipt opens Task center. Review any requested write access. A child remains subject to the parent's
-  permissions. Opening the library contacts the external directory.
+  permissions.
 - **Long-term memory** separates saved preferences and notes from temporary
   context. Use the tabs below the title to switch views. Refresh and add entries
   from the title bar. Check the source and remaining space. Reopen a changed entry before
@@ -253,7 +255,7 @@ Account settings, phone pairing and connector codes open in separate dialogs.
   approval** or **Request start approval** on a qualifying container, confirm
   **Send request**, then review it on your device. A successful write triggers
   an automatic recheck. **Refresh history** shows the result. Use **Recheck
-  incident** for a fresh inspection. Open **Operations reports** from the title bar for UTC daily or
+  incident** for a fresh inspection. Open **Operations reports** from the title bar for daily or
   weekly totals, prior comparisons, a seven-period trend and a JSON export. To repair a quarantined
   check, refresh connections, edit and save the binding, run it, then resume.
 - **Skills** imports, edits, enables, disables, and removes editable skills.
@@ -261,12 +263,15 @@ Account settings, phone pairing and connector codes open in separate dialogs.
   media libraries, episode repair, music or photos. Existing names are skipped.
   Saving adds a disabled skill. Enable it separately after reviewing its tools.
   An import does not install software, configure service access or grant permissions.
-  Built-in skills can be disabled. Their files stay read-only. Search skills.sh
-  and confirm the source before import. Review imported instructions before enabling.
-- **Pi plugins** lists built-ins, installed packages and recommendations. Open
-  a skill or plugin name for details and GitHub links when available. Toggle
-  built-ins or search npm. Confirm the source before installation because plugins
-  can run code on the Agent host.
+  Built-in skills can be disabled. Their files stay read-only. The Recommended,
+  Popular, This week and New tabs rank skills.sh. Search there and confirm the
+  source before adding one. Review imported instructions before enabling.
+  **Expert templates** previews Octop experts and roles and adds the ones you
+  choose as skills.
+- **Pi plugins** lists installed and built-in plugins, plus recommended, popular,
+  rising and latest packages from the pi.dev directory (first page of each). Open
+  a plugin name for details and links. Confirm the source before installation
+  because plugins can run code on the Agent host.
 - **MCP** separates servers, checks, available tools and disabled tools into
   searchable paginated tabs. Open **Add MCP server** to register a server.
   The available tools tab lists
@@ -280,7 +285,7 @@ Account settings, phone pairing and connector codes open in separate dialogs.
   and enable delivery after checking receipt. On a single trusted origin,
   **Track the next test** records authorized receiver reports and signed-in
   link opens separately from manual confirmation. Select **Daily report** or
-  **Weekly report** in **Edit target** to subscribe to completed UTC periods.
+  **Weekly report** in **Edit target** to subscribe to completed periods.
   Clear the checkboxes to unsubscribe. You can also replace the server
   credentials shared by all SMTP or Telegram targets. The page shows pending,
   failed and unknown deliveries per target. Match the eight-character
@@ -315,7 +320,7 @@ Account settings, phone pairing and connector codes open in separate dialogs.
 - **Connectors** issues OAuth pairing codes and reviews or revokes connector
   grants.
 
-Thebe Web does not provide media, downloads, or
+Beyond the media center, Thebe Web does not provide
 general service-operation screens. Use the TUI, HTTP API, MCP, or a separate
 client for those workflows. The TUI command registry is documented in
 [`../src/delivery/tui/commands/registry.ts`](../src/delivery/tui/commands/registry.ts).
@@ -353,26 +358,35 @@ The service remembers up to 4,096 recent guarded test IDs in this process. Check
 delivery history before retrying an uncertain result. Complete WeChat ClawBot pairing
 only from the current QR session and never publish a pairing PIN.
 
-### Resource management
+### Media center
 
-- **Files** lists generated outputs and configured storage roots. Search the
-  current local directory or remote page. Preview local text, including HTML
-  source, without executing it. Download local files up to 100 MiB. Deletion
-  in Web requires output revisions and explicit confirmation. A directory
-  selection includes its descendants. Refresh after a conflict or interruption.
-  Task artifacts use their own bounded content endpoint and download as text.
-- **Downloads** shows engine status and queue controls. Confirm the target and
-  distinguish removing a queue entry from also deleting its files.
-- **Hosts & services** shows telemetry, container controls, registered services,
-  storage and integrations. Controls depend on the host's capabilities, approval
-  policy and connection revision. Environment-managed credentials remain read-only.
-- **Media lookup** checks connections and searches configured libraries. Open
-  an iOS category using a local QR code or app link. Copy the title for exact
-  search. The link carries no credentials, host or item identifier.
+The media center finds films, series and music with the services Core already
+has configured. A source appears only when its service is configured.
+
+- **Movies & TV** searches 巡影 first, with posters and the tracked library, and
+  orders a movie or season there. It also adds titles through Seerr, Radarr or
+  Sonarr, sends Prowlarr releases to qBittorrent or aria2, and saves CloudSaver
+  shares to a 115 or Quark folder. Quark cannot save to the root folder.
+- **Music** searches SQMusic by platform for songs or albums and queues the
+  chosen quality. Albums over 60 songs are refused.
+- **Download tasks** shows engine status, queue controls and recent SQMusic
+  tasks.
+
+Every write needs confirmation. Check the service before repeating an
+unconfirmed request. 巡影 posters are fetched through Core. Results carry no
+server links.
+
+### Connections and storage
+
+**System settings** has **Services** and **Storage** tabs for integration and
+file storage configuration. **Services** can scan the local network and prefill
+a found address; save it after adding any credentials. Environment-managed
+credentials remain read-only.
 
 ### Usage and activity
 
-Usage reports use UTC dates. Select tokens, runs or estimated spend for the daily
+Usage days follow the server's local calendar (`TZ` in containers) and timestamps
+show in the browser's local time. Select tokens, runs or estimated spend for the daily
 trend. A spike marks at least twice the median of the previous seven days with
 usage in the selected range, with at least three active days for comparison.
 A fully unpriced day leaves a gap in the cost line. The CSV exports exact counts,

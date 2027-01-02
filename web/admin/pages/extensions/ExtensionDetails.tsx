@@ -4,7 +4,6 @@ import {
   IconApps,
   IconBox,
   IconCode,
-  IconDisc,
   IconGithubLogo,
   IconGlobe,
   IconImage,
@@ -15,10 +14,23 @@ import {
   IconServer,
   IconUserGroup,
   IconVideo,
+  IconDownload,
+  IconCloud,
+  IconPulse,
+  IconWifi,
+  IconTickCircle,
+  IconFlag,
+  IconArticle,
 } from "@douyinfe/semi-icons";
 import { useAdminLocale } from "../../shared/locale.tsx";
 import type { AdminApi } from "../../shared/types.ts";
 import { pathName } from "../../shared/types.ts";
+import {
+  brandImage,
+  iconSource,
+  useSourceIcon,
+} from "../../shared/brand-icons.tsx";
+import "../../shared/entity.css";
 
 export type ExtensionInfo = {
   label: string;
@@ -30,35 +42,59 @@ export type ExtensionInfo = {
   tags?: string[];
 };
 
-export function ExtensionIcon({ name }: { name: string }) {
+// A stable colour per name, so neighbouring cards are easy to tell apart.
+const tone = (name: string) =>
+  [...name].reduce((sum, char) => (sum * 31 + char.charCodeAt(0)) >>> 0, 7) % 6;
+
+// First match wins: what the name says it does picks the picture.
+const ICONS: [RegExp, typeof IconPuzzle][] = [
+  [/image|photo/, IconImage],
+  [/navidrome|music|netease/, IconMusic],
+  [/mediary|radarr|sonarr|seerr|media|library/, IconVideo],
+  [/qbittorrent|aria2|download/, IconDownload],
+  [/cloud|quark|webdav|openlist/, IconCloud],
+  [/prowlarr|search/, IconSearch],
+  [/diagnos|beszel|monitor/, IconPulse],
+  [/network|unifi|adguard|pihole/, IconWifi],
+  [/ticket/, IconTickCircle],
+  [/goal/, IconFlag],
+  [/(^|[-_ ])log|report/, IconArticle],
+  [/subagent|expert/, IconUserGroup],
+  [/web/, IconGlobe],
+  [/mcp|container|portainer|proxmox/, IconServer],
+  [/sleep/, IconMoon],
+  [/code/, IconCode],
+  [/box/, IconBox],
+  [/^pi-/, IconApps],
+];
+
+/**
+ * A bundled brand (`brand`), else the publisher's avatar (`source`), else a
+ * symbol picked from the name.
+ */
+export function ExtensionIcon({
+  name,
+  brand,
+  source,
+}: {
+  name: string;
+  brand?: string;
+  source?: string;
+}) {
+  const bundled = brandImage(brand ?? "") ?? undefined;
+  const avatar = useSourceIcon(bundled ? undefined : iconSource(source));
+  const image = bundled ?? avatar;
+  if (image) {
+    return (
+      <span className="extension-icon brand" aria-hidden="true">
+        <img src={image} alt="" />
+      </span>
+    );
+  }
   const text = name.toLowerCase();
-  const Icon = /image|photo/.test(text)
-    ? IconImage
-    : /navidrome|music/.test(text)
-      ? IconMusic
-      : /media|library/.test(text)
-        ? IconVideo
-        : /subagent/.test(text)
-          ? IconUserGroup
-          : /web/.test(text)
-            ? IconGlobe
-            : /mcp|container/.test(text)
-              ? IconServer
-              : /sleep/.test(text)
-                ? IconMoon
-                : /code/.test(text)
-                  ? IconCode
-                  : /box/.test(text)
-                    ? IconBox
-                    : /download/.test(text)
-                      ? IconDisc
-                      : /search/.test(text)
-                        ? IconSearch
-                        : text.startsWith("pi-")
-                          ? IconApps
-                          : IconPuzzle;
+  const Icon = ICONS.find(([word]) => word.test(text))?.[1] ?? IconPuzzle;
   return (
-    <span className="extension-icon" aria-hidden="true">
+    <span className="extension-icon" data-tone={tone(name)} aria-hidden="true">
       <Icon size="large" />
     </span>
   );
@@ -139,7 +175,7 @@ export function ExtensionDetails({
     >
       <div className="extension-details">
         <div className="row-actions">
-          <ExtensionIcon name={item.label} />
+          <ExtensionIcon name={item.label} source={item.source} />
           <Typography.Title heading={5}>{item.label}</Typography.Title>
           {item.state && <Tag>{t(item.state)}</Tag>}
         </div>

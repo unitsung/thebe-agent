@@ -17,8 +17,6 @@ import {
   IconDelete,
   IconHistory,
   IconQrCode,
-  IconChevronLeft,
-  IconChevronRight,
   IconDownload,
   IconPlay,
   IconRefresh,
@@ -42,6 +40,7 @@ import type {
   PushIdentity,
 } from "../../shared/types.ts";
 import { expiryDelay, pathName, when } from "../../shared/types.ts";
+import { CursorPager, setPageSize, usePageSize } from "../../shared/Pager.tsx";
 import { useAdminLocale } from "../../shared/locale.tsx";
 import { downloadHistory } from "./notification-history.ts";
 
@@ -529,8 +528,6 @@ function DeliveryEvent({ row }: { row: NotificationDeliveryRecord }) {
   );
 }
 
-const PAGE_SIZE = 10;
-
 function DeviceHistory({
   refresh,
   apiCall,
@@ -547,6 +544,7 @@ function DeviceHistory({
   const { t, language } = useAdminLocale();
   const [rows, setRows] = useState<NotificationDeliveryRecord[]>();
   const [offset, setOffset] = useState(0);
+  const size = usePageSize();
   const [next, setNext] = useState<number>();
   const [unavailable, setUnavailable] = useState(false);
   const [open, setOpen] = useState(false);
@@ -574,7 +572,7 @@ function DeviceHistory({
     const query = new URLSearchParams({
       transport: "app",
       targetId: target,
-      limit: String(PAGE_SIZE),
+      limit: String(size),
       offset: String(offset),
     });
     void apiCall("/v1/notifications/history?" + query)
@@ -598,7 +596,7 @@ function DeviceHistory({
     return () => {
       active = false;
     };
-  }, [apiCall, target, open, offset, device]);
+  }, [apiCall, target, open, offset, device, size]);
   const { latestTest, latestAlert, lastFailure } = device.delivery ?? {};
   const check = device.revocationCheck;
   return (
@@ -659,21 +657,20 @@ function DeviceHistory({
           ) : (
             rows.map((row) => <DeliveryEvent key={row.id} row={row} />)
           )}
+          <CursorPager
+            pageSize={size}
+            onSizeChange={(value) => {
+              setPageSize(value);
+              setOffset(0);
+            }}
+            onPrevious={
+              offset > 0
+                ? () => setOffset(Math.max(0, offset - size))
+                : undefined
+            }
+            onNext={next === undefined ? undefined : () => setOffset(next)}
+          />
           <div className="row-actions">
-            {offset > 0 && (
-              <PageAction
-                label={t("Previous")}
-                icon={<IconChevronLeft />}
-                onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
-              />
-            )}
-            {next !== undefined && (
-              <PageAction
-                label={t("Next")}
-                icon={<IconChevronRight />}
-                onClick={() => setOffset(next)}
-              />
-            )}
             <PageAction
               icon={<IconRefresh />}
               label={t("Refresh data")}

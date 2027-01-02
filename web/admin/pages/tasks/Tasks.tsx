@@ -1,3 +1,4 @@
+import { Pager, usePageSize } from "../../shared/Pager.tsx";
 import { LineTabs } from "../../shared/LineTabs.tsx";
 import { PageAction, PageActions } from "../../shell/PageActions.tsx";
 import { useEffect, useRef, useState } from "react";
@@ -8,7 +9,6 @@ import {
   Empty,
   Input,
   Modal,
-  Pagination,
   Select,
   Spin,
   Tag,
@@ -36,7 +36,6 @@ export type TaskProps = {
   openChat: (id: string) => void;
   ticketId?: string;
 };
-const pageSize = 15;
 const navigation = new WeakMap<
   AdminApi,
   {
@@ -51,6 +50,7 @@ const navigation = new WeakMap<
 export function Tasks(props: TaskProps) {
   const { apiCall, paused, ticketId } = props;
   const { copy, kind, stage, t, language } = useTaskLabels();
+  const pageSize = usePageSize();
   const saved = navigation.get(apiCall);
   const [query, search] = useState(saved?.query ?? "");
   const [source, filterSource] = useState(saved?.source ?? "all");
@@ -284,14 +284,7 @@ export function Tasks(props: TaskProps) {
               ))}
           </div>
         )}
-        {filtered.length > pageSize && (
-          <Pagination
-            currentPage={current}
-            pageSize={pageSize}
-            total={filtered.length}
-            onPageChange={paginate}
-          />
-        )}
+        <Pager page={current} total={filtered.length} onChange={paginate} />
       </div>
       {target && (
         <TaskDetail

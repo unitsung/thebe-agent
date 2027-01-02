@@ -741,7 +741,7 @@ function TargetForm({
           <Typography.Text type="tertiary">
             {t(
               reportsAllowed
-                ? "Send operation totals at 00:00 UTC daily or on Mondays. Quiet hours apply."
+                ? "Send operation totals at 00:00 (server local time) daily or on Mondays. Quiet hours apply."
                 : "Reports require normal priority and the completed category."
             )}
           </Typography.Text>

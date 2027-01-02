@@ -41,7 +41,6 @@
   gap: 8px;
   overflow-x: auto;
   overscroll-behavior-inline: contain;
-  scrollbar-width: thin;
 }
 .compose-file {
   display: flex;

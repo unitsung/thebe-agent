@@ -1,10 +1,5 @@
 import { PageAction } from "../../shell/PageActions.tsx";
-import {
-  IconRefresh,
-  IconDownload,
-  IconChevronLeft,
-  IconChevronRight,
-} from "@douyinfe/semi-icons";
+import { IconRefresh, IconDownload } from "@douyinfe/semi-icons";
 import { useEffect, useState } from "react";
 import {
   Button,
@@ -16,6 +11,7 @@ import {
   Typography,
 } from "@douyinfe/semi-ui-19";
 import type { NotificationTarget } from "../../../../src/agent/communication/notifications/types.ts";
+import { CursorPager, setPageSize, usePageSize } from "../../shared/Pager.tsx";
 import type { AdminAction, AdminApi } from "../../shared/types.ts";
 import { when } from "../../shared/types.ts";
 import { AdminApiError } from "../../shared/api.ts";
@@ -25,7 +21,6 @@ import { matchesOption, option } from "../../shared/options.tsx";
 import {
   canConfirm,
   downloadHistory,
-  pageSize,
   readHistory,
   type ChannelDelivery,
 } from "./notification-history.ts";
@@ -215,13 +210,14 @@ export function ChannelHistory({
   const { apiCall, action, busy, reload } = controls;
   const [targetId, setTargetId] = useState("");
   const [offset, setOffset] = useState(0);
+  const size = usePageSize();
   const [page, setPage] = useState<Awaited<
     ReturnType<typeof readHistory>
   > | null>();
   useEffect(() => {
     let current = true;
     setPage(undefined);
-    void readHistory(apiCall, targetId, offset).then(
+    void readHistory(apiCall, targetId, offset, size).then(
       (value) => {
         if (current) setPage(value);
       },
@@ -232,7 +228,7 @@ export function ChannelHistory({
     return () => {
       current = false;
     };
-  }, [apiCall, targets, targetId, offset]);
+  }, [apiCall, targets, targetId, offset, size]);
 
   async function download() {
     const query = targetId ? "?" + new URLSearchParams({ targetId }) : "";
@@ -321,22 +317,19 @@ export function ChannelHistory({
           );
         })
       )}
-      <div className="row-actions">
-        {offset > 0 && (
-          <PageAction
-            icon={<IconChevronLeft />}
-            label={t("Previous")}
-            onClick={() => setOffset(Math.max(0, offset - pageSize))}
-          />
-        )}
-        {page?.next !== undefined && (
-          <PageAction
-            icon={<IconChevronRight />}
-            label={t("Next")}
-            onClick={() => setOffset(page.next!)}
-          />
-        )}
-      </div>
+      <CursorPager
+        pageSize={size}
+        onSizeChange={(next) => {
+          setPageSize(next);
+          setOffset(0);
+        }}
+        onPrevious={
+          offset > 0 ? () => setOffset(Math.max(0, offset - size)) : undefined
+        }
+        onNext={
+          page?.next !== undefined ? () => setOffset(page.next!) : undefined
+        }
+      />
     </Card>
   );
 }

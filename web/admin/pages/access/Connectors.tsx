@@ -15,6 +15,7 @@ import type {
   AdminApi,
   OAuthConnection,
 } from "../../shared/types.ts";
+import { useTablePaging } from "../../shared/Pager.tsx";
 import { expiryDelay, pathName, when } from "../../shared/types.ts";
 import { useAdminLocale } from "../../shared/locale.tsx";
 
@@ -32,6 +33,7 @@ export function Connectors({
   busy: boolean;
 }) {
   const { t, language } = useAdminLocale();
+  const paging = useTablePaging();
   const [pairing, setPairing] = useState<{
     code: string;
     expiresAt: string;
@@ -218,11 +220,6 @@ export function Connectors({
       {connections && visibleConnections && (
         <>
           <div className="toolbar">
-            <div>
-              <span>
-                {t("Total")}: {visibleConnections.length}
-              </span>
-            </div>
             <Input
               prefix={<IconSearch aria-hidden="true" />}
               showClear
@@ -234,14 +231,13 @@ export function Connectors({
           </div>
           <div className="table-wrap">
             <Table
+              className="card-grid"
               showHeader={false}
               rowKey="id"
               columns={columns}
               dataSource={visibleConnections}
 
-              pagination={
-                visibleConnections.length > 10 ? { pageSize: 10 } : false
-              }
+              pagination={paging(visibleConnections.length)}
               empty={
                 <Empty
                   description={

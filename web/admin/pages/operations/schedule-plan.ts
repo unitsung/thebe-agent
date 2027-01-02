@@ -6,6 +6,7 @@ import {
 } from "../../../../src/agent/orchestration/schedules/cadence.ts";
 import { containsCredential } from "../../../../src/agent/security/redaction.ts";
 import type { AdminApi, Schedule } from "../../shared/types.ts";
+import { budgetPeriods } from "../../shared/budget.ts";
 import { feeds, field, project, readPage } from "../tasks/catalog.ts";
 
 export function planTimes(
@@ -39,7 +40,14 @@ export function submissionId() {
 }
 export async function scheduleBudget(api: AdminApi) {
   const { budget } = await readPage(api, "/v1/usage/summary");
-  const { remainingTokens, dailyTokens, paused, resetsAt } = field(budget);
+  const {
+    remainingTokens,
+    dailyTokens,
+    paused,
+    resetsAt,
+    periods,
+    pausedPeriod,
+  } = field(budget);
   if (
     typeof remainingTokens !== "number" ||
     !Number.isSafeInteger(remainingTokens) ||
@@ -52,7 +60,14 @@ export async function scheduleBudget(api: AdminApi) {
     !Number.isFinite(Date.parse(resetsAt))
   )
     throw new Error("Budget unavailable");
-  return { remainingTokens, dailyTokens, paused, resetsAt };
+  return {
+    remainingTokens,
+    dailyTokens,
+    paused,
+    resetsAt,
+    periods: budgetPeriods(periods),
+    pausedPeriod,
+  };
 }
 export async function scheduleHistory(api: AdminApi, row: Schedule) {
   const ids = [

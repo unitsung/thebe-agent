@@ -56,7 +56,7 @@ export default function TokenChart({
           confine: true,
           renderMode: "richText",
           trigger: mix ? "item" : "axis",
-          valueFormatter: (n: number) => n.toLocaleString(language),
+          valueFormatter: compactTokens,
         },
       };
       chart.setOption(

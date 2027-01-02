@@ -4,7 +4,7 @@ import {
   applyDownload,
   queue,
   sourceLink,
-} from "../admin/pages/resources/DownloadsQueue.ts";
+} from "../admin/pages/media/DownloadsQueue.ts";
 const hash = "a".repeat(16);
 const row = {
   hash,

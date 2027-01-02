@@ -8,7 +8,8 @@ import { fieldError } from "../../shared/validation.ts";
 import type { PolicyRule } from "../../../../src/agent/events/eval/types.ts";
 import { summarizeComparisons } from "./comparisons.ts";
 import { useEffect, useState } from "react";
-import { compactTokens } from "../usage/costs.ts";
+import { budgetPeriods } from "../../shared/budget.ts";
+import { BudgetPeriods } from "../supervisor/BudgetPeriods.tsx";
 import {
   SideSheet,
   Space,
@@ -22,7 +23,6 @@ import {
 import { errorMessage } from "../../shared/api.ts";
 import { useAdminLocale } from "../../shared/locale.tsx";
 import type { AdminApi, AdminAction, Json } from "../../shared/types.ts";
-import { when } from "../../shared/types.ts";
 import {
   budgetInput,
   classifierChange,
@@ -72,6 +72,7 @@ function Panel({
   quiesced,
 }: Props & { section: Section }) {
   const { t, language } = useAdminLocale();
+  const zh = language === "zh-CN";
   const [editing, setEditing] = useState(false);
   const [data, setData] = useState<Json>();
   const [error, setError] = useState("");
@@ -120,7 +121,14 @@ function Panel({
     try {
       switch (section) {
         case "Background budget":
-          void save(budgetInput(field("dailyTokens"), field("thresholds")));
+          void save(
+            budgetInput(
+              field("dailyTokens"),
+              field("thresholds"),
+              field("weeklyTokens"),
+              field("monthlyTokens")
+            )
+          );
           break;
         case "Eval policy":
           void save({
@@ -161,6 +169,7 @@ function Panel({
         if (
           !budget ||
           typeof budget.dailyTokens !== "number" ||
+          !budgetPeriods(budget.periods) ||
           !Array.isArray(budget.thresholds)
         )
           return null;
@@ -173,12 +182,9 @@ function Panel({
               />
             )}
             <p>
-              {t("Remaining tokens")} ·{" "}
-              {typeof budget.remainingTokens === "number"
-                ? compactTokens(budget.remainingTokens)
-                : "—"}
-              <br />
-              {t("Resets")} · {when(String(budget.resetsAt), language)}
+              {zh
+                ? "按服务器本地时间结算：每天 0 点、每周一、每月 1 日重新计数。任一额度用完，后台工作即暂停。"
+                : "Counted in the server's local time, restarting daily at midnight, each Monday and on the 1st. Background work pauses when any limit is spent."}
             </p>
             <Form.Input
               field="dailyTokens"
@@ -187,6 +193,33 @@ function Panel({
               validate={(v) => fieldError(t, () => budgetInput(v ?? "", ""))}
               initValue={String(budget.dailyTokens)}
             />
+            {(
+              [
+                [
+                  "weeklyTokens",
+                  zh
+                    ? "每周 Token 上限（留空不限）"
+                    : "Weekly tokens (blank for no limit)",
+                ],
+                [
+                  "monthlyTokens",
+                  zh
+                    ? "每月 Token 上限（留空不限）"
+                    : "Monthly tokens (blank for no limit)",
+                ],
+              ] as const
+            ).map(([key, label]) => (
+              <Form.Input
+                key={key}
+                field={key}
+                label={label}
+                inputMode="numeric"
+                validate={(v) =>
+                  fieldError(t, () => budgetInput("0", "", v ?? ""))
+                }
+                initValue={String(budget[key] ?? "")}
+              />
+            ))}
             <Form.Input
               field="thresholds"
               validate={(v) => fieldError(t, () => budgetInput("0", v ?? ""))}
@@ -278,20 +311,8 @@ function Panel({
   function summary(value: Json) {
     switch (section) {
       case "Background budget": {
-        const budget = value.budget as Json;
-        return (
-          <Space wrap>
-            <Typography.Text strong>
-              {compactTokens(Number(budget.dailyTokens))} tokens
-            </Typography.Text>
-            <Tag color={budget.paused ? "orange" : "blue"}>
-              {t("Remaining tokens")} ·{" "}
-              {typeof budget.remainingTokens === "number"
-                ? compactTokens(budget.remainingTokens)
-                : "—"}
-            </Tag>
-          </Space>
-        );
+        const periods = budgetPeriods((value.budget as Json).periods);
+        return periods ? <BudgetPeriods periods={periods} /> : null;
       }
       case "Agent defaults":
         return (

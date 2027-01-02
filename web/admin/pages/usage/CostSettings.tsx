@@ -82,7 +82,7 @@ export function CostSettings({
       {(budget.monthlyUsd !== null || panel === "budget") && (
         <div className="usage-cost-status" data-status={budget.status}>
           <strong>
-            {t("Monthly model budget")} · {budget.month} UTC
+            {t("Monthly model budget")} · {budget.month}
           </strong>
           {budget.monthlyUsd === null ? (
             <span>{t("Alerts off")}</span>

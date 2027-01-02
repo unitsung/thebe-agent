@@ -13,14 +13,44 @@ body[theme-mode="dark"] {
   --semi-color-primary-light-default: rgba(var(--admin-accent), 0.09);
   --semi-color-primary-light-hover: rgba(var(--admin-accent), 0.14);
   --semi-color-primary-light-active: rgba(var(--admin-accent), 0.2);
-  --admin-shadow: 0 5px 22px rgb(44 36 94 / 4%);
+}
+/* Literal colors: the root scrollbar cannot read variables declared on body. */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background-color: rgb(128 128 140 / 35%);
+  background-clip: padding-box;
+  border: 2px solid transparent;
+  border-radius: 8px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background-color: rgb(128 128 140 / 60%);
+}
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(128 128 140 / 35%) transparent;
+  }
+}
+/* Semi's light borders and secondary text wash out on bright or HDR screens. */
+body:not([theme-mode="dark"]) {
+  --admin-canvas: #eef0f5;
+  --semi-color-border: rgba(28, 31, 35, 0.14);
+  --semi-color-text-1: rgba(28, 31, 35, 0.86);
+  --semi-color-text-2: rgba(28, 31, 35, 0.74);
+  --semi-color-text-3: rgba(28, 31, 35, 0.52);
 }
 body[theme-mode="dark"] {
   --admin-canvas: #17171e;
   --admin-accent: 172, 161, 255;
   --semi-color-primary-hover: #c0b8ff;
   --semi-color-primary-active: #a397ff;
-  --admin-shadow: none;
 }
 body .semi-button {
   border-radius: var(--semi-border-radius-small);
@@ -99,29 +129,61 @@ body[theme-mode="dark"]
   .admin-shell .admin-sider {
     background: var(--semi-color-bg-1);
   }
+  /* One inset and one card padding everywhere; content spans the window. */
   .page-content:not(:has(.chat-workspace)) {
     border-start-start-radius: var(--semi-border-radius-large);
-    padding: 26px clamp(24px, 3vw, 52px) 42px;
-    gap: 20px;
+    padding: 24px;
+    gap: 16px;
   }
   .page-content:not(:has(.chat-workspace)) > * {
     width: 100%;
-    max-width: 1440px;
-    margin-inline: auto;
     box-sizing: border-box;
   }
   .page-content .overview-grid,
   .page-content .operations-grid {
-    gap: 20px;
+    gap: 16px;
+  }
+  .page-content .semi-card > .semi-card-header {
+    padding: 20px 20px 0;
+  }
+  .page-content .semi-card > .semi-card-body {
+    padding: 20px;
   }
 }
 .page-content:not(:has(.chat-workspace)) {
   background: var(--admin-canvas);
 }
-.page-content .semi-card {
+/* One surface: cards and standalone tables share border, radius and no shadow. */
+.page-content .semi-card,
+.page-content .semi-table-wrapper {
   background-color: var(--semi-color-bg-1);
+  border: 1px solid var(--semi-color-border);
+  border-radius: var(--semi-border-radius-medium);
+  box-shadow: none;
+}
+.page-content .semi-table-wrapper {
+  overflow: hidden;
+}
+.page-content .semi-card .semi-table-wrapper {
   border: 0;
-  box-shadow: var(--admin-shadow);
+}
+.page-content .semi-table-wrapper .semi-table-row-head:first-child,
+.page-content .semi-table-wrapper .semi-table-row-cell:first-child {
+  padding-inline-start: 16px;
+}
+.page-content .semi-table-wrapper .semi-table-tbody > tr:last-child > td {
+  border-bottom: 0;
+}
+.page-content .semi-table-pagination-outer {
+  justify-content: flex-end;
+  min-height: 0;
+  padding: 4px 12px;
+}
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
 }
 .page-content .directory-card > .semi-card-body {
   display: flex;
@@ -571,14 +633,19 @@ body {
 }
 .extension-summary {
   display: grid;
-  grid-template-columns: 34px minmax(0, 1fr) auto;
+  grid-template-columns: 40px minmax(0, 1fr);
+  grid-template-rows: 1fr auto;
   gap: 12px;
   align-items: start;
   width: 100%;
+  height: 100%;
   overflow-wrap: anywhere;
 }
 .extension-summary > .row-actions {
-  align-self: center;
+  grid-column: 1 / -1;
+  justify-content: flex-end;
+  padding-top: 10px;
+  border-top: 1px solid var(--semi-color-border);
 }
 .extension-icon {
   display: grid;
@@ -634,14 +701,6 @@ body {
 .extension-list .semi-typography {
   font-size: 13px;
   line-height: 1.6;
-}
-@media (max-width: 620px) {
-  .extension-list .extension-summary {
-    grid-template-columns: 34px minmax(0, 1fr);
-  }
-  .extension-summary > .row-actions {
-    grid-column: 2;
-  }
 }
 .skills-table .row-secondary {
   color: var(--semi-color-text-2);
@@ -786,4 +845,339 @@ body {
     flex-wrap: nowrap;
     gap: 6px;
   }
+}
+
+.load-error {
+  display: flex;
+  justify-content: center;
+  padding-block: 48px;
+  color: var(--semi-color-text-2);
+}
+.load-error .semi-empty {
+  align-items: center;
+  text-align: center;
+}
+/* Notices read as a quiet card, not a full-width coloured bar. */
+body .semi-banner {
+  padding: 10px 14px;
+  background: var(--semi-color-bg-1);
+  border: 1px solid var(--semi-color-border);
+  border-radius: var(--semi-border-radius-medium);
+}
+body .semi-banner .semi-banner-body {
+  justify-content: flex-start;
+}
+
+/* Lists of things (experts, skills, services…) are card grids with an icon. */
+.extension-icon {
+  --tone: var(--admin-accent);
+  flex: none;
+  width: 40px;
+  height: 40px;
+  background: rgba(var(--tone), 0.12);
+  color: rgb(var(--tone));
+  border-radius: 12px;
+}
+.extension-icon[data-tone="1"] {
+  --tone: 37, 99, 235;
+}
+.extension-icon[data-tone="2"] {
+  --tone: 13, 148, 136;
+}
+.extension-icon[data-tone="3"] {
+  --tone: 217, 119, 6;
+}
+.extension-icon[data-tone="4"] {
+  --tone: 219, 39, 119;
+}
+.extension-icon[data-tone="5"] {
+  --tone: 22, 163, 74;
+}
+.page-content .card-grid .semi-table-wrapper,
+.page-content .card-grid.semi-table-wrapper {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  overflow: visible;
+}
+.card-grid .semi-table,
+.card-grid table {
+  display: block;
+  width: 100%;
+}
+.card-grid colgroup,
+.card-grid .semi-table-thead {
+  display: none;
+}
+.card-grid .semi-table-tbody {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: 14px;
+}
+.card-grid .semi-table-tbody > .semi-table-row {
+  display: flex;
+  min-width: 0;
+}
+.page-content
+  .card-grid
+  .semi-table-tbody
+  > .semi-table-row
+  > .semi-table-row-cell {
+  flex: 1;
+  min-width: 0;
+  padding: 16px;
+  background: var(--semi-color-bg-1);
+  border: 1px solid var(--semi-color-border);
+  border-radius: 14px;
+  white-space: normal;
+  transition:
+    border-color 0.2s,
+    box-shadow 0.2s,
+    transform 0.2s;
+}
+.card-list .semi-list-items,
+.extension-list .semi-list-items,
+.connection-grid,
+.memory-list,
+.media-panel .media-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: 14px;
+}
+.card-list .semi-list-item,
+.extension-list .semi-list-item,
+.connection-grid > .connection-line,
+.memory-list > li,
+.media-panel .media-list > .media-row {
+  min-width: 0;
+  padding: 16px;
+  background: var(--semi-color-bg-1);
+  border: 1px solid var(--semi-color-border);
+  border-radius: 14px;
+  transition:
+    border-color 0.2s,
+    box-shadow 0.2s,
+    transform 0.2s;
+}
+.media-panel .media-list {
+  padding: 0;
+  background: transparent;
+  border: 0;
+}
+.connection-grid > .connection-line {
+  flex-wrap: nowrap;
+}
+.connection-grid .connection-body {
+  flex: 1;
+  min-width: 0;
+}
+@media (hover: hover) {
+  .page-content
+    .card-grid
+    .semi-table-tbody
+    > .semi-table-row:hover
+    > .semi-table-row-cell,
+  .card-list .semi-list-item:hover,
+  .extension-list .semi-list-item:hover,
+  .connection-grid > .connection-line:hover {
+    background: var(--semi-color-bg-1);
+    border-color: rgba(var(--admin-accent), 0.5);
+    box-shadow: 0 8px 24px rgb(44 36 94 / 8%);
+    transform: translateY(-2px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .page-content .card-grid .semi-table-row > .semi-table-row-cell,
+  .card-list .semi-list-item,
+  .extension-list .semi-list-item,
+  .connection-grid > .connection-line {
+    transition: none;
+    transform: none;
+  }
+}
+.entity,
+.card-grid .compact-directory-entry {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.entity-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.entity-head > :last-child {
+  min-width: 0;
+}
+.entity-title strong {
+  display: block;
+  font-size: 15px;
+}
+.entity-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+.entity-desc {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  margin: 0;
+  color: var(--semi-color-text-1);
+  line-height: 1.6;
+}
+.entity-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.entity-chips span {
+  padding: 1px 8px;
+  border-radius: 6px;
+  background: var(--semi-color-fill-0);
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+}
+.entity-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid var(--semi-color-border);
+}
+.entity-meta {
+  min-width: 0;
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+}
+.entity-action {
+  margin-top: auto;
+  align-self: flex-end;
+}
+.card-grid .compact-directory-entry > .row-actions:last-child {
+  margin-top: auto;
+}
+
+/* No half-empty screens: the last panel of every page takes the height left. */
+.page-content:not(:has(.chat-workspace)) > :last-child:not(.toolbar),
+.page-content .usage > div:last-of-type,
+.page-content .supervisor > :last-child,
+.page-content .maintenance > :last-child,
+.page-content .memory-page > :last-child,
+.page-content .acp-settings > :last-child,
+.page-content .memory-stores > :last-child,
+.page-content .overview-grid {
+  flex: 1 0 auto;
+}
+.page-content > .usage,
+.page-content > .supervisor,
+.page-content > .maintenance,
+.page-content > .memory-page,
+.page-content > .acp-settings {
+  display: flex;
+  flex-direction: column;
+}
+/* Bare lists sit on the same white panel as every other page. */
+.page-content .page-panel,
+.page-content > .experts,
+.page-content > .media-center,
+.page-content > .acp-settings > .semi-tabs:last-child {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px;
+  background: var(--semi-color-bg-1);
+  border: 1px solid var(--semi-color-border);
+  border-radius: var(--semi-border-radius-medium);
+}
+.page-content > .semi-card:last-child,
+.page-content .usage > .semi-card:last-of-type {
+  display: flex;
+  flex-direction: column;
+}
+.page-content > .semi-card:last-child > .semi-card-body,
+.page-content .usage > .semi-card:last-of-type > .semi-card-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+.page-content .semi-card-body > .semi-empty,
+.page-content .page-panel > .semi-empty {
+  margin-block: auto;
+}
+.page-content .semi-empty {
+  align-items: center;
+  padding-block: 24px;
+  text-align: center;
+}
+/* Empty states without an illustration get an inbox mark. */
+.page-content .semi-empty:not(:has(svg, img)) .semi-empty-content::before {
+  content: "";
+  display: block;
+  width: 40px;
+  height: 40px;
+  margin: 0 auto 12px;
+  background: var(--semi-color-text-3);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 3h14l3 10v7a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1v-7L5 3Zm1.5 2-2.4 8H9a3 3 0 0 0 6 0h4.9l-2.4-8h-11Z'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+}
+/* Paging sits at the foot of its panel: total, pages, page size. */
+.pager {
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.page-content .semi-card-body > .pager,
+.page-content .page-panel > .pager,
+.page-content .media-center .pager {
+  margin-top: auto;
+}
+/* A card table fills its panel so its pager lands on the panel's foot. */
+.page-content .page-panel .table-wrap,
+.page-content .page-panel .card-grid,
+.page-content > .experts > .card-grid,
+.page-content .semi-card-body > .card-grid,
+.page-content .card-grid .semi-table-wrapper,
+.page-content .card-grid .semi-spin,
+.page-content .card-grid .semi-spin-children,
+.page-content .card-grid .semi-spin-children > div {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+.page-content .card-grid .semi-table-pagination-outer {
+  margin-top: auto;
+}
+.page-content .semi-card-body > .acp-settings,
+.page-content .semi-card-body > .task-stack {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+.page-content .acp-settings > .pager,
+.page-content .task-stack > .pager {
+  margin-top: auto;
+}
+.page-content .card-grid .semi-table-container,
+.page-content .card-grid .semi-table-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+.page-content .card-grid .semi-table-placeholder {
+  border: 0;
+  margin-block: auto;
+}
+.page-content .media-center > div:last-child,
+.page-content .media-panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
 }

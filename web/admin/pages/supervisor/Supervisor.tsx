@@ -6,7 +6,6 @@ import {
   Card,
   Input,
   Modal,
-  Progress,
   Radio,
   RadioGroup,
   Spin,
@@ -37,17 +36,25 @@ import { ModelSelect } from "../models/ModelSelect.tsx";
 import { permissionLabels } from "../operations/operations-input.ts";
 import { useTaskLabels } from "../tasks/labels.ts";
 import {
+  budgetChange,
+  budgetDraft,
   Changed,
   instructionDraft,
   loadSupervisor,
+  saveBudget,
   saveIdentity,
   saveSetting,
   validChange,
   validIdentity,
   valueFor,
+  type BudgetDraft,
   type Setting,
   type SupervisorState,
 } from "./agent-state.ts";
+import { compactTokens } from "../usage/costs.ts";
+import { periodLabels, type BudgetPeriod } from "../../shared/budget.ts";
+import { formatDateTime } from "../../shared/format.ts";
+import { BudgetPeriods } from "./BudgetPeriods.tsx";
 import "./supervisor.css";
 
 type Props = {
@@ -62,7 +69,12 @@ export function Supervisor({ apiCall, paused, openTasks, openPending }: Props) {
   const [state, setState] = useState<SupervisorState>();
   const [revision, refresh] = useState(0);
   const [saved, report] = useState("");
-  const [editing, setEditing] = useState<Setting | "identity">();
+  const [editing, setEditing] = useState<Setting | "identity" | "budget">();
+  const [draftLimits, setLimits] = useState<BudgetDraft>({
+    daily: "",
+    weekly: "",
+    monthly: "",
+  });
   const [identity, setIdentity] = useState<AgentIdentity>(DEFAULT_IDENTITY);
   const [value, change] = useState("");
   const [failure, fail] = useState("");
@@ -117,15 +129,20 @@ export function Supervisor({ apiCall, paused, openTasks, openPending }: Props) {
     !!editing &&
     (editing === "identity"
       ? validIdentity(state, identity)
-      : validChange(state, editing, value));
-  function edit(key: Setting, initial?: string) {
+      : editing === "budget"
+        ? !!budgetChange(state, draftLimits)
+        : validChange(state, editing, value));
+  function edit(key: Setting) {
     if (!state || disabled) return;
     fail("");
     setEditing(key);
-    change(
-      initial ??
-        (key === "instructions" && restricted ? "" : valueFor(state, key))
-    );
+    change(key === "instructions" && restricted ? "" : valueFor(state, key));
+  }
+  function editBudget(override?: Partial<BudgetDraft>) {
+    if (!state || disabled) return;
+    fail("");
+    setEditing("budget");
+    setLimits({ ...budgetDraft(state), ...override });
   }
   async function save() {
     if (!state || !editing || disabled || active.current || failure || !canSave)
@@ -137,13 +154,15 @@ export function Supervisor({ apiCall, paused, openTasks, openPending }: Props) {
       const next =
         editing === "identity"
           ? await saveIdentity(apiCall, state, identity, controller.signal)
-          : await saveSetting(
-              apiCall,
-              state,
-              editing,
-              value,
-              controller.signal
-            );
+          : editing === "budget"
+            ? await saveBudget(apiCall, state, draftLimits, controller.signal)
+            : await saveSetting(
+                apiCall,
+                state,
+                editing,
+                value,
+                controller.signal
+              );
       if (controller.signal.aborted) return;
       setState(next);
       report(titles[editing] + " · " + t("Saved"));
@@ -166,20 +185,95 @@ export function Supervisor({ apiCall, paused, openTasks, openPending }: Props) {
       setBusy(false);
     }
   }
-  const modify = (key: Setting, allowed = true) => (
+  const modify = (key: Setting | "budget", allowed = true) => (
     <Button
       theme="borderless"
       icon={<IconEdit />}
       title={t("Edit") + " · " + titles[key]}
       aria-label={t("Edit") + " · " + titles[key]}
       disabled={disabled || !allowed || !state?.[key]}
-      onClick={() => edit(key)}
+      onClick={() => (key === "budget" ? editBudget() : edit(key))}
     />
   );
+  const periodName = (row: BudgetPeriod) => copy(...periodLabels[row.period]);
+  const dailyName = (row: BudgetPeriod) =>
+    ({
+      day: copy("每日", "daily"),
+      week: copy("每周", "weekly"),
+      month: copy("每月", "monthly"),
+    })[row.period];
+  const blocked = limits?.pausedPeriod;
+  const budgetStatus = !blocked
+    ? copy(
+        "任一额度用完，后台工作即暂停。",
+        "Background work pauses when any limit is spent."
+      )
+    : blocked.limit === 0
+      ? copy(
+          dailyName(blocked) + "额度为 0，后台工作已暂停。",
+          "The " +
+            dailyName(blocked) +
+            " budget is 0. Background work is paused."
+        )
+      : copy(
+          periodName(blocked) +
+            "额度已用完，" +
+            formatDateTime(blocked.resetsAt) +
+            " 恢复后台工作。",
+          periodName(blocked) +
+            "'s budget is spent. Background work resumes " +
+            formatDateTime(blocked.resetsAt) +
+            "."
+        );
+  /** What saving the draft would do, shown before the owner confirms. */
+  function budgetEffect() {
+    if (!state?.budget || !budgetChange(state, draftLimits)) return;
+    const next = [draftLimits.daily, draftLimits.weekly, draftLimits.monthly];
+    if (next.includes("0"))
+      return copy(
+        "后台模型工作将暂停，直至重新设置上限。",
+        "Background model work stays paused until you set a new limit."
+      );
+    const spent = state.budget.periods
+      .filter(
+        (row, index) => next[index] !== "" && row.used >= Number(next[index])
+      )
+      .sort((a, b) => Date.parse(a.resetsAt) - Date.parse(b.resetsAt))
+      .at(-1);
+    return spent
+      ? copy(
+          periodName(spent) +
+            "用量已达到新上限，后台工作将暂停至 " +
+            formatDateTime(spent.resetsAt) +
+            "。",
+          periodName(spent) +
+            "'s usage has reached the new limit. Background work stays paused until " +
+            formatDateTime(spent.resetsAt) +
+            "."
+        )
+      : copy(
+          "后台工作可继续，可能产生模型费用。",
+          "Background work may continue and incur model charges."
+        );
+  }
+  const effect = editing === "budget" ? budgetEffect() : undefined;
   const model = state?.model?.selected;
   const draft =
     editing === "instructions" ? instructionDraft(value) : undefined;
-  const budgetLabel = t("Daily tokens (0 pauses automatic work)");
+  const limitInputs = [
+    ["daily", t("Daily tokens (0 pauses automatic work)")],
+    [
+      "weekly",
+      copy("每周 Token 上限（留空不限）", "Weekly tokens (blank for no limit)"),
+    ],
+    [
+      "monthly",
+      copy(
+        "每月 Token 上限（留空不限）",
+        "Monthly tokens (blank for no limit)"
+      ),
+    ],
+  ] as const;
   const workPanel = (
     title: string,
     icon: React.ReactNode,
@@ -350,36 +444,27 @@ export function Supervisor({ apiCall, paused, openTasks, openPending }: Props) {
               {limits ? (
                 <>
                   <div className="supervisor-row">
-                    <strong>
-                      {limits.counted.toLocaleString(language)} /{" "}
-                      {limits.dailyTokens.toLocaleString(language)} tokens
-                    </strong>
+                    <small>{budgetStatus}</small>
                     <Button
                       theme="light"
                       icon={limits.paused ? <IconPlay /> : <IconPause />}
                       disabled={disabled}
-                      onClick={() => edit("budget", limits.paused ? "" : "0")}
+                      onClick={() =>
+                        editBudget(
+                          !limits.paused
+                            ? { daily: "0" }
+                            : limits.periods[0].paused
+                              ? { daily: "" }
+                              : undefined
+                        )
+                      }
                     >
                       {limits.paused
                         ? copy("恢复后台工作", "Resume background work")
                         : copy("暂停后台工作", "Pause background work")}
                     </Button>
                   </div>
-                  <Progress
-                    percent={Math.min(
-                      100,
-                      Math.round(
-                        (100 * limits.counted) / Math.max(1, limits.dailyTokens)
-                      )
-                    )}
-                    showInfo={false}
-                  />
-                  <small>
-                    {t("Remaining tokens")} ·{" "}
-                    {limits.remainingTokens.toLocaleString(language)}
-                    <br />
-                    {t("Resets")} · {when(limits.resetsAt, language)}
-                  </small>
+                  <BudgetPeriods periods={limits.periods} />
                 </>
               ) : (
                 unavailable
@@ -496,41 +581,37 @@ export function Supervisor({ apiCall, paused, openTasks, openPending }: Props) {
                 )}
                 {editing === "budget" && limits && (
                   <>
-                    <label>{budgetLabel}</label>
-                    <Input
-                      inputMode="numeric"
-                      value={value}
-                      autoFocus
-                      aria-label={budgetLabel}
-                      onChange={change}
-                      disabled={busy}
-                    />
+                    {limitInputs.map(([key, label], index) => (
+                      <label key={key} className="supervisor-limit">
+                        {label}
+                        <Input
+                          inputMode="numeric"
+                          value={draftLimits[key]}
+                          autoFocus={index === 0}
+                          aria-label={label}
+                          suffix={
+                            Number(draftLimits[key]) > 0
+                              ? compactTokens(Number(draftLimits[key]))
+                              : "Token"
+                          }
+                          onChange={(next) =>
+                            setLimits((old) => ({ ...old, [key]: next }))
+                          }
+                          disabled={busy}
+                        />
+                      </label>
+                    ))}
                     <p>
                       {copy(
-                        "每日按 UTC 结算。普通对话不计入，修改不会终止已经运行的任务。",
-                        "Resets daily at midnight UTC. This excludes personal chat and does not interrupt running tasks."
+                        "按服务器本地时间结算：每天 0 点、每周一、每月 1 日重新计数。普通对话不计入，修改不会终止已经运行的任务。",
+                        "Counted in the server's local time, restarting daily at midnight, each Monday and on the 1st. Personal chat is excluded and running tasks are not interrupted."
                       )}
                     </p>
-                    {validChange(state, "budget", value) && (
+                    {effect && (
                       <Banner
                         type="warning"
                         closeIcon={null}
-                        description={
-                          Number(value) === 0
-                            ? copy(
-                                "后台模型工作将暂停，直至重新设置上限。",
-                                "Background model work stays paused until you set a new limit."
-                              )
-                            : Number(value) <= limits.counted
-                              ? copy(
-                                  "用量已达到新上限，今日后台工作将暂停。",
-                                  "Usage has reached this limit. Background work will stay paused today."
-                                )
-                              : copy(
-                                  "后台工作可继续，可能产生模型费用。",
-                                  "Background work may continue and incur model charges."
-                                )
-                        }
+                        description={effect}
                       />
                     )}
                   </>

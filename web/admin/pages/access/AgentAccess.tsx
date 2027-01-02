@@ -21,6 +21,7 @@ import qrcode from "../../../vendor/qrcode-generator/qrcode.mjs";
 import { useAdminLocale } from "../../shared/locale.tsx";
 import { apiOrigin, errorMessage } from "../../shared/api.ts";
 import type { AdminApi } from "../../shared/types.ts";
+import { formatDateTime } from "../../shared/format.ts";
 
 type Device = { name: string; createdAt: string };
 type Access = { accountSet: boolean; owner: boolean; devices: Device[] };
@@ -381,7 +382,7 @@ export function AgentAccess({
               </Tooltip>
               <br />
               <Typography.Text size="small" type="secondary">
-                {new Date(device.createdAt).toLocaleString(language)}
+                {formatDateTime(device.createdAt)}
               </Typography.Text>
             </div>
             <Button

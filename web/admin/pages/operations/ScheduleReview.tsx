@@ -24,6 +24,9 @@ import {
   scheduleHistory,
   privateText,
 } from "./schedule-plan.ts";
+import { compactTokens } from "../usage/costs.ts";
+import { bindingPeriod, periodLabels } from "../../shared/budget.ts";
+import { formatDateTime } from "../../shared/format.ts";
 
 export function ScheduleReview({
   api,
@@ -52,6 +55,10 @@ export function ScheduleReview({
       current = false;
     };
   }, [api]);
+  // The tightest of the day, week and month limits decides whether this can run.
+  const binding = budget?.periods
+    ? bindingPeriod(budget.periods, budget.pausedPeriod)
+    : undefined;
   return (
     <div className="schedule-review">
       <strong>
@@ -132,10 +139,14 @@ export function ScheduleReview({
       ) : (
         <>
           <p>
-            {copy("今日后台剩余", "Background tokens left today")} ·{" "}
-            {budget.remainingTokens.toLocaleString(language)} /{" "}
-            {budget.dailyTokens.toLocaleString(language)} ·{" "}
-            {copy("重置", "Resets")} {when(budget.resetsAt, language)}
+            {binding
+              ? copy(...periodLabels[binding.period])
+              : copy("今日", "Today")}
+            {copy("后台剩余", " background tokens left")} ·{" "}
+            {compactTokens(budget.remainingTokens)} /{" "}
+            {compactTokens(binding?.limit ?? budget.dailyTokens)} Token ·{" "}
+            {copy("重置时间", "Resets")}{" "}
+            {formatDateTime(binding?.resetsAt ?? budget.resetsAt)}
           </p>
           {budget.paused && (
             <Banner
@@ -143,7 +154,7 @@ export function ScheduleReview({
               type="warning"
               description={copy(
                 "后台预算已耗尽，自动触发将跳过，直到预算恢复。",
-                "The daily budget is spent. Automatic occurrences skip until the budget is restored."
+                "The background budget is spent. Automatic occurrences skip until it is restored."
               )}
             />
           )}
@@ -154,7 +165,7 @@ export function ScheduleReview({
           closeIcon={null}
           type="warning"
           description={copy(
-            "手动运行会立即启动，不受自动触发的每日预算拦截，可能产生费用。下次定时时间保持不变。",
+            "手动运行会立即启动，不受后台 Token 预算拦截，可能产生费用。下次定时时间保持不变。",
             "Manual runs start immediately, even when automatic work is over budget. Charges may apply. The next scheduled time is unchanged."
           )}
         />

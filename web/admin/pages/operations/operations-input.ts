@@ -1,11 +1,27 @@
-export function budgetInput(daily: string, ratios: string) {
-  const dailyTokens = Number(daily);
-  if (!daily.trim() || !Number.isSafeInteger(dailyTokens) || dailyTokens < 0)
-    throw new Error("Enter a non-negative integer.");
+/** Blank weekly or monthly text removes that limit; omitted arguments leave it unchanged. */
+export function budgetInput(
+  daily: string,
+  ratios: string,
+  weekly?: string,
+  monthly?: string
+) {
+  const limit = (text: string) => {
+    const tokens = Number(text);
+    if (!text.trim() || !Number.isSafeInteger(tokens) || tokens < 0)
+      throw new Error("Enter a non-negative integer.");
+    return tokens;
+  };
+  const longer = (text: string) => (text.trim() ? limit(text) : null);
+  const dailyTokens = limit(daily);
   const thresholds = ratios.trim() ? ratios.split(/[,，]/).map(Number) : [];
   if (thresholds.some((n) => !Number.isFinite(n) || n <= 0 || n > 1))
     throw new Error("Each threshold must be greater than 0 and at most 1.");
-  return { dailyTokens, thresholds };
+  return {
+    dailyTokens,
+    thresholds,
+    ...(weekly === undefined ? {} : { weeklyTokens: longer(weekly) }),
+    ...(monthly === undefined ? {} : { monthlyTokens: longer(monthly) }),
+  };
 }
 
 export function classifierName(model: unknown) {
@@ -72,8 +88,8 @@ export function permissionChange(mode: string) {
 }
 
 export type AuditFilters = { identity: string; method: string; result: string };
-export function auditPath(filters: AuditFilters, cursor?: string) {
-  const params = new URLSearchParams({ limit: "25" });
+export function auditPath(filters: AuditFilters, cursor?: string, limit = 25) {
+  const params = new URLSearchParams({ limit: String(limit) });
   for (const key of ["identity", "method", "result"] as const) {
     const value = filters[key].trim();
     if (value) params.set(key, value);

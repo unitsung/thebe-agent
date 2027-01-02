@@ -1,4 +1,5 @@
 import { PageActions, PageAction } from "../../shell/PageActions.tsx";
+import { useTablePaging } from "../../shared/Pager.tsx";
 import { fieldError, requiredField } from "../../shared/validation.ts";
 import {
   parseCron,
@@ -9,7 +10,6 @@ import type { GoalScheduleInput } from "../../../../src/agent/orchestration/sche
 import { useTaskLabels } from "../tasks/labels.ts";
 import { ScheduleReview, ScheduleHistory } from "./ScheduleReview.tsx";
 import { planTimes, privateText, submissionId } from "./schedule-plan.ts";
-import { useCompactTable } from "../../shared/useCompactTable.ts";
 import "./schedules.css";
 import { errorMessage } from "../../shared/api.ts";
 import {
@@ -68,6 +68,7 @@ export function Schedules({
   openTasks?: (id: string) => void;
 }) {
   const { t, language, copy } = useTaskLabels();
+  const paging = useTablePaging();
   const [template, choose] = useState(false);
   const [review, setReview] = useState<{
     input: GoalScheduleInput;
@@ -211,7 +212,6 @@ export function Schedules({
     }
   }
 
-  const compact = useCompactTable(740);
   const columns = [
     {
       title: t("Name"),
@@ -386,13 +386,8 @@ export function Schedules({
   ];
 
   return (
-    <>
+    <section className="page-panel">
       <div className="toolbar">
-        <div>
-          <span>
-            {t("Total")}: {filtered.length}
-          </span>
-        </div>
         <div className="toolbar-controls">
           <Input
             prefix={<IconSearch aria-hidden="true" />}
@@ -427,15 +422,13 @@ export function Schedules({
       </div>
       <div className="table-wrap">
         <Table
-          showHeader={!compact && filtered.length > 0}
-          scroll={
-            !compact && filtered.length ? { x: "max(100%, 680px)" } : undefined
-          }
+          className="card-grid"
+          showHeader={false}
           rowKey="id"
-          columns={compact ? compactColumns : [...columns]}
+          columns={compactColumns}
           dataSource={filtered}
           loading={busy}
-          pagination={filtered.length > 8 ? { pageSize: 8 } : false}
+          pagination={paging(filtered.length)}
           empty={
             <Empty
               description={
@@ -742,6 +735,6 @@ export function Schedules({
           </div>
         )}
       </Modal>
-    </>
+    </section>
   );
 }

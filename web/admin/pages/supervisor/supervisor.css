@@ -46,6 +46,13 @@
   margin: 0;
   line-height: 1.65;
 }
+.supervisor-limit {
+  display: grid;
+  gap: 6px;
+}
+.supervisor-row > small {
+  flex: 1 1 180px;
+}
 .supervisor-instructions {
   max-height: 140px;
   white-space: pre-wrap;

@@ -3,7 +3,7 @@
   --chat-border: var(--semi-color-border);
   --chat-muted: var(--semi-color-text-2);
   --chat-surface: var(--semi-color-bg-0);
-  --chat-width: 800px;
+  --chat-width: 100%;
 }
 .admin-body:has(.chat-workspace),
 .page-content:has(.chat-workspace) {
@@ -109,7 +109,6 @@
   flex: 1;
   overflow: auto;
   min-height: 0;
-  scrollbar-width: thin;
 }
 .chat-session-row {
   display: flex;
@@ -188,7 +187,6 @@
   width: 100%;
   overflow: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
 }
 .chat-column,
 .chat-composer,
@@ -247,8 +245,7 @@
   border-color: var(--semi-color-primary);
 }
 .chat-user {
-  align-self: flex-end;
-  max-width: 82%;
+  min-width: 0;
 }
 .chat-text {
   white-space: pre-wrap;
@@ -266,14 +263,8 @@
   font-size: 13px;
 }
 .chat-user .chat-text {
-  background: var(--semi-color-fill-0);
-  padding: 10px 16px;
-  border-radius: 18px 18px 4px 18px;
   max-height: 38dvh;
   overflow: auto;
-}
-.chat-user .chat-actions {
-  justify-content: flex-end;
 }
 .chat-actions {
   gap: 2px;
@@ -284,7 +275,8 @@
   min-height: 28px;
   padding: 0 6px;
 }
-.chat-reply > header {
+.chat-reply > header,
+.chat-user > header {
   font-size: 14px;
   font-weight: 600;
   margin-bottom: 8px;
@@ -546,7 +538,7 @@
     opacity: 0;
     position: absolute;
     top: 100%;
-    right: 0;
+    left: 0;
     margin-top: 0;
   }
   .chat-user:is(:hover, :focus-within) .chat-actions {
@@ -590,5 +582,63 @@
   }
   .chat-prompts button {
     padding: 9px 12px;
+  }
+}
+
+/* Three planes: white lists, a grey conversation, white cards on top of it. */
+.page-content:has(.chat-workspace) {
+  padding: 0;
+  gap: 0;
+  background: var(--admin-canvas);
+}
+.chat-bar {
+  padding: 10px 16px;
+  background: var(--semi-color-bg-1);
+}
+.chat-workspace {
+  gap: 0;
+}
+.chat-workspace > .chat-sessions {
+  padding: 12px;
+  background: var(--semi-color-bg-1);
+}
+.chat-workspace > .main-chat {
+  padding: 0 16px 10px;
+  background: var(--admin-canvas);
+}
+.chat-workspace .chat-sidebar {
+  background: var(--semi-color-bg-1);
+}
+.chat-composer {
+  background: var(--semi-color-bg-1);
+}
+.chat-user {
+  padding: 12px 16px;
+  background: var(--semi-color-bg-1);
+  border: 1px solid var(--chat-border);
+  border-radius: var(--semi-border-radius-medium);
+}
+@media (max-width: 900px) {
+  .chat-workspace > .main-chat {
+    padding-inline: 10px;
+  }
+}
+
+/* Same inset and panel as the other pages. */
+@media (min-width: 821px) {
+  .page-content:has(.chat-workspace) {
+    padding: 24px;
+  }
+  .page-content .chat-bar {
+    border: 1px solid var(--semi-color-border);
+    border-radius: var(--semi-border-radius-medium)
+      var(--semi-border-radius-medium) 0 0;
+  }
+  .page-content .chat-workspace {
+    overflow: hidden;
+    border: 1px solid var(--semi-color-border);
+    border-top: 0;
+    border-radius: 0 0 var(--semi-border-radius-medium)
+      var(--semi-border-radius-medium);
   }
 }

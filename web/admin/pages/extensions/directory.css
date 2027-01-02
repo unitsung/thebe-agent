@@ -13,3 +13,20 @@
   gap: 2px;
   margin-inline-start: auto;
 }
+
+.library-page {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+.library-page > .pager {
+  margin-top: auto;
+}
+.library-search {
+  max-width: 320px;
+}
+.library-filters .semi-select {
+  min-width: 180px;
+}

@@ -37,6 +37,9 @@ import {
   type Copy,
   type EventsData,
 } from "./rules.ts";
+import { formatDateTime } from "../../shared/format.ts";
+import { compactTokens } from "../usage/costs.ts";
+import { periodLabels } from "../../shared/budget.ts";
 
 export function Events({
   apiCall,
@@ -183,12 +186,24 @@ export function Events({
                 </Typography.Text>
                 <Typography.Text>
                   {t("Background budget")} ·{" "}
-                  {data.limits
-                    ? copy("剩余 ", "Remaining ") +
-                      data.limits.remainingTokens.toLocaleString(language) +
-                      " / " +
-                      data.limits.dailyTokens.toLocaleString(language)
-                    : t("Unavailable")}
+                  {data.limits?.periods
+                    ? data.limits.periods
+                        .map(
+                          (row) =>
+                            copy(...periodLabels[row.period]) +
+                            " " +
+                            compactTokens(row.used) +
+                            " / " +
+                            (row.limit === null
+                              ? copy("不限", "No limit")
+                              : compactTokens(row.limit))
+                        )
+                        .join(" · ")
+                    : data.limits
+                      ? copy("剩余 ", "Remaining ") +
+                        compactTokens(data.limits.remainingTokens) +
+                        " Token"
+                      : t("Unavailable")}
                 </Typography.Text>
               </Space>
               <Space wrap>
@@ -363,7 +378,7 @@ export function Events({
                           <Space wrap>
                             <Tag>{status}</Tag>
                             <Typography.Text type="tertiary">
-                              {new Date(item.at).toLocaleString(language)}
+                              {formatDateTime(item.at)}
                             </Typography.Text>
                             {!ticket &&
                               item.candidate &&

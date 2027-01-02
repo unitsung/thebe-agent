@@ -98,6 +98,13 @@ it("supports pausing the background budget and a warning at exactly 100%", () =>
     thresholds: [0.5, 0.8, 1],
   });
   expect(budgetInput("50", "")).toEqual({ dailyTokens: 50, thresholds: [] });
+  expect(budgetInput("50", "", " ", "900")).toEqual({
+    dailyTokens: 50,
+    thresholds: [],
+    weeklyTokens: null,
+    monthlyTokens: 900,
+  });
+  expect(() => budgetInput("50", "", "-1")).toThrow();
 });
 it.each([
   ["10", "0"],
