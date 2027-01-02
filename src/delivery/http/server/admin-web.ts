@@ -9,6 +9,7 @@ const CONTENT_TYPES = {
   css: "text/css; charset=utf-8",
   svg: "image/svg+xml",
   png: "image/png",
+  ico: "image/x-icon",
   woff2: "font/woff2",
   woff: "font/woff",
   ttf: "font/ttf",
@@ -19,7 +20,8 @@ type AssetExtension = keyof typeof CONTENT_TYPES;
 const CONTENT_SECURITY_POLICY =
   "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
   // Semi JsonViewer runs its bundled JSON parser in a Blob worker.
-  "worker-src blob:; img-src 'self' data:; font-src 'self'; connect-src 'self'; " +
+  // Posters are fetched with the token header, then shown from a Blob URL.
+  "worker-src blob:; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; " +
   "base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 /** The main listener serves the browser shell; the Agent API still owns all data and authentication. */
@@ -182,7 +184,7 @@ function createWebHandler(
       if (
         !entryPage &&
         (filePath.includes("..") ||
-          !/^assets\/[\w.-]+-[\w-]{8}\.(js|css|svg|png|woff2|woff|ttf)$/.test(
+          !/^assets\/[\w.-]+-[\w-]{8}\.(js|css|svg|png|ico|woff2|woff|ttf)$/.test(
             filePath
           ))
       ) {

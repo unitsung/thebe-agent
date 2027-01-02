@@ -1,6 +1,11 @@
 export function extensionsSchemas() {
   const skillRevision = {
     scope: { type: "string", enum: ["project", "global", "builtin"] },
+    title: {
+      type: "string",
+      description: "Display name recorded on import.",
+    },
+    kind: { type: "string", enum: ["expert"] },
     sourceUrl: {
       type: "string",
       description: "Upstream reference only. Local edits are possible.",

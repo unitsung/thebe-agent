@@ -24,6 +24,8 @@ export type ProductSkill = {
   contentHash?: string;
   version?: string;
   sourceUrl?: string;
+  title?: string;
+  kind?: "expert";
   clientSync: {
     ios: "preview" | "unsupported";
     releaseVerification: "unverified";
@@ -50,7 +52,9 @@ export function toProductSkill(skill: SkillInfo): ProductSkill {
       ? "https://github.com/unitsung/thebe-agent/blob/main/.thebe/skills/" +
         skill.name +
         "/SKILL.md"
-      : undefined,
+      : skill.origin,
+    title: skill.title,
+    kind: skill.kind,
     clientSync: {
       ios:
         projectCopy && sharedSkills.has(skill.name) && skill.contentHash

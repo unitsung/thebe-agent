@@ -15,10 +15,11 @@ import {
 const integrationsRevisionKey = randomBytes(32);
 
 export const INTEGRATION_SERVICE_IDS = [
+  "mediary",
+  "cloudsaver",
   "qbittorrent",
   "aria2",
   "prowlarr",
-  "cloudsaver",
   "webSearch",
   "sqmusic",
   "netease",
@@ -65,6 +66,23 @@ type SingleServiceSpec = Omit<
 >;
 
 const SINGLE_SERVICE_SPECS: Record<ObjectServiceId, SingleServiceSpec> = {
+  mediary: {
+    urlProp: "baseUrl",
+    urlEnvKeys: ["THEBE_MEDIARY_URL"],
+    fields: [
+      {
+        prop: "token",
+        envKeys: ["THEBE_MEDIARY_TOKEN"],
+        viewMask: "hasToken",
+      },
+      {
+        prop: "password",
+        envKeys: ["THEBE_MEDIARY_PASSWORD"],
+        viewMask: "hasPassword",
+      },
+    ],
+    hotReload: true,
+  },
   qbittorrent: {
     urlProp: "baseUrl",
     urlEnvKeys: ["THEBE_QBITTORRENT_URL"],
@@ -366,6 +384,11 @@ export type IntegrationsConfigView = {
   restartRequired: boolean;
   restartRequiredServices: IntegrationServiceId[];
   services: {
+    mediary?: {
+      baseUrl: string;
+      hasToken: boolean;
+      hasPassword: boolean;
+    };
     qbittorrent?: {
       baseUrl: string;
       username?: string;

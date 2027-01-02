@@ -6,7 +6,7 @@ export const resourcesOperations: Operation[] = [
     path: "/v1/reports/operations",
     tag: "resources",
     summary:
-      "Read daily or weekly UTC operations totals, prior period and seven-period trend",
+      "Read daily or weekly operations totals by server-local calendar, prior period and seven-period trend",
     parameters: [
       queryParameter("period", { type: "string", enum: ["daily", "weekly"] }),
       queryParameter("offset", { type: "integer", minimum: 0, maximum: 52 }),
@@ -147,6 +147,12 @@ export const resourcesOperations: Operation[] = [
     summary: "List music providers",
   },
   {
+    method: "get",
+    path: "/v1/resources/sqmusic/tasks",
+    tag: "resources",
+    summary: "List recent music download tasks",
+  },
+  {
     method: "post",
     path: "/v1/resources/sqmusic/download",
     tag: "resources",
@@ -159,6 +165,33 @@ export const resourcesOperations: Operation[] = [
     path: "/v1/personal/status",
     tag: "resources",
     summary: "Read personal service availability",
+  },
+  {
+    method: "get",
+    path: "/v1/personal/mediary/search",
+    tag: "resources",
+    summary: "Search Mediary titles",
+    parameters: [queryParameter("q")],
+  },
+  {
+    method: "get",
+    path: "/v1/personal/mediary/library",
+    tag: "resources",
+    summary: "List Mediary tracked titles",
+  },
+  {
+    method: "get",
+    path: "/v1/personal/mediary/poster/{size}/{file}",
+    tag: "resources",
+    summary: "Read a poster through Mediary",
+    parameters: [idParameter("size"), idParameter("file")],
+  },
+  {
+    method: "post",
+    path: "/v1/personal/mediary/acquire",
+    tag: "resources",
+    summary: "Order a title in Mediary",
+    requestBody: { required: true },
   },
   {
     method: "get",

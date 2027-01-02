@@ -7,6 +7,10 @@ import {
   resolvePersonalServices,
   type ResolvePersonalServicesOptions,
 } from "../../../../app/services/personal-service.ts";
+import {
+  MediaryError,
+  type MediaryAdapter,
+} from "../../../../plugins/integrations/personal/mediary.ts";
 import { redactToolOutput } from "../../../../agent/security/redaction.ts";
 import { quiescedWrite, type ThebeHttpContext } from "../../context.ts";
 import { json, PRODUCT_HTTP_PATH, readJson } from "../../http-helpers.ts";
@@ -23,8 +27,14 @@ export async function handlePersonalRoutes(
     return undefined;
   }
 
-  const { cloudsaver, autobangumi, qmediasync, quarkAutoSave, getArr } =
-    resolvePersonalServices(options);
+  const {
+    mediary,
+    cloudsaver,
+    autobangumi,
+    qmediasync,
+    quarkAutoSave,
+    getArr,
+  } = resolvePersonalServices(options);
 
   if (
     path === `${PRODUCT_HTTP_PATH.personal}/status` &&
@@ -32,6 +42,7 @@ export async function handlePersonalRoutes(
   ) {
     return json({
       configured: {
+        mediary: Boolean(mediary),
         cloudsaver: Boolean(cloudsaver),
         autobangumi: Boolean(autobangumi),
         qmediasync: Boolean(qmediasync),
@@ -44,6 +55,11 @@ export async function handlePersonalRoutes(
   }
 
   try {
+    if (parts[2] === "mediary") {
+      if (!mediary) return notConfigured("巡影");
+      return await handleMediaryRoute(context, mediary);
+    }
+
     // --- CloudSaver ---
     if (parts[2] === "cloudsaver") {
       if (!cloudsaver) return notConfigured("CloudSaver");
@@ -446,4 +462,76 @@ function parseArrKind(value: unknown): ArrServiceKind | undefined {
   return value === "radarr" || value === "sonarr" || value === "seerr"
     ? value
     : undefined;
+}
+
+async function handleMediaryRoute(
+  context: ThebeHttpContext,
+  mediary: MediaryAdapter
+): Promise<Response> {
+  const { request, parts } = context;
+  const action = parts[3];
+  try {
+    if (request.method === "GET" && action === "search" && parts.length === 4) {
+      const q = context.url.searchParams.get("q")?.trim() ?? "";
+      if (!q || q.length > 200) return invalidBody("q is required");
+      return json(await mediary.search(q));
+    }
+    if (
+      request.method === "GET" &&
+      action === "library" &&
+      parts.length === 4
+    ) {
+      return json(await mediary.library());
+    }
+    if (request.method === "GET" && action === "poster" && parts.length === 6) {
+      const image = await mediary.poster(parts[4]!, parts[5]!);
+      return new Response(image.data, {
+        headers: {
+          "content-type": image.contentType,
+          "cache-control": "private, max-age=604800",
+          "x-content-type-options": "nosniff",
+        },
+      });
+    }
+    if (
+      request.method === "POST" &&
+      action === "acquire" &&
+      parts.length === 4
+    ) {
+      const blocked = quiescedWrite(context);
+      if (blocked) return blocked;
+      const body = await readJson(request);
+      const tmdbId = Number(body.tmdbId);
+      const title = typeof body.title === "string" ? body.title.trim() : "";
+      const season =
+        body.season === undefined ? undefined : Number(body.season);
+      if (
+        !Number.isSafeInteger(tmdbId) ||
+        tmdbId <= 0 ||
+        !title ||
+        title.length > 200 ||
+        (body.type !== "movie" && body.type !== "tv") ||
+        (season !== undefined && !(Number.isSafeInteger(season) && season > 0))
+      ) {
+        return invalidBody("tmdbId, type and title are required");
+      }
+      const result = await mediary.acquire({
+        tmdbId,
+        type: body.type,
+        title,
+        season,
+      });
+      return json({ ok: true, ...result });
+    }
+  } catch (error) {
+    if (error instanceof MediaryError) {
+      // A 401 here is the 巡影 credential, not the caller's Core session.
+      return json(
+        { ok: false, error: error.message },
+        error.status === 401 ? 424 : error.status
+      );
+    }
+    throw error;
+  }
+  return json({ ok: false, error: "not found" }, 404);
 }

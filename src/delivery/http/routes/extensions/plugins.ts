@@ -1,3 +1,8 @@
+import {
+  listPiPackages,
+  PI_LIBRARY_VIEWS,
+  type PiLibraryView,
+} from "../../../../agent/extensions/pi-directory.ts";
 import { PRODUCT_HTTP_PATH, json, readJson } from "../../http-helpers.ts";
 import { quiescedWrite, type ThebeHttpContext } from "../../context.ts";
 
@@ -35,6 +40,29 @@ export async function handlePluginRoutes(
       return json({ ok: true, ...meta });
     } catch (error) {
       return badRequest(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  if (context.path === `${base}/library` && context.request.method === "GET") {
+    const view = (context.url.searchParams.get("view") ??
+      "popular") as PiLibraryView;
+    if (!PI_LIBRARY_VIEWS.includes(view)) {
+      return badRequest("view must be popular, rising, latest or official");
+    }
+    const query = context.url.searchParams.get("q") ?? "";
+    try {
+      return json({
+        ok: true,
+        packages: await listPiPackages({ view, query }),
+      });
+    } catch (error) {
+      return json(
+        {
+          ok: false,
+          error: error instanceof Error ? error.message : String(error),
+        },
+        502
+      );
     }
   }
 

@@ -1,8 +1,11 @@
 import { toProductSkill } from "../../../../agent/extensions/product.ts";
 import {
   fetchRemoteSkillContent,
+  listSkillBoard,
   searchSkillDirectory,
+  SKILL_BOARDS,
   SkillDirectoryError,
+  type SkillBoard,
 } from "../../../../agent/extensions/skill-directory.ts";
 import {
   agentUnavailable,
@@ -53,6 +56,24 @@ export async function handleSkillRoutes(
       return json({ skills });
     }
     if (parts[2] === "directory") {
+      if (request.method === "GET" && parts[3] === "board") {
+        const board = context.url.searchParams.get("board") as SkillBoard;
+        if (!SKILL_BOARDS.includes(board)) {
+          return invalidBody("board must be popular, weekly or new");
+        }
+        try {
+          return json({ hits: await listSkillBoard(board) });
+        } catch (error) {
+          return json(
+            {
+              ok: false,
+              error: error instanceof Error ? error.message : String(error),
+              code: "upstream_error",
+            },
+            502
+          );
+        }
+      }
       if (request.method === "GET" && parts.length === 3) {
         const q = context.url.searchParams.get("q") ?? "";
         const rawLimit = context.url.searchParams.get("limit");

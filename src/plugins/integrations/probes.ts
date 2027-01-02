@@ -41,6 +41,21 @@ export async function probeConfiguredService(
   fetchImpl: typeof fetch
 ): Promise<ProbeResult> {
   switch (service) {
+    case "mediary": {
+      const cfg = services.mediary;
+      if (!cfg) return unconfigured(service);
+      // With a token, check it against the Agent API; otherwise reachability.
+      return probeHttp(
+        service,
+        `${cfg.baseUrl}${cfg.token ? "/api/agent/library" : "/api/health"}`,
+        {
+          headers: cfg.token
+            ? { Authorization: `Bearer ${cfg.token}` }
+            : undefined,
+        },
+        fetchImpl
+      );
+    }
     case "qbittorrent":
       return services.qbittorrent
         ? probeQBittorrent(services.qbittorrent, fetchImpl)

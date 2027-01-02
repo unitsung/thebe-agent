@@ -303,6 +303,24 @@ async function handleResourceSearch(
     }
   }
 
+  if (path === "/v1/resources/sqmusic/tasks" && request.method === "GET") {
+    if (!sqmusic) {
+      return json({ configured: false, tasks: [] });
+    }
+    try {
+      const result = await sqmusic.read({ action: "tasks", limit: 30 });
+      return json({ configured: true, ...(result as object) });
+    } catch (error) {
+      return json(
+        {
+          ok: false,
+          error: error instanceof Error ? error.message : String(error),
+        },
+        502
+      );
+    }
+  }
+
   if (path === "/v1/resources/sqmusic/download" && request.method === "POST") {
     const blocked = quiescedWrite(context);
     if (blocked) return blocked;

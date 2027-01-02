@@ -38,6 +38,7 @@ import { handleHomelabRoutes } from "./routes/services/homelab.ts";
 import { handlePluginRoutes } from "./routes/extensions/plugins.ts";
 import { handleFileRoutes } from "./routes/services/files.ts";
 import { handleSkillRoutes } from "./routes/extensions/skills.ts";
+import { handleIconRoutes } from "./routes/extensions/icons.ts";
 import { handleSubagentRoutes } from "./routes/sessions/subagent.ts";
 import { handleSystemRoutes } from "./routes/system/system.ts";
 import { handleMetricsRoutes } from "./routes/system/metrics.ts";
@@ -96,6 +97,7 @@ export function createThebeHttpRouter(options: ThebeHttpRouterOptions) {
     handleWritePlans,
     handleMcpApprovalRoutes,
     handleSkillRoutes,
+    handleIconRoutes,
     handleMcpProductRoutes,
     handleResourceRoutes,
     handleNotificationRoutes,

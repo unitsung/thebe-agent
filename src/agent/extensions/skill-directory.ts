@@ -140,6 +140,95 @@ export async function searchSkillDirectory(
   return hits;
 }
 
+export const SKILL_BOARDS = ["popular", "weekly", "new"] as const;
+export type SkillBoard = (typeof SKILL_BOARDS)[number];
+
+export type RankedSkill = SkillDirectoryHit & {
+  weekly?: number;
+  official?: boolean;
+};
+
+const BOARD_TTL_MS = 60 * 60_000;
+const BOARD_PAGES = 5;
+const BOARD_SIZE = 60;
+let boardCache: { expiresAt: number; rows: RankedSkill[] } | undefined;
+
+async function allTimeSkills(fetchImpl: typeof fetch): Promise<RankedSkill[]> {
+  if (fetchImpl === fetch && boardCache && boardCache.expiresAt > Date.now()) {
+    return boardCache.rows;
+  }
+  const pages = await Promise.all(
+    Array.from({ length: BOARD_PAGES }, async (_, index) => {
+      const response = await fetchWithTimeout(
+        `https://skills.sh/api/skills/all-time/${index}`,
+        { headers: { accept: "application/json", "user-agent": "Thebe" } },
+        fetchImpl
+      );
+      if (!response.ok) {
+        throw new SkillDirectoryError(
+          `skills.sh leaderboard failed with HTTP ${response.status}`,
+          "upstream_error"
+        );
+      }
+      const body = (await response.json().catch(() => null)) as {
+        skills?: unknown;
+      } | null;
+      return Array.isArray(body?.skills) ? body.skills : [];
+    })
+  );
+  const rows: RankedSkill[] = [];
+  for (const item of pages.flat()) {
+    const rec = (item ?? {}) as Record<string, unknown>;
+    const source = typeof rec.source === "string" ? rec.source : "";
+    const skillId = typeof rec.skillId === "string" ? rec.skillId : "";
+    if (!skillId || !OWNER_REPO_RE.test(source)) continue;
+    const weeks = Array.isArray(rec.weeklyInstalls)
+      ? rec.weeklyInstalls.map(Number)
+      : [];
+    // The last bucket is the week still in progress.
+    const weekly = weeks.at(-2);
+    rows.push({
+      id: `${source}/${skillId}`,
+      name: typeof rec.name === "string" ? rec.name : skillId,
+      skillId,
+      source,
+      installs: Number(rec.installs) || 0,
+      ...(weekly ? { weekly } : {}),
+      // Quiet two months ago and installed now: it has only just arrived.
+      ...(rec.isOfficial === true ? { official: true } : {}),
+      ...(weekly && weeks.slice(0, 3).every((count) => count === 0)
+        ? { fresh: true }
+        : {}),
+      url: `https://skills.sh/${source}/${encodeURIComponent(skillId)}`,
+    });
+  }
+  if (!rows.length) {
+    throw new SkillDirectoryError(
+      "skills.sh returned an unexpected response shape",
+      "upstream_error"
+    );
+  }
+  boardCache = { rows, expiresAt: Date.now() + BOARD_TTL_MS };
+  return rows;
+}
+
+/** skills.sh publishes one all-time board; the other two are read from it. */
+export async function listSkillBoard(
+  board: SkillBoard,
+  options: { fetchImpl?: typeof fetch } = {}
+): Promise<RankedSkill[]> {
+  const rows = await allTimeSkills(options.fetchImpl ?? fetch);
+  const byWeek = (a: RankedSkill, b: RankedSkill) =>
+    (b.weekly ?? 0) - (a.weekly ?? 0);
+  const picked =
+    board === "popular"
+      ? rows
+      : board === "weekly"
+        ? rows.filter((row) => row.weekly).sort(byWeek)
+        : rows.filter((row) => (row as { fresh?: boolean }).fresh).sort(byWeek);
+  return picked.slice(0, BOARD_SIZE);
+}
+
 export async function fetchRemoteSkillContent(
   input: {
     source: string;

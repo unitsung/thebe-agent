@@ -135,6 +135,7 @@ describe("Personal services HTTP routes", () => {
       expect(statusRes?.status).toBe(200);
       expect(await statusRes?.json()).toEqual({
         configured: {
+          mediary: false,
           cloudsaver: true,
           autobangumi: true,
           qmediasync: true,

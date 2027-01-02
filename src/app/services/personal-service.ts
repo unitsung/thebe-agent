@@ -8,6 +8,7 @@ import {
   type CloudSaverCloudType,
   type CloudSaverShareFile,
 } from "../../plugins/integrations/personal/cloudsaver.ts";
+import { MediaryAdapter } from "../../plugins/integrations/personal/mediary.ts";
 import { QMediaSyncAdapter } from "../../plugins/integrations/personal/qmediasync.ts";
 import { QuarkAutoSaveAdapter } from "../../plugins/integrations/personal/quark-autosave.ts";
 import { loadIntegrationsConfig } from "../config/integrations-config.ts";
@@ -18,6 +19,7 @@ export type ResolvePersonalServicesOptions = {
   configPath?: string;
   env?: Record<string, string | undefined>;
   fetchImpl?: typeof fetch;
+  mediary?: MediaryAdapter;
   cloudsaver?: CloudSaverAdapter;
   autobangumi?: AutoBangumiAdapter;
   qmediasync?: QMediaSyncAdapter;
@@ -26,6 +28,7 @@ export type ResolvePersonalServicesOptions = {
 };
 
 export type ResolvedPersonalServices = {
+  mediary?: MediaryAdapter;
   cloudsaver?: CloudSaverAdapter;
   autobangumi?: AutoBangumiAdapter;
   qmediasync?: QMediaSyncAdapter;
@@ -43,6 +46,11 @@ export function resolvePersonalServices(
   const { services } = loaded;
   const fetchImpl = options.fetchImpl;
 
+  const mediary =
+    options.mediary ??
+    (services.mediary
+      ? new MediaryAdapter({ ...services.mediary, fetch: fetchImpl })
+      : undefined);
   const cloudsaver =
     options.cloudsaver ??
     (services.cloudsaver
@@ -74,6 +82,7 @@ export function resolvePersonalServices(
   };
 
   return {
+    mediary,
     cloudsaver,
     autobangumi,
     qmediasync,

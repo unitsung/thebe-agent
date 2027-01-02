@@ -20,6 +20,10 @@ export type SkillInfo = {
   editable?: boolean;
   content?: string;
   contentHash?: string;
+  /** Display name, upstream address and template kind recorded on import. */
+  title?: string;
+  origin?: string;
+  kind?: "expert";
 };
 
 /** Import a new, disabled project skill; never replace an existing file. */
@@ -58,6 +62,7 @@ export function parseSkillFrontmatter(content: string): {
   name?: string;
   description?: string;
   body: string;
+  recorded?: Pick<SkillInfo, "title" | "origin" | "kind">;
 } {
   const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/);
   if (!match) {
@@ -79,7 +84,19 @@ export function parseSkillFrontmatter(content: string): {
     }
   }
 
-  return { name, description, body };
+  const field = (key: string) =>
+    new RegExp("^thebe-" + key + ":[ \\t]*(.+?)[ \\t]*\r?$", "m")
+      .exec(header)?.[1]
+      ?.replace(/^["']|["']$/g, "");
+  const title = field("title");
+  const origin = /^https:\/\/\S+$/.exec(field("source") ?? "")?.[0];
+  const recorded = {
+    ...(title ? { title } : {}),
+    ...(origin ? { origin } : {}),
+    ...(field("kind") === "expert" ? { kind: "expert" as const } : {}),
+  };
+
+  return { name, description, body, recorded };
 }
 
 async function collectSkillsFromDir(
@@ -103,6 +120,7 @@ async function collectSkillsFromDir(
             enabled: false,
             content: parsed.body,
             contentHash: skillContentHash(content),
+            ...parsed.recorded,
           });
         } catch {}
       } else if (entry.isFile() && entry.name.endsWith(".md")) {
@@ -119,6 +137,7 @@ async function collectSkillsFromDir(
             enabled: false,
             content: parsed.body,
             contentHash: skillContentHash(content),
+            ...parsed.recorded,
           });
         } catch {}
       }

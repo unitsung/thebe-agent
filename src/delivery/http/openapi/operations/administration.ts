@@ -153,6 +153,13 @@ export const administrationOperations: Operation[] = [
   },
   {
     method: "post",
+    path: "/v1/settings/integrations/discover",
+    tag: "settings",
+    summary: "Find media services on the private network",
+    requestBody: { required: true },
+  },
+  {
+    method: "post",
     path: "/v1/settings/integrations/test",
     tag: "settings",
     summary: "Test integration connectivity",
@@ -172,6 +179,27 @@ export const administrationOperations: Operation[] = [
     summary: "Install a directory skill",
     response: 201,
     requestBody: { required: true },
+  },
+  {
+    method: "get",
+    path: "/v1/skills/directory/board",
+    tag: "skills",
+    summary: "Rank skill directory entries",
+    parameters: [queryParameter("board")],
+  },
+  {
+    method: "get",
+    path: "/v1/icons",
+    tag: "extensions",
+    summary: "Read a package or repository publisher avatar",
+    parameters: [queryParameter("source")],
+  },
+  {
+    method: "get",
+    path: "/v1/plugins/library",
+    tag: "extensions",
+    summary: "Browse the pi.dev package directory",
+    parameters: [queryParameter("view"), queryParameter("q")],
   },
   {
     method: "put",

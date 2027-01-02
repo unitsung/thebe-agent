@@ -46,7 +46,14 @@ export type ServiceApiIntegration = {
   readMethods?: string[];
 };
 
+export type MediaryIntegration = {
+  baseUrl: string;
+  token?: string;
+  password?: string;
+};
+
 export type IntegrationsConfigData = {
+  mediary?: MediaryIntegration;
   qbittorrent?: PasswordServiceIntegration;
   aria2?: Aria2Integration;
   prowlarr?: ApiKeyServiceIntegration;

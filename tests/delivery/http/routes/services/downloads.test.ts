@@ -381,6 +381,28 @@ describe("Downloads & Resource Search HTTP routes", () => {
         quality: "FLAC",
         kind: "song",
       });
+
+      const tasks = await handleDownloadsRoutes(
+        createThebeHttpContext(
+          new Request("http://127.0.0.1:8787/v1/resources/sqmusic/tasks"),
+          { version: "test", agent: app.agent }
+        ),
+        {
+          ...opts,
+          sqmusicProvider: {
+            ...sqmusic,
+            read: async (input) => ({
+              asked: input,
+              tasks: [{ id: 1, song: "稻香", status: "success" }],
+            }),
+          },
+        }
+      );
+      expect(await tasks?.json()).toMatchObject({
+        configured: true,
+        asked: { action: "tasks", limit: 30 },
+        tasks: [{ song: "稻香", status: "success" }],
+      });
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
